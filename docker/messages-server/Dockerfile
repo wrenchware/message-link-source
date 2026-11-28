@@ -9,7 +9,7 @@
 # Chrome also needs MESSAGES_CHROMIUM_NO_SANDBOX=1, unless the container is given chrome-seccomp.json or seccomp=unconfined (see the ENV below). Chrome always runs headed on its own Xvfb. Written for the classic builder as well as BuildKit.
 
 # ---- Google Messages helper (Go). The version is helpers/GoogleMessages/helper/go.mod's "go" line. -------------------------------------------
-FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS gmessages-helper
+FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS gmessages-helper
 ENV CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOTOOLCHAIN=local GOFLAGS=-mod=readonly
 # go.mod replaces go.mau.fi/mautrix-gmessages with ../../../third_party/mautrix-gmessages, so the tree keeps the repo's layout.
 COPY third_party/mautrix-gmessages/ /source/third_party/mautrix-gmessages/
@@ -21,7 +21,7 @@ COPY helpers/GoogleMessages/helper/ ./
 RUN go test ./... && go build -trimpath -o /out/gmessages-helper .
 
 # ---- Messenger helper (Go), built from its own source. ----------------------------------------------------------------------------------------
-FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS messenger-helper
+FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS messenger-helper
 ENV CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOTOOLCHAIN=local GOFLAGS=-mod=readonly
 COPY third_party/mautrix-meta/ /source/third_party/mautrix-meta/
 WORKDIR /source/helpers/Messenger/helper
@@ -32,7 +32,7 @@ RUN go test ./... go.mau.fi/mautrix-meta/pkg/messagix \
  && go build -trimpath -o /out/messenger-helper .
 
 # ---- Instagram helper (Go), built from its own source. ----------------------------------------------------------------------------------------
-FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS instagram-helper
+FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS instagram-helper
 ENV CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOTOOLCHAIN=local GOFLAGS=-mod=readonly
 COPY third_party/mautrix-meta/ /source/third_party/mautrix-meta/
 WORKDIR /source/helpers/Instagram/helper
@@ -44,7 +44,7 @@ RUN go test ./... \
 
 # ---- Google Voice helper (Go). It has no replace directive: its one library (go.mau.fi/mautrix-gvoice) is fetched and verified from go.sum, like the others' dependencies. ---------
 # Started only beside the server's own Chrome (Google Voice on the server), which signs Voice in and renews it; one process per Voice account.
-FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS gvoice-helper
+FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS gvoice-helper
 ENV CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOTOOLCHAIN=local GOFLAGS=-mod=readonly
 WORKDIR /source/helpers/GoogleVoice/helper
 COPY helpers/GoogleVoice/helper/go.mod helpers/GoogleVoice/helper/go.sum ./
@@ -56,7 +56,7 @@ RUN go test ./... && go build -trimpath -o /out/gvoice-helper .
 # ---- Tailnet door (Go): the server's own node on the owner's tailnet (TailnetDoor.cs), run only with MESSAGES_TAILNET=1. -------
 # Tailscale's tsnet: userspace networking, so the container needs no capability or tun device for it. The licence files of every module it links (and
 # Go's own) are copied beside it, as the app's THIRD_PARTY_NOTICES.md lists only what the PC installer ships; a module without one stops the build.
-FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS tailnet-door
+FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS tailnet-door
 ENV CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOTOOLCHAIN=local GOFLAGS=-mod=readonly
 WORKDIR /source/helpers/Tailnet/door
 COPY helpers/Tailnet/door/go.mod helpers/Tailnet/door/go.sum ./
@@ -126,7 +126,7 @@ RUN set -eu; \
     [ -x /out/mlink ] || { echo "mlink build: mlink was not copied beside the server." >&2; exit 1; }
 
 # ---- Runtime --------------------------------------------------------------------------------------------------------------------------------------
-FROM debian:13.7-slim@sha256:a29215f6a35e51e22adffa17f89e9d2ef06214e64a2bad10d765c46aea49f11f AS runtime
+FROM debian:13.8-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS runtime
 LABEL org.opencontainers.image.title="Message Link Server (Google)" \
       org.opencontainers.image.description="Message Link Server with Google Messages: the Message Link backends on a home server, reached by paired devices over TLS."
 

@@ -126,7 +126,7 @@ github.com/tailscale/peercred
 # github.com/tailscale/web-client-prebuilt v0.0.0-20260917222731-e0ed2d0d0fea
 ## explicit; go 1.21
 github.com/tailscale/web-client-prebuilt
-# github.com/tailscale/wireguard-go v0.0.0-20261106233718-9e0ab45c16ca
+# github.com/tailscale/wireguard-go v0.0.0-20261121000637-a8c4fbf26d6c
 ## explicit; go 1.26.0
 github.com/tailscale/wireguard-go/conn
 github.com/tailscale/wireguard-go/conn/winrio
@@ -151,7 +151,7 @@ go4.org/mem
 # go4.org/netipx v0.0.0-20260823151212-3075585bcbeb
 ## explicit; go 1.18
 go4.org/netipx
-# golang.org/x/crypto v0.58.0
+# golang.org/x/crypto v0.59.0
 ## explicit; go 1.26.0
 golang.org/x/crypto/argon2
 golang.org/x/crypto/blake2b
@@ -171,8 +171,6 @@ golang.org/x/crypto/salsa20/salsa
 golang.org/x/exp/constraints
 golang.org/x/exp/maps
 # golang.org/x/image v0.47.0
-## explicit; go 1.26.0
-# golang.org/x/mod v0.42.0
 ## explicit; go 1.26.0
 # golang.org/x/net v0.62.0
 ## explicit; go 1.26.0
@@ -194,7 +192,7 @@ golang.org/x/net/route
 golang.org/x/oauth2
 golang.org/x/oauth2/clientcredentials
 golang.org/x/oauth2/internal
-# golang.org/x/sync v0.24.0
+# golang.org/x/sync v0.25.0
 ## explicit; go 1.26.0
 golang.org/x/sync/errgroup
 # golang.org/x/sys v0.50.0
@@ -206,10 +204,10 @@ golang.org/x/sys/windows
 golang.org/x/sys/windows/registry
 golang.org/x/sys/windows/svc
 golang.org/x/sys/windows/svc/mgr
-# golang.org/x/term v0.47.0
+# golang.org/x/term v0.48.0
 ## explicit; go 1.26.0
 golang.org/x/term
-# golang.org/x/text v0.43.0
+# golang.org/x/text v0.44.0
 ## explicit; go 1.26.0
 golang.org/x/text/secure/bidirule
 golang.org/x/text/transform
@@ -218,16 +216,14 @@ golang.org/x/text/unicode/norm
 # golang.org/x/time v0.16.0
 ## explicit; go 1.26.0
 golang.org/x/time/rate
-# golang.org/x/tools v0.52.0
-## explicit; go 1.26.0
 # golang.zx2c4.com/wintun v0.0.0-20230126152724-0fa3db229ce2
 ## explicit; go 1.17
 golang.zx2c4.com/wintun
 # golang.zx2c4.com/wireguard/windows v1.0.1
 ## explicit; go 1.25.0
 golang.zx2c4.com/wireguard/windows/tunnel/winipcfg
-# gvisor.dev/gvisor v0.0.0-20260915211658-a6f909f08a72
-## explicit; go 1.26.3
+# gvisor.dev/gvisor v0.0.0-20261117040555-0303b2605d5e
+## explicit; go 1.27.3
 gvisor.dev/gvisor/pkg/atomicbitops
 gvisor.dev/gvisor/pkg/bits
 gvisor.dev/gvisor/pkg/buffer
@@ -235,6 +231,7 @@ gvisor.dev/gvisor/pkg/context
 gvisor.dev/gvisor/pkg/cpuid
 gvisor.dev/gvisor/pkg/gohacks
 gvisor.dev/gvisor/pkg/goid
+gvisor.dev/gvisor/pkg/gomaxprocs
 gvisor.dev/gvisor/pkg/linewriter
 gvisor.dev/gvisor/pkg/log
 gvisor.dev/gvisor/pkg/rand
@@ -251,7 +248,6 @@ gvisor.dev/gvisor/pkg/tcpip/hash/jenkins
 gvisor.dev/gvisor/pkg/tcpip/header
 gvisor.dev/gvisor/pkg/tcpip/header/parse
 gvisor.dev/gvisor/pkg/tcpip/internal/tcp
-gvisor.dev/gvisor/pkg/tcpip/network/hash
 gvisor.dev/gvisor/pkg/tcpip/network/internal/fragmentation
 gvisor.dev/gvisor/pkg/tcpip/network/internal/ip
 gvisor.dev/gvisor/pkg/tcpip/network/internal/multicast
@@ -271,7 +267,7 @@ gvisor.dev/gvisor/pkg/tcpip/transport/tcp
 gvisor.dev/gvisor/pkg/tcpip/transport/tcpconntrack
 gvisor.dev/gvisor/pkg/tcpip/transport/udp
 gvisor.dev/gvisor/pkg/waiter
-# tailscale.com v1.104.7
+# tailscale.com v1.106.1
 ## explicit; go 1.27.4
 tailscale.com
 tailscale.com/appc
@@ -302,6 +298,7 @@ tailscale.com/feature/condregister/netlog
 tailscale.com/feature/condregister/oauthkey
 tailscale.com/feature/condregister/portmapper
 tailscale.com/feature/condregister/useproxy
+tailscale.com/feature/exitnodehealth
 tailscale.com/feature/favorites/pintype
 tailscale.com/feature/netlog
 tailscale.com/feature/oauthkey
@@ -339,6 +336,7 @@ tailscale.com/net/dns/resolvconffile
 tailscale.com/net/dns/resolver
 tailscale.com/net/dnscache
 tailscale.com/net/dnsfallback
+tailscale.com/net/dnsfallback/fallbacknames
 tailscale.com/net/flowtrack
 tailscale.com/net/ipset
 tailscale.com/net/memnet
@@ -359,6 +357,7 @@ tailscale.com/net/portmapper/portmappertype
 tailscale.com/net/proxymux
 tailscale.com/net/routecheck
 tailscale.com/net/routecheck/peernode
+tailscale.com/net/routelimits
 tailscale.com/net/routemanager
 tailscale.com/net/sockopts
 tailscale.com/net/socks5
@@ -418,6 +417,7 @@ tailscale.com/types/result
 tailscale.com/types/structs
 tailscale.com/types/tkatype
 tailscale.com/types/views
+tailscale.com/util/authretry
 tailscale.com/util/backoff
 tailscale.com/util/bufiox
 tailscale.com/util/checkchange
@@ -440,6 +440,7 @@ tailscale.com/util/hashx
 tailscale.com/util/httpbody
 tailscale.com/util/httpm
 tailscale.com/util/lineiter
+tailscale.com/util/lru
 tailscale.com/util/mak
 tailscale.com/util/must
 tailscale.com/util/nocasemaps

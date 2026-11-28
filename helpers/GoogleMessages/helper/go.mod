@@ -9,7 +9,7 @@ require (
 	go.mau.fi/mautrix-gmessages v0.2611.1-0.20261126200815-6d8ba56a9462
 	go.mau.fi/util v0.11.2-0.20261123232031-42f343a1bef8
 	golang.org/x/image v0.48.0
-	golang.org/x/net v0.62.0
+	golang.org/x/net v0.63.0
 	google.golang.org/protobuf v1.36.12
 )
 

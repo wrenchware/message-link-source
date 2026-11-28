@@ -23,8 +23,9 @@
     <InternalsVisibleTo Include="MessageLink.ContractTests" />
   </ItemGroup>
   <ItemGroup>
-    <!-- The version Microsoft.WindowsAppSDK 2.7.0 brings (src/MessageLink.App/packages.lock.json), so the app's own copy is this one. -->
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3719.77" />
+    <!-- At least the 1.0.3719.77 that Microsoft.WindowsAppSDK 2.7.0 asks for, so the app resolves this one copy for both
+         (src/MessageLink.App/packages.lock.json; a harness check holds the two equal). -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
     <ProjectReference Include="../MessageLink.Core/MessageLink.Core.csproj" />
     <ProjectReference Include="../MessageLink.Presentation/MessageLink.Presentation.csproj" />
     <ProjectReference Include="../MessageLink.Backends/MessageLink.Backends.csproj" />

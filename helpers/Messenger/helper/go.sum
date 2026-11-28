@@ -137,6 +137,8 @@ go.mau.fi/whatsmeow v0.0.0-20260919103545-0057a822e79a h1:xtp5vTia+Ow5cSfPreRUZ/
 go.mau.fi/whatsmeow v0.0.0-20260919103545-0057a822e79a/go.mod h1:7G7AeRACrC8Se+01+SQbdOp2J/Ce0DUMGxTKFKfRHW4=
 go.mau.fi/whatsmeow v0.0.0-20261116172437-19d61352436f h1:35MsRpG44DDnw7c9SPlkpNrGzyWRz9oJqCIs1T+Vdaw=
 go.mau.fi/whatsmeow v0.0.0-20261116172437-19d61352436f/go.mod h1:UKPKm+xfnWFYwiLWl+P23/D7gJhTdhmu4JxN21nV9vA=
+go.mau.fi/whatsmeow v0.0.0-20261127144454-3fe87b230cba h1:+ZTv5opJpFc7/ikUfp3ioKNfryA53bWEPfbzVD4Vids=
+go.mau.fi/whatsmeow v0.0.0-20261127144454-3fe87b230cba/go.mod h1:UKPKm+xfnWFYwiLWl+P23/D7gJhTdhmu4JxN21nV9vA=
 go.mau.fi/zeroconfig v0.2.0 h1:e/OGEERqVRRKlgaro7E6bh8xXiKFSXB3eNNIud7FUjU=
 go.mau.fi/zeroconfig v0.2.0/go.mod h1:J0Vn0prHNOm493oZoQ84kq83ZaNCYZnq+noI1b1eN8w=
 go.uber.org/mock v0.6.0 h1:hyF9dfmbgIX5EfOdasqLsWD6xqpNZlXblLB/Dbnwv3Y=

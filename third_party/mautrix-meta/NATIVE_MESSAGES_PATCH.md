@@ -52,7 +52,8 @@ where a local change above applies.
 
 `whatsmeow` moved with it to upstream's pin, 19d61352 (2026-11-16, also `tulir/whatsmeow` main that day). That adds
 device-store upgrade 16 (`whatsmeow_chat_settings.wasa_root_secret_id`, which whatsmeow marks compatible with v8+), so
-the Messenger helper's `deviceSchema()` rises by one.
+the Messenger helper's `deviceSchema()` rises by one. On 2026-11-28 the Messenger helper alone moved it on to
+`tulir/whatsmeow` main 3fe87b23 (2026-11-27; no store upgrade), ahead of this copy's `go.mod`, which stays upstream's.
 
 To move the pin again: export upstream at the new commit, merge this copy's local changes onto it the same way, keep
 upstream's `go.mod`, then `go get` the new pseudo-version (and the packages it newly imports) in both helpers. Never
