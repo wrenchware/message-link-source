@@ -51,15 +51,13 @@ func TestStartupMigrationLeavesWindowsSealsUntouched(t *testing.T) {
 	}
 }
 
-// A cell in the server's seal from before the rename (MSP 2), under the given key, or this test run's key when nil.
-func previousSealCell(t *testing.T, key []byte, plain string) []byte {
+// A cell in the server's seal from before the rename (MSP 2, with its associated data), under this test run's key. The
+// migration to MLS 1 ran on every store before #130 removed it, so such a cell is now a foreign seal.
+func previousSealCell(t *testing.T, plain string) []byte {
 	t.Helper()
-	if key == nil {
-		var err error
-		key, err = protectionKey()
-		backupMust(t, err)
-		defer clear(key)
-	}
+	key, err := protectionKey()
+	backupMust(t, err)
+	defer clear(key)
 	block, err := aes.NewCipher(key)
 	backupMust(t, err)
 	gcm, err := cipher.NewGCM(block)
@@ -67,41 +65,23 @@ func previousSealCell(t *testing.T, key []byte, plain string) []byte {
 	nonce := make([]byte, gcm.NonceSize())
 	_, err = rand.Read(nonce)
 	backupMust(t, err)
-	return gcm.Seal(append(append([]byte{}, previousSealPrefix...), nonce...), nonce, []byte(plain), previousEntropy)
+	return gcm.Seal(append([]byte{'M', 'S', 'P', 2}, nonce...), nonce, []byte(plain), []byte("Messages server Messenger retained history v2"))
 }
 
-// The startup migration opens every cell in the previous server seal and seals it again in this build's own, in the
-// transaction that seals plaintext, so a store that was interrupted is migrated whole on the next start and a store
-// migrated already is left as it is. A previous-seal cell under another key opens nothing and stays byte for byte.
-func TestStartupMigrationResealsThePreviousServerSeal(t *testing.T) {
+// Since #130 the startup migration no longer opens the server's seal from before the rename: a cell in it is left byte
+// for byte, counted as a foreign seal, refused by a read and not restored, never taken for text and sealed again.
+func TestStartupMigrationLeavesThePreviousServerSeal(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "messages.db")
 	kept, err := openMessageStore(ctx, path)
 	backupMust(t, err)
-	other := make([]byte, 32)
-	_, err = rand.Read(other)
-	backupMust(t, err)
-	written := map[string][]byte{
-		"previous": previousSealCell(t, nil, "Synthetic body in the previous seal"),
-		"another":  previousSealCell(t, other, "Synthetic body under another key"),
-		// What a build from before the rename makes of this build's seal over a rolled-back store: its own seal around it.
-		"doubled": previousSealCell(t, nil, string(mustSeal(t, "Synthetic body sealed twice"))),
+	previous := previousSealCell(t, "Synthetic body in the previous seal")
+	for i, id := range []string{"previous", "current"} {
+		backupMust(t, kept.rememberChecked(ctx, 7, id, 555, "Synthetic current body", "", int64(1000+i)))
 	}
-	at := int64(1000)
-	for _, id := range []string{"previous", "another", "doubled", "current"} {
-		backupMust(t, kept.rememberChecked(ctx, 7, id, 555, "Synthetic current body", "", at))
-		if cell := written[id]; cell != nil {
-			_, err = kept.db.ExecContext(ctx, `UPDATE encrypted_message SET body = ? WHERE id = ?`, cell, id)
-			backupMust(t, err)
-		}
-		at++
-	}
-	identity := newStore()
-	identity.contacts[555], identity.pictures[555] = "Synthetic person", "https://example.test/synthetic-face.jpg"
-	kept.saveIdentity(ctx, identity)
-	_, err = kept.db.ExecContext(ctx, `UPDATE thread_contact SET name = ? WHERE id = 555`, previousSealCell(t, nil, "Synthetic person"))
+	_, err = kept.db.ExecContext(ctx, `UPDATE encrypted_message SET body = ? WHERE id = 'previous'`, previous)
 	backupMust(t, err)
-	if _, err := unprotectLocal(written["previous"]); err == nil {
+	if _, err := unprotectLocal(previous); err == nil {
 		t.Fatal("a read opened the previous seal")
 	}
 	backupMust(t, kept.db.Close())
@@ -112,42 +92,18 @@ func TestStartupMigrationResealsThePreviousServerSeal(t *testing.T) {
 	if got := refusalsNow().since(before); got != (refusalCounts{unknown: 1}) {
 		t.Fatalf("the open counted %+v", got)
 	}
+	// A read meets it too, and counts it: the restore reads every kept body.
+	beforeRead := refusalsNow()
 	into := newStore()
 	restored := kept.restore(ctx, into)
+	if got := refusalsNow().since(beforeRead); got != (refusalCounts{unknown: 1}) {
+		t.Fatalf("the restore counted %+v", got)
+	}
 	backupMust(t, kept.db.Close())
-	stored := storedBodies(t, path)
-	if !bytes.HasPrefix(stored["previous"], protectedPrefix) || bytes.Contains(stored["previous"], []byte("Synthetic")) {
-		t.Fatal("the previous-seal body was not sealed again")
+	if stored := storedBodies(t, path); !bytes.Equal(stored["previous"], previous) {
+		t.Fatal("the migration rewrote a cell in the previous seal")
 	}
-	if opened, err := unprotectString(stored["previous"]); err != nil || opened != "Synthetic body in the previous seal" {
-		t.Fatal("the resealed body does not open to its text")
+	if restored != 1 || into.messages[7]["current"] == nil || into.messages[7]["previous"] != nil {
+		t.Fatalf("the restore brought back %d messages, not only the current one", restored)
 	}
-	if !bytes.Equal(stored["another"], written["another"]) {
-		t.Fatal("a cell under another key was rewritten")
-	}
-	if restored != 3 || into.messages[7]["doubled"] == nil || into.messages[7]["doubled"].text != "Synthetic body sealed twice" || into.messages[7]["previous"] == nil || into.messages[7]["previous"].text != "Synthetic body in the previous seal" ||
-		into.messages[7]["current"] == nil || into.messages[7]["another"] != nil {
-		t.Fatalf("the restore brought back %d messages, not the resealed, the unwrapped and the current one", restored)
-	}
-	if name, _ := contactCells(t, path); !bytes.HasPrefix(name, protectedPrefix) || into.contacts[555] != "Synthetic person" {
-		t.Fatal("the previous-seal contact name was not sealed again")
-	}
-
-	// Run again: nothing is left in the previous seal that opens, so nothing changes.
-	kept, err = openMessageStore(ctx, path)
-	backupMust(t, err)
-	backupMust(t, kept.db.Close())
-	again := storedBodies(t, path)
-	for id, cell := range stored {
-		if !bytes.Equal(again[id], cell) {
-			t.Fatalf("a second start rewrote the %s body", id)
-		}
-	}
-}
-
-func mustSeal(t *testing.T, plain string) []byte {
-	t.Helper()
-	sealed, err := protectString(plain)
-	backupMust(t, err)
-	return sealed
 }

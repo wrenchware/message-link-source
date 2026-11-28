@@ -175,19 +175,20 @@ internal static class PendingImports
         try { snapshot = JsonSerializer.Deserialize<LocalStateSnapshot>(await protector.UnprotectAsync(await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false), BackupArchive.Json); }
         catch (Exception failure) when (failure is IOException or JsonException or System.Security.Cryptography.CryptographicException or InvalidDataException) { snapshot = null; }
         if (snapshot is null) { Say(log, "pc_local", "unreadable"); return "failed"; }
-        var rows = await PlaceAsync(snapshot, profile, protector, Path.Combine(paths.Restore, "placing"), cancellationToken).ConfigureAwait(false);
+        var (rows, unplaced) = await PlaceAsync(snapshot, profile, protector, Path.Combine(paths.Restore, "placing"), cancellationToken).ConfigureAwait(false);
         var bundle = MoveBundle.Make(key!, rows.Where(row => row.Value.Length <= SharedLimits.ValueBytes)
             .Select(row => new MoveRow(row.Key, JsonSerializer.Deserialize<JsonElement>(row.Value))));
         var (status, added, skipped, refused) = await import(bundle, cancellationToken).ConfigureAwait(false);
         if (status != StateImportStatuses.Done) { Say(log, "pc_local", "refused", $" status={status}"); return "refused"; }
         File.Delete(path);
-        Say(log, "pc_local", "imported", $" rows={rows.Count} added={added} skipped={skipped} refused={refused}");
+        Say(log, "pc_local", "imported", $" rows={rows.Count} added={added} skipped={skipped} refused={refused} unplaced={unplaced}");
         return "imported";
     }
 
     // The PC's rows as the shared state keeps them for `profile`: placed exactly as a PC restore places them (LocalStateBackup, into stores that hold nothing), then
     // read back as rows of the shared categories, as a move carries them (the pin, mute, unread and archive files and the names become rows of their own).
-    internal static async Task<List<(string Key, byte[] Value)>> PlaceAsync(LocalStateSnapshot snapshot, string profile, IStateProtector protector, string scratch,
+    // unplaced: the rows the placing itself refused (a draft or name in another profile's backup whose conversation it could not name), which never reach the import.
+    internal static async Task<(List<(string Key, byte[] Value)> Rows, int Unplaced)> PlaceAsync(LocalStateSnapshot snapshot, string profile, IStateProtector protector, string scratch,
         CancellationToken cancellationToken)
     {
         // Beside the server's own data, never the system's temporary folder: the names are sealed there with the server's key, as everything else it keeps.
@@ -196,7 +197,7 @@ internal static class PendingImports
         try
         {
             var stores = new LocalStores(state, protector, Path.Combine(scratch, "prefs"), Path.Combine(scratch, "names"), () => null, _ => (0, 0));
-            await LocalStateBackup.RestoreAsync(stores, snapshot with { AppPreferences = null }, profile, cancellationToken).ConfigureAwait(false);
+            var placed = await LocalStateBackup.RestoreAsync(stores, snapshot with { AppPreferences = null }, profile, cancellationToken).ConfigureAwait(false);
             var rows = new List<(string, byte[])>();
             foreach (var (key, value) in state.Rows)
                 if (SharedCategories.Match(key, profile) is { HostOwned: false } && IsJson(value)) rows.Add((key, value));
@@ -207,7 +208,7 @@ internal static class PendingImports
                 if (LocalStateBackup.NameFile.Match(Path.GetFileName(file)) is { Success: true } match)
                     rows.Add(($"{SharedCategories.ContactName}:{match.Groups[1].Value}",
                         SharedRows.NameValue(Encoding.UTF8.GetString(await protector.UnprotectAsync(await File.ReadAllBytesAsync(file, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false)))));
-            return rows;
+            return (rows, placed.Refused);
         }
         finally
         {
