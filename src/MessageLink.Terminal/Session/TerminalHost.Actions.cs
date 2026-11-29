@@ -25,8 +25,9 @@ internal sealed partial class TerminalHost
     // Mute and unmute, as the conversation menu sets them: on every device that uses this server.
     public async Task SetMutedAsync(ChatSummary chat, bool muted)
     {
-        if ((await Preferences.SetAsync(chat, ChatSetting.Muted, muted)).Outcome != ConsoleActionOutcome.Done)
-            throw new InvalidOperationException("The mute preference was not saved.");
+        // A merged conversation's refusal keeps its words (MergedConversations.FailureWords), for the console to say as they are.
+        if (await Preferences.SetAsync(chat, ChatSetting.Muted, muted) is { Outcome: not ConsoleActionOutcome.Done } result)
+            throw new InvalidOperationException(result.Message ?? "The mute preference was not saved.");
     }
 
     public async Task<ConsoleActionResult> SetPinnedAsync(ChatSummary chat, bool pinned) =>
@@ -72,24 +73,19 @@ internal sealed partial class TerminalHost
 
     public IReadOnlyList<string> LabelNames => parts.Labels.IsAvailable ? [.. parts.Labels.Labels.Select(label => label.Name)] : [];
 
+    public bool LabelsAvailable => parts.Labels.IsAvailable;
+
     // Kept against the row the conversation is listed as, as the menu's Labels does. The log has counts only, never a name.
+    // Done only once the change is saved; refused with the window's words (LabelStore.SetAndSaveAsync).
     public Task<ConsoleActionResult> SetLabelAsync(ChatSummary chat, string label, bool on)
     {
         if (!parts.Labels.IsAvailable || parts.Labels.Labels.FirstOrDefault(l => l.Name == label) is not { } found) return ConsoleActionResult.NotHere;
-        try
+        return parts.Labels.SetAndSaveAsync(parts.Merges.DisplayId(chat.Id), found.Id, on, "Could not change this conversation's labels. Try again.", () =>
         {
-            if (parts.Labels.Set(parts.Merges.DisplayId(chat.Id), found.Id, on))
-            {
-                parts.Chats.ApplyLabels();
-                parts.Context.Log($"mlink labels change={(on ? "add" : "remove")} definitions={parts.Labels.Count.ToString(CultureInfo.InvariantCulture)} " +
-                    $"assignments={parts.Labels.AssignmentCount.ToString(CultureInfo.InvariantCulture)}");
-            }
-            return Task.FromResult(ConsoleActionResult.Done);
-        }
-        catch (Exception)
-        {
-            return Task.FromResult(new ConsoleActionResult(ConsoleActionOutcome.Refused, "Could not change this conversation's labels. Try again."));
-        }
+            parts.Chats.ApplyLabels();
+            parts.Context.Log($"mlink labels change={(on ? "add" : "remove")} definitions={parts.Labels.Count.ToString(CultureInfo.InvariantCulture)} " +
+                $"assignments={parts.Labels.AssignmentCount.ToString(CultureInfo.InvariantCulture)}");
+        });
     }
 
     // ---- The message menu ----

@@ -131,6 +131,8 @@ public interface IConsoleHost
     Task<ConsoleActionResult> SnoozeAsync(ChatSummary chat, DateTimeOffset? until) => ConsoleActionResult.NotHere;
     /// <summary>Your labels, by name; empty where there are none or labels are not available.</summary>
     IReadOnlyList<string> LabelNames => [];
+    /// <summary>False while the label book is not loaded (no profile yet, or a book that could not be read): a label command is refused then.</summary>
+    bool LabelsAvailable => true;
     /// <summary>Puts a label on a conversation or takes it off, in Message Link, as the menu's Labels does.</summary>
     Task<ConsoleActionResult> SetLabelAsync(ChatSummary chat, string label, bool on) => ConsoleActionResult.NotHere;
 

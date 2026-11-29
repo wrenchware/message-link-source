@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using MessageLink.Core.Backend;
@@ -42,8 +43,10 @@ namespace MessageLink.App.Services;
 /// handed to it (<see cref="ISharedRowFollower.CatchUpAsync"/>), as is the server's row when a write loses (<c>conflict</c>), after the replica holds the server's
 /// row and has dropped the writes made before; the follower makes its changes again over it and writes the result. This is done by the worker, which sends
 /// nothing meanwhile, so a write made from what the follower held before never reaches the server after the one made from the server's row. A follower that
-/// cannot be brought to the row is abandoned (<see cref="ISharedRowFollower.AbandonAsync"/>). A write the server took is confirmed to the follower by its tag,
-/// and the writes queued behind it take its rev as theirs. A row that loses more than <see cref="ReapplyLimit"/> times in a row keeps what this device holds
+/// cannot be brought to the row is abandoned (<see cref="ISharedRowFollower.AbandonAsync"/>), and only the writes it made before are dropped. A write the server took
+/// is confirmed to the follower by its tag, and the writes queued behind it take its rev as theirs; one that can never go (too large for the server, not JSON, or
+/// refused by it) is told to the follower as refused (<see cref="ISharedRowFollower.Refused"/>), which lets its changes go rather than make them again.
+/// A row that loses more than <see cref="ReapplyLimit"/> times in a row keeps what this device holds
 /// and its write, which waits (<see cref="ParkFirst"/>, doubling) until a newer row of the server's arrives, the wait ends, or the next connection, and says so
 /// (<see cref="Told"/>). A row of such a category that this replica held before it was shared (no rev, nothing queued) is kept through a snapshot and offered
 /// at the end of every sync, create only: if another device's is there first, that one wins, and a copy of this device's is kept under
@@ -55,7 +58,8 @@ namespace MessageLink.App.Services;
 /// rows are; only the compare-and-set rows are offered).</para>
 /// <para>Values are sealed by the client's own protector here, as in <c>state.db</c>. Logs carry counts and fixed words only: <c>shared pending n=</c>,
 /// <c>shared sync reset= rows= ms=</c>, <c>shared put n= conflicts= ms=</c>, <c>shared applied rows= ms=</c>, <c>shared reapply n=</c>,
-/// <c>shared reapply gave_up wait_ms=</c>, <c>shared local offered n=</c>, <c>shared local replaced n=</c>, <c>shared follow failed error=</c> and
+/// <c>shared reapply gave_up wait_ms=</c>, <c>shared write refused reason=</c>, <c>shared local offered n=</c>, <c>shared local replaced n=</c>,
+/// <c>shared follow failed error=</c> and
 /// <c>shared state unavailable</c>.</para>
 /// </remarks>
 internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableStore, IConditionalSharedRows, IDisposable
@@ -111,6 +115,10 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     private bool disposed;
     // What holds each compare-and-set row in memory (FollowAsync); how many times in a row each lost, this connection.
     private readonly ConcurrentDictionary<string, ISharedRowFollower> followers = new(StringComparer.Ordinal);
+    // The server's row (null: none) of each key whose follower is being abandoned, from the failed catch-up until the writes it made are dropped (CatchUpAsync).
+    private readonly ConcurrentDictionary<string, StrongBox<byte[]?>> abandoning = new(StringComparer.Ordinal);
+    // The tag of the newest write each followed key queued in this run: a later write that can never go carried alone only the changes after it.
+    private readonly ConcurrentDictionary<string, long> queuedTags = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, int> losses = new(StringComparer.Ordinal);
     // A parked row: the server's rev it lost to last (a newer one arriving unparks it), and how many times it gave up this connection (the wait doubles).
     private readonly ConcurrentDictionary<string, long> parked = new(StringComparer.Ordinal);
@@ -184,6 +192,9 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         try
         {
             followers[key] = follower;
+            // While the follower before is being abandoned, the row here may hold a write of its made from an older row, landed after the server's was taken
+            // and not yet dropped: what is read is the server's row the abandon was over.
+            if (abandoning.TryGetValue(key, out var server)) return server.Value;
             sealedValue = await Task.Run(() =>
             {
                 using var connection = Open();
@@ -344,7 +355,13 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     private async Task WriteAsync(string key, byte[] value, bool keepPlace, long? tag, CancellationToken cancellationToken, long? ifRev = null, string? ifEpoch = null)
     {
         if (value.Length > MaxValue) throw new InvalidDataException("Local snapshot exceeds the storage limit.");
-        var category = await SharedAsync(key, value, cancellationToken).ConfigureAwait(false);
+        var category = await CategoryAsync(key, cancellationToken).ConfigureAwait(false);
+        if (category is not null && Unsendable(value) is { } reason)
+        {
+            if (tag is { } tagged && await RefuseFollowedAsync(key, category, reason, tagged, cancellationToken).ConfigureAwait(false)) return;
+            log?.Invoke("shared write kept reason=" + reason);
+            category = null;
+        }
         var shared = category is not null;
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         var held = Stopwatch.GetTimestamp();
@@ -360,6 +377,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                         : "INSERT INTO rows(key, payload, rev, updated) VALUES($key, $payload, 0, $now) ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, updated = excluded.updated",
                     ("$key", key), ("$payload", sealedValue), ("$now", Now()));
                 if (shared) Queue(connection, transaction, key, sealedValue, category!, tag, ifRev, ifEpoch);
+                if (shared && tag is { } queued) queuedTags[key] = queued;
                 // As SqlitePrivateStateStore: counted first, so the trim reads `updated` only when there is something to trim.
                 if (Convert.ToInt64(Scalar(connection, transaction, "SELECT COUNT(*) FROM rows WHERE key LIKE 'cache:%'")) > CacheLimit)
                     Execute(connection, transaction,
@@ -622,24 +640,51 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     // that is not JSON, or too large for the server, stays on this PC (it would only ever be refused), and says so once per write.
     private async Task<SharedCategory?> SharedAsync(string key, byte[]? value, CancellationToken cancellationToken)
     {
-        if (!SharedCategories.MayBeShared(key)) return null;
-        if (SharedCategories.Match(key, await ProfileAsync(cancellationToken).ConfigureAwait(false)) is not { } category) return null;
-        // The server's own rows (the scheduled sends) are never sent: a client changes them only through the server's typed methods, and the server refuses a put anyway.
-        if (category.HostOwned) return null;
-        if (value is null) return category;
-        if (value.Length > SharedLimits.ValueBytes)
+        if (await CategoryAsync(key, cancellationToken).ConfigureAwait(false) is not { } category) return null;
+        if (value is not null && Unsendable(value) is { } reason)
         {
-            log?.Invoke("shared write kept reason=too_large");
-            return null;
-        }
-        try { JsonSerializer.Deserialize<JsonElement>(value); }
-        catch (JsonException)
-        {
-            log?.Invoke("shared write kept reason=not_json");
+            log?.Invoke("shared write kept reason=" + reason);
             return null;
         }
         return category;
     }
+
+    private async Task<SharedCategory?> CategoryAsync(string key, CancellationToken cancellationToken)
+    {
+        if (!SharedCategories.MayBeShared(key)) return null;
+        if (SharedCategories.Match(key, await ProfileAsync(cancellationToken).ConfigureAwait(false)) is not { } category) return null;
+        // The server's own rows (the scheduled sends) are never sent: a client changes them only through the server's typed methods, and the server refuses a put anyway.
+        return category.HostOwned ? null : category;
+    }
+
+    // Why the server would refuse this value whatever its row holds, or null when it would not.
+    private static string? Unsendable(byte[] value)
+    {
+        if (value.Length > SharedLimits.ValueBytes) return "too_large";
+        try { JsonSerializer.Deserialize<JsonElement>(value); }
+        catch (JsonException) { return "not_json"; }
+        return null;
+    }
+
+    // A followed row's write that can never go (too large for the server, or not JSON) while the server keeps the row: nothing of it is kept here, since what
+    // the follower holds goes back to what it was without it, and a load must not read it back; the follower lets go of the changes it alone carried, those
+    // above the newest write of the row still waiting here. While the server does not keep the row the follower keeps no changes to let go, so the write stays
+    // on this PC as any other unsendable one does. Returns false for any write left to that.
+    private async Task<bool> RefuseFollowedAsync(string key, SharedCategory category, string reason, long tag, CancellationToken cancellationToken)
+    {
+        if (category.Policy != SharedConflictPolicy.CompareAndSet || !followers.TryGetValue(key, out var follower)) return false;
+        if (await ProfileAsync(cancellationToken).ConfigureAwait(false) is not { } profile || !Shares(key, profile)) return false;
+        // The follower's writes come one after another, so the one queued before this carried every change up to its tag, whether it is still waiting, on its
+        // way, or already taken (whose confirmation may not have reached the follower yet).
+        var after = queuedTags.GetValueOrDefault(key);
+        log?.Invoke("shared write refused reason=" + reason);
+        try { follower.Refused(after, tag); } catch (Exception) { /* a follower that fails must not stop the replica */ }
+        return true;
+    }
+
+    // The tag of the newest write of the key waiting here queued before `before` (a seq), or 0: the changes it holds are not the ones a later write alone carried.
+    private static long NewestPendingTag(SqliteConnection connection, SqliteTransaction? transaction, string key, long before) =>
+        Scalar(connection, transaction, "SELECT MAX(tag) FROM pending WHERE key = $key AND seq < $seq", ("$key", key), ("$seq", before)) is long newest ? newest : 0;
 
     // In the write's own transaction: the batch and its operation id are on disk with the value, or neither is. The writes of the key not sent yet are folded
     // into this one here, so the queue holds at most one unsent write a key however long it waits (a pinned order held for a server of an older version is
@@ -1080,7 +1125,8 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     // from an older row reaches the server over a newer one.
     // Returns what the follower did (none when there is none). A follower that fails is abandoned
     // (ISharedRowFollower.AbandonAsync): it drops its kept changes, refuses new ones until it reads the row again, and has landed every write it made, which
-    // are all dropped here.
+    // are dropped here, up to the newest tag it names: a reload may have read the row again and written over it by then (a held mark made again), and that
+    // write, tagged after the abandon, stays.
     private async Task<SharedRowCaughtUp> CatchUpAsync(string key, byte[]? current, CancellationToken token)
     {
         if (!followers.TryGetValue(key, out var follower)) return default;
@@ -1089,11 +1135,23 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         catch (Exception failure) when (failure is not OperationCanceledException || !token.IsCancellationRequested)
         {
             log?.Invoke($"shared follow failed error={failure.GetType().Name}");
-            try { await follower.AbandonAsync().ConfigureAwait(false); }
+            // Until the writes it made are dropped below, a reload reads the server's row rather than what one of them, landing meanwhile, left here (FollowAsync).
+            abandoning[key] = new(current);
+            // A follower that could not say what it wrote leaves every waiting write of the row to be dropped.
+            var through = long.MaxValue;
+            try { through = await follower.AbandonAsync().ConfigureAwait(false); }
             catch (Exception abandoned) { log?.Invoke($"shared follow abandon failed error={abandoned.GetType().Name}"); }
-            caught = new SharedRowCaughtUp(false, long.MaxValue);
+            caught = new SharedRowCaughtUp(false, through);
         }
         if (caught.Wrote) return caught;
+        try { await DropBeforeAsync(key, current, caught.Through, token).ConfigureAwait(false); }
+        finally { abandoning.TryRemove(key, out _); }
+        return caught;
+    }
+
+    // After a catch-up that wrote nothing: this device's waiting writes of the row up to `through` go, and with none left the row is the server's.
+    private async Task DropBeforeAsync(string key, byte[]? current, long through, CancellationToken token)
+    {
         var sealedValue = current is null ? null : await protector.ProtectAsync(current).ConfigureAwait(false);
         await gate.WaitAsync(token).ConfigureAwait(false);
         try
@@ -1102,7 +1160,10 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             {
                 using var connection = Open();
                 using var transaction = connection.BeginTransaction();
-                Execute(connection, transaction, "DELETE FROM pending WHERE key = $key AND sent = 0 AND (tag IS NULL OR tag <= $through)", ("$key", key), ("$through", caught.Through));
+                Execute(connection, transaction, "DELETE FROM pending WHERE key = $key AND sent = 0 AND (tag IS NULL OR tag <= $through)", ("$key", key), ("$through", through));
+                // The writes dropped carry nothing now: the newest queued is the newest left, if any.
+                if (NewestPendingTag(connection, transaction, key, before: long.MaxValue) is > 0 and var left) queuedTags[key] = left;
+                else queuedTags.TryRemove(key, out _);
                 if (Scalar(connection, transaction, "SELECT 1 FROM pending WHERE key = $key LIMIT 1", ("$key", key)) is null)
                 {
                     // The words of a write dropped just now go with it.
@@ -1117,7 +1178,6 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             }, CancellationToken.None).ConfigureAwait(false);
         }
         finally { gate.Release(); }
-        return caught;
     }
 
     private void Raise(IReadOnlyList<string> keys, long arrived)
@@ -1192,13 +1252,19 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         if (outcome is { Status: SharedWriteStatus.Conflict, Current: { } row })
             current = (await CompleteAsync([row], await ProfileAsync(token).ConfigureAwait(false), reset: false, token).ConfigureAwait(false)).FirstOrDefault();
         bool resolve;
+        // Whether another write of the key still waits once this one is off the table: the follower is told with the confirmation.
+        var more = false;
+        // A followed row's write the server refused: the newest write of the row queued before it, whose changes it did not carry alone.
+        long refusedAfter = 0;
         await gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            resolve = await Task.Run(() =>
+            (resolve, more) = await Task.Run(() =>
             {
                 using var connection = Open();
                 using var transaction = connection.BeginTransaction();
+                if (outcome is { Status: SharedWriteStatus.Refused } && sent.Tag is not null)
+                    refusedAfter = NewestPendingTag(connection, transaction, sent.Key, before: sent.Seq);
                 Execute(connection, transaction, "DELETE FROM pending WHERE seq = $seq", ("$seq", sent.Seq));
                 // A write that waited for this one's rev (WriteAfterPendingAsync) was made from what this one wrote; this one did not land, so neither does it.
                 if (outcome is not { Status: SharedWriteStatus.Written })
@@ -1252,7 +1318,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                         Execute(connection, transaction, "UPDATE rows SET rev = 0 WHERE key = $key", ("$key", sent.Key));
                 }
                 transaction.Commit();
-                return resolve;
+                return (resolve, more);
             }, CancellationToken.None).ConfigureAwait(false);
         }
         finally { gate.Release(); }
@@ -1262,8 +1328,12 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             parkings.TryRemove(sent.Key, out _);
             // Before the server's newer row is read back (resolve), so the follower does not make again what the server already holds.
             if (sent.Tag is { } tag && followers.TryGetValue(sent.Key, out var follower))
-                try { follower.Confirmed(tag); } catch (Exception) { /* a follower that fails must not stop the replica */ }
+                try { follower.Confirmed(tag, last: !more); } catch (Exception) { /* a follower that fails must not stop the replica */ }
         }
+        // A refusal is final: sent again, made again over the server's row, it is refused again. The follower lets the changes it carried go, before the row is
+        // read back (resolve), so the catch-up that brings the server's row makes none of them again.
+        else if (outcome is { Status: SharedWriteStatus.Refused } && sent.Tag is { } refusedTag && followers.TryGetValue(sent.Key, out var follower))
+            try { follower.Refused(refusedAfter, refusedTag); } catch (Exception) { /* a follower that fails must not stop the replica */ }
         // Last writer wins never conflicts; a conditional write that lost takes the server's row unless this PC has written again since.
         if (current is not null) await ApplyAsync([current], null, reset: false, await ProfileAsync(token).ConfigureAwait(false), token).ConfigureAwait(false);
         if (resolve) await ResolveAsync(token).ConfigureAwait(false);
@@ -1295,6 +1365,8 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                 using var transaction = connection.BeginTransaction();
                 // This write and those queued behind it were all made from a row the server no longer holds.
                 Execute(connection, transaction, "DELETE FROM pending WHERE key = $key", ("$key", sent.Key));
+                // None of them carries a change any more: the catch-up's write carries every one left.
+                queuedTags.TryRemove(sent.Key, out _);
                 if (current is null) Execute(connection, transaction, "DELETE FROM rows WHERE key = $key", ("$key", sent.Key));
                 else
                     Execute(connection, transaction,

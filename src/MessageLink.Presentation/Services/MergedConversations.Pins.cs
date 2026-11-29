@@ -69,7 +69,7 @@ public sealed partial class MergedConversations
     /// </summary>
     public async Task<IReadOnlyList<string>> EndPinsAsync(Func<ChatSummary, bool> signedOut)
     {
-        await EnsureLoadedAsync();
+        await LoadForChangeAsync();
         bool Ends(MergedConversation group) => group.PinnedRoute is { } pin && Members(group).FirstOrDefault(m => m.Id == pin.ChatId) is { } member && signedOut(member);
         if (!groups.Any(Ends)) return [];
         IReadOnlyList<string> result = [];

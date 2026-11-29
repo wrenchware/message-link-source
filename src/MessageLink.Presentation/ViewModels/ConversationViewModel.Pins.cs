@@ -26,9 +26,9 @@ public sealed partial class ConversationViewModel
             if (pinned) SetSendChat(member.Id);
             RefreshMergedRoutes();
         }
-        catch (Exception)
+        catch (Exception failure)
         {
-            if (version == generation) Status = pinned ? "Could not keep this service. Try again." : "Could not stop always using this service. Try again.";
+            if (version == generation) Status = MergedConversations.FailureWords(failure, pinned ? "Could not keep this service. Try again." : "Could not stop always using this service. Try again.");
         }
     }
 

@@ -1,4 +1,7 @@
+using System.Text.Json;
 using MessageLink.Core.Messaging;
+using MessageLink.Core.Services;
+using Marks = System.Collections.Generic.Dictionary<string, System.DateTimeOffset>;
 
 namespace MessageLink.Presentation.Services;
 
@@ -13,98 +16,86 @@ namespace MessageLink.Presentation.Services;
 /// </summary>
 /// <remarks>
 /// <para>Thread-safe: the list applies marks on the interface thread, the notification repeats on the pool.</para>
-/// <para><b>A client of a Messages Server</b>. The marks are one row the server's other clients write too, so a private read
-/// on one device clears the row's bold on the others. Each change (a mark, a mark dropped because the service caught up, a service forgotten) is kept until
-/// the server has taken the write it went in, and when the write lost to another device's the replica hands over the server's row (<see cref="ISharedRowFollower"/>)
-/// and the changes still kept are made again over it: the merge is the later moment per conversation, then the cap. Dropping a mark is made again only over a
-/// mark no newer than the one dropped, so a read made on another device meanwhile stays. The in-process app and the loopback keep the store they always had
-/// (<see cref="PrivateState.Shared"/> is null there) and run exactly the code that is not under the line that says so.</para>
+/// <para>The marks are one <see cref="SharedRow{T, TNote}"/> under the hold policy, since a mark lost would leave a conversation read here showing unread:
+/// a change the replica could not bring onto the server's row, one made before the row was read or while it is read again, and one whose write failed are
+/// held and made over the row at the next load or catch-up. Over a client's replica of a Messages Server the row is shared with the server's other clients,
+/// so a private read on one device clears the row's bold on the others; each change made again over another device's row is made by the same rule it was
+/// made by here: a mark is the later moment per conversation, then the cap, and dropping a mark is made again only over a mark no newer than the one
+/// dropped, so a read made on another device meanwhile stays. Over a replica the row is written at most once in <see cref="DefaultWriteDelay"/> however many marks
+/// come (it is the whole row, up to the cap). The in-process app and the loopback keep the store they always had, with the same rules and nothing shared.</para>
 /// </remarks>
-public sealed class ReadHereMarks(PrivateState? state = null, PrivateReading? reading = null)
+public sealed class ReadHereMarks
 {
     /// <summary>At most this many conversations are remembered; the ones read here longest ago go first.</summary>
     public const int Kept = 2000;
+
+    /// <summary>
+    /// How long a mark waits for others before the row is written, over a client's replica (each write is the whole row, sent to the server and on to every
+    /// device). A store that shares nothing writes at once, as it always did, so a quit soon after a read does not lose it.
+    /// </summary>
+    public static readonly TimeSpan DefaultWriteDelay = TimeSpan.FromSeconds(2);
+
     private const string Category = "preferences";
     private const string Id = "read-here";
-    private readonly object gate = new();
-    private readonly Dictionary<string, DateTimeOffset> marks = new(StringComparer.Ordinal);
-    private readonly SemaphoreSlim loading = new(1, 1);
-    private readonly SemaphoreSlim saving = new(1, 1);
-    private string? profile;
-    private bool loaded;
-    // A read made before the saved marks were loaded: saved once they are, merged with them, never written over them.
-    private bool markedBeforeLoad;
-    private long version;
+    private readonly PrivateReading? reading;
+    private readonly SharedRow<Marks, Change> row;
+
+    // What a change was, for the module's drop report; nothing here says it to anyone.
+    private enum Kind { Mark, Drop, Forget }
+    private sealed record Change(Kind Kind);
+
+    /// <param name="state">Where the marks are kept; none (a probe, an offline check) keeps them in memory only.</param>
+    /// <param name="writeDelay">At most one write of the row in this time (when not given, <see cref="DefaultWriteDelay"/> over a replica and none otherwise); checks set it short.</param>
+    public ReadHereMarks(PrivateState? state = null, PrivateReading? reading = null, TimeSpan? writeDelay = null)
+    {
+        this.reading = reading;
+        row = new(state ?? new PrivateState(new Nowhere(), () => Task.FromResult<string?>(Nowhere.Profile)), Category, Id, new()
+        {
+            Empty = () => new(StringComparer.Ordinal),
+            Read = Read,
+            Same = Same,
+            HoldWhenAbandoned = true,
+            WriteDelay = writeDelay ?? (state?.Shared is null ? TimeSpan.Zero : DefaultWriteDelay),
+            Fold = Fold,
+        });
+    }
 
     /// <summary>Whether a read of this conversation stays on this PC: its service has private reading on.</summary>
     public bool Wants(string chatId) => reading?.IsOn(chatId) == true;
 
-    public int Count { get { lock (gate) return marks.Count; } }
+    public int Count => row.Value.Count;
 
     /// <summary>How far this conversation was read here, or null when it has no mark.</summary>
-    public DateTimeOffset? Through(string chatId) { lock (gate) return marks.TryGetValue(chatId, out var at) ? at : null; }
+    public DateTimeOffset? Through(string chatId) => row.Value.TryGetValue(chatId, out var at) ? at : null;
 
-    /// <summary>Reads the saved marks for the current profile, once per profile.</summary>
+    /// <summary>
+    /// The save of the most recent change: awaiting it says whether that change reached the store. A change whose write failed is held all the same, and
+    /// written at the next load.
+    /// </summary>
+    public Task LastSave => row.LastSave;
+
+    /// <summary>
+    /// Completes once this device's own marks are done with: none unconfirmed by the server, no write waiting, delayed or on its way, no load or catch-up
+    /// running (<see cref="SharedRow{T, TNote}.Settled"/>). Held marks do not keep it from completing.
+    /// </summary>
+    public Task Settled => row.Settled;
+
+    /// <summary>How many changes the server has not taken yet, held ones included (not those made while the server does not keep the row).</summary>
+    public int Unconfirmed => row.Unconfirmed;
+
+    /// <summary>
+    /// Reads the saved marks for the current profile: once per profile, again when the replica could not bring them to the server's row, and again while
+    /// marks are held, which it then writes. Marks that cannot be read only mean those conversations show unread again until they can; marks made
+    /// meanwhile are held for them.
+    /// </summary>
     public async Task EnsureLoadedAsync()
     {
-        if (state is null) return;
-        if (state.Shared is not null)
-        {
-            await EnsureLoadedSharedAsync();
-            return;
-        }
-        await loading.WaitAsync();
-        try
-        {
-            var next = await state.ProfileAsync();
-            lock (gate) if (loaded && next == profile) return;
-            Dictionary<string, DateTimeOffset>? saved = null;
-            try { saved = next is null ? null : await state.ReadAsync<Dictionary<string, DateTimeOffset>>(next, Category, Id); }
-            catch (Exception) { /* Unreadable marks only mean those conversations show unread again, as the service has them. */ }
-            bool pending;
-            lock (gate)
-            {
-                // A profile change starts from what that profile saved; the old profile's marks do not carry over.
-                if (loaded && next != profile) marks.Clear();
-                foreach (var (chatId, at) in saved ?? [])
-                    if (!string.IsNullOrEmpty(chatId) && (!marks.TryGetValue(chatId, out var current) || at > current)) marks[chatId] = at;
-                Trim(marks);
-                profile = next; loaded = true;
-                pending = markedBeforeLoad; markedBeforeLoad = false;
-            }
-            if (pending) SaveSoon();
-        }
-        finally { loading.Release(); }
+        try { await row.LoadAsync().ConfigureAwait(false); }
+        catch (Exception) { /* Unreadable: nothing is written over the row, and the next load reads it again. */ }
     }
 
     /// <summary>The conversation was read here through <paramref name="through"/> without its service being told.</summary>
-    public void Mark(string chatId, DateTimeOffset through)
-    {
-        var following = state?.Shared is not null;
-        lock (gate)
-        {
-            if (!Put(marks, chatId, through)) return;
-            if (following)
-            {
-                // Recorded even while the row is being read again (stale): replayed over it then, so a private read is never left to show unread.
-                var change = Record(map => Put(map, chatId, through));
-                // A mark the server does not keep yet (a server older than 7, or none heard) is merged over the server's row when it comes (CatchUpAsync).
-                if (!SharesNow()) NoteUnshared(chatId, through, change.Tag);
-                return;
-            }
-            if (!loaded) { markedBeforeLoad = true; return; }
-        }
-        SaveSoon();
-    }
-
-    // The later moment wins, then the cap. The one rule a mark is made by, here and over another device's row.
-    private static bool Put(Dictionary<string, DateTimeOffset> map, string chatId, DateTimeOffset through)
-    {
-        if (map.TryGetValue(chatId, out var current) && current >= through) return false;
-        map[chatId] = through;
-        Trim(map);
-        return true;
-    }
+    public void Mark(string chatId, DateTimeOffset through) => row.Change(marks => Put(marks, chatId, through), new(Kind.Mark));
 
     /// <summary>
     /// The conversation as read here: nothing unread up to its mark, and its read watermark no earlier than the mark.
@@ -112,8 +103,7 @@ public sealed class ReadHereMarks(PrivateState? state = null, PrivateReading? re
     /// </summary>
     public ChatSummary Apply(ChatSummary chat)
     {
-        DateTimeOffset through;
-        lock (gate) if (!marks.TryGetValue(chat.Id, out through)) return chat;
+        if (Through(chat.Id) is not { } through) return chat;
         // Only a service that says how far reading went has a watermark to move; the others place no "New messages".
         var readUpTo = chat.ReadUpTo is { } upTo && upTo < through ? through : chat.ReadUpTo;
         var unread = chat.UnreadCount > 0 && chat.LastActivity is { } last && last <= through ? 0 : chat.UnreadCount;
@@ -122,350 +112,100 @@ public sealed class ReadHereMarks(PrivateState? state = null, PrivateReading? re
 
     /// <summary>
     /// Drops the marks the service has caught up with: the conversations among these, as the service reports them, that
-    /// it says have nothing unread. Given the service's own rows, never ones a mark was already applied to.
+    /// it says have nothing unread and whose newest activity is at or after the mark. Given the service's own rows, never ones a mark was already applied to.
     /// </summary>
     public void Settle(IEnumerable<ChatSummary> fromService)
     {
-        var changed = false;
-        var following = state?.Shared is not null;
-        lock (gate)
-        {
-            if (marks.Count == 0) return;
-            var dropped = new List<(string ChatId, DateTimeOffset At)>();
-            foreach (var chat in fromService)
-            {
-                // This device's copy of the service's row can be older than a read made on another device since: it says nothing unread, but its newest activity is
-                // before the mark, and the mark (everywhere) is dropped only once the service has caught up with it.
-                if (following && !(marks.TryGetValue(chat.Id, out var covered) && chat.LastActivity is { } last && last >= covered)) continue;
-                if (chat.UnreadCount <= 0 && marks.Remove(chat.Id, out var at)) { changed = true; dropped.Add((chat.Id, at)); }
-            }
-            if (changed && following) Record(map => Drop(map, dropped));
-        }
-        if (changed && !following) SaveSoon();
-    }
-
-    // A mark dropped is made again only over a mark no newer than the one that was dropped: a conversation read here since, on another device, keeps its mark.
-    private static bool Drop(Dictionary<string, DateTimeOffset> map, List<(string ChatId, DateTimeOffset At)> dropped)
-    {
-        var changed = false;
-        foreach (var (chatId, at) in dropped)
-            if (map.TryGetValue(chatId, out var current) && current <= at) { map.Remove(chatId); changed = true; }
-        return changed;
+        if (row.Value.Count == 0) return;
+        var chats = fromService as IReadOnlyCollection<ChatSummary> ?? [.. fromService];
+        // What the service caught up with is worked out once, from the marks held when the change is made; made again over another device's row, the same
+        // marks are dropped there, each only if no newer.
+        List<(string ChatId, DateTimeOffset At)>? caught = null;
+        row.Change(marks => Drop(marks, caught ??= Caught(marks, chats)), new(Kind.Drop));
     }
 
     /// <summary>Forgets the marks of the conversations the test matches (a service signed out, a Google reset).</summary>
-    public void Forget(Func<string, bool> matches)
+    public void Forget(Func<string, bool> matches) => row.Change(marks => ForgetWhere(marks, matches), new(Kind.Forget));
+
+    // ---- The rules, over a value that is never changed in place ----
+
+    // The later moment wins, then the cap. The one rule a mark is made by, here and over another device's row.
+    private static Marks Put(Marks marks, string chatId, DateTimeOffset through)
     {
-        var changed = false;
-        var following = state?.Shared is not null;
-        lock (gate)
-        {
-            foreach (var chatId in marks.Keys.Where(matches).ToArray()) { marks.Remove(chatId); changed = true; }
-            if (changed && following) Record(map => ForgetWhere(map, matches));
-        }
-        if (changed && !following) SaveSoon();
+        if (marks.TryGetValue(chatId, out var current) && current >= through) return marks;
+        var next = new Marks(marks, StringComparer.Ordinal) { [chatId] = through };
+        Trim(next);
+        return next;
     }
 
-    private static bool ForgetWhere(Dictionary<string, DateTimeOffset> map, Func<string, bool> matches)
+    // This device's copy of the service's row can be older than a read made on another device since: it says nothing unread, but its newest activity is before
+    // the mark, and the mark (everywhere) is dropped only once the service has caught up with it.
+    private static List<(string ChatId, DateTimeOffset At)> Caught(Marks marks, IEnumerable<ChatSummary> chats)
     {
-        var gone = map.Keys.Where(matches).ToArray();
-        foreach (var chatId in gone) map.Remove(chatId);
-        return gone.Length > 0;
+        var caught = new List<(string ChatId, DateTimeOffset At)>();
+        foreach (var chat in chats)
+            if (chat.UnreadCount <= 0 && marks.TryGetValue(chat.Id, out var covered) && chat.LastActivity is { } last && last >= covered) caught.Add((chat.Id, covered));
+        return caught;
     }
 
-    // The oldest reads go first. Called under the lock.
-    private static void Trim(Dictionary<string, DateTimeOffset> map)
+    // A mark dropped is made again only over a mark no newer than the one that was dropped: a conversation read here since, on another device, keeps its mark.
+    private static Marks Drop(Marks marks, List<(string ChatId, DateTimeOffset At)> dropped)
     {
-        if (map.Count <= Kept) return;
-        foreach (var chatId in map.OrderBy(pair => pair.Value).Take(map.Count - Kept).Select(pair => pair.Key).ToArray()) map.Remove(chatId);
+        var gone = dropped.Where(pair => marks.TryGetValue(pair.ChatId, out var current) && current <= pair.At).Select(pair => pair.ChatId).ToList();
+        return gone.Count == 0 ? marks : Without(marks, gone);
     }
 
-    // One write at a time, of the newest marks; a write that finds a newer one queued behind it leaves the work to that one.
-    private void SaveSoon()
+    private static Marks ForgetWhere(Marks marks, Func<string, bool> matches)
     {
-        if (state is null) return;
-        _ = SaveAsync(Interlocked.Increment(ref version));
+        var gone = marks.Keys.Where(matches).ToList();
+        return gone.Count == 0 ? marks : Without(marks, gone);
     }
 
-    private async Task SaveAsync(long mine)
+    private static Marks Without(Marks marks, List<string> gone)
     {
-        try
-        {
-            await saving.WaitAsync();
-            try
-            {
-                if (Interlocked.Read(ref version) != mine) return;
-                string owner; Dictionary<string, DateTimeOffset> snapshot;
-                lock (gate)
-                {
-                    // Until the saved marks are read, writing would replace them; the load saves what was made meanwhile.
-                    if (!loaded || profile is null) return;
-                    owner = profile; snapshot = new(marks, StringComparer.Ordinal);
-                }
-                await state!.WriteAsync(owner, Category, Id, snapshot);
-            }
-            finally { saving.Release(); }
-        }
-        catch (Exception) { /* Unsaved marks only mean those conversations show unread again after a restart. */ }
+        var next = new Marks(marks, StringComparer.Ordinal);
+        foreach (var chatId in gone) next.Remove(chatId);
+        return next;
     }
 
-    /// <summary>For the offline checks: waits for the save under way, if any.</summary>
-    public async Task FlushAsync()
+    // Marks this device saved while the server did not keep the row, folded into the server's row by the later moment per conversation, then the cap.
+    private static Marks Fold(Marks saved, Marks server)
     {
-        await saving.WaitAsync();
-        saving.Release();
-        Task timer;
-        lock (gate) timer = flushing;
-        await timer;
-        Task shared;
-        lock (gate) shared = sharedSaving;
-        await shared;
+        Marks? next = null;
+        foreach (var (chatId, at) in saved)
+            if (!server.TryGetValue(chatId, out var current) || current < at) (next ??= new(server, StringComparer.Ordinal))[chatId] = at;
+        if (next is null) return server;
+        Trim(next);
+        return Same(next, server) ? server : next;
     }
 
-    // ---- A client of a Messages Server: everything below runs only when PrivateState.Shared is not null ----
-
-    private sealed record Change(Func<Dictionary<string, DateTimeOffset>, bool> Apply, long Tag);
-    // Under the lock: the changes the server has not taken yet, in the order they were made; and those made before the row was read, which are made over it then.
-    private readonly List<Change> unconfirmed = [];
-    private readonly List<Change> beforeLoad = [];
-    // The chain of writes: each lands after the one before, so the last change is the one the replica holds.
-    private Task sharedSaving = Task.CompletedTask;
-    // The replica could not bring the marks to the server's row (AbandonAsync, or a row this build cannot read): no change is made until the row is read again.
-    private bool stale;
-    // The server's row handed over while the load that registered the follower was still between its read and its assignment: newer than what that load read.
-    private Dictionary<string, DateTimeOffset>? handed;
-    private string? loadingFor;
-    // Marks made (or held) while the server did not keep the row: merged by the later moment over the server's row when it comes, so the marks of a device from
-    // before version 7 are not replaced by another device's row (CatchUpAsync). Each with the tag of the change that made it, so a write the server took clears it.
-    private readonly Dictionary<string, (DateTimeOffset At, long Tag)> unshared = new(StringComparer.Ordinal);
-    // The write of the marks is made at most once in SharedWriteDelay however many marks come (each is the whole row, up to the cap): the changes are kept at once,
-    // and the newest tag is what the one write carries.
-    private bool flushScheduled;
-    private Task flushing = Task.CompletedTask;
-    private long lastTag;
-
-    /// <summary>How long a mark waits for others before the row is written (client of a server only). Settable so the offline checks need not sit through it.</summary>
-    public TimeSpan SharedWriteDelay { get; init; } = TimeSpan.FromSeconds(2);
-
-    // Under the lock, after a change was made on the marks held: kept to be made again over the server's row if the write of it loses.
-    private Change Record(Func<Dictionary<string, DateTimeOffset>, bool> apply)
+    // The oldest reads go first.
+    private static void Trim(Marks marks)
     {
-        var change = new Change(apply, SharedRowTags.Next());
-        if (!loaded || stale) beforeLoad.Add(change);
-        else Keep(change);
-        return change;
+        if (marks.Count <= Kept) return;
+        foreach (var chatId in marks.OrderBy(pair => pair.Value).Take(marks.Count - Kept).Select(pair => pair.Key).ToArray()) marks.Remove(chatId);
     }
 
-    // Under the lock.
-    private bool SharesNow() => profile is { } owner && state!.Shares(owner, Category, Id);
-
-    private void NoteUnshared(string chatId, DateTimeOffset at, long tag)
+    private static Marks Read(byte[] bytes)
     {
-        if (unshared.TryGetValue(chatId, out var held)) unshared[chatId] = (held.At >= at ? held.At : at, Math.Max(held.Tag, tag));
-        else unshared[chatId] = (at, tag);
-    }
-
-    // Under the lock, loaded. Kept only while the server keeps the row (protocol 7 and later): before that it stays here, nothing is confirmed, and nothing needs
-    // making again.
-    private void Keep(Change change)
-    {
-        if (profile is null) return;
-        if (SharesNow()) unconfirmed.Add(change);
-        lastTag = Math.Max(lastTag, change.Tag);
-        if (flushScheduled) return;
-        flushScheduled = true;
-        flushing = FlushLaterAsync();
-    }
-
-    private async Task FlushLaterAsync()
-    {
-        try
-        {
-            if (SharedWriteDelay > TimeSpan.Zero) await Task.Delay(SharedWriteDelay).ConfigureAwait(false);
-            else await Task.Yield();
-        }
-        catch (Exception) { /* a timer that fails writes now */ }
-        Task write;
-        lock (gate)
-        {
-            flushScheduled = false;
-            // Nothing is written over a row this device could not bring up to date; the read that follows writes what was made meanwhile.
-            if (stale || !loaded || profile is not { } owner) return;
-            write = sharedSaving = WriteSharedAsync(sharedSaving, owner, new Dictionary<string, DateTimeOffset>(marks, StringComparer.Ordinal), lastTag);
-        }
-        await write.ConfigureAwait(false);
-    }
-
-    private async Task WriteSharedAsync(Task previous, string owner, Dictionary<string, DateTimeOffset> snapshot, long tag)
-    {
-        try { await previous.ConfigureAwait(false); } catch (Exception) { /* That change's own writer heard about it. */ }
-        try { await Task.Run(() => state!.WriteAsync(owner, Category, Id, snapshot, tag)).ConfigureAwait(false); }
-        catch (Exception) { /* Unsaved marks only mean those conversations show unread again after a restart. */ }
-    }
-
-    private async Task EnsureLoadedSharedAsync()
-    {
-        await loading.WaitAsync();
-        try
-        {
-            var next = await state!.ProfileAsync();
-            lock (gate) if (loaded && next == profile && !stale) return;
-            // A write still queued lands first, so a row read again never comes back without this device's latest change.
-            Task queued;
-            lock (gate) { queued = sharedSaving; loadingFor = next; handed = null; }
-            try { await queued; } catch (Exception) { /* That change's own writer heard about it. */ }
-            Dictionary<string, DateTimeOffset>? row = null;
-            var readable = true;
-            if (next is not null)
-            {
-                // The row is read and this becomes its follower in one step, so a server row the replica takes after the read is handed over (CatchUpAsync)
-                // and none taken before it is missed.
-                try { row = await state.FollowAsync<Dictionary<string, DateTimeOffset>>(next, Category, Id, new Follower(this, next)); }
-                catch (Exception) { readable = false; /* Marks that cannot be read only mean those conversations show unread again. */ }
-            }
-            Task? write = null;
-            lock (gate)
-            {
-                // A profile change starts from what that profile saved; the old profile's marks do not carry over.
-                if (loaded && next != profile) unconfirmed.Clear();
-                var host = Clean(handed ?? row);
-                handed = null; loadingFor = null;
-                Replace(host);
-                // What was read here before the row was, made over it now, and written.
-                var replayed = new List<Change>();
-                foreach (var change in beforeLoad)
-                    if (change.Apply(marks)) replayed.Add(change);
-                beforeLoad.Clear();
-                profile = next; loaded = true; stale = !readable;
-                var shares = next is not null && state.Shares(next, Category, Id);
-                // A server that does not keep the row yet: what this device holds is its own, merged over the server's row when it comes.
-                if (!shares) foreach (var (chatId, at) in marks) NoteUnshared(chatId, at, SharedRowTags.Next());
-                if (replayed.Count > 0 && next is not null && readable)
-                {
-                    if (shares) unconfirmed.AddRange(replayed);
-                    lastTag = Math.Max(lastTag, replayed[^1].Tag);
-                    write = sharedSaving = WriteSharedAsync(sharedSaving, next, new Dictionary<string, DateTimeOffset>(marks, StringComparer.Ordinal), replayed[^1].Tag);
-                }
-            }
-            if (write is not null) await write;
-        }
-        finally { loading.Release(); }
-    }
-
-    private static Dictionary<string, DateTimeOffset> Clean(Dictionary<string, DateTimeOffset>? row)
-    {
-        var clean = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
-        foreach (var (chatId, at) in row ?? []) if (!string.IsNullOrEmpty(chatId)) clean[chatId] = at;
+        var saved = JsonSerializer.Deserialize<Marks>(bytes) ?? throw new InvalidDataException("The read-here marks could not be read.");
+        var clean = new Marks(StringComparer.Ordinal);
+        foreach (var (chatId, at) in saved) if (!string.IsNullOrEmpty(chatId)) clean[chatId] = at;
         Trim(clean);
         return clean;
     }
 
-    private static bool Same(Dictionary<string, DateTimeOffset> a, Dictionary<string, DateTimeOffset> b) =>
+    // The same marks at the same moments, whatever their order.
+    private static bool Same(Marks a, Marks b) =>
         a.Count == b.Count && a.All(pair => b.TryGetValue(pair.Key, out var at) && at == pair.Value);
 
-    // The server's row, handed over by the replica: each change still kept is made again over it, as it was made here (a mark is the later moment, a drop leaves a
-    // newer mark). When anything of them is left, the result is written before this returns; the writes of changes made before are awaited first (they were
-    // made over the old row and land ahead of this one), so the replica sends nothing in between.
-    private async Task<SharedRowCaughtUp> CatchUpAsync(string owner, byte[]? current)
+    // The store of marks given none: a profile of its own, so they load and are let go once written like any others, with nothing read or kept.
+    private sealed class Nowhere : IPrivateStateStore
     {
-        Task queued;
-        lock (gate) queued = sharedSaving;
-        try { await queued.ConfigureAwait(false); } catch (Exception) { /* That change's own writer heard about it. */ }
-        var host = Clean(current is null ? null : System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, DateTimeOffset>>(current)
-            ?? throw new InvalidDataException("The read-here marks could not be read."));
-        Task? write = null;
-        SharedRowCaughtUp outcome;
-        lock (gate)
-        {
-            // A read of this row is under way (the first, or a stale one read again): it takes this row, which is newer than the one it read, and nothing is
-            // replaced here from the older one. Asked before anything else, since the same profile is loaded then.
-            if (owner == loadingFor)
-            {
-                handed = host;
-                return new(false, 0);
-            }
-            if (owner != profile || !loaded) return new(false, 0);
-            var next = new Dictionary<string, DateTimeOffset>(host, StringComparer.Ordinal);
-            var kept = new List<Change>();
-            // The changes the server has not taken, and those held back while the row was read again (stale), made over the server's row in the order they were made.
-            var replay = unconfirmed.Concat(beforeLoad).ToList();
-            foreach (var change in replay)
-                if (change.Apply(next)) kept.Add(change);
-            beforeLoad.Clear();
-            // Marks made before the server kept the row merge in by the later moment, whatever was recorded of how.
-            var folded = false;
-            foreach (var (chatId, held) in unshared) folded |= Put(next, chatId, held.At);
-            unshared.Clear();
-            var through = unconfirmed.Count > 0 ? unconfirmed[^1].Tag : 0;
-            unconfirmed.Clear();
-            if ((kept.Count > 0 || folded) && !Same(next, host))
-            {
-                unconfirmed.AddRange(kept);
-                Replace(next);
-                var tag = Math.Max(lastTag, kept.Count > 0 ? kept[^1].Tag : 0);
-                lastTag = tag;
-                write = sharedSaving = WriteSharedAsync(sharedSaving, owner, new Dictionary<string, DateTimeOffset>(next, StringComparer.Ordinal), tag);
-                outcome = new(true, through);
-            }
-            else
-            {
-                // Nothing of this device's is left to send (it is in the server's row already, or was dropped over it): the server's row as it is.
-                Replace(host);
-                outcome = new(false, through);
-            }
-            stale = false;
-        }
-        if (write is not null) await write.ConfigureAwait(false);
-        else
-        {
-            // The writes of changes made before, which the replica drops now, have all landed.
-            Task landed;
-            lock (gate) landed = sharedSaving;
-            try { await landed.ConfigureAwait(false); } catch (Exception) { /* That change's own writer heard about it. */ }
-        }
-        return outcome;
-    }
-
-    // Under the lock.
-    private void Replace(Dictionary<string, DateTimeOffset> with)
-    {
-        marks.Clear();
-        foreach (var (chatId, at) in with) marks[chatId] = at;
-    }
-
-    private void Confirm(long tag)
-    {
-        lock (gate)
-        {
-            unconfirmed.RemoveAll(change => change.Tag <= tag);
-            foreach (var chatId in unshared.Where(pair => pair.Value.Tag <= tag).Select(pair => pair.Key).ToArray()) unshared.Remove(chatId);
-        }
-    }
-
-    // The replica could not bring the marks to the server's row: the changes kept go, nothing changes until the row is read again, and every write made before
-    // has landed when this returns (the replica then drops them).
-    private async Task AbandonAsync(string owner)
-    {
-        Task queued;
-        lock (gate)
-        {
-            if (owner != profile) return;
-            stale = true;
-            // Held back to be made again over the row when it is read, not let go: a private read must not be left to show unread.
-            beforeLoad.AddRange(unconfirmed);
-            unconfirmed.Clear();
-            queued = sharedSaving;
-        }
-        try { await queued.ConfigureAwait(false); } catch (Exception) { /* That change's own writer heard about it. */ }
-    }
-
-    /// <summary>How many changes are kept to be made again over the server's row. For the offline checks.</summary>
-    public int Unconfirmed { get { lock (gate) return unconfirmed.Count; } }
-
-    private sealed class Follower(ReadHereMarks owner, string profile) : ISharedRowFollower
-    {
-        public Task<SharedRowCaughtUp> CatchUpAsync(byte[]? current, CancellationToken cancellationToken) => owner.CatchUpAsync(profile, current);
-        public void Confirmed(long tag) => owner.Confirm(tag);
-        public Task AbandonAsync() => owner.AbandonAsync(profile);
+        public const string Profile = "memory";
+        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult<byte[]?>(null);
+        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<string>>([]);
     }
 }

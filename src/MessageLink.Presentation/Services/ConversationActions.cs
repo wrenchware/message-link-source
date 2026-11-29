@@ -154,6 +154,8 @@ public sealed class ConversationActions(IChatSettingsBackend settings, IChatDele
     {
         SendException send => new(send.OutcomeUnknown ? ConsoleActionOutcome.Unknown : ConsoleActionOutcome.Refused, send.Message),
         BackendException backend => new(ConsoleActionOutcome.Refused, backend.Message),
+        // A merged row's archive refused while there are no merges to change (MergedConversations.Refused): nothing was written, and the person is told why.
+        InvalidOperationException { Message: MergedConversations.Refused } => new(ConsoleActionOutcome.Refused, MergedConversations.Refused),
         _ => new(ConsoleActionOutcome.Unknown, unknown),
     };
 

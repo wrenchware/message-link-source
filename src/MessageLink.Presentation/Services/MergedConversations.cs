@@ -19,11 +19,30 @@ public sealed record MergedConversation(string Id, string Title, ChatSummary[] M
     EndedPin? PinEnded = null);
 public sealed record ManualSendingRoute(string ChatId, DateTimeOffset ChosenAt);
 
-public sealed partial class MergedConversations(PrivateState state, Func<ChatSummary, ChatSummary?>? resolveVoiceText = null, TimeProvider? clock = null)
+public sealed partial class MergedConversations
 {
+    private readonly PrivateState state;
+    private readonly Func<ChatSummary, ChatSummary?>? resolveVoiceText;
+    private readonly TimeProvider? clock;
     private readonly SemaphoreSlim gate = new(1, 1);
-    private string? profile;
-    private MergedConversation[] groups = [];
+    // The merges, as one row under the profile (SharedRow): shared with a server's other clients from protocol 5.
+    private readonly SharedRow<MergedConversation[], Note> row;
+    private MergedConversation[] groups => row.Value;
+    private string? profile => row.Profile;
+
+    public MergedConversations(PrivateState state, Func<ChatSummary, ChatSummary?>? resolveVoiceText = null, TimeProvider? clock = null)
+    {
+        this.state = state;
+        this.resolveVoiceText = resolveVoiceText;
+        this.clock = clock;
+        row = new SharedRow<MergedConversation[], Note>(state, Category, Row, new()
+        {
+            Empty = () => [],
+            Read = bytes => Usable(System.Text.Json.JsonSerializer.Deserialize<MergedConversation[]>(bytes) ?? []),
+        });
+        row.Dropped += (_, dropped) => OnDropped(dropped);
+        row.Replaced += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
+    }
     // The store and row names, shared with a server's other clients from protocol 5 (SharedCategories), and kept on this PC under the same key before that.
     private const string Category = "merges";
     private const string Row = "groups";
@@ -72,6 +91,14 @@ public sealed partial class MergedConversations(PrivateState state, Func<ChatSum
 
     public Task EnsureLoadedAsync() => LoadAsync(reload: false);
 
+    // A change's own load: merges that cannot be read are no merges to change, so the change is refused with Refused (the read's error inside), which its
+    // caller says as it is. A list's load keeps the read's own error.
+    private async Task LoadForChangeAsync()
+    {
+        try { await EnsureLoadedAsync(); }
+        catch (Exception error) when (error is not OperationCanceledException) { throw new InvalidOperationException(Refused, error); }
+    }
+
     // A restore adds saved groups under the profile already loaded; they are read again, or the next change would write
     // the groups held here over them.
     public Task ReloadAsync() => LoadAsync(reload: true);
@@ -84,29 +111,15 @@ public sealed partial class MergedConversations(PrivateState state, Func<ChatSum
         try
         {
             var next = await state.ProfileAsync();
-            // A client of a server whose replica could not bring it to the server's row (Abandon) reads it again.
-            if (next == profile && !reload && !stale) return;
-            // A client of a server holding changes the server has not taken yet holds more than its replica says while they are on their way; the replica
-            // brings the server's row to it as it comes (CatchUpAsync), never by a read here.
-            if (next == profile && !stale && Unconfirmed > 0) return;
             // Do not keep another profile's membership if loading the new one fails. The same profile's conversations,
             // seen on the list, are still its own.
             if (next != profile)
             {
                 known.Clear();
                 KnownChanged();
-                lock (changes) unconfirmed.Clear();
             }
-            profile = null; groups = [];
-            // A client of a server reads the row and becomes its follower in one step, so a server row the replica takes after this read is handed here
-            // (CatchUpAsync) and none taken before it is missed: what this holds is always what the replica's rev says, which its writes are conditional on.
-            var saved = next is null ? [] : state.Shared is null
-                ? await state.ReadAsync<MergedConversation[]>(next, Category, Row) ?? []
-                : await state.FollowAsync<MergedConversation[]>(next, Category, Row, new Follower(this, next)) ?? [];
-            groups = Usable(saved);
-            hostGroups = groups;
-            stale = false;
-            profile = next;
+            // Read when the profile changed, the row was abandoned (stale) or a restore asks; never over changes still on their way (SharedRow.LoadAsync).
+            await row.LoadAsync(reload);
         }
         finally { gate.Release(); }
     }
@@ -332,6 +345,9 @@ public sealed partial class MergedConversations(PrivateState state, Func<ChatSum
     {
         var rows = input.Where(c => !IsMerged(c.Id)).ToArray();
         Observe(rows);
+        // Taken before the merges: what Voice is told below waits for the change that put a call behind to be saved (see there).
+        var version = row.Version;
+        var lastSave = row.LastSave;
         // Each group's members, and who shows each conversation, as the rows just observed make them: worked out here once,
         // and what DisplayId and Members answer until the merges or the known conversations change again.
         var current = Current();
@@ -352,7 +368,10 @@ public sealed partial class MergedConversations(PrivateState state, Func<ChatSum
             foreach (var member in present)
                 if (member.IsCallHistory && member.UnreadCount > 0 && !Counts(member, through)) (settled ??= new(StringComparer.Ordinal)).Add(member.Id);
         }
-        if (settled is not null) AnnounceSettled(settled.Select(id => byId[id]));
+        // Voice is told only once the merges shown are saved: a merge still on its way is undone if its write fails, and Voice would keep the call read.
+        // The rebuild that follows the save (the window's, after the change's task) tells it then. A save that failed meanwhile completes too, but the merge it
+        // carried is undone by then, which moves the version: the merges worked out here are no longer the ones held.
+        if (settled is not null && lastSave.IsCompleted && ReferenceEquals(lastSave, row.LastSave) && version == row.Version) AnnounceSettled(settled.Select(id => byId[id]));
         return rows.Select(c => !membership.TryGetValue(c.Id, out var parent) ? c
                 : settled?.Contains(c.Id) == true ? c with { MergedIntoChatId = parent, UnreadCount = 0 } : c with { MergedIntoChatId = parent })
             .Concat(snapshot.Select(g => Summary(g, byId, members[g.Id], now))).ToArray();
@@ -360,7 +379,7 @@ public sealed partial class MergedConversations(PrivateState state, Func<ChatSum
 
     public async Task<string> MergeAsync(string title, IReadOnlyList<ChatSummary> members)
     {
-        await EnsureLoadedAsync();
+        await LoadForChangeAsync();
         var distinct = members.DistinctBy(m => m.Id).ToArray();
         if (distinct.Length < 2 || distinct.Length > MaxMembers || distinct.Any(m => !CanMerge(m)))
             throw new InvalidOperationException("Choose between two and eight one-to-one conversations.");
@@ -384,7 +403,7 @@ public sealed partial class MergedConversations(PrivateState state, Func<ChatSum
     /// </summary>
     public async Task AddMembersAsync(string id, IReadOnlyList<ChatSummary> additions)
     {
-        await EnsureLoadedAsync();
+        await LoadForChangeAsync();
         var distinct = additions.DistinctBy(m => m.Id).ToArray();
         if (distinct.Length == 0 || distinct.Any(m => !CanMerge(m))) throw new InvalidOperationException("Choose one-to-one conversations to add.");
         var now = (clock ?? TimeProvider.System).GetUtcNow();
@@ -392,7 +411,7 @@ public sealed partial class MergedConversations(PrivateState state, Func<ChatSum
         {
             var group = existing.FirstOrDefault(g => g.Id == id) ?? throw new InvalidOperationException("This merged conversation no longer exists.");
             // Made again over a row that already holds it (this device's write was taken and its answer lost): already done.
-            if (remaking && distinct.All(d => group.Members.Any(m => m.Id == d.Id))) return existing;
+            if (row.Remaking && distinct.All(d => group.Members.Any(m => m.Id == d.Id))) return existing;
             if (group.Members.Length + distinct.Length > MaxMembers) throw new InvalidOperationException("A merged conversation holds up to eight conversations.");
             Validate(existing, distinct);
             return [.. existing.Select(g => g.Id != id ? g : g with
@@ -447,7 +466,7 @@ public sealed partial class MergedConversations(PrivateState state, Func<ChatSum
     /// </summary>
     public async Task<IReadOnlyList<string>> RemoveMemberAsync(string id, string memberId)
     {
-        await EnsureLoadedAsync();
+        await LoadForChangeAsync();
         string[] removed = [];
         await ChangeAsync(existing =>
         {
@@ -493,7 +512,7 @@ public sealed partial class MergedConversations(PrivateState state, Func<ChatSum
     /// </summary>
     public async Task<ForgottenMembers> ForgetMembersAsync(Func<string, bool> matches)
     {
-        await EnsureLoadedAsync();
+        await LoadForChangeAsync();
         if (!groups.Any(g => g.Members.Any(m => matches(m.Id)) || g.SendingRoute is { } route && matches(route.ChatId) ||
                 g.PinnedRoute is { } pin && matches(pin.ChatId)))
             return new(0, new List<string>(), new Dictionary<string, string[]>(StringComparer.Ordinal));
@@ -535,25 +554,38 @@ public sealed partial class MergedConversations(PrivateState state, Func<ChatSum
         ChangeAsync(existing =>
         {
             var now = Now();
-            return existing.Select(g => g.Id == id ? Settled(update(Settled(g, now)), now) : g).ToArray();
+            return existing.Select(g => g.Id == id ? WithMuteEnded(update(WithMuteEnded(g, now)), now) : g).ToArray();
         });
-    private static MergedConversation Settled(MergedConversation group, DateTimeOffset now) =>
+    private static MergedConversation WithMuteEnded(MergedConversation group, DateTimeOffset now) =>
         group.MutedUntil is null ? group : !group.Muted ? group with { MutedUntil = null }
             : group.MutedUntil <= now ? group with { Muted = false, MutedUntil = null } : group;
+    /// <summary>What a change is refused with while there are no merges to change: none loaded, another profile signed in, or the merges being read again.</summary>
+    public const string Refused = "Reconnect before changing merged conversations.";
+
+    /// <summary>What to tell a person whose merge change threw: the refusal as it is, or <paramref name="otherwise"/> for anything else.</summary>
+    public static string FailureWords(Exception failure, string otherwise) =>
+        failure is InvalidOperationException { Message: Refused } ? Refused : otherwise;
+
+    // The change shows at once (Changed, raised before its write lands), and the task completes once that write has landed, or fails with what failed it;
+    // a failed change is undone, which raises Changed again (possibly first, for a write that fails at once: Changed says only that the merges moved). A
+    // change that leaves the merges as they were writes nothing and raises nothing.
     // `makes` and `members`: a new merge's id and its members, for what a client of a server is told if the change is left out (MergesDropped).
     private async Task ChangeAsync(Func<MergedConversation[], MergedConversation[]> update, string? makes = null, string[]? members = null)
     {
+        Task saved;
         await gate.WaitAsync();
         try
         {
             // Stale: a client of a server whose replica could not bring it to the server's row refuses changes until it has read the row again.
-            if (profile is null || stale || profile != await state.ProfileAsync()) throw new InvalidOperationException("Reconnect before changing merged conversations.");
-            var next = update(groups);
-            if (state.Shared is null) await state.WriteAsync(profile, Category, Row, next);
-            else await WriteSharedAsync(profile, next, new Change(update, SharedRowTags.Next(), makes, members ?? [], next));
-            groups = next;
+            if (profile is null || row.Stale || profile != await state.ProfileAsync()) throw new InvalidOperationException(Refused);
+            switch (row.Change(update, new Note(makes, members ?? []), out saved))
+            {
+                case SharedRowChange.Unavailable: throw new InvalidOperationException(Refused);
+                case SharedRowChange.Unchanged: return;
+            }
         }
         finally { gate.Release(); }
         Changed?.Invoke(this, EventArgs.Empty);
+        await saved;
     }
 }

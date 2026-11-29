@@ -1156,9 +1156,9 @@ public sealed partial class ConsoleSessionViewModel : ObservableObject, IDisposa
             ? target.Members[0] with { Id = target.DisplayId, Title = target.Title, IsMuted = !muted }
             : target.Members[0];
         try { await host.SetMutedAsync(chat, muted); }
-        catch (Exception)
+        catch (Exception failure)
         {
-            Say(ConsoleLineKind.Error, muted ? $"Couldn't mute {target.Title}." : $"Couldn't unmute {target.Title}.");
+            Say(ConsoleLineKind.Error, MergedConversations.FailureWords(failure, muted ? $"Couldn't mute {target.Title}." : $"Couldn't unmute {target.Title}."));
             return;
         }
         lock (gate)

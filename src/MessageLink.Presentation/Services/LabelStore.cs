@@ -1,47 +1,97 @@
-using System.Text.Json;
-
 namespace MessageLink.Presentation.Services;
+
+/// <summary>What a change to the label book was, for what is said when it is let go (<see cref="LabelStore.ChangedElsewhere"/>).</summary>
+public enum LabelChangeKind { Create, Rename, Recolor, Delete, Set, Merge, Unmerge, Forget }
+
+/// <summary>One change to the label book: its kind, the label it was about (none for a merge, an unmerge or a forget), and the conversation when it named one.</summary>
+public sealed record LabelChange(LabelChangeKind Kind, string? LabelId = null, string? ChatId = null);
 
 /// <summary>
 /// Labels belong to this PC and to the signed-in profile, like pins and merges, and never reach a provider. With no
 /// profile there is nowhere to keep them, so they are off: no labels, and nothing offered.
 /// </summary>
 /// <remarks>
-/// Everything is read once per profile and then changed in memory on the interface thread, so the list can rebuild
+/// The book is read once per profile and then changed in memory on the interface thread, so the list can rebuild
 /// straight away; each change is written behind it, off that thread, in order, so the last change is the one kept.
 /// A saved book that cannot be read leaves labels off, and loadFailed hears the error's type name, never its message.
-/// <para>Each change is made as a transform over the book (<see cref="LabelBook"/>, which holds the rules a name keeps), so a client of a Messages Server, whose book is one row shared with the
-/// server's other clients, can make its changes again over another device's book when its write lost to one
-/// (<see cref="CatchUpAsync"/>). The in-process app and the loopback make and write each change exactly as before.</para>
+/// <para>The book is one <see cref="SharedRow{T, TNote}"/>: each change is made as a transform over a copy of the book (<see cref="LabelBook"/>, which holds the
+/// rules a name keeps), so a client of a Messages Server, whose book is one row shared with the server's other clients, makes its changes again over another
+/// device's book when its write lost to one, and a change that no longer holds there (its label is gone, or its name taken) is left out and said to be.</para>
 /// </remarks>
-public sealed class LabelStore(PrivateState state, Action<string>? loadFailed = null)
+public sealed class LabelStore
 {
     // The protected store's category. A backup that carries labels names this one.
     public const string Category = "labels";
     private const string BookId = "book";
 
+    /// <summary>What a change is refused with while there is no book to change: none loaded, or the book being read again.</summary>
+    public const string Refused = "Reconnect before changing labels.";
+
     // What a change came to: nothing to do, done, or no longer possible in this book (its label is gone, or its name is taken now).
     private enum Done { Unchanged, Changed, Failed }
 
-    private readonly SemaphoreSlim gate = new(1, 1);
+    // A change that no longer holds over the book it is made on: on the first making it is the caller's answer; made again over another device's book it
+    // leaves the change out.
+    private sealed class NoLongerHolds : InvalidOperationException;
+
+    private readonly SharedRow<LabelBook, LabelChange> row;
+    private readonly Action<string>? loadFailed;
     private readonly object sync = new();
-    private string? profile;
-    private LabelBook book = new();
-    // Each conversation's labels as label records, in the order the labels were made. A list rebuild asks for every
-    // row's, so they are resolved once per change rather than once per row per rebuild.
-    private Dictionary<string, Label[]>? resolved;
-    private Task saving = Task.CompletedTask;
     private string? failedLoad;
+    // Each conversation's labels as label records, in the order the labels were made, for the book of that version. A list rebuild asks for every row's, so
+    // they are resolved once per change rather than once per row per rebuild.
+    private (long Version, Dictionary<string, Label[]> ByChat)? resolved;
+
+    public LabelStore(PrivateState state, Action<string>? loadFailed = null)
+    {
+        this.loadFailed = loadFailed;
+        row = new SharedRow<LabelBook, LabelChange>(state, Category, BookId, new()
+        {
+            Empty = () => new LabelBook(),
+            Same = (a, b) => a.SameAs(b),
+        });
+        // Whatever lets a change go (a catch-up, an undone write, a refusal, an abandon) puts the book back first, raising Replaced, so a drop is told on its own.
+        row.Replaced += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
+        row.Dropped += (_, dropped) => ChangedElsewhere?.Invoke(this, dropped);
+    }
+
+    private LabelBook Book => row.Value;
 
     /// <summary>Moves on every change and every load, so a reader can tell whether what it last saw is current.</summary>
-    public int Version { get; private set; }
-    public bool IsAvailable => profile is not null;
-    public IReadOnlyList<Label> Labels { get { lock (sync) return [.. book.Labels]; } }
-    public int Count { get { lock (sync) return book.Labels.Count; } }
+    public int Version => (int)row.Version;
+    public bool IsAvailable => row.Profile is not null;
+    public IReadOnlyList<Label> Labels => [.. Book.Labels];
+    public int Count => Book.Labels.Count;
     /// <summary>How many conversation-and-label pairs there are, for the log's counts.</summary>
-    public int AssignmentCount { get { lock (sync) return book.AssignmentCount; } }
-    /// <summary>The write behind the most recent change. Awaiting it says whether that change reached the store.</summary>
-    public Task LastSave { get { lock (sync) return saving; } }
+    public int AssignmentCount => Book.AssignmentCount;
+
+    /// <summary>
+    /// The save of the most recent change: awaiting it says whether that change reached the store. Read straight after a change on the thread that made it, it
+    /// is that change's own save.
+    /// </summary>
+    public Task LastSave => row.LastSave;
+
+    /// <summary>
+    /// Completes once this device's own label changes are done with: none unconfirmed by the server, no write on its way, no load or catch-up running
+    /// (<see cref="SharedRow{T, TNote}.Settled"/>).
+    /// </summary>
+    public Task Settled => row.Settled;
+
+    /// <summary>
+    /// The book changed: a change of this device's shows (raised on the thread that made it), or one was undone or let go, or another device's book came
+    /// (raised off the interface thread). Not after a save: a change shows before its write.
+    /// </summary>
+    public event EventHandler? Changed;
+
+    /// <summary>
+    /// Changes of this device's were let go: another device's book no longer allows them (its label was deleted, or its name taken), the replica could not
+    /// bring the book to the server's, or their write failed or can never go. Raised off the interface thread with the changes.
+    /// </summary>
+    public event EventHandler<IReadOnlyList<LabelChange>>? ChangedElsewhere;
+
+    /// <summary>What to tell a person whose label change threw: the refusal as it is, or <paramref name="otherwise"/> for anything else.</summary>
+    public static string FailureWords(Exception failure, string otherwise) =>
+        failure is InvalidOperationException { Message: Refused } ? Refused : otherwise;
 
     public Task EnsureLoadedAsync() => LoadAsync(reload: false);
 
@@ -53,73 +103,51 @@ public sealed class LabelStore(PrivateState state, Action<string>? loadFailed = 
 
     private async Task LoadAsync(bool reload)
     {
-        await gate.WaitAsync();
+        string? failure = null;
         try
         {
-            var next = await state.ProfileAsync();
-            // A client of a server whose replica could not bring it to the server's book (AbandonAsync) reads it again.
-            if (next == profile && !reload && !stale) return;
-            // A client of a server holding changes the server has not taken yet holds more than its replica says while they are on their way; the replica
-            // brings the server's book to it as it comes (CatchUpAsync), never by a read here.
-            if (next == profile && !stale && Unconfirmed > 0) return;
-            // A write still queued lands first, so a profile read again never comes back without its latest change.
-            try { await LastSave; } catch (Exception) { /* That change's own caller heard about it. */ }
-            LabelBook? saved = null;
-            Exception? unreadable = null;
-            if (next is not null)
-            {
-                // A client of a server reads the book and becomes its follower in one step, so a server book the replica takes after this read is handed
-                // here (CatchUpAsync) and none taken before it is missed: what this holds is always what the replica's rev says.
-                try
-                {
-                    saved = state.Shared is null ? await state.ReadAsync<LabelBook>(next, Category, BookId)
-                        : await state.FollowAsync<LabelBook>(next, Category, BookId, new Follower(this, next));
-                }
-                catch (Exception error) { unreadable = error; }
-            }
-            lock (sync)
-            {
-                // Never keep another profile's labels, whatever the new one holds.
-                book = saved ?? new();
-                if (next != profile) unconfirmed.Clear();
-                // A book that is there but cannot be read leaves labels off rather than empty: the first change to an
-                // empty book would be written over it and every label in it lost. The list still loads, and the next
-                // load tries the book again.
-                profile = unreadable is null ? next : null;
-                stale = false;
-                resolved = null;
-                Version++;
-            }
-            // Said once per run of failures rather than on every list refresh that retries.
-            var failure = unreadable?.GetType().Name;
-            if (failure is not null && failure != failedLoad) loadFailed?.Invoke(failure);
+            if (!await row.LoadAsync(reload)) return;
+        }
+        // A book that is there but cannot be read leaves labels off rather than empty: the first change to an empty book would be written over it and every
+        // label in it lost. The list still loads, and the next load tries the book again.
+        catch (Exception error) { failure = error.GetType().Name; }
+        // Said once per run of failures rather than on every list refresh that retries.
+        bool say;
+        lock (sync)
+        {
+            say = failure is not null && failure != failedLoad;
             failedLoad = failure;
         }
-        finally { gate.Release(); }
+        if (say) loadFailed?.Invoke(failure!);
     }
 
-    public Label? Find(string id) { lock (sync) return book.Find(id); }
+    public Label? Find(string id) => Book.Find(id);
 
     /// <summary>Whether another label already has this name (<see cref="LabelBook.Taken"/>).</summary>
-    public bool NameTaken(string name, string? exceptId = null) { lock (sync) return book.Taken(name, exceptId); }
+    public bool NameTaken(string name, string? exceptId = null) => Book.Taken(name, exceptId);
 
     /// <summary>The colour a new label starts with (<see cref="LabelBook.NextColor"/>).</summary>
-    public string NextColor() { lock (sync) return book.NextColor(); }
+    public string NextColor() => Book.NextColor();
 
     /// <summary>A conversation's labels, in the order the labels were made. Empty when it has none.</summary>
     public IReadOnlyList<Label> For(string chatId)
     {
+        var version = row.Version;
+        var book = Book;
+        Dictionary<string, Label[]> byChat;
         lock (sync)
         {
-            resolved ??= book.ChatIds.ToDictionary(id => id, id => book.Labels.Where(label => book.Has(id, label.Id)).ToArray(), StringComparer.Ordinal);
-            return resolved.TryGetValue(chatId, out var found) ? found : [];
+            if (resolved is not { } held || held.Version != version)
+                resolved = held = (version, book.ChatIds.ToDictionary(id => id, id => book.Labels.Where(label => book.Has(id, label.Id)).ToArray(), StringComparer.Ordinal));
+            byChat = held.ByChat;
         }
+        return byChat.TryGetValue(chatId, out var found) ? found : [];
     }
 
-    public bool Has(string chatId, string labelId) { lock (sync) return book.Has(chatId, labelId); }
+    public bool Has(string chatId, string labelId) => Book.Has(chatId, labelId);
 
     /// <summary>How many conversations wear this label: what deleting it takes the label off.</summary>
-    public int CountUsing(string labelId) { lock (sync) return book.CountUsing(labelId); }
+    public int CountUsing(string labelId) => Book.CountUsing(labelId);
 
     /// <summary>What deleting a label asks first, saying how many conversations would lose it.</summary>
     public static string DeleteQuestion(string name, int conversations) => $"Delete “{name}”? " + conversations switch
@@ -129,7 +157,10 @@ public sealed class LabelStore(PrivateState state, Action<string>? loadFailed = 
         _ => $"{conversations} conversations will lose this label.",
     };
 
-    /// <summary>Makes a label, and puts it on a conversation straight away when it was made from one.</summary>
+    /// <summary>
+    /// Makes a label, and puts it on a conversation straight away when it was made from one. Throws <see cref="InvalidOperationException"/> with
+    /// <see cref="Refused"/> while there is no book to change.
+    /// </summary>
     public Label Create(string name, string color, string? applyTo = null)
     {
         var clean = LabelBook.CleanName(name) ?? throw new ArgumentException("A label needs a name.", nameof(name));
@@ -145,62 +176,92 @@ public sealed class LabelStore(PrivateState state, Action<string>? loadFailed = 
             if (applyTo is not null) within.Assign(applyTo, label.Id);
             return Done.Changed;
         }
-        lock (sync)
-        {
-            RequireProfile();
-            if (stale) throw new InvalidOperationException("Labels are being read again. Try again in a moment.");
-            if (Apply(Make) == Done.Failed) throw new ArgumentException("A label with this name already exists.", nameof(name));
-        }
+        if (Apply(Make, new(LabelChangeKind.Create, label.Id, applyTo)) == Done.Failed) throw new ArgumentException("A label with this name already exists.", nameof(name));
         return label;
     }
 
+    /// <summary>Renames a label. False for no change, a name that is empty or taken. Throws as <see cref="Create"/> does while there is no book to change.</summary>
     public bool Rename(string id, string name)
     {
         if (LabelBook.CleanName(name) is not { } clean || NameTaken(clean, id)) return false;
-        return Replace(id, label => label with { Name = clean }, clean);
+        return Replace(id, label => label with { Name = clean }, new(LabelChangeKind.Rename, id), clean);
     }
 
-    public bool Recolor(string id, string color) => Replace(id, label => label with { Color = LabelColors.Get(color).Key });
+    /// <summary>Recolors a label. False for no change. Throws as <see cref="Create"/> does while there is no book to change.</summary>
+    public bool Recolor(string id, string color) => Replace(id, label => label with { Color = LabelColors.Get(color).Key }, new(LabelChangeKind.Recolor, id));
 
     // A label gone from the book, or (a rename) a name another label has now, leaves the change out.
-    private bool Replace(string id, Func<Label, Label> change, string? named = null)
+    private bool Replace(string id, Func<Label, Label> change, LabelChange note, string? named = null)
     {
         Done Edit(LabelBook within)
         {
             if (within.Find(id) is null || named is not null && within.Taken(named, id)) return Done.Failed;
             return within.Replace(id, change) == true ? Done.Changed : Done.Unchanged;
         }
-        lock (sync) return Apply(Edit) == Done.Changed;
+        return Apply(Edit, note) == Done.Changed;
     }
 
-    /// <summary>Deletes a label and takes it off every conversation. Returns how many conversations lost it.</summary>
+    /// <summary>
+    /// Deletes a label and takes it off every conversation. Returns how many conversations lost it. Throws as <see cref="Create"/> does while there is no
+    /// book to change.
+    /// </summary>
     public int Delete(string id)
     {
         var lost = 0;
+        var first = true;
         Done Remove(LabelBook within)
         {
             if (within.Delete(id) is not { } count) return Done.Unchanged;
-            lost = count;
+            if (first) lost = count;
+            first = false;
             return Done.Changed;
         }
-        lock (sync) return Apply(Remove) == Done.Changed ? lost : 0;
+        return Apply(Remove, new(LabelChangeKind.Delete, id)) == Done.Changed ? lost : 0;
     }
 
-    /// <summary>Puts a label on a conversation or takes it off. False when nothing changed.</summary>
-    public bool Set(string chatId, string labelId, bool on)
+    /// <summary>
+    /// Puts a label on a conversation or takes it off. False when nothing changed. Throws as <see cref="Create"/> does while there is no book to change.
+    /// </summary>
+    public bool Set(string chatId, string labelId, bool on) => Put(chatId, labelId, on, out _) == Done.Changed;
+
+    private Done Put(string chatId, string labelId, bool on, out Task saved)
     {
         // Putting on a label another device deleted meanwhile is left out; taking it off is then already done.
-        Done Put(LabelBook within)
+        Done Wear(LabelBook within)
         {
             if (within.Find(labelId) is null) return on ? Done.Failed : Done.Unchanged;
             return (on ? within.Assign(chatId, labelId) : within.Unassign(chatId, labelId)) ? Done.Changed : Done.Unchanged;
         }
-        lock (sync) return Apply(Put) == Done.Changed;
+        return Apply(Wear, new(LabelChangeKind.Set, labelId, chatId), out saved);
+    }
+
+    /// <summary>
+    /// <see cref="Set"/> for a command that answers once the change is kept (mlink): done only when its save has landed, refused with <see cref="Refused"/> as
+    /// it is, and with <paramref name="otherwise"/> for a change that failed (then undone). <paramref name="shown"/> runs as soon as the change shows, before
+    /// its write.
+    /// </summary>
+    public async Task<ConsoleActionResult> SetAndSaveAsync(string chatId, string labelId, bool on, string otherwise, Action? shown = null)
+    {
+        try
+        {
+            switch (Put(chatId, labelId, on, out var saved))
+            {
+                // Nothing to change: it is as asked.
+                case Done.Unchanged: return ConsoleActionResult.Done;
+                // The label is gone (another device deleted it meanwhile).
+                case Done.Failed: return new(ConsoleActionOutcome.Refused, otherwise);
+            }
+            shown?.Invoke();
+            await saved;
+            return ConsoleActionResult.Done;
+        }
+        catch (Exception failure) { return new(ConsoleActionOutcome.Refused, FailureWords(failure, otherwise)); }
     }
 
     /// <summary>
     /// A merged row wears every label any of its conversations wore. The members' own are taken off, because a member
-    /// is not listed while it is merged and its labels would otherwise be kept out of sight.
+    /// is not listed while it is merged and its labels would otherwise be kept out of sight. Housekeeping that follows a merge: false, and nothing changed,
+    /// while there is no book to change.
     /// </summary>
     public bool Merge(string mergedId, IEnumerable<string> memberIds)
     {
@@ -216,10 +277,10 @@ public sealed class LabelStore(PrivateState state, Action<string>? loadFailed = 
             }
             return changed ? Done.Changed : Done.Unchanged;
         }
-        lock (sync) return Apply(Move) == Done.Changed;
+        return Apply(Move, new(LabelChangeKind.Merge, ChatId: mergedId), quiet: true) == Done.Changed;
     }
 
-    /// <summary>Unmerging hands the merged row's labels to each conversation that is listed on its own again.</summary>
+    /// <summary>Unmerging hands the merged row's labels to each conversation that is listed on its own again. Housekeeping, as <see cref="Merge"/>.</summary>
     public bool Unmerge(string mergedId, IEnumerable<string> memberIds)
     {
         var members = memberIds.Where(id => id != mergedId).Distinct(StringComparer.Ordinal).ToArray();
@@ -230,184 +291,71 @@ public sealed class LabelStore(PrivateState state, Action<string>? loadFailed = 
                 foreach (var id in ids) within.Assign(member, id);
             return Done.Changed;
         }
-        lock (sync) return Apply(Hand) == Done.Changed;
+        return Apply(Hand, new(LabelChangeKind.Unmerge, ChatId: mergedId), quiet: true) == Done.Changed;
     }
 
-    /// <summary>A deleted conversation's labels go with it.</summary>
-    public bool Forget(string chatId)
-    {
-        lock (sync) return Apply(within => within.Forget(chatId) is not null ? Done.Changed : Done.Unchanged) == Done.Changed;
-    }
+    /// <summary>A deleted conversation's labels go with it. Housekeeping, as <see cref="Merge"/>.</summary>
+    public bool Forget(string chatId) =>
+        Apply(within => within.Forget(chatId) is not null ? Done.Changed : Done.Unchanged, new(LabelChangeKind.Forget, ChatId: chatId), quiet: true) == Done.Changed;
 
     /// <summary>Every conversation id that wears a label.</summary>
-    public IReadOnlyList<string> AssignedChatIds { get { lock (sync) return [.. book.ChatIds]; } }
+    public IReadOnlyList<string> AssignedChatIds => [.. Book.ChatIds];
 
     /// <summary>
     /// Takes the labels off every conversation the test matches, in one change and one write. The labels themselves stay.
-    /// Returns how many conversations lost theirs.
+    /// Returns how many conversations lost theirs. Housekeeping, as <see cref="Merge"/>.
     /// </summary>
     public int ForgetWhere(Func<string, bool> matches)
     {
         var lost = 0;
+        var first = true;
         Done Clear(LabelBook within)
         {
             var gone = within.ChatIds.Where(matches).ToArray();
             foreach (var chatId in gone) within.Forget(chatId);
-            lost = gone.Length;
-            return lost > 0 ? Done.Changed : Done.Unchanged;
+            if (first) lost = gone.Length;
+            first = false;
+            return gone.Length > 0 ? Done.Changed : Done.Unchanged;
         }
-        lock (sync) return Apply(Clear) == Done.Changed ? lost : 0;
+        return Apply(Clear, new(LabelChangeKind.Forget), quiet: true) == Done.Changed ? lost : 0;
     }
 
-    private void RequireProfile()
+    // The change made on a copy of the book held and, when it changed it, kept and written (SharedRow.Change). What the first making came to is the
+    // caller's answer; a making again over another device's book that fails leaves the change out. While there is no book to change (none loaded, or being
+    // read again) it is refused with Refused, or (`quiet`: housekeeping that follows another change) nothing changes.
+    private Done Apply(Func<LabelBook, Done> change, LabelChange note, bool quiet = false) => Apply(change, note, out _, quiet);
+
+    // As above, with the change's own save (completed when there was nothing to write).
+    private Done Apply(Func<LabelBook, Done> change, LabelChange note, out Task saved, bool quiet = false)
     {
-        if (profile is null) throw new InvalidOperationException("Sign in to a service before adding labels.");
-    }
-
-    // Under the lock: the change made on the book held, and, when it changed it, committed.
-    private Done Apply(Func<LabelBook, Done> change)
-    {
-        // A client of a server whose replica could not bring the book to the server's changes nothing until it has read it again.
-        if (stale) return Done.Unchanged;
-        var done = change(book);
-        if (done == Done.Changed) Commit(change);
-        return done;
-    }
-
-    // The change is visible at once; the write follows on the thread pool, after any write still under way, so writes
-    // land in the order the changes were made. Under the lock.
-    private void Commit(Func<LabelBook, Done> change)
-    {
-        resolved = null;
-        Version++;
-        if (profile is not { } owner) return;
-        if (state.Shared is null)
-        {
-            saving = WriteAfterAsync(saving, owner, book.Copy());
-            return;
-        }
-        // A client of a server: the change is kept, to be made again if the write loses to another device's (CatchUpAsync), until the server has taken it;
-        // only while the server keeps the book (protocol 5 and later). Before that it stays here, nothing is confirmed, and nothing needs making again.
-        var kept = new LabelChange(change, SharedRowTags.Next());
-        if (state.Shares(owner, Category, BookId)) unconfirmed.Add(kept);
-        saving = WriteAfterAsync(saving, owner, book.Copy(), kept.Tag);
-    }
-
-    private async Task WriteAfterAsync(Task previous, string owner, LabelBook snapshot, long? tag = null)
-    {
-        try { await previous.ConfigureAwait(false); } catch (Exception) { /* That change's own caller heard about it. */ }
-        if (tag is { } shared) await Task.Run(() => state.WriteAsync(owner, Category, BookId, snapshot, shared)).ConfigureAwait(false);
-        else await Task.Run(() => state.WriteAsync(owner, Category, BookId, snapshot)).ConfigureAwait(false);
-    }
-
-    // ---- A client of a Messages Server ----
-
-    private sealed record LabelChange(Func<LabelBook, Done> Apply, long Tag);
-    // Under the lock: the changes the server has not taken yet, in the order they were made.
-    private readonly List<LabelChange> unconfirmed = [];
-    // Under the lock: the replica could not bring the book to the server's (AbandonAsync); read again before the next change, and no change until then.
-    private bool stale;
-
-    private int Unconfirmed { get { lock (sync) return unconfirmed.Count; } }
-
-    /// <summary>
-    /// Changes of this device's were left out because another device's book no longer allows them (its label was deleted, or its name taken). Raised off the
-    /// interface thread with how many; a client of a server only.
-    /// </summary>
-    public event EventHandler<int>? ChangedElsewhere;
-
-    // The server's book, handed over by the replica: each change still kept is made again over it, as it was made here. A change that no longer holds there is
-    // left out and said to be. The writes of changes made before this are awaited first (they were made over the old book, and land ahead of this one), and
-    // so is this one's, so the replica sends nothing in between.
-    // Under the load's gate, as MergedConversations' catch-up is under its own: a server book the replica takes while a load is still on its way (registered,
-    // read, not yet put in memory) is handed here only once that load has put its older book in place, so the load never puts it back over this one.
-    // Before, a first load dropped the newer book (no profile yet) and a reload wrote the older one over it, while the replica held the newer rev: the next
-    // change was then made from the older book and written over another device's.
-    private async Task<SharedRowCaughtUp> CatchUpAsync(string owner, byte[]? current)
-    {
-        await gate.WaitAsync().ConfigureAwait(false);
-        try { return await CatchUpLoadedAsync(owner, current).ConfigureAwait(false); }
-        finally { gate.Release(); }
-    }
-
-    private async Task<SharedRowCaughtUp> CatchUpLoadedAsync(string owner, byte[]? current)
-    {
-        try { await LastSave.ConfigureAwait(false); } catch (Exception) { /* That change's own caller heard about it. */ }
-        var host = current is null ? new LabelBook()
-            : JsonSerializer.Deserialize<LabelBook>(current) ?? throw new InvalidDataException("The labels could not be read.");
-        Task? write = null;
-        SharedRowCaughtUp outcome;
-        var dropped = 0;
-        lock (sync)
-        {
-            // A profile no longer loaded, or a book that could not be read: nothing here holds this row.
-            if (owner != profile) return new(false, 0);
-            var next = host.Copy();
-            var kept = new List<LabelChange>();
-            foreach (var change in unconfirmed)
-            {
-                var done = change.Apply(next);
-                if (done == Done.Failed) dropped++;
-                else if (done == Done.Changed) kept.Add(change);
-            }
-            var through = unconfirmed.Count > 0 ? unconfirmed[^1].Tag : 0;
-            unconfirmed.Clear();
-            if (kept.Count > 0 && !next.SameAs(host))
-            {
-                unconfirmed.AddRange(kept);
-                book = next;
-                saving = write = WriteAfterAsync(saving, owner, next.Copy(), kept[^1].Tag);
-                outcome = new(true, through);
-            }
-            else
-            {
-                // Nothing of this device's is left to send (left out, or already in the server's book): the server's book as it is.
-                book = host;
-                outcome = new(false, through);
-            }
-            resolved = null;
-            stale = false;
-            Version++;
-        }
-        if (write is not null) await write.ConfigureAwait(false);
-        // The writes of changes made before, which the replica drops now, have all landed.
-        else try { await LastSave.ConfigureAwait(false); } catch (Exception) { /* That change's own caller heard about it. */ }
-        if (dropped > 0) ChangedElsewhere?.Invoke(this, dropped);
-        return outcome;
-    }
-
-    private void Confirm(long tag)
-    {
-        lock (sync) unconfirmed.RemoveAll(change => change.Tag <= tag);
-    }
-
-    // The replica could not bring the book to the server's: the kept changes go (said to be), nothing changes until the book is read again, and every write of
-    // a change made before has landed when this returns (the replica then drops them).
-    private async Task AbandonAsync(string owner)
-    {
-        int dropped;
-        // Under the load's gate too, so a load on its way does not clear `stale` behind it.
-        await gate.WaitAsync().ConfigureAwait(false);
+        saved = Task.CompletedTask;
+        var first = true;
+        var answer = Done.Unchanged;
+        SharedRowChange outcome;
         try
         {
-            lock (sync)
+            outcome = row.Change(book =>
             {
-                if (owner != profile) return;
-                stale = true;
-                dropped = unconfirmed.Count;
-                unconfirmed.Clear();
-            }
-            try { await LastSave.ConfigureAwait(false); } catch (Exception) { /* That change's own caller heard about it. */ }
+                var copy = book.Copy();
+                var done = change(copy);
+                if (first)
+                {
+                    first = false;
+                    answer = done;
+                }
+                if (done == Done.Failed) throw new NoLongerHolds();
+                return done == Done.Changed ? copy : book;
+            }, note, out saved);
         }
-        finally { gate.Release(); }
-        if (dropped > 0) ChangedElsewhere?.Invoke(this, dropped);
-    }
-
-    private sealed class Follower(LabelStore owner, string profile) : ISharedRowFollower
-    {
-        public Task<SharedRowCaughtUp> CatchUpAsync(byte[]? current, CancellationToken cancellationToken) => owner.CatchUpAsync(profile, current);
-        public void Confirmed(long tag) => owner.Confirm(tag);
-        public Task AbandonAsync() => owner.AbandonAsync(profile);
+        catch (NoLongerHolds) { return Done.Failed; }
+        if (outcome == SharedRowChange.Unavailable)
+        {
+            if (quiet) return Done.Unchanged;
+            throw new InvalidOperationException(Refused);
+        }
+        if (outcome != SharedRowChange.Changed) return answer == Done.Failed ? Done.Failed : Done.Unchanged;
+        Changed?.Invoke(this, EventArgs.Empty);
+        return answer;
     }
 }
 

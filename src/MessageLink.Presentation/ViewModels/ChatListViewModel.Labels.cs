@@ -37,6 +37,17 @@ public sealed partial class ChatListViewModel
     /// <summary>Shows a change to the labels: a row's pills, a filter on a label that is gone, and the list itself.</summary>
     public void ApplyLabels() => Rebuild();
 
+    /// <summary>
+    /// As <see cref="ApplyLabels"/> when the labels moved since the list last drew them (LabelStore.Changed, which also fires for a change the list was
+    /// already shown). Returns whether it drew.
+    /// </summary>
+    public bool ApplyLabelsIfChanged()
+    {
+        if (labels is null || labels.Version == labelsSeen) return false;
+        Rebuild();
+        return true;
+    }
+
     // Run at the start of every rebuild, so whatever changed the labels — a menu, a dialog, loading another profile —
     // the list never filters by a label that no longer exists.
     private void SyncLabels()

@@ -384,6 +384,8 @@ public sealed partial class ConsoleSessionViewModel
                 return;
             case "label" or "unlabel":
             {
+                // Not loaded is not "no labels": the window's refusal, as it is.
+                if (!host.LabelsAvailable) { Fail(LabelStore.Refused); return; }
                 var names = host.LabelNames;
                 if (names.Count == 0) { Fail("There are no labels yet. Make one from a conversation's menu, Labels."); return; }
                 if (names.FirstOrDefault(n => n.Equals(rest, StringComparison.CurrentCultureIgnoreCase)) is not { } label)

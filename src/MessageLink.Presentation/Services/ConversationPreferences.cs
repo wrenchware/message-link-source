@@ -101,7 +101,7 @@ public sealed class ConversationPreferences(ILocalChatPreferences preferences, I
         catch (Exception failure)
         {
             log($"chat preference failed setting={setting} error={failure.GetType().Name}");
-            return new(ConsoleActionOutcome.Refused, PreferenceFailedWords);
+            return new(ConsoleActionOutcome.Refused, MergedConversations.FailureWords(failure, PreferenceFailedWords));
         }
     }
 
@@ -132,7 +132,7 @@ public sealed class ConversationPreferences(ILocalChatPreferences preferences, I
         catch (Exception failure)
         {
             log($"chat preference failed setting={ChatSetting.Muted} error={failure.GetType().Name}");
-            return new(ConsoleActionOutcome.Refused, PreferenceFailedWords);
+            return new(ConsoleActionOutcome.Refused, MergedConversations.FailureWords(failure, PreferenceFailedWords));
         }
     }
 
@@ -151,7 +151,7 @@ public sealed class ConversationPreferences(ILocalChatPreferences preferences, I
         catch (Exception failure)
         {
             log($"snooze failed error={failure.GetType().Name}");
-            return new(ConsoleActionOutcome.Refused, ReminderFailedWords);
+            return new(ConsoleActionOutcome.Refused, MergedConversations.FailureWords(failure, ReminderFailedWords));
         }
     }
 

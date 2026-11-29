@@ -91,16 +91,29 @@ public interface ISharedRowFollower
     /// </remarks>
     Task<SharedRowCaughtUp> CatchUpAsync(byte[]? current, CancellationToken cancellationToken);
 
-    /// <summary>The server took this follower's write tagged <paramref name="tag"/>, and so every change up to that tag.</summary>
-    void Confirmed(long tag);
+    /// <summary>
+    /// The server took this follower's write tagged <paramref name="tag"/>, and so every change up to that tag. <paramref name="last"/>: no other write of the
+    /// row waits in the store, so the server's row holds all the store held of it (a write sent before a restart is sent again as it was, and one queued
+    /// behind it then is not in it).
+    /// </summary>
+    void Confirmed(long tag, bool last);
+
+    /// <summary>
+    /// This follower's write tagged <paramref name="through"/> will never reach the server: the store keeps nothing of it, being too large for the server or not
+    /// JSON, or the server refused it. The changes it alone carried, those tagged above <paramref name="after"/> (the newest write of the row still on its way
+    /// before it) and up to <paramref name="through"/>, are let go and said to be, under either policy: made again they could only be refused again. Called by
+    /// the store alone, from within that write or from its worker; must not throw.
+    /// </summary>
+    void Refused(long after, long through);
 
     /// <summary>
     /// <see cref="CatchUpAsync"/> failed (a row a newer build wrote, a change that threw). What the follower holds is no longer the row's: it lets its kept
     /// changes go (said to be when there were any), refuses changes from now on, and reads the row again before it takes one; every write it made has landed
-    /// in the store when this returns. The store then drops this device's waiting writes of the row and holds the server's. Called by the store's worker; must
-    /// not throw.
+    /// in the store when this returns. Returns the tag of the newest write it made (0 for none): the store then drops this device's waiting writes of the row
+    /// up to that tag, the abandoned work, and holds the server's. A write made after this returns (a reload's, made over the row read again) carries a newer
+    /// tag and stays. Called by the store's worker; must not throw.
     /// </summary>
-    Task AbandonAsync();
+    Task<long> AbandonAsync();
 }
 
 /// <summary>

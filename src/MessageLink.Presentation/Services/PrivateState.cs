@@ -37,6 +37,9 @@ public sealed class PrivateState
         var bytes = store is ISharedRows shared ? await shared.FollowAsync(Key(profile, category, id), follower) : await store.ReadAsync(Key(profile, category, id));
         return bytes is null ? default : JsonSerializer.Deserialize<T>(bytes);
     }
+    // As FollowAsync, the row as its bytes, for what reads its own saved form (SharedRow).
+    public Task<byte[]?> FollowAsync(string profile, string category, string id, ISharedRowFollower follower) =>
+        store is ISharedRows shared ? shared.FollowAsync(Key(profile, category, id), follower) : store.ReadAsync(Key(profile, category, id));
     // Whether changes to the row go to a server now, to be made again if they lose (ISharedRows.Shares); never for a store that shares nothing.
     public bool Shares(string profile, string category, string id) => Shared?.Shares(Key(profile, category, id), profile) == true;
     // Without moving the row up among the expendable copies (IPrivateStateStore.WriteInPlaceAsync).

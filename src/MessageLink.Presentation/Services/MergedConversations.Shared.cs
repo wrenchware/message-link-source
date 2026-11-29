@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace MessageLink.Presentation.Services;
 
 /// <summary>
@@ -8,32 +6,19 @@ namespace MessageLink.Presentation.Services;
 /// </summary>
 public sealed record MergesDropped(int Changes, IReadOnlyDictionary<string, string[]> Unmade);
 
-// The merges as one row of a Messages Server's shared state, in a client of one only: PrivateState.Shared is null for
-// the in-process app and the loopback, and nothing here runs for them. While the host keeps the row (PrivateState.Shares), each change is kept, as the
-// transform it was, until the server has taken a write holding it (Confirm). When the server's row comes (another device's merge, or this device's write lost to
-// one), the replica hands it here (CatchUpAsync) and the changes still kept are made again over it, as they were made here: one that no longer holds (the
-// conversation is in another merge now) throws as it would have, is left out, and is said to be (ChangedElsewhere).
+// The merges are one SharedRow: over a client's replica of a Messages Server, each change is kept until the server has taken it and made again over another
+// device's merges when its write lost to them; one that no longer holds there (the conversation is in another merge now) throws as it would have, is left
+// out, and is said to be (ChangedElsewhere). The in-process app and the loopback just write.
 public sealed partial class MergedConversations
 {
-    // After: the merges as this change left them, which the server holds once it confirms the change's tag.
-    private sealed record Change(Func<MergedConversation[], MergedConversation[]> Apply, long Tag, string? Makes, string[] Members, MergedConversation[] After);
-    private readonly object changes = new();
-    private List<Change> unconfirmed = [];
-    // The merges as the server last held them, as far as this device knows (loaded, taken from it, or confirmed): what a server judges the incoming
-    // unarchive by (ServerMayHold).
-    private volatile MergedConversation[] hostGroups = [];
-    // The replica could not bring this to the server's row (Abandon): read again before the next change, and no change until then.
-    private volatile bool stale;
-    // Under the gate, while CatchUpAsync makes the kept changes again.
-    private bool remaking;
+    // What a change is, for what the window is told if it is left out: a new merge's id and its members.
+    private sealed record Note(string? Makes, string[] Members);
 
     /// <summary>
     /// Changes of this device's were left out because another device's merges no longer allow them, or because the replica could not bring these merges to
     /// the server's (a client of a server only). Raised off the interface thread.
     /// </summary>
     public event EventHandler<MergesDropped>? ChangedElsewhere;
-
-    private int Unconfirmed { get { lock (changes) return unconfirmed.Count; } }
 
     /// <summary>
     /// Whether the merges the server last held hold <paramref name="chatId"/> while this device's own changes to them are still on their way (a client of a
@@ -42,121 +27,18 @@ public sealed partial class MergedConversations
     /// </summary>
     public bool ServerMayHold(string chatId)
     {
-        if (Unconfirmed == 0) return false;
-        foreach (var group in hostGroups)
+        if (row.Unconfirmed == 0) return false;
+        foreach (var group in row.ServerValue)
             if (Members(group).Any(member => member.Id == chatId)) return true;
         return false;
     }
 
-    // Under the gate, so a catch-up never runs between a change and its write. Kept before the write: the server can confirm it before the write returns. Kept
-    // only while the server keeps the row: before that (a server below protocol 5) nothing is sent, nothing is confirmed, and nothing needs making again.
-    private async Task WriteSharedAsync(string owner, MergedConversation[] next, Change change)
+    /// <summary>Completes once this device's own merge changes are done with (<see cref="SharedRow{T, TNote}.Settled"/>).</summary>
+    public Task Settled => row.Settled;
+
+    private void OnDropped(IReadOnlyList<Note> notes)
     {
-        var kept = state.Shares(owner, Category, Row);
-        if (kept) lock (changes) unconfirmed.Add(change);
-        try { await state.WriteAsync(owner, Category, Row, next, change.Tag); }
-        catch
-        {
-            if (kept) lock (changes) unconfirmed.Remove(change);
-            throw;
-        }
-    }
-
-    // Tags grow across profiles and runs, so a late confirmation of an older write never takes a newer change for done. Called by the replica's worker, as
-    // CatchUpAsync is, so the two never overlap.
-    private void Confirm(long tag)
-    {
-        lock (changes)
-        {
-            if (unconfirmed.LastOrDefault(change => change.Tag == tag) is { } confirmed) hostGroups = confirmed.After;
-            unconfirmed.RemoveAll(change => change.Tag <= tag);
-        }
-    }
-
-    // Under the gate, so no change is half made: the kept changes go (said to be), and the merges are read again before the next one.
-    private async Task AbandonAsync(string owner)
-    {
-        List<Change> dropped;
-        await gate.WaitAsync();
-        try
-        {
-            if (owner != profile) return;
-            stale = true;
-            lock (changes)
-            {
-                dropped = unconfirmed;
-                unconfirmed = [];
-            }
-        }
-        finally { gate.Release(); }
-        if (dropped.Count > 0) ChangedElsewhere?.Invoke(this, Dropped(dropped));
-    }
-
-    private async Task<SharedRowCaughtUp> CatchUpAsync(string owner, byte[]? current, CancellationToken cancellationToken)
-    {
-        var dropped = new List<Change>();
-        SharedRowCaughtUp outcome;
-        await gate.WaitAsync(cancellationToken);
-        try
-        {
-            // A profile no longer loaded: nothing here holds its row.
-            if (owner != profile) return new(false, 0);
-            var host = current is null ? [] : Usable(JsonSerializer.Deserialize<MergedConversation[]>(current) ?? []);
-            List<Change> pending;
-            lock (changes) pending = [.. unconfirmed];
-            var next = host;
-            var kept = new List<Change>();
-            remaking = true;
-            try
-            {
-                foreach (var change in pending)
-                {
-                    // Made again as it was made here: a change the server's merges no longer allow throws as it would have, and is left out.
-                    try
-                    {
-                        next = change.Apply(next);
-                        kept.Add(change);
-                    }
-                    catch (InvalidOperationException) { dropped.Add(change); }
-                }
-            }
-            finally { remaking = false; }
-            var through = pending.Count > 0 ? pending[^1].Tag : 0;
-            hostGroups = host;
-            if (kept.Count > 0 && !Same(next, host))
-            {
-                // The write below holds every kept change; its tag is the newest's, which the server confirms with what it leaves.
-                kept[^1] = kept[^1] with { After = next };
-                lock (changes) unconfirmed = kept;
-                await state.WriteAsync(owner, Category, Row, next, kept[^1].Tag);
-                outcome = new(true, through);
-            }
-            else
-            {
-                // Nothing of this device's is left to send (left out, or already what the server holds): the server's row as it is.
-                lock (changes) unconfirmed = [];
-                next = host;
-                outcome = new(false, through);
-            }
-            groups = next;
-            stale = false;
-        }
-        finally { gate.Release(); }
-        Changed?.Invoke(this, EventArgs.Empty);
-        if (dropped.Count > 0) ChangedElsewhere?.Invoke(this, Dropped(dropped));
-        return outcome;
-    }
-
-    private static MergesDropped Dropped(List<Change> dropped) =>
-        new(dropped.Count, dropped.Where(change => change.Makes is not null).ToDictionary(change => change.Makes!, change => change.Members, StringComparer.Ordinal));
-
-    private static bool Same(MergedConversation[] a, MergedConversation[] b) =>
-        JsonSerializer.SerializeToUtf8Bytes(a).AsSpan().SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(b));
-
-    private sealed class Follower(MergedConversations owner, string profile) : ISharedRowFollower
-    {
-        public Task<SharedRowCaughtUp> CatchUpAsync(byte[]? current, CancellationToken cancellationToken) => owner.CatchUpAsync(profile, current, cancellationToken);
-        public void Confirmed(long tag) => owner.Confirm(tag);
-        public Task AbandonAsync() => owner.AbandonAsync(profile);
+        ChangedElsewhere?.Invoke(this, new(notes.Count, notes.Where(note => note.Makes is not null)
+            .ToDictionary(note => note.Makes!, note => note.Members, StringComparer.Ordinal)));
     }
 }

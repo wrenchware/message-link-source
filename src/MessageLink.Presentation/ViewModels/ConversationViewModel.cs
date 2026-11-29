@@ -301,7 +301,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
                 // Choosing another service ended a pin: the picker's pin mark goes with it.
                 if (pinned && choiceVersion == generation && ActiveChatId == id && merges.PinnedRoute(id) is null) RefreshMergedRoutes();
             }
-            catch (Exception) { if (choiceVersion == generation) Status = "Could not save the sending service. Try choosing it again."; }
+            catch (Exception failure) { if (choiceVersion == generation) Status = MergedConversations.FailureWords(failure, "Could not save the sending service. Try choosing it again."); }
             return;
         }
         if (member.Id == ActiveChatId || !Members.Any(m => m.Id == member.Id)) return;
