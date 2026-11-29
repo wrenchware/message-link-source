@@ -12,10 +12,30 @@ namespace MessageLink.Presentation.Services;
 /// on a line of its own, never chained, piped, aliased or repeated by !!.</param>
 /// <param name="Seen">What the command does reaches other people (a reaction, an edit, an unsend), or your account on
 /// the service; the manual page says so.</param>
+/// <param name="Args">For a command that names one conversation or message to act on: its arguments, which the parser
+/// reads it by and the session dispatches it by.</param>
+/// <param name="NotHermes">What the console says when the command names a Hermes conversation or one of its messages,
+/// which have no such thing; null where Hermes has it.</param>
 public sealed record ConsoleCommandInfo(string Name, string Category, string Synopsis, string Summary,
     IReadOnlyList<string> Description, IReadOnlyList<string> Examples, IReadOnlyList<string>? Aliases = null,
     IReadOnlyList<string>? Options = null, bool Names = false, bool Sends = false, IReadOnlyList<string>? SeeAlso = null,
-    bool Acts = false, string? Seen = null);
+    bool Acts = false, string? Seen = null, ConsoleArgs? Args = null, string? NotHermes = null);
+
+/// <summary>What the first word after an acting command names. Either: a message when it reads as one (m3, ^, #2, or a
+/// number of the last list that is a message), else a conversation.</summary>
+public enum ConsoleActsOn { Conversation, Message, Either }
+
+/// <summary>What follows that word. None: nothing (for a conversation, the whole line is its name, spaces and all).
+/// Optional or Required: more words. LastWord: one last word (a time), so the name before it may have spaces. Yes: a
+/// closing "yes" makes it the second step of a command that asks first.</summary>
+public enum ConsoleArgRest { None, Optional, Required, LastWord, Yes }
+
+/// <summary>
+/// An acting command's arguments (<see cref="ConsoleCommandParser"/> reads them into <see cref="ConsoleCommand.Act"/>).
+/// <paramref name="Usage"/> is what the console says when they are missing; without one, "Say which conversation" or
+/// "Say which message", with the command's own word. <paramref name="Then"/>: words Tab offers after the message.
+/// </summary>
+public sealed record ConsoleArgs(ConsoleActsOn On, ConsoleArgRest Rest = ConsoleArgRest.None, string? Usage = null, IReadOnlyList<string>? Then = null);
 
 public static class ConsoleCatalog
 {
@@ -49,7 +69,8 @@ public static class ConsoleCatalog
              "before), or #4 for search result 4. The reply goes to that message's conversation, quoting it, where its",
              "service can reply to a message. Without a message, /reply text is /r text."],
             ["/reply m3 see you there", "/reply ^ yes!", "/reply #2 found it"], Sends: true, SeeAlso: ["r", "msgs", "react"],
-            Seen: "This sends a real message, quoting theirs, to everyone in that conversation."),
+            Seen: "This sends a real message, quoting theirs, to everyone in that conversation.",
+            NotHermes: "Hermes conversations don't take replies to a message. Type your message instead."),
         new("w", "talk", "/w name [text]", "message someone; without text, make them the target",
             ["name may end in @service (@google, @messenger, @voice, @voice:label, @instagram, @hermes) when a linked person",
              "is on several. Quote names with spaces when text follows: /w \"Alex Smith\" hi. A name that only begins a name is",
@@ -72,22 +93,27 @@ public static class ConsoleCatalog
              "before), or a /search result number. emoji is one the service offers for it (Tab offers the usual ones), or",
              "its name: /react m3 heart. Where the service can't react, nothing is sent and the console says so."],
             ["/react m3 👍", "/react ^ ❤️", "/react 2 laugh"], SeeAlso: ["like", "unreact", "msgs"], Acts: true,
-            Seen: "Everyone in the conversation sees your reaction."),
+            Seen: "Everyone in the conversation sees your reaction.",
+            Args: new(ConsoleActsOn.Message, ConsoleArgRest.Required, "Type a message and a reaction: /react m3 👍", Reactions), NotHermes: "Hermes conversations don't take reactions."),
         new("unreact", "talk", "/unreact message [emoji]", "take back your reaction to a message",
             ["Without emoji, your only reaction on it. Where you reacted more than once, say which."],
-            ["/unreact m3", "/unreact ^ 👍"], SeeAlso: ["react"], Acts: true, Seen: "Everyone in the conversation sees it go."),
+            ["/unreact m3", "/unreact ^ 👍"], SeeAlso: ["react"], Acts: true, Seen: "Everyone in the conversation sees it go.",
+            Args: new(ConsoleActsOn.Message, ConsoleArgRest.Optional, Then: Reactions), NotHermes: "Hermes conversations don't take reactions."),
         new("like", "talk", "/like message", "the service's like: 👍, or ❤️ on Instagram",
             ["The reaction the service's picker starts with. The same as /react with that emoji."],
-            ["/like ^", "/like m4"], SeeAlso: ["react", "unreact"], Acts: true, Seen: "Everyone in the conversation sees your reaction."),
+            ["/like ^", "/like m4"], SeeAlso: ["react", "unreact"], Acts: true, Seen: "Everyone in the conversation sees your reaction.",
+            Args: new(ConsoleActsOn.Message), NotHermes: "Hermes conversations don't take reactions."),
         new("edit", "talk", "/edit message text", "change the words of a message you sent",
             ["Only your own messages, where the service edits (the message menu's Edit message). The new words replace the",
              "old ones for everyone. An uncertain edit is never tried again by itself."],
-            ["/edit m7 see you at 8, not 7"], SeeAlso: ["unsend", "msgs"], Acts: true, Seen: "Everyone in the conversation sees the new words."),
+            ["/edit m7 see you at 8, not 7"], SeeAlso: ["unsend", "msgs"], Acts: true, Seen: "Everyone in the conversation sees the new words.",
+            Args: new(ConsoleActsOn.Message, ConsoleArgRest.Required, "Type your message and its new words: /edit m3 new text"), NotHermes: "Messages in a Hermes conversation can't be edited."),
         new("unsend", "talk", "/unsend message [yes]", "remove a message you sent, for everyone",
             ["The message menu's Delete for everyone, where the service offers it. Two steps: /unsend m7 says what will",
              "happen; /unsend m7 yes, typed within 60 seconds, does it."],
             ["/unsend m7", "/unsend m7 yes"], SeeAlso: ["delete", "edit"], Acts: true,
-            Seen: "It is taken back from everyone in the conversation; they may already have read it."),
+            Seen: "It is taken back from everyone in the conversation; they may already have read it.",
+            Args: new(ConsoleActsOn.Message, ConsoleArgRest.Yes, "Say which of your messages: /unsend m3"), NotHermes: "Messages in a Hermes conversation can't be removed."),
         new("new", "talk", "/new", "start a new conversation with Hermes",
             ["In a Hermes conversation (the prompt shows it): Hermes starts again without what was said before. The earlier",
              "messages stay in the scroll, under a New conversation line."],
@@ -114,46 +140,54 @@ public static class ConsoleCatalog
         new("archive", "manage", "/archive name|N|.", "archive a conversation",
             ["On the service for Google Messages, Messenger and Google Voice, as the conversation menu's Archive does.",
              "Instagram can't archive from Message Link, so an Instagram conversation (or a linked one) is archived in Message Link."],
-            ["/archive 3", "/archive ."], Names: true, SeeAlso: ["unarchive", "ls"], Acts: true, Seen: "Changes your account on the service, except in Message Link where it says so."),
+            ["/archive 3", "/archive ."], Names: true, SeeAlso: ["unarchive", "ls"], Acts: true, Seen: "Changes your account on the service, except in Message Link where it says so.",
+            Args: new(ConsoleActsOn.Conversation), NotHermes: "Hermes conversations can't be archived."),
         new("unarchive", "manage", "/unarchive name|N|.", "bring a conversation back from the archive",
             ["/ls archived numbers the archived ones."], ["/ls archived", "/unarchive 2"], Names: true, SeeAlso: ["archive"], Acts: true,
-            Seen: "Changes your account on the service, except in Message Link where it says so."),
-        new("pin", "manage", "/pin name|N|.", "pin a conversation to the top, in Message Link", [], ["/pin Lauren"], Names: true, SeeAlso: ["unpin"], Acts: true),
-        new("unpin", "manage", "/unpin name|N|.", "unpin a conversation, in Message Link", [], ["/unpin Lauren"], Names: true, Acts: true),
+            Seen: "Changes your account on the service, except in Message Link where it says so.", Args: new(ConsoleActsOn.Conversation), NotHermes: "Hermes conversations can't be archived."),
+        new("pin", "manage", "/pin name|N|.", "pin a conversation to the top, in Message Link", [], ["/pin Lauren"], Names: true, SeeAlso: ["unpin"], Acts: true, Args: new(ConsoleActsOn.Conversation)),
+        new("unpin", "manage", "/unpin name|N|.", "unpin a conversation, in Message Link", [], ["/unpin Lauren"], Names: true, Acts: true, Args: new(ConsoleActsOn.Conversation)),
         new("unread", "manage", "/unread name|N|.", "mark a conversation unread, in Message Link",
             ["The conversation menu's Mark as unread: the service isn't told. Reading it clears the mark."],
-            ["/unread ."], Names: true, SeeAlso: ["read"], Acts: true),
+            ["/unread ."], Names: true, SeeAlso: ["read"], Acts: true, Args: new(ConsoleActsOn.Conversation)),
         new("delete", "manage", "/delete name|N|.|message [yes]", "delete a conversation, or a message",
             ["Two steps. /delete 3 prints exactly what will happen, in the words of the app's own Delete; /delete 3 yes,",
              "typed within 60 seconds, does it. A conversation is deleted where the conversation menu offers Delete…",
              "(not Instagram or a linked conversation). A message (m3, ^, #2) is the message menu's Delete for me, or Delete",
              "for everyone where that is all its service offers."],
             ["/delete 3", "/delete 3 yes", "/delete m2"], Names: true, SeeAlso: ["unsend", "archive"], Acts: true,
-            Seen: "It can't be undone. A conversation goes from your account on the service; a message deleted for everyone goes for them too."),
+            Seen: "It can't be undone. A conversation goes from your account on the service; a message deleted for everyone goes for them too.",
+            Args: new(ConsoleActsOn.Either, ConsoleArgRest.Yes, "Say what to delete: /delete name, N, . or a message (m3, ^)"),
+            NotHermes: "Messages in a Hermes conversation can't be removed."),
         new("block", "manage", "/block name|N|. [yes]", "block a number and report it as spam",
             ["The conversation menu's Block and report spam, for one person's Google Messages conversation. Two steps: /block 3",
              "says what will happen; /block 3 yes, typed within 60 seconds, does it. /notspam undoes it."],
             ["/block 3", "/block 3 yes"], Names: true, SeeAlso: ["notspam"], Acts: true,
-            Seen: "Your phone blocks the number and Google gets a spam report."),
+            Seen: "Your phone blocks the number and Google gets a spam report.",
+            Args: new(ConsoleActsOn.Conversation, ConsoleArgRest.Yes, "Say which conversation: /block name, N or ."), NotHermes: "Hermes conversations have no spam."),
         new("notspam", "manage", "/notspam name|N|.", "move a conversation out of Spam",
             ["The conversation menu's Not spam, for Google Messages and Google Voice. On Google Messages it also unblocks the number.",
              "/ls spam numbers the conversations in Spam."],
-            ["/notspam 2"], Names: true, SeeAlso: ["block"], Acts: true, Seen: "Changes your account on the service."),
+            ["/notspam 2"], Names: true, SeeAlso: ["block"], Acts: true, Seen: "Changes your account on the service.", Args: new(ConsoleActsOn.Conversation), NotHermes: "Hermes conversations have no spam."),
         new("label", "manage", "/label name|N|. label", "put one of your labels on a conversation",
             ["Labels are kept in Message Link (the conversation menu's Labels). Quote a name with spaces: /label \"Alex Smith\" Family."],
-            ["/label 3 Family", "/label . Work"], Names: true, SeeAlso: ["unlabel"], Acts: true),
-        new("unlabel", "manage", "/unlabel name|N|. label", "take a label off a conversation", [], ["/unlabel 3 Family"], Names: true, Acts: true),
+            ["/label 3 Family", "/label . Work"], Names: true, SeeAlso: ["unlabel"], Acts: true,
+            Args: new(ConsoleActsOn.Conversation, ConsoleArgRest.Required, "Say which conversation and label: /label name Family (quote a name with spaces)")),
+        new("unlabel", "manage", "/unlabel name|N|. label", "take a label off a conversation", [], ["/unlabel 3 Family"], Names: true, Acts: true,
+            Args: new(ConsoleActsOn.Conversation, ConsoleArgRest.Required, "Say which conversation and label: /unlabel name Family (quote a name with spaces)")),
         new("snooze", "manage", "/snooze name|N|. when|off", "remind me about a conversation later",
             ["The conversation menu's Remind me later, in Message Link: notifications wait, then one reminder comes. when is 30m,",
              "1h, 3h, tonight, tomorrow or a time like 17:30; off calls it off."],
-            ["/snooze . 1h", "/snooze Lauren tomorrow", "/snooze 2 off"], Names: true, Options: ["."], SeeAlso: ["remind"], Acts: true),
-        new("copy", "manage", "/copy message", "copy a message's words to the clipboard", [], ["/copy m3", "/copy ^"], SeeAlso: ["msgs"]),
+            ["/snooze . 1h", "/snooze Lauren tomorrow", "/snooze 2 off"], Names: true, Options: ["."], SeeAlso: ["remind"], Acts: true,
+            Args: new(ConsoleActsOn.Conversation, ConsoleArgRest.LastWord, "Say which conversation and when: /snooze name 1h, tonight, tomorrow, 17:30 or off")),
+        new("copy", "manage", "/copy message", "copy a message's words to the clipboard", [], ["/copy m3", "/copy ^"], SeeAlso: ["msgs"], Args: new(ConsoleActsOn.Message)),
         new("save", "manage", "/save message", "keep a message in Saved Messages", ["The message menu's Save."],
-            ["/save m3"], SeeAlso: ["remind"], Acts: true),
+            ["/save m3"], SeeAlso: ["remind"], Acts: true, Args: new(ConsoleActsOn.Message)),
         new("remind", "manage", "/remind message when", "a notification about a message later",
             ["The message menu's Remind me: kept in Saved Messages with a time. when is 30m, 1h, tonight,",
              "tomorrow or a time like 17:30."],
-            ["/remind m3 tonight", "/remind ^ 2h"], SeeAlso: ["save", "snooze"], Acts: true),
+            ["/remind m3 tonight", "/remind ^ 2h"], SeeAlso: ["save", "snooze"], Acts: true,
+            Args: new(ConsoleActsOn.Message, ConsoleArgRest.Required, "Say which message and when: /remind m3 1h, tonight, tomorrow or 17:30", ["1h", "3h", "tonight", "tomorrow"])),
 
         // ---- look ----
         new("ls", "look", "/ls [view|name]", "list conversations, numbered, in the scroll",

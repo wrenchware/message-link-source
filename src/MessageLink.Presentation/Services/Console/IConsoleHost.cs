@@ -63,6 +63,13 @@ public sealed record ConsoleActionResult(ConsoleActionOutcome Outcome, string? M
     public static Task<ConsoleActionResult> NotHere => Task.FromResult(Unavailable);
 }
 
+/// <summary>
+/// The message menu as the host read it for one message: what it offers, and the account it was read for (the host's own
+/// value, which the console never reads). A command reads it once and acts on it, so the offer is checked in one place and
+/// the server is asked once; the menu's own actions still refuse it if the account changed meanwhile.
+/// </summary>
+public sealed record ConsoleMessageMenu(ChatMessage Message, MessageActionOptions Options, string Profile);
+
 /// <summary>How an answer to a held command ended: the request's state (MessageLink.Core.Messaging.AgentApprovalStates) when the server said, its words when it refused.</summary>
 public sealed record ConsoleApprovalResult(ConsoleActionOutcome Outcome, string? State = null, string? Message = null)
 {
@@ -138,15 +145,15 @@ public interface IConsoleHost
 
     // ---- Message actions: the message menu's own (MessageActionsViewModel) ----
 
-    /// <summary>What the message menu offers for this message, as the menu asks for it; null when the server cannot say,
-    /// which the console treats as nothing offered.</summary>
-    Task<MessageActionOptions?> MessageOptionsAsync(ChatMessage message) => Task.FromResult<MessageActionOptions?>(null);
-    /// <summary>Adds or removes one of your reactions. Seen by everyone in the conversation.</summary>
-    Task<ConsoleActionResult> ReactAsync(ChatMessage message, string reaction, bool remove) => ConsoleActionResult.NotHere;
+    /// <summary>The message menu for this message, as the menu asks for it; null when the server cannot say, which the
+    /// console treats as nothing offered. The console checks the offer against it and hands it to the action it chose.</summary>
+    Task<ConsoleMessageMenu?> MessageMenuAsync(ChatMessage message) => Task.FromResult<ConsoleMessageMenu?>(null);
+    /// <summary>Adds or removes one of your reactions on the menu's message. Seen by everyone in the conversation.</summary>
+    Task<ConsoleActionResult> ReactAsync(ConsoleMessageMenu menu, string reaction, bool remove) => ConsoleActionResult.NotHere;
     /// <summary>Edits your own message. Seen by everyone in the conversation.</summary>
-    Task<ConsoleActionResult> EditAsync(ChatMessage message, string text) => ConsoleActionResult.NotHere;
+    Task<ConsoleActionResult> EditAsync(ConsoleMessageMenu menu, string text) => ConsoleActionResult.NotHere;
     /// <summary>Delete for me (<paramref name="everyone"/> false) or for everyone, as the menu's items do.</summary>
-    Task<ConsoleActionResult> DeleteMessageAsync(ChatMessage message, bool everyone) => ConsoleActionResult.NotHere;
+    Task<ConsoleActionResult> DeleteMessageAsync(ConsoleMessageMenu menu, bool everyone) => ConsoleActionResult.NotHere;
     /// <summary>The menu's Save: keeps the message in Saved Messages.</summary>
     Task<ConsoleActionResult> SaveMessageAsync(ChatSummary chat, ChatMessage message) => ConsoleActionResult.NotHere;
     /// <summary>The menu's Remind me: Saved Messages with a time.</summary>

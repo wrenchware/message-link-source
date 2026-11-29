@@ -36,8 +36,8 @@ public abstract record ConsoleCommand
     /// the line after the command word, trimmed; Name is the catalogue's canonical word.</summary>
     public sealed record Tool(string Name, string Rest) : ConsoleCommand;
     /// <summary>
-    /// A command that acts on a conversation or a message, or reads a conversation's messages: archive, unarchive, pin,
-    /// unpin, unread, block, notspam, delete, unsend, react, unreact, like, edit, copy, save, remind, label, unlabel, snooze, msgs, and Hermes's new and repeat.
+    /// A command that acts on a conversation or a message (those whose catalogue entry has <see cref="ConsoleCommandInfo.Args"/>),
+    /// or reads a conversation's messages (msgs), and Hermes's new, repeat, approve and deny.
     /// Verb is the catalogue's word. Ref names the conversation or message as typed (quotes kept, so a name keeps its
     /// spaces); null when none was typed. Rest is what follows it: a reaction, text, a time, a label or a count.
     /// Confirmed: the line ended in "yes", the second step of /delete, /unsend and /block.
@@ -67,6 +67,9 @@ public static class ConsoleCommandParser
         while (end < line.Length && !char.IsWhiteSpace(line[end])) end++;
         var word = line[1..end];
         var rest = line[end..].Trim();
+        // A command that acts on one conversation or message: its catalogue entry says what its arguments are.
+        // Lowered as the switch below is, so a word only invariant casing folds (the Kelvin sign for k) still names its command.
+        if (ConsoleCatalog.Find(word.ToLowerInvariant()) is { Args: { } acting } info) return Act(info.Name, acting, rest);
         switch (word.ToLowerInvariant())
         {
             case "r":
@@ -78,63 +81,6 @@ public static class ConsoleCommandParser
                     return quoteText.Length == 0 ? new ConsoleCommand.Invalid($"Type the reply after the message: /reply {quoteRef} text", "reply")
                         : new ConsoleCommand.QuotedReply(quoteRef, quoteText);
                 return new ConsoleCommand.Reply(rest);
-            case "archive" or "unarchive" or "pin" or "unpin" or "unread" or "notspam":
-                return rest.Length == 0 ? new ConsoleCommand.Invalid($"Say which conversation: /{word.ToLowerInvariant()} name, N or .", word.ToLowerInvariant())
-                    : new ConsoleCommand.Act(word.ToLowerInvariant(), rest);
-            case "delete" or "unsend" or "block":
-            {
-                var verb = word.ToLowerInvariant();
-                var yes = rest.EndsWith(" yes", StringComparison.OrdinalIgnoreCase) || rest.Equals("yes", StringComparison.OrdinalIgnoreCase);
-                var what = yes ? rest[..^3].Trim() : rest;
-                if (what.Length == 0)
-                    return new ConsoleCommand.Invalid(verb switch
-                    {
-                        "delete" => "Say what to delete: /delete name, N, . or a message (m3, ^)",
-                        "block" => "Say which conversation: /block name, N or .",
-                        _ => "Say which of your messages: /unsend m3",
-                    }, verb);
-                return new ConsoleCommand.Act(verb, what, "", yes);
-            }
-            case "react":
-            {
-                var (first, emoji) = Head(rest);
-                return first.Length == 0 || emoji.Length == 0 ? new ConsoleCommand.Invalid("Type a message and a reaction: /react m3 👍", "react")
-                    : new ConsoleCommand.Act("react", first, emoji);
-            }
-            case "unreact" or "like" or "copy" or "save":
-            {
-                var verb = word.ToLowerInvariant();
-                var (first, more) = Head(rest);
-                if (first.Length == 0) return new ConsoleCommand.Invalid($"Say which message: /{verb} m3, /{verb} ^ or a /search number", verb);
-                if (verb != "unreact" && more.Length > 0) return new ConsoleCommand.Invalid($"/{verb} takes one message: /{verb} m3", verb);
-                return new ConsoleCommand.Act(verb, first, more);
-            }
-            case "edit":
-            {
-                var (first, text) = Head(rest);
-                return first.Length == 0 || text.Length == 0 ? new ConsoleCommand.Invalid("Type your message and its new words: /edit m3 new text", "edit")
-                    : new ConsoleCommand.Act("edit", first, text);
-            }
-            case "remind":
-            {
-                var (first, when) = Head(rest);
-                return first.Length == 0 || when.Length == 0 ? new ConsoleCommand.Invalid("Say which message and when: /remind m3 1h, tonight, tomorrow or 17:30", "remind")
-                    : new ConsoleCommand.Act("remind", first, when);
-            }
-            case "label" or "unlabel":
-            {
-                var verb = word.ToLowerInvariant();
-                var (first, label) = Head(rest);
-                return first.Length == 0 || label.Length == 0 ? new ConsoleCommand.Invalid($"Say which conversation and label: /{verb} name Family (quote a name with spaces)", verb)
-                    : new ConsoleCommand.Act(verb, first, label.Trim('"'));
-            }
-            case "snooze":
-            {
-                // The time is the last word, so the name before it may have spaces.
-                var space = rest.LastIndexOf(' ');
-                return space <= 0 ? new ConsoleCommand.Invalid("Say which conversation and when: /snooze name 1h, tonight, tomorrow, 17:30 or off", "snooze")
-                    : new ConsoleCommand.Act("snooze", rest[..space].Trim(), rest[(space + 1)..]);
-            }
             case "msgs" or "messages":
             {
                 // "/msgs name 20": a trailing number after a name is a count; a number alone is a row of the last list.
@@ -221,6 +167,35 @@ public static class ConsoleCommandParser
             default:
                 return new ConsoleCommand.Unknown(word);
         }
+    }
+
+    // An acting command's arguments as its catalogue entry gives them: the conversation or message it names first, then what follows.
+    private static ConsoleCommand Act(string verb, ConsoleArgs args, string rest)
+    {
+        var usage = args.Usage ?? (args.On == ConsoleActsOn.Message ? $"Say which message: /{verb} m3, /{verb} ^ or a /search number"
+            : $"Say which conversation: /{verb} name, N or .");
+        switch (args.Rest)
+        {
+            case ConsoleArgRest.Yes:
+            {
+                var yes = rest.EndsWith(" yes", StringComparison.OrdinalIgnoreCase) || rest.Equals("yes", StringComparison.OrdinalIgnoreCase);
+                var what = yes ? rest[..^3].Trim() : rest;
+                return what.Length == 0 ? new ConsoleCommand.Invalid(usage, verb) : new ConsoleCommand.Act(verb, what, "", yes);
+            }
+            case ConsoleArgRest.LastWord:
+            {
+                // The time is the last word, so the name before it may have spaces.
+                var space = rest.LastIndexOf(' ');
+                return space <= 0 ? new ConsoleCommand.Invalid(usage, verb) : new ConsoleCommand.Act(verb, rest[..space].Trim(), rest[(space + 1)..]);
+            }
+            case ConsoleArgRest.None when args.On == ConsoleActsOn.Conversation:
+                return rest.Length == 0 ? new ConsoleCommand.Invalid(usage, verb) : new ConsoleCommand.Act(verb, rest);
+        }
+        var (first, more) = Head(rest);
+        if (first.Length == 0 || args.Rest == ConsoleArgRest.Required && more.Length == 0) return new ConsoleCommand.Invalid(usage, verb);
+        if (args.Rest == ConsoleArgRest.None && more.Length > 0) return new ConsoleCommand.Invalid($"/{verb} takes one message: /{verb} m3", verb);
+        // What follows a conversation is one of your labels, which may be quoted as a name is.
+        return new ConsoleCommand.Act(verb, first, args.On == ConsoleActsOn.Conversation ? more.Trim('"') : more);
     }
 
     private static readonly System.Text.RegularExpressions.Regex MessageRefShape =

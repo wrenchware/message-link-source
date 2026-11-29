@@ -93,15 +93,14 @@ public sealed partial class ConsoleSessionViewModel
             if (typed.Any(char.IsWhiteSpace)) return null;
             return (prefix.Length, [.. words.Where(w => w.StartsWith(typed, StringComparison.OrdinalIgnoreCase))]);
         }
-        // A message command: its message (^, ^2, the last /msgs numbers), then for /react a reaction.
+        // A message command (and /reply, whose message is optional): its message (^, ^2, the last /msgs numbers), then what its catalogue entry offers next.
         var parts = before.Split(' ');
-        if (parts.Length is 2 or 3 && parts[0].StartsWith('/') && parts[0][1..].ToLowerInvariant() is var verb &&
-            verb is "react" or "unreact" or "like" or "edit" or "unsend" or "copy" or "save" or "remind" or "reply")
+        if (parts.Length is 2 or 3 && parts[0].StartsWith('/') && !parts[0].StartsWith("//", StringComparison.Ordinal) && ConsoleCatalog.Find(parts[0]) is { } info &&
+            (info.Args is { On: ConsoleActsOn.Message } || info.Name == "reply"))
         {
             if (parts.Length == 2)
                 return (before.Length - parts[1].Length, [.. MessageRefWords().Where(w => w.StartsWith(parts[1], StringComparison.OrdinalIgnoreCase))]);
-            if (verb is "react" or "unreact") return (before.Length - parts[2].Length, [.. ConsoleCatalog.Reactions.Where(r => r.StartsWith(parts[2], StringComparison.Ordinal))]);
-            if (verb == "remind") return (before.Length - parts[2].Length, [.. new[] { "1h", "3h", "tonight", "tomorrow" }.Where(r => r.StartsWith(parts[2], StringComparison.OrdinalIgnoreCase))]);
+            if (info.Args?.Then is { } then) return (before.Length - parts[2].Length, [.. then.Where(w => w.StartsWith(parts[2], StringComparison.OrdinalIgnoreCase))]);
             return null;
         }
         // A command's own options, from the catalogue.

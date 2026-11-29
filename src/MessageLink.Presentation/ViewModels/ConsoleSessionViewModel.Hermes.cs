@@ -10,18 +10,10 @@ namespace MessageLink.Presentation.ViewModels;
 // the server. Hermes only ever gets what is typed in its own thread: nothing here hands it another conversation.
 public sealed partial class ConsoleSessionViewModel
 {
-    // What a Hermes thread has no such thing for, in the words the console says it with; null for what it has.
-    private static string? HermesRefusal(string verb) => verb switch
-    {
-        "react" or "like" or "unreact" => "Hermes conversations don't take reactions.",
-        "edit" => "Messages in a Hermes conversation can't be edited.",
-        "unsend" or "delete" => "Messages in a Hermes conversation can't be removed.",
-        "reply" => "Hermes conversations don't take replies to a message. Type your message instead.",
-        "archive" or "unarchive" => "Hermes conversations can't be archived.",
-        "delete_chat" => "Hermes conversations can't be deleted.",
-        "block" or "notspam" => "Hermes conversations have no spam.",
-        _ => null,
-    };
+    // What a Hermes thread has no such thing for, in the words the console says it with (the command's catalogue entry); null for what it has.
+    private static string? HermesRefusal(string verb) => ConsoleCatalog.Find(verb)?.NotHermes;
+    // /delete naming the conversation rather than one of its messages.
+    private const string HermesNoDelete = "Hermes conversations can't be deleted.";
 
     private static bool IsHermes(ChatTarget target) => target.Members.Any(m => HermesIds.Owns(m.Id));
 

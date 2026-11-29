@@ -907,9 +907,8 @@ public sealed partial class ConsoleSessionViewModel : ObservableObject, IDisposa
         }
     }
 
-    private static readonly HashSet<string> CommandNames = ["r", "w", "read", "mute", "unmute", "filter", "events", "search", "history", "help", "clear", "exit", "unknown", "chats", "to", "route", "status", "commands", "fortune", "apps", "top", "banner", "logs", "matrix", "thread", "diag", "mirror", "whoami", "uptime", "neofetch", "cowsay", "date", "echo", "theme", "alias", "unalias", "watch", "shell", "history_event", "app",
-        "reply", "react", "unreact", "like", "edit", "unsend", "archive", "unarchive", "pin", "unpin", "unread", "delete", "block", "notspam", "label", "unlabel",
-        "snooze", "copy", "save", "remind", "msgs", "grep", "guide", "manual", "new", "repeat", "approve", "deny"];
+    // The names the log may carry: every command's own word, and the console's own events. Anything else is logged as unknown.
+    private static readonly HashSet<string> CommandNames = [.. ConsoleCatalog.All.Select(c => c.Name), "unknown", "shell", "history_event"];
     private void Command(string name) => log("console command name=" + (CommandNames.Contains(name) ? name : "unknown"));
 
     // Inside a command line its output is the command's (wide, or into a pipe); otherwise a notice with its time.

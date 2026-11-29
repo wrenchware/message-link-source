@@ -24,20 +24,22 @@ public sealed partial class ConsoleSessionViewModel
     private sealed record Confirmation(string Verb, string Typed, string Key, DateTimeOffset At);
     private Confirmation? confirming;
 
-    private static readonly HashSet<string> ChatVerbs = ["archive", "unarchive", "pin", "unpin", "unread", "notspam", "label", "unlabel", "snooze"];
-
     private async Task ActAsync(ConsoleCommand.Act act, bool direct)
     {
         Command(act.Verb);
-        if (ConsoleCatalog.Find(act.Verb) is { Acts: true } && !direct) { Fail(NotAlone(act.Verb)); return; }
+        var info = ConsoleCatalog.Find(act.Verb);
+        if (info is { Acts: true } && !direct) { Fail(NotAlone(act.Verb)); return; }
         switch (act.Verb)
         {
             case "msgs": await MsgsAsync(act.Ref, act.Rest); return;
-            case "delete" or "unsend" or "block": await DeleteAsync(act); return;
             case "new": await HermesNewAsync(); return;
             case "repeat": await RepeatAsync(act.Rest); return;
             case "approve" or "deny": await HermesAnswerAsync(act.Verb, act.Rest); return;
-            case var verb when ChatVerbs.Contains(verb): await ChatActAsync(verb, act.Ref!, act.Rest); return;
+        }
+        switch (info!.Args!)
+        {
+            case { Rest: ConsoleArgRest.Yes } args: await DeleteAsync(act, args.On); return;
+            case { On: ConsoleActsOn.Conversation }: await ChatActAsync(act.Verb, act.Ref!, act.Rest); return;
             default: await MessageActAsync(act.Verb, act.Ref!, act.Rest); return;
         }
     }
@@ -198,14 +200,14 @@ public sealed partial class ConsoleSessionViewModel
 
     private static string Preview(ChatMessage message) => ConsoleLineFormatter.Quote(ConsoleLineFormatter.Words(message));
 
-    // The message menu's options; null (said) when the server can't say, which counts as nothing offered.
-    private async Task<MessageActionOptions?> OptionsAsync(MessageRef item, string what)
+    // The message menu, read once for the command that acts on it; null (said) when the server can't say, which counts as nothing offered.
+    private async Task<ConsoleMessageMenu?> MenuAsync(MessageRef item, string what)
     {
-        MessageActionOptions? options;
-        try { options = await host.MessageOptionsAsync(item.Message); }
-        catch (Exception) { options = null; }
-        if (options is null) Fail($"{Service(item.Chat)} can't {what} this message from here right now (it isn't connected, or Message Link can't say). Nothing was sent.");
-        return options;
+        ConsoleMessageMenu? menu;
+        try { menu = await host.MessageMenuAsync(item.Message); }
+        catch (Exception) { menu = null; }
+        if (menu is null) Fail($"{Service(item.Chat)} can't {what} this message from here right now (it isn't connected, or Message Link can't say). Nothing was sent.");
+        return menu;
     }
 
     // ---- Message commands ----
@@ -237,7 +239,7 @@ public sealed partial class ConsoleSessionViewModel
                 return;
         }
         var what = verb switch { "edit" => "edit", "unreact" => "change reactions on", _ => "react to" };
-        if (await OptionsAsync(item, what) is not { } options) return;
+        if (await MenuAsync(item, what) is not { Options: var options } menu) return;
         var service = Service(item.Chat);
         switch (verb)
         {
@@ -265,7 +267,7 @@ public sealed partial class ConsoleSessionViewModel
                         return;
                     }
                 }
-                Report(verb, provider, await Safely(() => host.ReactAsync(item.Message, key, false)),
+                Report(verb, provider, await Safely(() => host.ReactAsync(menu, key, false)),
                     $"Reacted {key} to {Whose(item)}. {service} confirms it in the conversation.", "Not reacted.");
                 return;
             }
@@ -279,7 +281,7 @@ public sealed partial class ConsoleSessionViewModel
                     key = options.RemoveReactions[0];
                 }
                 else if ((key = Match(Reaction(rest), options.RemoveReactions)) is null) { Fail($"You didn't react {rest} to it. Yours: {string.Join(" ", options.RemoveReactions)}."); return; }
-                Report("unreact", provider, await Safely(() => host.ReactAsync(item.Message, key, true)),
+                Report("unreact", provider, await Safely(() => host.ReactAsync(menu, key, true)),
                     $"Took back {key} from {Whose(item)}.", "Not changed.");
                 return;
             }
@@ -288,7 +290,7 @@ public sealed partial class ConsoleSessionViewModel
                 if (!item.Message.IsOutgoing) { Fail("Only your own messages can be edited."); return; }
                 if (!options.CanEdit) { Fail($"{service} can't edit this message."); return; }
                 if (rest.Length > options.MaxEditLength) { Fail($"That's longer than {service} allows ({options.MaxEditLength.ToString("N0", CultureInfo.CurrentCulture)} characters)."); return; }
-                Report("edit", provider, await Safely(() => host.EditAsync(item.Message, rest)),
+                Report("edit", provider, await Safely(() => host.EditAsync(menu, rest)),
                     $"Edited your message. Everyone in the conversation sees the new words.", "Not edited.");
                 return;
             }
@@ -302,7 +304,7 @@ public sealed partial class ConsoleSessionViewModel
         Command("reply");
         if (await MessageAsync(reply.Ref) is not { } item) return;
         if (HermesIds.Owns(item.Chat.Id)) { Fail(HermesRefusal("reply")!); return; }
-        if (await OptionsAsync(item, "reply to") is not { } options) return;
+        if (await MenuAsync(item, "reply to") is not { Options: var options }) return;
         var chat = item.Chat;
         if (!options.CanReply) { Fail($"{Service(chat)} can't reply to this message."); return; }
         if (!sender.CanReply) { Fail("Replies to a message aren't available here."); return; }
@@ -411,10 +413,10 @@ public sealed partial class ConsoleSessionViewModel
 
     // ---- /delete, /unsend and /block: say what will happen, then do it on "yes" ----
 
-    private async Task DeleteAsync(ConsoleCommand.Act act)
+    private async Task DeleteAsync(ConsoleCommand.Act act, ConsoleActsOn on)
     {
         var typed = act.Ref!.Trim();
-        var message = act.Verb == "unsend" || act.Verb != "block" && (ConsoleCommandParser.IsMessageRef(typed, numbers: false) || IsMessageRow(typed));
+        var message = on == ConsoleActsOn.Message || on == ConsoleActsOn.Either && (ConsoleCommandParser.IsMessageRef(typed, numbers: false) || IsMessageRow(typed));
         string key, question, provider;
         Func<Task<ConsoleActionResult>> action;
         string done, failed;
@@ -422,7 +424,7 @@ public sealed partial class ConsoleSessionViewModel
         {
             if (await MessageAsync(typed) is not { } item) return;
             if (HermesIds.Owns(item.Chat.Id)) { Fail(HermesRefusal(act.Verb)!); return; }
-            if (await OptionsAsync(item, act.Verb == "unsend" ? "unsend" : "delete") is not { } options) return;
+            if (await MenuAsync(item, act.Verb == "unsend" ? "unsend" : "delete") is not { Options: var options } menu) return;
             var service = Service(item.Chat);
             bool everyone;
             if (act.Verb == "unsend")
@@ -439,7 +441,7 @@ public sealed partial class ConsoleSessionViewModel
             question = (everyone ? "Delete for everyone: Request removal of this message for everyone in the conversation?"
                 : "Delete for me: Remove this message only for your account? Other participants keep their copy.") + " " + Preview(item.Message);
             provider = ConsoleLineFormatter.Provider(service);
-            action = () => host.DeleteMessageAsync(item.Message, everyone);
+            action = () => host.DeleteMessageAsync(menu, everyone);
             done = everyone ? $"Asked {service} to remove {Whose(item)} for everyone." : $"Deleted {Whose(item)} for you.";
             failed = "Not deleted.";
         }
@@ -447,7 +449,7 @@ public sealed partial class ConsoleSessionViewModel
         {
             if (Named(typed) is not { } target || target.Members.Count == 0) return;
             var block = act.Verb == "block";
-            if (IsHermes(target)) { Fail(HermesRefusal(block ? "block" : "delete_chat")!); return; }
+            if (IsHermes(target)) { Fail(block ? HermesRefusal(act.Verb)! : HermesNoDelete); return; }
             var row = RowOf(target);
             // The menu's own dialog, word for word, where the menu offers it.
             var offered = block ? ConversationActions.Offers(row).Block : ConversationActions.Offers(row).Delete;

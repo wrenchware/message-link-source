@@ -90,14 +90,13 @@ internal sealed partial class TerminalHost
 
     // ---- The message menu ----
 
-    // Its options and the account its actions are checked against; null when the service isn't connected or the account can't be told.
-    private async Task<(MessageActionOptions Options, string Profile)?> MenuAsync(ChatMessage message)
+    // Its options and the account its actions are checked against; null when the service isn't connected or the account can't be told. The console checks
+    // the offer against it and hands it back to one action below, which the menu's own action rechecks for the account and the connection only.
+    public async Task<ConsoleMessageMenu?> MessageMenuAsync(ChatMessage message)
     {
         var (options, profile) = await parts.Actions.GetMenuAsync(message);
-        return profile is null ? null : (options, profile);
+        return profile is null ? null : new(message, options, profile);
     }
-
-    public async Task<MessageActionOptions?> MessageOptionsAsync(ChatMessage message) => await MenuAsync(message) is { } menu ? menu.Options : null;
 
     private ConsoleActionResult Mutation(MessageMutationOutcome outcome) => outcome switch
     {
@@ -108,24 +107,14 @@ internal sealed partial class TerminalHost
 
     private static string? NonEmpty(string text) => string.IsNullOrWhiteSpace(text) ? null : text;
 
-    public async Task<ConsoleActionResult> ReactAsync(ChatMessage message, string reaction, bool remove)
-    {
-        if (await MenuAsync(message) is not { } menu) return ConsoleActionResult.Unavailable;
-        return Mutation(await parts.Actions.ReactAsync(message, reaction, remove, menu.Profile));
-    }
+    public async Task<ConsoleActionResult> ReactAsync(ConsoleMessageMenu menu, string reaction, bool remove) =>
+        Mutation(await parts.Actions.ReactAsync(menu.Message, reaction, remove, menu.Profile));
 
-    public async Task<ConsoleActionResult> EditAsync(ChatMessage message, string text)
-    {
-        if (await MenuAsync(message) is not { Options.CanEdit: true } menu) return ConsoleActionResult.Unavailable;
-        return Mutation(await parts.Actions.EditAsync(message, text, menu.Profile));
-    }
+    public async Task<ConsoleActionResult> EditAsync(ConsoleMessageMenu menu, string text) =>
+        Mutation(await parts.Actions.EditAsync(menu.Message, text, menu.Profile));
 
-    public async Task<ConsoleActionResult> DeleteMessageAsync(ChatMessage message, bool everyone)
-    {
-        if (await MenuAsync(message) is not { } menu || !(everyone ? menu.Options.CanDeleteForEveryone : menu.Options.CanDeleteForMe))
-            return ConsoleActionResult.Unavailable;
-        return Mutation(await parts.Actions.DeleteAsync(message, everyone, menu.Profile));
-    }
+    public async Task<ConsoleActionResult> DeleteMessageAsync(ConsoleMessageMenu menu, bool everyone) =>
+        Mutation(await parts.Actions.DeleteAsync(menu.Message, everyone, menu.Profile));
 
     // The account a saved message belongs to, as the server names it (App.SavedMessageScopeAsync): none for a row that outlived an account switch.
     private async Task<string?> SavedScopeAsync(ChatSummary source)
