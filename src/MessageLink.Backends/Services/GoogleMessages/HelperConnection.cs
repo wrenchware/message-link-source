@@ -14,7 +14,7 @@ internal static class HelperExecutables
 // Private inherited pipes, no TCP listener, secrets in arguments, or shell invocation.
 internal sealed class HelperConnection : IAsyncDisposable
 {
-    private readonly Process process;
+    private readonly IHelperProcess process;
     private readonly CancellationTokenSource lifetime = new();
     private readonly HelperRequests requests;
     private readonly Task pump;
@@ -75,13 +75,16 @@ internal sealed class HelperConnection : IAsyncDisposable
     }
     // Runs on the pool right after a process has started, so the harness can begin a shutdown at that moment.
     internal static Action? AfterSpawn { get; set; }
-    private static void Discard(Process started)
+    // A connection over a process that is not one (a stand-in helper the harness answers for: HelperSupervisor's fake), served
+    // exactly as a started helper is: its requests, events, mutations, seal and close. It joins the live set as one does.
+    internal static HelperConnection Over(IHelperProcess process, string name) => new(new Spawned(name, process, "none", false, 0, false), false);
+    private static void Discard(IHelperProcess started)
     {
         try { started.Kill(); } catch (Exception) { }
         try { started.Dispose(); } catch (Exception) { }
     }
     [ThreadStatic] private static IReadOnlyDictionary<string, string>? extraEnvironment;
-    private readonly record struct Spawned(string Name, Process Process, string Placement, bool DataRootGiven, long Milliseconds, bool OnPool);
+    private readonly record struct Spawned(string Name, IHelperProcess Process, string Placement, bool DataRootGiven, long Milliseconds, bool OnPool);
     private static Spawned Spawn(string executable, string? arguments, IReadOnlyDictionary<string, string>? environment = null)
     {
         var name = Path.GetFileNameWithoutExtension(executable);
@@ -97,7 +100,7 @@ internal sealed class HelperConnection : IAsyncDisposable
         try { started = HelperJob.Start(StartInfo(executable, arguments, dataRoot)); }
         finally { extraEnvironment = null; }
         var placement = HelperJob.Assign(started);
-        return new Spawned(name, started, placement, dataRoot is not null, clock.ElapsedMilliseconds, Thread.CurrentThread.IsThreadPoolThread);
+        return new Spawned(name, new ProcessHelper(started), placement, dataRoot is not null, clock.ElapsedMilliseconds, Thread.CurrentThread.IsThreadPoolThread);
     }
     private HelperConnection(Spawned spawned, bool offloaded)
     {
@@ -110,8 +113,8 @@ internal sealed class HelperConnection : IAsyncDisposable
             + (offloaded ? $" spawn_ms={spawned.Milliseconds} thread={(spawned.OnPool ? "pool" : "caller")}" : ""));
         requests = new HelperRequests(async (frame, token) =>
         {
-            await process.StandardInput.WriteLineAsync(frame.AsMemory(), token);
-            await process.StandardInput.FlushAsync(token);
+            await process.Input.WriteLineAsync(frame.AsMemory(), token);
+            await process.Input.FlushAsync(token);
         }, () => { try { if (!process.HasExited) process.Kill(); } catch (Exception) { } });
         errors = DrainErrorsAsync();
         pump = PumpAsync();
@@ -302,7 +305,7 @@ internal sealed class HelperConnection : IAsyncDisposable
     {
         try
         {
-            while (await process.StandardError.ReadLineAsync(lifetime.Token) is { } line)
+            while (await process.Errors.ReadLineAsync(lifetime.Token) is { } line)
             {
                 if (line.Length == 0) continue;
                 lastErrors.Enqueue(line.Length > 200 ? line[..200] : line);
@@ -319,7 +322,7 @@ internal sealed class HelperConnection : IAsyncDisposable
         var length = 0;
         try
         {
-            while (await process.StandardOutput.ReadLineAsync(lifetime.Token) is { } line)
+            while (await process.Output.ReadLineAsync(lifetime.Token) is { } line)
             {
                 (stage, length) = ("parse", line.Length);
                 if (line.Length > 8 * 1024 * 1024) throw new IOException("Helper response exceeded limit.");
@@ -401,14 +404,14 @@ internal sealed class HelperConnection : IAsyncDisposable
             var how = process.HasExited ? "gone" : "eof";
             // Throws while an unanswered frame is still being written, or when the helper has gone and taken the pipe
             // with it. Neither may stop the rest of the close, which a shutdown is waiting on.
-            try { process.StandardInput.Close(); } catch (Exception) { }
+            try { process.Input.Close(); } catch (Exception) { }
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
             try { await process.WaitForExitAsync(timeout.Token); }
             catch (OperationCanceledException)
             {
                 how = "killed";
                 // Waited for briefly, so a connection that has left the live count really has no process behind it.
-                try { process.Kill(); await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(1)); } catch (Exception) { }
+                try { process.Kill(); await process.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(1)); } catch (Exception) { }
             }
             Interlocked.Increment(ref how == "killed" ? ref killed : ref endedOnInput);
             // The exit code only. LastError is never logged: it carries the helper's own words.
@@ -434,3 +437,32 @@ internal sealed record HelperExit(string Name, string? Scope, string How, string
 // session, how the last one ended, whether the newest is running, and its process id while it runs (the console's /top).
 internal sealed record HelperStatus(string Scope, string Name, DateTimeOffset StartedAt, int Starts, HelperExit? LastExit, bool Running,
     int? ProcessId = null);
+
+// What a connection needs of the process behind it: its three streams, whether and how it ended, and a way to end it.
+// A helper process (ProcessHelper) or a stand-in the harness answers for (HelperConnection.Over).
+internal interface IHelperProcess : IDisposable
+{
+    TextWriter Input { get; }
+    TextReader Output { get; }
+    TextReader Errors { get; }
+    bool HasExited { get; }
+    int Id { get; }
+    DateTime ExitTime { get; }
+    int ExitCode { get; }
+    void Kill();
+    Task WaitForExitAsync(CancellationToken cancellationToken);
+}
+
+internal sealed class ProcessHelper(Process process) : IHelperProcess
+{
+    public TextWriter Input => process.StandardInput;
+    public TextReader Output => process.StandardOutput;
+    public TextReader Errors => process.StandardError;
+    public bool HasExited => process.HasExited;
+    public int Id => process.Id;
+    public DateTime ExitTime => process.ExitTime;
+    public int ExitCode => process.ExitCode;
+    public void Kill() => process.Kill();
+    public Task WaitForExitAsync(CancellationToken cancellationToken) => process.WaitForExitAsync(cancellationToken);
+    public void Dispose() => process.Dispose();
+}

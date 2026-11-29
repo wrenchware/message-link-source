@@ -16,21 +16,12 @@ internal static class HelperRestartTargets
     {
         switch (scope)
         {
-            case "google-direct:":
-                if (google is null) return null;
-                return new HelperRestartTarget("google_messages", () => keeper.Recovering ? "signing_in" : google.RestartRefusal(),
-                    () => google.MutationsInFlight, () => google.MutationMark, google.RestartAsync);
-            case "messenger:":
-                return new HelperRestartTarget("messenger", () => signingIn ? "signing_in" : messenger.RestartRefusal(),
-                    () => messenger.MutationsInFlight, () => messenger.MutationMark, messenger.RestartAsync);
-            case "instagram:":
-                return new HelperRestartTarget("instagram", () => signingIn ? "signing_in" : instagram.RestartRefusal(),
-                    () => instagram.MutationsInFlight, () => instagram.MutationMark, instagram.RestartAsync);
+            case "google-direct:": return google?.RestartTarget(() => keeper.Recovering);
+            case "messenger:": return messenger.RestartTarget(signingIn);
+            case "instagram:": return instagram.RestartTarget(signingIn);
         }
         if (!scope.StartsWith("gvoice:", StringComparison.Ordinal) || scope.Length <= "gvoice:".Length + 1) return null;
-        var key = scope["gvoice:".Length..^1];
-        return new HelperRestartTarget("gvoice", () => signingIn ? "signing_in" : voice.RestartRefusal(key),
-            () => voice.MutationsInFlight(key), () => voice.MutationMark(key), (force, through) => voice.RestartAsync(key, force, through));
+        return voice.RestartTarget(scope["gvoice:".Length..^1], signingIn);
     }
 }
 

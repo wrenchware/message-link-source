@@ -17,11 +17,12 @@ internal sealed partial class MessengerBackend
         if (restarting) throw new MessageLink.Core.Services.SendException(false, "Not sent. Messenger is reconnecting; send it again in a moment.");
     }
 
-    /// <summary>Contact-visible calls on the running helper still waiting for their answer.</summary>
-    internal int MutationsInFlight => helper?.OwnMutationsInFlight ?? 0;
+    /// <summary>How this backend starts and greets its helper; a stand-in in the harness.</summary>
+    internal MessageLink.App.Services.HelperSupervisor Helpers { get; init; } = new("messenger-helper", 4, () => new InvalidOperationException("unsupported_protocol"));
 
-    /// <summary>Which helper this is and how many contact-visible calls have begun on it: see IHelperRestartTarget.Mark.</summary>
-    internal string? MutationMark => helper?.OwnMutationMark;
+    /// <summary>Connection health's Restart for this account. A sign-in the caller says it is running refuses it as the backend's own state does.</summary>
+    internal MessageLink.App.Services.IHelperRestartTarget RestartTarget(bool signingIn) =>
+        MessageLink.App.Services.HelperSupervisor.Target("messenger", () => helper, () => signingIn ? "signing_in" : RestartRefusal(), RestartAsync);
 
     /// <summary>Why a restart may not run now, as a fixed word, or null when it may.</summary>
     internal string? RestartRefusal()
@@ -45,7 +46,7 @@ internal sealed partial class MessengerBackend
     private async Task<string?> RestartSavedAsync(bool force, HelperConnection? expected, string? through = null)
     {
         if (RestartRefusal() is { } refusal) return refusal;
-        if (!File.Exists(HelperExecutables.PathFor("messenger-helper"))) return "helper_missing";
+        if (!Helpers.Installed) return "helper_missing";
         if (!await gate.WaitAsync(0)) return HelperRestarts.Busy;
         Dictionary<string, string>? cookies = null;
         try
@@ -60,7 +61,7 @@ internal sealed partial class MessengerBackend
             restarting = true;
             if (helper is { } current)
             {
-                if (!(force ? through is null || current.SealThrough(through) : current.SealIfIdle())) return HelperRestarts.Busy;
+                if (!MessageLink.App.Services.HelperSupervisor.Seal(current, force, through)) return HelperRestarts.Busy;
                 // Nothing more goes to it: a send sees Messenger reconnecting until the new helper is ready.
                 ready = false;
             }

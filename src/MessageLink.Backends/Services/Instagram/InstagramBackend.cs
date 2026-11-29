@@ -111,7 +111,6 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     internal string? AccountName { get; private set; }
     public bool HasSavedSession => store.HasSession;
 
-    private static string HelperPath => HelperExecutables.PathFor("instagram-helper");
 
     public Task<BackendInfo> DiscoverAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(new BackendInfo("Instagram", "instameow", true));
@@ -232,7 +231,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             if (key is null && input.TryGetProperty("session", out var saved) && saved.TryGetProperty("accountKey", out var account)) key = account.GetString();
             await validate(key, cancellationToken);
         }
-        if (!File.Exists(HelperPath))
+        if (!Helpers.Installed)
         {
             InstagramLog.Write($"instagram connect start_failed reason={HelperStartFailure.Missing} win32=none");
             throw new BackendException(BackendFailure.Unavailable, HelperStartFailure.MissingSentence);
@@ -242,8 +241,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             if (MayStart?.Invoke() == false) throw new InvalidOperationException("account_moved_away");
             await CloseCoreAsync();
             startResumed = false;
-            heldPages.Clear();
-            newestReads.Clear();
+            heldPages.Clear(newestReads.Clear());
             // The list as the app last held it: saved at the end of the last run, or this run's before a helper stopped.
             // What came after it is what the catch-up reads (InstagramBackend.CatchUp), and only for the same account.
             // The launch connects before anything has asked for the list (the app draws its own saved list), so the saved
@@ -256,8 +254,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             if (disposed || automatic && closing) throw new OperationCanceledException("Instagram is closing.");
             closing = false;
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            var started = await HelperConnection.StartAsync(HelperPath, "--app", cancellationToken, Slot.HelperEnvironment);
-            started.Scope = Slot.Ids.Qualify("instagram:");
+            var started = await Helpers.StartAsync(Slot.Ids.Qualify("instagram:"), Slot.HelperEnvironment, cancellationToken);
             started.Disconnected += () => Stopped(started);
             started.Received += (kind, data) => { if (kind == "counts" && ReferenceEquals(helper, started)) ObserveRealtime(data); };
             // Typing has its own event, so the frequent counts frames are not cloned for it.
@@ -270,8 +267,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             if (disposed || closing) throw new OperationCanceledException("Instagram is closing.");
             // A new helper session has handed nothing out yet: what the last one named no longer says a picture is gone.
             MessageLink.Presentation.Services.MediaNews.Forget(Slot.Ids.Qualify("instagram:"));
-            var hello = await started.CallAsync("hello", null, cancellationToken);
-            if (hello.GetProperty("protocol").GetInt32() != 2) throw new BackendException(BackendFailure.Unsupported, HelperStartFailure.OutOfDateSentence);
+            await Helpers.GreetAsync(started, cancellationToken);
             var helloMs = clock.ElapsedMilliseconds;
             var signedIn = await started.CallAsync("login", login, cancellationToken);
             startResumed = signedIn.ValueKind == JsonValueKind.Object && signedIn.TryGetProperty("resumed", out var resumed)
@@ -1248,8 +1244,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             chats = [];
             lock (receiptGate) readPositions.Clear();
             glimpses.Clear();
-            heldPages.Clear();
-            newestReads.Clear();
+            heldPages.Clear(newestReads.Clear());
             restored = false;
             // Signed out: there is no session left for a hold to be about, and the next sign-in starts clean. The read budget is kept.
             refused = null;

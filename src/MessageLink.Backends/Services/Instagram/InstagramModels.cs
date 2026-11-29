@@ -467,9 +467,10 @@ internal sealed class InstagramHeldPages
     private sealed record Page(object Connection, ChatMessage[] Messages, bool HasMore, long Newest, string? NewestId, long Read, long Started);
     private readonly object gate = new();
     private readonly Dictionary<string, Page> pages = new(StringComparer.Ordinal);
-    private long reads;
+    private long reads, retired;
 
-    /// <param name="started">When the read began, in InstagramNewestReads' order: a read that began before the page held now finished after it, and is older.</param>
+    /// <param name="started">When the read began, in InstagramNewestReads' order, which runs on across connections: a read that began before the page held
+    /// now finished after it, and is older, and one retired by <see cref="Clear"/> belonged to a connection since replaced.</param>
     public void Record(object connection, string chatId, IReadOnlyList<ChatMessage> newest, bool hasMore, long started)
     {
         var messages = newest.OrderBy(message => message.Timestamp).ThenBy(message => message.SortKey, StringComparer.Ordinal)
@@ -477,7 +478,7 @@ internal sealed class InstagramHeldPages
         var last = messages.LastOrDefault();
         lock (gate)
         {
-            if (pages.TryGetValue(chatId, out var kept) && ReferenceEquals(kept.Connection, connection) && kept.Started > started) return;
+            if (started <= retired || pages.TryGetValue(chatId, out var kept) && kept.Started > started) return;
             pages[chatId] = new(connection, messages, hasMore, last?.Timestamp.ToUnixTimeMilliseconds() ?? 0, last?.Id, ++reads, started);
             if (pages.Count > Limit) pages.Remove(pages.MinBy(pair => pair.Value.Read).Key);
         }
@@ -514,9 +515,14 @@ internal sealed class InstagramHeldPages
         }
     }
 
-    public void Clear()
+    /// <summary>Forgets every page, and refuses a later one from a read that began at or before <paramref name="retired"/> (InstagramNewestReads.Clear).</summary>
+    public void Clear(long retired)
     {
-        lock (gate) pages.Clear();
+        lock (gate)
+        {
+            pages.Clear();
+            this.retired = Math.Max(this.retired, retired);
+        }
     }
 }
 

@@ -89,10 +89,11 @@ internal sealed partial class InstagramBackend : ITypingService
         if (timer) _ = StopWhenIdleAsync(started, chatId, native);
     }
 
-    /// <summary>An edit in the composer, which puts off the stop for a conversation typing was sent to.</summary>
-    internal void NoteComposerActivity(string? chatId)
+    /// <summary>An edit in the composer, which puts off the stop for a conversation typing was sent to. Every account hears
+    /// every edit (TypingRouter); each minds only its own conversations.</summary>
+    public void NoteComposerActivity(string? chatId)
     {
-        if (chatId is null || !InstagramIdentity.OwnsAny(chatId)) return;
+        if (chatId is null || !InstagramIdentity.OwnsAny(chatId) || MessageLink.Core.Messaging.AccountNamespace.KeyOf(chatId) != Slot.Ids.Key) return;
         lock (typingLock) typingStops.Activity(chatId, DateTimeOffset.UtcNow);
     }
 

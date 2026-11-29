@@ -85,7 +85,7 @@ internal sealed partial class MessengerBackend : ITypingService
     }
 
     /// <summary>An edit in the composer, which puts off the stop for a conversation typing was sent to.</summary>
-    internal void NoteComposerActivity(string? chatId)
+    public void NoteComposerActivity(string? chatId)
     {
         if (chatId is null || !Models.Owns(chatId)) return;
         lock (typingLock) typingStops.Activity(chatId, DateTimeOffset.UtcNow);

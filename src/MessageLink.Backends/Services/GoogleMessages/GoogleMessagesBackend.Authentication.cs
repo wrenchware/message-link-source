@@ -64,7 +64,7 @@ internal sealed partial class GoogleMessagesBackend
                 helper = null;
                 if (previousHelper is not null) await previousHelper.DisposeAsync();
                 while (realtime.Reader.TryRead(out _)) { }
-                await using var renewal = await HelperConnection.StartAsync(HelperExecutables.PathFor("gmessages-helper"), null, token, Slot.HelperEnvironment);
+                await using var renewal = await Helpers.StartAsync(null, Slot.HelperEnvironment, token);
                 JsonElement result;
                 // Whether Google issued new sign-in cookies, which is what restarts its two-hour clock (GoogleSignInClock).
                 string[] minted=[];

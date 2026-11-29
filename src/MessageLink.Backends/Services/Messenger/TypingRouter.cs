@@ -21,7 +21,7 @@ internal sealed class TypingRouter(ConversationOwners owners,
     // that one. Messenger and Instagram put off telling the other end the typing stopped.
     public void NoteComposerActivity(string? chatId)
     {
-        foreach (var service in owners.Services) service.NoteComposerActivity(chatId);
+        foreach (var account in owners.Services.SelectMany(service => service.Accounts)) account.NoteComposerActivity(chatId);
         typing.Note(chatId);
     }
 
@@ -31,10 +31,10 @@ internal sealed class TypingRouter(ConversationOwners owners,
     public Task SetTypingAsync(string chatId, bool isTyping, CancellationToken cancellationToken = default)
     {
         if (isTyping && MessageLink.Presentation.Services.PrivateReadingGate.Refuses(reading, chatId, "typing")) return Task.CompletedTask;
-        var owner = owners.Of(chatId);
+        var owner = owners.ServiceOf(chatId);
         if (!owner.SendsTyping) return Task.CompletedTask;
         if (isTyping) MessageLink.Presentation.Services.TypingPings.Shared.Sent(chatId);
-        return owner.SetTypingAsync(chatId, isTyping, cancellationToken);
+        return owner.Account(chatId).SetTypingAsync(chatId, isTyping, cancellationToken);
     }
 
     public async IAsyncEnumerable<TypingUpdate> WatchAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)

@@ -5,8 +5,8 @@ using MessageLink.Presentation.Services;
 
 namespace MessageLink.App.Services.Messenger;
 
-// Media follows its owner (ConversationOwners): an attachment goes to the service its media name says, a send to the
-// service that owns the conversation. What every service shares stays here: drafts, saved originals, the disk cache,
+// Media follows its owner (ConversationOwners): an attachment goes to the account its media name says, a send to the
+// account that owns the conversation. What every service shares stays here: drafts, saved originals, the disk cache,
 // clips kept ahead, pictures warmed ahead and stills made from videos.
 internal sealed class MediaRouter(ConversationOwners owners,
     [Microsoft.Extensions.DependencyInjection.FromKeyedServices(BackendServices.ServerTokensKey)] IAccessTokenStore tokens,
@@ -37,7 +37,8 @@ internal sealed class MediaRouter(ConversationOwners owners,
     private Task<byte[]> ReadProviderImageAsync(MessageAttachment attachment, CancellationToken cancellationToken, bool inline)
         => DraftMediaStore.TryRead(attachment.SourceUrl, out var bytes) ? Task.FromResult(bytes)
             : inline && stills is not null && ProviderMedia.DerivesVideoStill(attachment) ? ReadDerivedStillAsync(attachment, cancellationToken)
-            : owners.OfMedia(attachment).ReadImageAsync(attachment, inline, shelf, cancellationToken);
+            : KeptAsync(owners.MediaOwner(attachment).ImageKey(attachment, inline),
+                token => owners.OfMedia(attachment).ReadImageAsync(attachment, inline, shelf, token), cancellationToken);
 
     // A video whose network sent no still (Google Messages often sends none; Google Voice never does) shows a frame made
     // from the video itself. The video is read the way playing it reads it, so it is in the provider's cache when play is
@@ -77,7 +78,7 @@ internal sealed class MediaRouter(ConversationOwners owners,
     // time (Instagram), and after each launch Messenger's were blank until it had connected. Keyed as its service says;
     // null for a service whose clips are not kept here.
     private string? ClipKey(MessageAttachment attachment) =>
-        MessageLink.Presentation.Services.IncomingPhotos.IsClip(attachment) ? owners.OfMedia(attachment).ClipKey(attachment) : null;
+        MessageLink.Presentation.Services.IncomingPhotos.IsClip(attachment) ? owners.MediaOwner(attachment).ClipKey(attachment) : null;
 
     private Task<byte[]> ReadClipAsync(MessageAttachment attachment, string key, CancellationToken cancellationToken, long limit = long.MaxValue) =>
         KeptAsync(key, async token =>
@@ -113,7 +114,7 @@ internal sealed class MediaRouter(ConversationOwners owners,
         // Nor a video that has no still of its own: its frame costs the whole video, which only a tile that is drawing asks for.
         if (DraftMediaStore.TryRead(picture.SourceUrl, out _) || ProviderMedia.DerivesVideoStill(picture)) return null;
         // The key each service's read keeps the picture under (WarmKey); none for a service that is not warmed.
-        var key = owners.OfMedia(picture).WarmKey(picture);
+        var key = owners.MediaOwner(picture).WarmKey(picture);
         if (string.IsNullOrEmpty(key) ||
             await MessageLink.Presentation.Services.NotificationIdentity.ProfileAsync(tokens, cancellationToken) is not { } profile) return null;
         if (await disk.HoldsAsync(profile, key, cancellationToken)) return 0;
@@ -158,24 +159,24 @@ internal sealed class MediaRouter(ConversationOwners owners,
         => DraftMediaStore.TryRead(attachment.SourceUrl, out _) || owners.OfMedia(attachment).CanSave(attachment);
 
     public Task<SendPermission> GetPermissionAsync(string chatId, CancellationToken cancellationToken = default)
-        => owners.Of(chatId).GetAttachmentPermissionAsync(chatId, cancellationToken);
+        => owners.MediaOf(chatId).GetPermissionAsync(chatId, cancellationToken);
 
     public Task<SendPermission> GetFilePermissionAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken = default)
-        => owners.Of(chatId).GetFilePermissionAsync(chatId, file, cancellationToken);
+        => owners.MediaOf(chatId).GetFilePermissionAsync(chatId, file, cancellationToken);
 
     public Task<AttachmentCaptionSupport> GetCaptionSupportAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken = default)
-        => owners.Of(chatId).GetCaptionSupportAsync(chatId, file, cancellationToken);
+        => owners.MediaOf(chatId).GetCaptionSupportAsync(chatId, file, cancellationToken);
 
     public Task<SendReceipt> SendAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken = default, string? caption = null)
-        => owners.Of(chatId).SendFileAsync(chatId, file, caption, cancellationToken);
+        => owners.MediaOf(chatId).SendAsync(chatId, file, cancellationToken, caption);
 
     public bool CanSendBatch(string chatId, IReadOnlyList<AttachmentFile> files)
-        => owners.Of(chatId).CanSendBatch(chatId, files);
+        => owners.MediaOf(chatId).CanSendBatch(chatId, files);
 
     public Task<SendReceipt> SendBatchAsync(string chatId, IReadOnlyList<AttachmentFile> files, CancellationToken cancellationToken = default)
-        => owners.Of(chatId).SendBatchAsync(chatId, files, cancellationToken);
+        => owners.MediaOf(chatId).SendBatchAsync(chatId, files, cancellationToken);
 
     // Whether every photo can be drawn when Send is pressed: Google Messages' alone (its copies carry their receipts).
     public bool DrawsPhotosAtOnce(string chatId, IReadOnlyList<AttachmentFile> files)
-        => owners.Of(chatId).DrawsPhotosAtOnce(chatId, files);
+        => owners.MediaOf(chatId).DrawsPhotosAtOnce(chatId, files);
 }

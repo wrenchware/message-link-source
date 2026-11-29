@@ -144,8 +144,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             // AuthenticationRequired must not arrive after the new Connected event:
             // SyncViewModel would remain offline even with a healthy new connection.
             while (realtime.Reader.TryRead(out _)) { }
-            helper = await HelperConnection.StartAsync(HelperExecutables.PathFor("gmessages-helper"), null, current.Token, Slot.HelperEnvironment);
-            helper.Scope = Models.Qualify("");
+            helper = await Helpers.StartAsync(Models.Qualify(""), Slot.HelperEnvironment, current.Token);
             var owner = helper;
             helper.Received += (kind, data) =>
             {
@@ -160,9 +159,8 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
                 Receive(kind, data);
             };
             helper.Disconnected += () => { if (!ReferenceEquals(helper, owner)) return; GoogleMessagesLog.Write("helper stopped"); connected=false; lock(typingLock) typing.Clear(); Publish(new(RealtimeKind.Disconnected)); };
-            var hello = await helper.CallAsync("hello", null, current.Token);
-            if (hello.GetProperty("protocol").GetInt32() != 7) throw new BackendException(BackendFailure.Unsupported,HelperStartFailure.OutOfDateSentence);
-            GoogleMessagesLog.Write("helper hello protocol=7");
+            await Helpers.GreetAsync(helper, current.Token);
+            GoogleMessagesLog.Write($"helper hello protocol={Helpers.Protocol}");
             var bytes = await protector.UnprotectAsync(await File.ReadAllBytesAsync(Files.SessionFile,current.Token));
             try { using var auth = JsonDocument.Parse(bytes); if (ValidateAccount is { } validate) await validate(AccountIdentity(auth.RootElement), current.Token); NoteSessionKind(auth.RootElement); await helper.CallAsync("connect",auth.RootElement,current.Token); }
             finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(bytes); }

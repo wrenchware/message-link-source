@@ -140,14 +140,12 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         // Settings' Sign out) has deleted the session, or a new sign-in has replaced it, and the caller's cookies would sign the old account back in behind either.
         if (adoptLegacy) cookies = await ReadSavedCookiesAsync() ?? throw new InvalidOperationException("missing_cookies");
         if (ValidateAccount is { } validate) await validate(CookieIdentity(cookies), cancellationToken);
-        var path = HelperExecutables.PathFor("messenger-helper");
-        if (!File.Exists(path)) throw new InvalidOperationException("helper_missing");
+        if (!Helpers.Installed) throw new InvalidOperationException("helper_missing");
         try
         {
             await CloseAsync();
             if (closing) throw new OperationCanceledException("Messenger is closing.");
-            var started = await HelperConnection.StartAsync(path, null, cancellationToken, Slot.HelperEnvironment);
-            started.Scope = Models.Qualify("");
+            var started = await Helpers.StartAsync(Models.Qualify(""), Slot.HelperEnvironment, cancellationToken);
             Adopt(started);
             void StillOpen()
             {
@@ -171,8 +169,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
                 MessengerLog.Write($"connect step={what} ms={step.ElapsedMilliseconds}");
                 step.Restart();
             }
-            var hello = await started.CallAsync("hello", null, cancellationToken);
-            if (hello.GetProperty("protocol").GetInt32() != 4) throw new InvalidOperationException("unsupported_protocol");
+            await Helpers.GreetAsync(started, cancellationToken);
             Took("hello");
             await started.CallAsync("login", new { cookies, platform = "facebook", adoptLegacy }, cancellationToken);
             Took("login");

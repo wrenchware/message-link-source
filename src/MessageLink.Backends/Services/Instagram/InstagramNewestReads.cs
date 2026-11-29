@@ -38,7 +38,9 @@ internal sealed class InstagramNewestReads(Func<DateTimeOffset>? clock = null)
     private readonly Dictionary<string, Held> held = new(StringComparer.Ordinal);
     // The announcement count at each conversation's last announcement. Bounded: one that falls out leaves its count as the floor every older read is judged by.
     private readonly Dictionary<string, long> announced = new(StringComparer.Ordinal);
-    private long announcements, forgotten, order, started;
+    // retired: the last read begun before the last Clear. Nothing from it or before is held, so a read answered after its helper was replaced can't stand in
+    // for the new connection's page (ROADMAP, 2026-11-29).
+    private long announcements, forgotten, order, started, retired;
 
     /// <summary>
     /// Something about the conversation was announced (a poll found it moved, an arrival, this app's own send or change in it): the next newest-page read of it
@@ -59,9 +61,15 @@ internal sealed class InstagramNewestReads(Func<DateTimeOffset>? clock = null)
         }
     }
 
-    public void Clear()
+    /// <summary>Forgets every page held and retires every read begun so far: none is held when it is answered later.</summary>
+    /// <returns>The <c>Started</c> of the last read retired, for <see cref="InstagramHeldPages.Clear"/>.</returns>
+    public long Clear()
     {
-        lock (gate) held.Clear();
+        lock (gate)
+        {
+            held.Clear();
+            return retired = started;
+        }
     }
 
     /// <summary>
@@ -118,7 +126,9 @@ internal sealed class InstagramNewestReads(Func<DateTimeOffset>? clock = null)
             lock (gate)
             {
                 if (flights.TryGetValue(chatId, out var current) && ReferenceEquals(current, flight)) flights.Remove(chatId);
-                if (LastAnnounced(chatId) <= flight.Since)
+                // Not over a page from a read that began later, whichever connection it was on: reads can finish in either order.
+                if (LastAnnounced(chatId) <= flight.Since && flight.Started > retired
+                    && !(held.TryGetValue(chatId, out var kept) && kept.Started > flight.Started))
                 {
                     held[chatId] = new(flight.Connection, page, now(), ++order, flight.Started);
                     if (held.Count > Limit) held.Remove(held.MinBy(pair => pair.Value.Order).Key);

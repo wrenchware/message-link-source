@@ -8,11 +8,13 @@ internal sealed partial class InstagramBackend
     // Why the last start failed, when only the user can change that answer. Cleared by a connection that succeeds.
     private volatile string? startRefused;
 
-    /// <summary>Contact-visible calls on the running helper still waiting for their answer.</summary>
-    internal int MutationsInFlight => helper?.OwnMutationsInFlight ?? 0;
+    /// <summary>How this backend starts and greets its helper, which it runs in app mode (--app); a stand-in in the harness.</summary>
+    internal HelperSupervisor Helpers { get; init; } = new("instagram-helper", 2,
+        () => new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unsupported, HelperStartFailure.OutOfDateSentence), "--app");
 
-    /// <summary>Which helper this is and how many contact-visible calls have begun on it: see IHelperRestartTarget.Mark.</summary>
-    internal string? MutationMark => helper?.OwnMutationMark;
+    /// <summary>Connection health's Restart for this account. A sign-in the caller says it is running refuses it as the backend's own state does.</summary>
+    internal IHelperRestartTarget RestartTarget(bool signingIn) =>
+        HelperSupervisor.Target("instagram", () => helper, () => signingIn ? "signing_in" : RestartRefusal(), RestartAsync);
 
     /// <summary>Why a restart may not run now, as a fixed word, or null when it may. Takes nothing from the budget.</summary>
     internal string? RestartRefusal()
@@ -55,7 +57,7 @@ internal sealed partial class InstagramBackend
             // reaching one that refuses it unwritten and reads as a send whose outcome is unknown.
             var wasReady = ready;
             ready = false;
-            if (!(force ? through is null || current.SealThrough(through) : current.SealIfIdle()))
+            if (!HelperSupervisor.Seal(current, force, through))
             {
                 ready = wasReady;
                 lock (recovery) recovery.Refund();

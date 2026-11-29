@@ -118,10 +118,10 @@ internal sealed partial class MessagingRouter(ConversationOwners owners, Message
     // asks, so it costs what opening the menu does (Instagram reads its newest page only for a message it no longer holds). An offer that cannot be read is a
     // refusal too: nothing has been asked of the service yet, and so is a cancellation while it is read, which would otherwise reach the journal as a change
     // whose outcome is unknown. Null for a service that changes no sent message, which refuses in its own words.
-    private static async Task<MessageActionOptions?> OfferedAsync(IConversationService owner, string chatId, string messageId, Func<MessageActionOptions, bool> allows,
+    private async Task<MessageActionOptions?> OfferedAsync(IConversationService owner, string chatId, string messageId, Func<MessageActionOptions, bool> allows,
         string refusal, CancellationToken cancellationToken)
     {
-        if (!owner.ChangesSentMessages) return null;
+        if (!owners.ServiceOf(chatId).ChangesSentMessages) return null;
         MessageActionOptions offer;
         try { offer = await owner.GetOptionsAsync(chatId, messageId, cancellationToken).ConfigureAwait(false); }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw new SendException(false, "The request was canceled."); }
@@ -150,9 +150,9 @@ internal sealed partial class MessagingRouter(ConversationOwners owners, Message
     // The same memory, whole copies only (IMessagePeek.PeekWholeAsync). Instagram leaves out the list's words for a photo
     // or a share; Google's, Voice's and Messenger's memory holds each message as their own resolve gives it, so theirs
     // answer as above.
-    public bool HoldsPartialCopies(string chatId) => Owner(chatId).HoldsPartialCopies;
+    public bool HoldsPartialCopies(string chatId) => owners.ServiceOf(chatId).HoldsPartialCopies;
 
-    public HistoryFacts FactsOf(string chatId) => Owner(chatId).HistoryFacts;
+    public HistoryFacts FactsOf(string chatId) => owners.ServiceOf(chatId).HistoryFacts;
     public bool TryTakeUnaskedRead(string chatId) => Owner(chatId).TryTakeUnaskedRead(chatId);
     public ValueTask<ChatMessage?> PeekWholeAsync(string chatId, string messageId, CancellationToken cancellationToken = default)
         => PeekAsync(chatId, messageId, whole: true, cancellationToken);
@@ -180,11 +180,11 @@ internal sealed partial class MessagingRouter(ConversationOwners owners, Message
     // Whether the service was told (false: private reading kept it). A read it took is remembered for the drift check.
     private async Task<bool> TellReadAsync(string chatId, string messageId, CancellationToken cancellationToken)
     {
-        var owner = Owner(chatId);
-        // Hermes keeps its read state here alone and tells no service, so private reading has nothing to hold back.
-        if (!owner.TellsReads) { await owner.MarkReadAsync(chatId, messageId, cancellationToken).ConfigureAwait(false); return true; }
+        // Hermes keeps its read state here alone and tells no service, so private reading has nothing to hold back. The account
+        // is looked up only past the gate: a read private reading keeps is kept whether or not its account is still here.
+        if (!owners.ServiceOf(chatId).TellsReads) { await Owner(chatId).MarkReadAsync(chatId, messageId, cancellationToken).ConfigureAwait(false); return true; }
         if (MessageLink.Presentation.Services.PrivateReadingGate.Refuses(reading, chatId, "read")) return false;
-        await owner.MarkReadAsync(chatId, messageId, cancellationToken).ConfigureAwait(false);
+        await Owner(chatId).MarkReadAsync(chatId, messageId, cancellationToken).ConfigureAwait(false);
         Drift.Accepted(chatId, messageId);
         return true;
     }

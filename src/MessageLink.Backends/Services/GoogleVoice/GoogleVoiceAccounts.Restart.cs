@@ -8,11 +8,12 @@ internal sealed partial class GoogleVoiceAccounts
 {
     private GoogleVoiceAccount? Listed(string key) => Accounts.FirstOrDefault(account => account.Key == key);
 
-    /// <summary>Contact-visible calls on this account's helper still waiting for their answer.</summary>
-    internal int MutationsInFlight(string key) => Listed(key)?.MutationsInFlight ?? 0;
+    /// <summary>How every Voice account starts and greets its own helper, one per account; a stand-in in the harness.</summary>
+    internal HelperSupervisor Helpers { get; init; } = new("gvoice-helper", 1, () => new InvalidOperationException("unsupported_protocol"));
 
-    /// <summary>Which helper this account's is and how many contact-visible calls have begun on it: see IHelperRestartTarget.Mark.</summary>
-    internal string? MutationMark(string key) => Listed(key)?.MutationMark;
+    /// <summary>Connection health's Restart for one account. A sign-in the caller says it is running (adding a Voice account) refuses it.</summary>
+    internal IHelperRestartTarget RestartTarget(string key, bool signingIn) => HelperSupervisor.Target("gvoice", () => Listed(key)?.Helper,
+        () => signingIn ? "signing_in" : RestartRefusal(key), (force, through) => RestartAsync(key, force, through));
 
     /// <summary>Why a restart of this account may not run now, as a fixed word, or null when it may.</summary>
     internal string? RestartRefusal(string key) => Listed(key) is not { } account ? "not_started"

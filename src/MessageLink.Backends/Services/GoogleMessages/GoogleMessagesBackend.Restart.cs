@@ -1,3 +1,4 @@
+using MessageLink.Core.Backend;
 using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services.GoogleMessages;
@@ -7,11 +8,12 @@ namespace MessageLink.App.Services.GoogleMessages;
 // It is never a pairing, a renewal or a sign-in, and it is refused while one of those is under way or needed.
 internal sealed partial class GoogleMessagesBackend
 {
-    /// <summary>Contact-visible calls on the running helper still waiting for their answer.</summary>
-    internal int MutationsInFlight => helper?.OwnMutationsInFlight ?? 0;
+    /// <summary>How this backend starts and greets its helpers, the connection's and a renewal's; a stand-in in the harness.</summary>
+    internal HelperSupervisor Helpers { get; init; } = new("gmessages-helper", 7, () => new BackendException(BackendFailure.Unsupported, HelperStartFailure.OutOfDateSentence));
 
-    /// <summary>Which helper this is and how many contact-visible calls have begun on it: see IHelperRestartTarget.Mark.</summary>
-    internal string? MutationMark => helper?.OwnMutationMark;
+    /// <summary>Connection health's Restart for this account. Google's invisible refresh is the keeper's, asked through <paramref name="recovering"/>.</summary>
+    internal IHelperRestartTarget RestartTarget(Func<bool> recovering) =>
+        HelperSupervisor.Target("google_messages", () => helper, () => recovering() ? "signing_in" : RestartRefusal(), RestartAsync);
 
     /// <summary>Why a restart may not run now, as a fixed word, or null when it may.</summary>
     internal string? RestartRefusal()
@@ -38,7 +40,7 @@ internal sealed partial class GoogleMessagesBackend
         try
         {
             if (RestartRefusal() is { } later && later != HelperRestarts.Busy) return later;
-            if (helper is { } current && !(force ? through is null || current.SealThrough(through) : current.SealIfIdle())) return HelperRestarts.Busy;
+            if (helper is { } current && !HelperSupervisor.Seal(current, force, through)) return HelperRestarts.Busy;
             connected = false;
             lock (typingLock) typing.Clear();
             GoogleMessagesLog.Write($"helper restart by=user forced={force}");
