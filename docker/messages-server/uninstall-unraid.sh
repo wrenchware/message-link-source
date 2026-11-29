@@ -2,8 +2,9 @@
 # Removes what install-unraid.sh put on Unraid. With no options it stops and removes the container and its image and
 # keeps the server's data and keys, so a later install picks up where it left off. The rest only when asked:
 #
-#   bash /mnt/user/tmp/messages-server/uninstall-unraid.sh                 # container and image only
-#   bash /mnt/user/tmp/messages-server/uninstall-unraid.sh --all           # everything below as well
+#   cp -r /mnt/user/tmp/messages-server /root/                       # off the share first: it refuses a folder anyone else can write
+#   bash /root/messages-server/uninstall-unraid.sh                   # container and image only
+#   bash /root/messages-server/uninstall-unraid.sh --all             # everything below as well
 #
 #   --keys         the Docker volume messages-server-keys (the keys, the certificate and the Messenger device and
 #                  history): the data folder is useless without it, and every device must pair again
@@ -21,6 +22,15 @@ image="messages-server:local"
 keys="messages-server-keys"
 appdata="${MESSAGES_APPDATA:-/mnt/user/appdata/messages-server}"
 here="$(cd "$(dirname "$0")" && pwd)"
+# As install-unraid.sh: it runs as root, so a script or folder another account could change is refused (#181); copy the folder off a share first.
+for path in "$here" "$0"; do
+    path_owner="$(stat -L -c %u -- "$path")"; path_mode="$(stat -L -c %a -- "$path")"
+    if { [ "$path_owner" != 0 ] && [ "$path_owner" != "$(id -u)" ]; } || (( 8#$path_mode & 8#022 )); then
+        echo "$path can be changed by another account (owner $path_owner, mode $path_mode), and this script runs as root." >&2
+        echo "Copy the folder somewhere only root can write and run it from there: cp -r \"$here\" /root/ && bash \"/root/${here##*/}/${0##*/}\"" >&2
+        exit 1
+    fi
+done
 want_keys=0; want_data=0; want_bundle=0; want_cache=0
 for arg in "$@"; do
     case "$arg" in

@@ -50,29 +50,43 @@ The build downloads the Go and .NET build images and packages and takes several 
 with a newer archive to update; the container picks up the new image when it is recreated.
 
 The simpler way is `tools\Publish-ServerBundle.ps1 -Share <folder> -HostNames <names> -BindAddress <the server's LAN
-address>` on the PC, then `bash <that folder>/install-unraid.sh` on the server: it builds the image, prepares both
-folders below and (re)starts the container.
+address>` on the PC, then on the server copy that folder off the share and run it from the copy (`cp -r <that folder>
+/root/`, then `bash /root/<folder name>/install-unraid.sh`; it refuses a folder another account can change): it builds
+the image, prepares both folders below and (re)starts the container.
 
 ## Updates from GitHub's registry
 
 Local builds remain the default. To publish images from a copy of this repository:
 
-1. Enable GitHub Actions for the repository. Add the repository Actions
-   secret **`MESSAGES_GHCR_TOKEN`**: a personal access token **(classic)** with `write:packages` (which includes read).
-   Avoid the broad `repo` and `delete:packages` scopes. The token's account must be allowed to create and write packages
-   under `wrenchware`; authorize organization SSO if required. If the token belongs to a different username, set the
-   repository Actions variable **`MESSAGES_GHCR_USERNAME`** to that username.
+1. Enable GitHub Actions for the repository. In the `messages-server` package's settings, under **Manage Actions
+   access**, add the repository with the **Admin** role: the workflows publish with each job's own `GITHUB_TOKEN`, which
+   lives only while the job runs (Write lets it push; Admin also lets it delete old images). No registry token is kept
+   as a secret, so none can leak from a workflow on another branch.
 2. Run **Message Link Server image** from Actions on `main`, or wait for the next main push. It builds the Linux x64
-   image on every main push and each Sunday at 06:23 UTC. A missing secret skips the build and publishes
-   nothing; manual runs from other branches cannot publish. Removing the secret disables future publishing.
-3. Make the new `messages-server` package **Public** (its Package settings, Change visibility). GHCR creates new
-   packages private, and the first build says so; the workflow refuses an existing package that is not public, as servers
-   pull it with no login, and it never changes visibility itself. Public since 2026-11-11: the source of every image is
-   already published (`docs/release.md`, Source offer), and a pull token's expiry had stopped Unraid's updates.
+   image on every main push and each Sunday at 06:23 UTC; runs from other branches cannot publish.
+3. Make the `messages-server` package **Public** (its Package settings, Change visibility). GHCR creates new packages
+   private; the workflow refuses to publish while `latest` can't be pulled with no login, as servers pull it that way, and
+   it never changes visibility itself. Public since 2026-11-11: the source of every image is already published
+   (`docs/release.md`, Source offer), and a pull token's expiry had stopped Unraid's updates.
+
+Every build is signed keylessly with [cosign](https://docs.sigstore.dev/cosign/signing/overview/): Sigstore certifies
+the run's GitHub identity, and the signature goes to Sigstore's public log with the repository, workflow, commit and run.
+The promote workflow moves `latest` only to an image this repository's image workflow signed on `main`. Package access
+is granted to the repository, not to a branch, so a workflow on another branch, or the owner's own account, could still
+push `latest` directly; a signature check shows whether what `latest` names was signed. To check one yourself:
+
+```sh
+cosign verify ghcr.io/wrenchware/messages-server:latest \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity https://github.com/wrenchware/native-messages-windows/.github/workflows/messages-server.yml@refs/heads/main
+```
+
+Unraid's own updates (Auto Update and the Update button) pull `latest` without checking a signature, as for any other
+Docker app; the signature guards what `latest` can be moved to.
 
 The package is `ghcr.io/wrenchware/messages-server`. Tags are `latest`, the app version (such as `0.1.433`) and exact builds
 (`sha-<commit>-run-<run-id>-<attempt>`), each also under a `-google` name for servers installed when there were two images; they are one image. Version tags receive fresh runtime layers too;
-use an exact-build tag or digest to pin a particular build, though only the newest three images are kept (the workflow deletes older ones, which needs `delete:packages` on `MESSAGES_GHCR_TOKEN`). The helpers and locked .NET dependencies remain cached;
+use an exact-build tag or digest to pin a particular build, though only the newest three images are kept (the workflow deletes older ones, with their signatures, which needs the Admin role above). The helpers and locked .NET dependencies remain cached;
 runtime package installation is repeated and `CHROME_REFRESH` changes on every build. Pinned base-image digests and
 .NET/Go versions still require source updates (Dependabot opens a pull request when one moves); the schedule refreshes
 Chrome and the base's own packages (`apt-get upgrade` in both runtime stages), not those pins.
@@ -83,10 +97,16 @@ ghcr.io container showing "not available" in Unraid's Docker tab). `docker logou
 restores it at boot (as `/boot/config/go` did) goes too.
 
 Copy the new `install-unraid.sh` beside the existing `install.env` (the publisher also copies it). No source archive
-is needed for this mode. Chrome runs in its own sandbox (README, Chrome's sandbox):
+is needed for this mode. The script runs as root, so it refuses a folder, script or `install.env` that another account
+could change, which a share's files usually are: copy the folder off the share and run it from there, right after
+publishing it (the copy is only what the share held at that moment; bash reads a script as it runs, so running it from
+the share would let a change made mid-run take effect). `install.env`
+holds plain `KEY=VALUE` lines of the settings named in the script, read as data, never run. Chrome runs in its own
+sandbox (README, Chrome's sandbox):
 
 ```sh
-bash /mnt/user/tmp/messages-server/install-unraid.sh --ghcr
+cp -r /mnt/user/tmp/messages-server /root/
+bash /root/messages-server/install-unraid.sh --ghcr
 ```
 
 Add `--no-chrome-sandbox` for Chrome without its sandbox, on a kernel that can't give it one. The script pulls and
@@ -98,8 +118,8 @@ In **Auto Update Applications**, enable `messages-server` in the existing nightl
 stop timeout/delay to at least 60 seconds**: the plugin otherwise supplies its own shorter timeout, even when the
 container has a 60-second stop timeout. An update restarts the server and restores the same saved sign-ins.
 
-For another namespace, set `MESSAGES_GHCR_IMAGE=ghcr.io/<owner>/messages-server`; for a version or exact build set
-`MESSAGES_GHCR_TAG=<tag>` in `install.env` or the environment.
+For an exact build, set `MESSAGES_GHCR_TAG=<tag>` in `install.env` or the environment. The image is always
+`ghcr.io/wrenchware/messages-server`, the one this repository signs.
 Keep `latest` for automatic updates. To return to local builds, disable this container's automatic updates, provide
 the source archive and run the script without `--ghcr`; remove or update the saved GHCR template before using
 DockerMan to recreate it.
@@ -293,7 +313,7 @@ every provider's secrets. A container with every capability dropped can't give C
 made of, so `install-unraid.sh` widens Docker's filter just enough, and does so by default (since 2026-11-19):
 
 ```sh
-bash /mnt/user/tmp/messages-server/install-unraid.sh --ghcr
+bash /root/messages-server/install-unraid.sh --ghcr
 ```
 
 What it changes, and nothing more: the container is started with `docker/messages-server/chrome-seccomp.json` (Docker's own
@@ -393,8 +413,8 @@ puts every variable on the `docker run` command line when you apply or update th
 window it prints, and other programs on the Unraid box can see it while it runs; the template sits on the flash drive,
 so keep the flash share private. Use a password you use nowhere else. A reinstall with the install script keeps the
 running container's password (or, when no container is left, the saved template's), and keeps it empty when it was
-cleared; it passes the value to Docker by name, so its own command line never holds it. Do not put it in
-`install.env`: that file sits on a share and is rewritten by every publish.
+cleared; it passes the value to Docker by name, so its own command line never holds it. `install.env` can't hold it:
+that file is rewritten by every publish, and the script refuses it there.
 
 - **Check the certificate before you type the password.** The browser warns the first time, because the certificate is
   the server's own. Open the browser's certificate viewer (the warning page, or the padlock) and compare its SHA-256

@@ -50,17 +50,23 @@ elif a[0] == 'run':
 
 
 class InstallerChecks(unittest.TestCase):
-    def run_install(self, *options, bundle=False, failure='', extra=None, saved_template=None):
+    def run_install(self, *options, bundle=False, failure='', extra=None, saved_template=None, settings=None, writable=None):
         with tempfile.TemporaryDirectory(prefix='messages-install-check-') as folder:
             root = Path(folder)
+            self.root = root
             # Exercise XML escaping and quoted paths too.
             here = root / 'bundle & quoted'
             here.mkdir()
+            here.chmod(0o755)
             script = SCRIPT.read_text()
             for host in ['/boot/config/plugins/dockerMan', '/var/lib/docker/unraid/images',
                          '/usr/local/emhttp/state/plugins/dynamix.docker.manager/images']:
                 script = script.replace(host, str(root / host.lstrip('/')))
             (here / 'install-unraid.sh').write_text(script)
+            (here / 'install-unraid.sh').chmod(0o644)
+            if settings is not None:
+                (here / 'install.env').write_text(settings.replace('ROOT', str(root)))
+                (here / 'install.env').chmod(0o644)
             commands = root / 'commands'
             commands.mkdir()
             stubs = {
@@ -80,6 +86,11 @@ class InstallerChecks(unittest.TestCase):
                         info = tarfile.TarInfo(name)
                         info.size = len(data)
                         archive.addfile(info, io.BytesIO(data))
+                (here / 'messages-source.tar.gz').chmod(0o644)
+            if writable:
+                target = {'folder': here, 'script': here / 'install-unraid.sh', 'settings': here / 'install.env',
+                          'bundle': here / 'messages-source.tar.gz'}[writable]
+                target.chmod(target.stat().st_mode | 0o020)
             # No ambient Docker settings, provider sessions or registry token are used.
             env = {
                 'PATH': str(commands) + ':/usr/bin:/bin', 'CALLS': str(root / 'calls'),
@@ -98,6 +109,7 @@ class InstallerChecks(unittest.TestCase):
             calls = [json.loads(line) for line in (root / 'calls').read_text().splitlines()] if (root / 'calls').exists() else []
             template = root / 'boot/config/plugins/dockerMan/templates-user/my-messages-server.xml'
             saved = ET.parse(template).getroot() if template.exists() else None
+            self.ran = (root / 'ran').exists()
             if saved is not None:
                 profiles = list((root / 'boot/config/plugins/dockerMan/messages-server').glob('*.json'))
                 if '--no-chrome-sandbox' not in options:
@@ -228,20 +240,55 @@ class InstallerChecks(unittest.TestCase):
 
     def test_invalid_options_and_image_fail_before_docker(self):
         for options, extra in [(('--ghcr', '--unknown'), {}),
-                               (('--ghcr',), {'MESSAGES_GHCR_IMAGE': 'docker.io/example/messages-server'}),
                                (('--ghcr',), {'MESSAGES_GHCR_TAG': 'bad tag'})]:
             with self.subTest(options=options, extra=extra):
                 result, calls, _ = self.run_install(*options, extra=extra)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse(calls)
 
-    def test_version_and_other_namespace(self):
+    # One image (#181): a tag picks a build of the package this repository signs; no setting names another package.
+    def test_a_tag_picks_a_build_of_the_one_image(self):
         result, calls, template = self.run_install('--ghcr',
             extra={'MESSAGES_GHCR_IMAGE': 'ghcr.io/example/messages-server', 'MESSAGES_GHCR_TAG': '0.1.403',
                    'MESSAGES_BIND_IP': '2001:db8::10'})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(['pull', 'ghcr.io/example/messages-server:0.1.403'], calls)
+        self.assertIn(['pull', 'ghcr.io/wrenchware/messages-server:0.1.403'], calls)
+        self.assertFalse(any('ghcr.io/example' in word for call in calls for word in call))
         self.assertIn('-p [2001:db8::10]:8788:8787', template.findtext('ExtraParams'))
+
+    # install.env is data (audit 2026-10-14, item 7): its values are taken as written and never run, and a line that is not one of its settings
+    # stops the install before Docker is asked anything, naming the setting but never its value.
+    def test_install_env_is_read_as_settings_never_run(self):
+        result, calls, template = self.run_install('--ghcr', settings=textwrap.dedent('''\
+            # Written by the publisher.
+            MESSAGES_PORT=8790
+            MESSAGES_BIND_IP='192.0.2.11'
+            MESSAGES_HOSTNAMES="server.example,$(touch ROOT/ran)"\r
+            '''))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.ran)
+        self.assertIn('-p 192.0.2.11:8790:8787', template.findtext('ExtraParams'))
+        self.assertIn('MESSAGES_HOSTNAMES=server.example,$(touch ' + str(self.root) + '/ran)', [word for call in calls for word in call])
+        for name, settings in {'a command': 'touch ROOT/ran\n', 'an export': 'export MESSAGES_PORT=8790\n',
+                               'the page password': 'MESSAGES_ADMIN_PASSWORD=synthetic-secret\n',
+                               'an image': 'MESSAGES_GHCR_IMAGE=ghcr.io/example/messages-server\n'}.items():
+            with self.subTest(name):
+                result, calls, template = self.run_install('--ghcr', settings=settings)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('install.env', result.stderr)
+                self.assertNotIn('synthetic-secret', result.stdout + result.stderr)
+                self.assertFalse(calls)
+                self.assertFalse(self.ran)
+
+    # It runs as root: a folder, script, settings file or source bundle another account could have changed is refused before Docker is asked anything.
+    def test_refuses_what_another_account_can_change(self):
+        for writable in ['folder', 'script', 'settings', 'bundle']:
+            with self.subTest(writable):
+                result, calls, template = self.run_install(bundle=True, settings='MESSAGES_PORT=8790\n', writable=writable)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('can be changed by another account', result.stderr)
+                self.assertIn('cp -r', result.stderr)
+                self.assertFalse(calls)
 
     def test_uninstall_removes_registry_artifacts_and_keeps_data_and_login(self):
         with tempfile.TemporaryDirectory(prefix='messages-uninstall-check-') as folder:
@@ -252,6 +299,7 @@ class InstallerChecks(unittest.TestCase):
                 script = script.replace(host, str(root / host.lstrip('/')))
             target = root / 'uninstall.sh'
             target.write_text(script)
+            target.chmod(0o644)
             commands = root / 'commands'
             commands.mkdir()
             docker = commands / 'docker'
@@ -285,46 +333,34 @@ class PublishChecks(unittest.TestCase):
                 blocks.append(textwrap.dedent('\n'.join(lines[i + 1:end])))
         return blocks
 
-    # Public since 2026-11-11: servers pull with no login, so a private or internal package stops the build, as do auth errors.
-    def test_visibility_check_refuses_private_and_auth_errors(self):
-        code = compile(self.python_steps()[0], str(WORKFLOW), 'exec')
-        for kind in ['User', 'Organization']:
-            for outcome in ['private', 'public', 'internal', 404, 401, 403, 500]:
-                with self.subTest(kind=kind, outcome=outcome):
-                    requests = []
-                    def respond(request, timeout):
-                        requests.append(request.full_url)
-                        if len(requests) == 1:
-                            return io.StringIO(json.dumps({'type': kind}))
-                        if isinstance(outcome, int):
-                            raise urllib.error.HTTPError(request.full_url, outcome, 'synthetic', {}, io.BytesIO())
-                        return io.StringIO(json.dumps({'visibility': outcome}))
-                    with patch.dict(os.environ, {'GITHUB_REPOSITORY_OWNER': 'example', 'GHCR_TOKEN': 'synthetic'}), \
-                         patch('urllib.request.urlopen', respond), patch('sys.stdout', io.StringIO()):
-                        if outcome in ['public', 404]:
+    # Public since 2026-11-11: servers pull with no login, so the build stops before stable unless the image it pushed pulls with none, whatever
+    # the registry refuses with.
+    def test_visibility_check_pulls_the_pushed_image_with_no_login(self):
+        code = compile(self.python_steps()[1], str(WORKFLOW), 'exec')
+        for stage, outcome in [(None, None), ('token', 401), ('manifest', 401), ('manifest', 403), ('manifest', 404), ('manifest', 500)]:
+            with self.subTest(stage=stage, outcome=outcome):
+                requests = []
+                def respond(request, timeout):
+                    requests.append((request.get_method(), request.full_url, request.get_header('Authorization')))
+                    if (stage == 'token') == request.full_url.startswith('https://ghcr.io/token') and outcome:
+                        raise urllib.error.HTTPError(request.full_url, outcome, 'synthetic', {}, io.BytesIO())
+                    return io.StringIO(json.dumps({'token': 'anonymous'}))
+                with patch.dict(os.environ, {'GITHUB_REPOSITORY_OWNER': 'Example', 'EXACT': 'sha-built'}, clear=True), \
+                     patch('urllib.request.urlopen', respond), patch('sys.stdout', io.StringIO()):
+                    if outcome is None:
+                        exec(code, {})
+                    else:
+                        with self.assertRaises(SystemExit) as refused:
                             exec(code, {})
-                        else:
-                            with self.assertRaises(SystemExit):
-                                exec(code, {})
-                    self.assertIn('/orgs/' if kind == 'Organization' else '/users/', requests[1])
-
-    def test_publishing_is_disabled_without_owner_secret(self):
-        lines = WORKFLOW.read_text().splitlines()
-        start = next(i for i, line in enumerate(lines) if 'if [ -n "$GHCR_TOKEN" ]' in line)
-        end = next(i for i in range(start, len(lines)) if lines[i].strip() == 'fi')
-        shell = textwrap.dedent('\n'.join(lines[start:end + 1]))
-        for token, enabled in [('', 'false'), ('synthetic', 'true')]:
-            with tempfile.TemporaryDirectory() as folder:
-                env = {'PATH': '/usr/bin:/bin', 'GHCR_TOKEN': token,
-                       'GITHUB_OUTPUT': folder + '/output', 'GITHUB_STEP_SUMMARY': folder + '/summary'}
-                result = subprocess.run(['bash', '-eu', '-c', shell], env=env, capture_output=True, text=True)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(Path(env['GITHUB_OUTPUT']).read_text(), 'publish=' + enabled + '\n')
-                self.assertNotIn('synthetic', result.stdout + result.stderr)
+                        self.assertIn('Refusing to make this build stable', str(refused.exception.code))
+                # No login of any kind: the token comes from the registry's anonymous grant.
+                self.assertEqual(requests[0], ('GET', 'https://ghcr.io/token?scope=repository:example/messages-server:pull&service=ghcr.io', None))
+                if stage != 'token':
+                    self.assertEqual(requests[1], ('HEAD', 'https://ghcr.io/v2/example/messages-server/manifests/sha-built', 'Bearer anonymous'))
 
     # A build pushes its exact tag alone; latest is moved after it by the promote workflow's checks (the stable job), never here.
     def test_tag_metadata_and_chrome_refresh(self):
-        code = compile(self.python_steps()[1], str(WORKFLOW), 'exec')
+        code = compile(self.python_steps()[0], str(WORKFLOW), 'exec')
         version = ET.parse(ROOT / 'src/MessageLink.App/MessageLink.App.csproj').findtext('.//Version')
         with tempfile.TemporaryDirectory() as folder:
             env = {'GITHUB_REPOSITORY_OWNER': 'Example', 'GITHUB_SHA': 'a' * 40,
@@ -385,6 +421,24 @@ class PublishChecks(unittest.TestCase):
         listing = [version(i, 20 + i, 'sha-' + str(i)) for i in range(1, 8)] + [version(9, 0.1, 'nightly')]
         self.assertEqual(self.run_cleanup(listing), set())
 
+    # A signature (#181) is tagged after its image's digest: it never takes an image's place among the newest three, and goes only with its image.
+    def test_cleanup_keeps_each_signature_with_its_image(self):
+        from datetime import datetime, timedelta, timezone
+        now = datetime.now(timezone.utc)
+        def version(id, days, *tags, name=None):
+            when = (now - timedelta(days=days)).strftime('%Y-%m-%dT%H:%M:%SZ')
+            return {'id': id, 'name': name or 'sha256:' + format(id, '064x'), 'created_at': when, 'metadata': {'container': {'tags': list(tags)}}}
+        def signature(id, image, days, suffix=''):
+            return version(id, days, 'sha256-' + format(image, '064x') + suffix)
+        images = [version(1, 11, 'sha-a'), version(2, 12, 'sha-b'), version(3, 13, 'sha-c'), version(4, 14, 'sha-d'),
+                  version(5, 60, 'latest', 'sha-l')]
+        # Signed three newer than every image: counted as images, they would have pushed 2 and 3 out.
+        signatures = [signature(21, 1, 0.01), signature(22, 2, 0.02), signature(23, 3, 0.03, '.sig'), signature(24, 4, 0.04),
+                      signature(25, 5, 0.05), signature(26, 99, 0.06)]
+        # A tag that only looks like a signature beside an image's own tag stays an image.
+        mixed = version(30, 30, 'sha-m', 'sha256-' + 'e' * 64)
+        self.assertEqual(self.run_cleanup(images + signatures + [mixed]), {4, 24, 26, 30})
+
 
 PROMOTE = ROOT / '.github/scripts/promote-server-image.py'
 COMMIT = 'a' * 40
@@ -405,44 +459,57 @@ class PromoteChecks(unittest.TestCase):
         return module
 
     def world(self):
+        old = 'sha-' + 'd' * 40 + '-run-99-1'
         return {
-            'versions': [
-                {'name': NIGHTLY, 'metadata': {'container': {'tags': ['nightly', 'sha-' + COMMIT + '-run-123-1']}}},
-                {'name': STABLE, 'metadata': {'container': {'tags': ['latest', 'latest-google', '0.1.400', '0.1.400-google',
-                                                                       'sha-' + 'd' * 40 + '-run-99-1', 'sha-' + 'd' * 40 + '-run-99-1-google']}}},
-            ],
             'run': {'path': '.github/workflows/messages-server.yml', 'head_branch': 'main', 'head_sha': COMMIT, 'event': 'push',
                     'created_at': '2026-11-10T08:00:00Z'},
             'jobs': [{'name': 'enabled', 'conclusion': 'success'}, {'name': 'image', 'conclusion': 'success'}],
             'compare': 'ahead',
             'project': '<Project><PropertyGroup><Version>0.1.453</Version></PropertyGroup></Project>',
             'project_path': 'src/MessageLink.App/MessageLink.App.csproj',
-            'registry': {NIGHTLY: (NIGHTLY, INDEX), 'latest': (STABLE, INDEX)},
+            # What the public registry serves, by tag or digest; its tag listing is every key but the digests.
+            'registry': {NIGHTLY: (NIGHTLY, INDEX), 'nightly': (NIGHTLY, INDEX), 'sha-' + COMMIT + '-run-123-1': (NIGHTLY, INDEX),
+                         'latest': (STABLE, INDEX), 'latest-google': (STABLE, INDEX), '0.1.400': (STABLE, INDEX), old: (STABLE, INDEX),
+                         old + '-google': (STABLE, INDEX), 'sha256-' + 'b' * 64: ('sha256:' + '9' * 64, 'application/vnd.oci.image.manifest.v1+json')},
             'source': 'f00d\trefs/tags/src-' + COMMIT[:12] + '\n',
         }
 
     def run_script(self, action, world, extra=None):
         module = self.module()
+        module.RETRY_DELAY = 0
+        self.grants = 0
         class Response(io.BytesIO):
             def __init__(self, body=b'', headers=None):
                 super().__init__(body)
                 self.headers = headers or {}
         def respond(request, timeout):
             url = request.full_url
-            def missing():
-                raise urllib.error.HTTPError(url, 404, 'synthetic', {}, io.BytesIO())
+            def missing(code=404):
+                raise urllib.error.HTTPError(url, code, 'synthetic', {}, io.BytesIO())
             if url.startswith('https://ghcr.io/token'):
+                self.grants += 1
                 return Response(json.dumps({'token': 'pull'}).encode())
+            # The listing comes in two pages, the first naming the second as the registry does (relative, or absolute when the world says so).
+            listing = 'https://ghcr.io/v2/example/messages-server/tags/list'
+            if url.startswith(listing):
+                tags = [tag for tag in world['registry'] if not tag.startswith('sha256:')]
+                half = len(tags) // 2
+                if url == listing + '?n=1000':
+                    if not half:
+                        return Response(json.dumps({'tags': tags}).encode())
+                    following = world.get('link_origin', '') + '/v2/example/messages-server/tags/list?last=' + tags[half - 1] + '&n=1000'
+                    return Response(json.dumps({'tags': tags[:half]}).encode(), {'Link': '<' + following + '>; rel="next"'})
+                return Response(json.dumps({'tags': tags[half:]}).encode())
             if url.startswith('https://ghcr.io/v2/example/messages-server/manifests/'):
+                # A registry error for a reference: the next one queued for it, until none are left.
+                errors = world.get('errors', {}).get(url.rsplit('/', 1)[1])
+                if errors:
+                    missing(errors.pop(0))
                 found = world['registry'].get(url.rsplit('/', 1)[1])
                 if found is None:
                     missing()
                 return Response(headers={'Docker-Content-Digest': found[0], 'Content-Type': found[1]})
             path = url.removeprefix('https://api.github.com')
-            if path == '/users/Example':
-                return Response(json.dumps({'type': 'User'}).encode())
-            if path.startswith('/users/Example/packages/container/messages-server/versions'):
-                return Response(json.dumps(world['versions'] if path.endswith('page=1') else []).encode())
             if path == '/repos/Example/app/actions/runs/123':
                 return Response(json.dumps(world['run']).encode()) if world['run'] else missing()
             if path.startswith('/repos/Example/app/actions/runs/123/attempts/1/jobs'):
@@ -458,7 +525,7 @@ class PromoteChecks(unittest.TestCase):
             return subprocess.CompletedProcess(arguments, 0, world['source'], '')
         with tempfile.TemporaryDirectory() as folder:
             env = {'GITHUB_REPOSITORY_OWNER': 'Example', 'GITHUB_REPOSITORY': 'Example/app', 'GITHUB_SHA': MAIN,
-                   'GHCR_TOKEN': 'synthetic', 'GH_TOKEN': 'synthetic', 'SOURCE_REPOSITORY': 'example/source',
+                   'GH_TOKEN': 'synthetic', 'SOURCE_REPOSITORY': 'example/source',
                    'GITHUB_OUTPUT': folder + '/output', 'GITHUB_STEP_SUMMARY': folder + '/summary'}
             env.update(extra or {})
             with patch('urllib.request.urlopen', respond), patch.object(module.subprocess, 'run', git), patch('sys.stdout', io.StringIO()):
@@ -480,7 +547,7 @@ class PromoteChecks(unittest.TestCase):
         def change(**changes):
             world = self.world()
             for key, value in changes.items():
-                if key in ('run', 'jobs', 'versions') and callable(value):
+                if key in ('run', 'jobs', 'registry') and callable(value):
                     value(world[key])
                 else:
                     world[key] = value
@@ -492,8 +559,9 @@ class PromoteChecks(unittest.TestCase):
             'a shell word': (self.world(), given + '; echo'),
             'an unknown digest': (self.world(), 'sha256:' + 'e' * 64),
             'a tag of no image': (self.world(), 'sha-' + 'e' * 40 + '-run-123-1'),
-            'an image no build tagged': (change(versions=lambda versions: versions[0]['metadata']['container']['tags'].remove('sha-' + COMMIT + '-run-123-1')), NIGHTLY),
-            'two builds on one image': (change(versions=lambda versions: versions[0]['metadata']['container']['tags'].append('sha-' + 'e' * 40 + '-run-7-1')), NIGHTLY),
+            'an image no build tagged': (change(registry=lambda registry: registry.pop('sha-' + COMMIT + '-run-123-1')), NIGHTLY),
+            'two builds on one image': (change(registry=lambda registry: registry.update({'sha-' + 'e' * 40 + '-run-7-1': (NIGHTLY, INDEX)})), NIGHTLY),
+            'two builds, given by tag': (change(registry=lambda registry: registry.update({'sha-' + 'e' * 40 + '-run-7-1': (NIGHTLY, INDEX)})), given),
             'a run that is not there': (change(run=None), given),
             'another workflow': (change(run=lambda run: run.update(path='.github/workflows/other.yml')), given),
             'another branch': (change(run=lambda run: run.update(head_branch='work')), given),
@@ -503,7 +571,7 @@ class PromoteChecks(unittest.TestCase):
             'a commit no longer on main': (change(compare='diverged'), given),
             'a version that is not a tag': (change(project='<Project><Version>1.0</Version></Project>'), given),
             'source not published': (change(source=''), given),
-            'a bare manifest': (change(registry={NIGHTLY: (NIGHTLY, 'application/vnd.oci.image.manifest.v1+json')}), given),
+            'a bare manifest': (change(registry=lambda registry: registry.update({NIGHTLY: (NIGHTLY, 'application/vnd.oci.image.manifest.v1+json')})), given),
             'not in the public registry': (change(registry={}), given),
         }
         for name, (world, image) in cases.items():
@@ -511,6 +579,50 @@ class PromoteChecks(unittest.TestCase):
                 with self.assertRaises(SystemExit) as refused:
                     self.run_script('check', world, {'INPUT_IMAGE': image})
                 self.assertIn('Refusing to promote', str(refused.exception.code))
+
+    # Only a 404 means a tag is not there (code review, #181): a busy registry is asked again, and a registry still failing stops the run, so an
+    # error on another build's tag can never pass a digest off as one build's alone. The run asks for one pull grant, and follows the registry's
+    # own next page whether it names it relative or absolute.
+    def test_registry_errors_fail_closed_and_pages_stay_on_the_registry(self):
+        given = 'sha-' + COMMIT + '-run-123-1'
+        other = 'sha-' + 'e' * 40 + '-run-7-1'
+        world = self.world()
+        world['registry'][other] = (NIGHTLY, INDEX)
+        world['errors'] = {other: [503, 503, 503]}
+        with self.assertRaises(urllib.error.HTTPError):
+            self.run_script('check', world, {'INPUT_IMAGE': given})
+        world = self.world()
+        world['errors'] = {given: [429, 502], 'sha-' + 'd' * 40 + '-run-99-1': [500]}
+        world['link_origin'] = 'https://ghcr.io'
+        self.assertIn('digest=' + NIGHTLY + '\n', self.run_script('check', world, {'INPUT_IMAGE': given}))
+        self.assertEqual(self.grants, 1)
+        world = self.world()
+        world['link_origin'] = 'https://elsewhere.example'
+        with self.assertRaises(SystemExit) as refused:
+            self.run_script('check', world, {'INPUT_IMAGE': given})
+        self.assertIn('next page elsewhere', str(refused.exception.code))
+
+    # The signature step itself, with cosign standing in: a failed verification stops the promotion, and a passing one asked for main's image
+    # workflow at the build's commit.
+    def test_a_failed_signature_check_stops_the_promotion(self):
+        step = next(step for step in self.steps() if 'cosign verify "$IMAGE@$DIGEST"' in step)
+        run = textwrap.dedent(step.split('\n        run: |\n', 1)[1])
+        for code in [1, 0]:
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as folder:
+                commands = Path(folder) / 'commands'
+                commands.mkdir()
+                (commands / 'cosign').write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$CALLS"\nexit ' + str(code) + '\n')
+                (commands / 'cosign').chmod(0o755)
+                env = {'PATH': str(commands) + ':/usr/bin:/bin', 'CALLS': folder + '/calls', 'GITHUB_STEP_SUMMARY': folder + '/summary',
+                       'GITHUB_REPOSITORY': 'Example/app', 'IMAGE': 'ghcr.io/example/messages-server', 'DIGEST': NIGHTLY, 'COMMIT': COMMIT}
+                # GitHub runs a step's script with bash -e.
+                result = subprocess.run(['bash', '-e', '-c', run], env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode != 0, code != 0, result.stderr)
+                self.assertEqual(Path(folder, 'summary').exists(), code == 0)
+                arguments = Path(folder, 'calls').read_text().splitlines()
+                self.assertEqual(arguments[:2], ['verify', 'ghcr.io/example/messages-server@' + NIGHTLY])
+                self.assertIn('https://github.com/Example/app/.github/workflows/messages-server.yml@refs/heads/main', arguments)
+                self.assertEqual(arguments[arguments.index('--certificate-github-workflow-sha') + 1], COMMIT)
 
     def test_verify_needs_every_stable_tag_on_the_digest(self):
         tags = 'latest\n'
@@ -544,7 +656,12 @@ class PromoteChecks(unittest.TestCase):
         verify = at('promote-server-image.py verify')
         publish = at('publish-linux.sh publish')
         self.assertLess(at('check_install.py PromoteChecks LinuxPackageChecks'), at('promote-server-image.py check'))
-        self.assertLess(at('promote-server-image.py check'), token)
+        # Signed by main's image workflow at the build's commit (#181), checked in a dry run too, before anything else can fail or move.
+        signed = at('cosign verify "$IMAGE@$DIGEST"')
+        self.assertIn('--certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/messages-server.yml@refs/heads/main"', steps[signed])
+        self.assertIn('--certificate-github-workflow-sha "$COMMIT"', steps[signed])
+        self.assertLess(at('promote-server-image.py check'), signed)
+        self.assertLess(signed, token)
         self.assertLess(token, package)
         self.assertLess(package, retag)
         self.assertLess(retag, verify)

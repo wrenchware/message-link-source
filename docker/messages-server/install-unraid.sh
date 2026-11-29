@@ -1,11 +1,13 @@
 #!/bin/bash
 # Builds and (re)starts the Message Link Server container on Unraid from the bundle beside this script by default.
 # --ghcr pulls the published image from GitHub's registry instead (public since 2026-11-11, so no login; README, Updates from GitHub's registry).
-# (tools\Publish-ServerBundle.ps1 puts both in a share). Run it from Unraid's terminal:
+# (tools\Publish-ServerBundle.ps1 puts both in a share). It runs as root and refuses a folder anyone else can write, so copy the folder off
+# the share first, then run it from Unraid's terminal:
 #
-#   bash /mnt/user/tmp/messages-server/install-unraid.sh
-#   bash /mnt/user/tmp/messages-server/install-unraid.sh --ghcr
-#   bash /mnt/user/tmp/messages-server/install-unraid.sh --ghcr --no-chrome-sandbox   # Chrome without its own sandbox (README, Chrome's sandbox)
+#   cp -r /mnt/user/tmp/messages-server /root/
+#   bash /root/messages-server/install-unraid.sh
+#   bash /root/messages-server/install-unraid.sh --ghcr
+#   bash /root/messages-server/install-unraid.sh --ghcr --no-chrome-sandbox   # Chrome without its own sandbox (README, Chrome's sandbox)
 #
 # The one image is Debian with official Google Chrome: always the newest stable at build time, which the server keeps running, signed in by hand, to renew Google's sign-in) and turns Google
 # Messages on. Chrome runs in its own sandbox by default since 2026-11-19 (security review; the owner's server had run it so
@@ -23,10 +25,36 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 bundle="$here/messages-source.tar.gz"
-# Settings written by the publisher: MESSAGES_HOSTNAMES (the names and addresses devices reach this server by) and
-# MESSAGES_BIND_IP (the LAN address to publish the port on). The server page's password is not kept here (this file is
-# rewritten by every publish, and sits on a share): a reinstall keeps the running container's (see below).
-[ -f "$here/install.env" ] && . "$here/install.env"
+# This runs as root, so nothing another account could have changed is run or read (audit 2026-10-14, #181): this script, its folder,
+# install.env and the source bundle must be root's or this account's, and writable by no one else. A share's files are usually anyone's to
+# change, so a folder published to one is copied off it first.
+for path in "$here" "$0" "$here/install.env" "$bundle"; do
+    [ -e "$path" ] || continue
+    path_owner="$(stat -L -c %u -- "$path")"; path_mode="$(stat -L -c %a -- "$path")"
+    if { [ "$path_owner" != 0 ] && [ "$path_owner" != "$(id -u)" ]; } || (( 8#$path_mode & 8#022 )); then
+        echo "$path can be changed by another account (owner $path_owner, mode $path_mode), and this script, running as root, would use it." >&2
+        echo "Copy the folder somewhere only root can write and run it from there: cp -r \"$here\" /root/ && bash \"/root/${here##*/}/${0##*/}\"" >&2
+        exit 1
+    fi
+done
+# Settings written by the publisher, as plain KEY=VALUE lines read as data, never run as shell code (it once was: whoever could write the
+# file ran code as root): MESSAGES_HOSTNAMES (the names and addresses devices reach this server by), MESSAGES_BIND_IP (the LAN address to
+# publish the port on), MESSAGES_PORT, and those below. A value may be wrapped in one pair of quotes. The server page's password is not kept
+# here (this file is rewritten by every publish): a reinstall keeps the running container's (see below).
+settings=" MESSAGES_HOSTNAMES MESSAGES_BIND_IP MESSAGES_PORT MESSAGES_MEMORY MESSAGES_PIDS_LIMIT MESSAGES_CPUS MESSAGES_APPDATA MESSAGES_BACKUPS_DIR MESSAGES_GHCR_TAG MESSAGES_TAILNET MESSAGES_TAILNET_NAME TZ "
+if [ -f "$here/install.env" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
+        case "$line" in ''|'#'*) continue ;; esac
+        key="${line%%=*}"
+        # The name alone is said, never the line, which could hold a value meant to stay private.
+        if [ "$key" = "$line" ]; then echo "install.env has a line that is not KEY=VALUE." >&2; exit 1; fi
+        if [[ "$settings" != *" $key "* ]]; then echo "install.env sets $key, which is not one of its settings:$settings" >&2; exit 1; fi
+        value="${line#*=}"
+        case "$value" in \"*\"|\'*\') value="${value:1:${#value}-2}" ;; esac
+        printf -v "$key" '%s' "$value"
+    done < "$here/install.env"
+fi
 
 chrome_sandbox=1
 ghcr=0
@@ -49,11 +77,12 @@ extra_env=(-e MESSAGES_GOOGLE=1 -e MESSAGES_GOOGLE_CHROME=1 -e MESSAGES_CHROMIUM
 # The image always takes the newest stable Chrome: the build time is an argument the Chrome layer names, so Docker never reuses a cached Chrome. It is also how old the server says Chrome is.
 build_args=(--build-arg "CHROME_REFRESH=$(date -u +%Y%m%dT%H%M%SZ)")
 if [ "$ghcr" = 1 ]; then
-    # Docker's login stays on the host, never in install.env, a share, the image, or either account volume.
-    repository="${MESSAGES_GHCR_IMAGE:-ghcr.io/wrenchware/messages-server}"
+    # One image (#181): the package this repository's workflow publishes and signs. Docker's login stays on the host, never in install.env, a
+    # share, the image, or either account volume.
+    repository="ghcr.io/wrenchware/messages-server"
     tag="${MESSAGES_GHCR_TAG:-latest}"
-    if [[ ! "$repository" =~ ^ghcr\.io/[a-z0-9][a-z0-9._-]*/messages-server$ ]] || [[ ! "$tag" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,120}$ ]]; then
-        echo "Use MESSAGES_GHCR_IMAGE=ghcr.io/<owner>/messages-server and MESSAGES_GHCR_TAG=latest (or an exact build tag)." >&2
+    if [[ ! "$tag" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,120}$ ]]; then
+        echo "Use MESSAGES_GHCR_TAG=latest (or an exact build tag)." >&2
         exit 1
     fi
     image="$repository:$tag"
