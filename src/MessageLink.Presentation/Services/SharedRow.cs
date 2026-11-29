@@ -50,7 +50,9 @@ public sealed class SharedRowRules<T> where T : class
     /// How a row this device saved while the server did not keep it goes into the server's row: given the saved row and the server's, the server's with the
     /// saved one in it (the server's own value when it holds it already). Only a row of which nothing may be lost sets it (the read-here marks: the later
     /// moment per conversation). A load against a server that does not keep the row reads this device's own row, of this run or one before it, whose changes
-    /// are gone with that run; it is folded into the server's row when that comes, ahead of the changes made since. Null: the server's row replaces it.
+    /// are gone with that run; it is folded into the server's row when that comes, ahead of the changes made since. So is the replica's copy of this device's
+    /// own row that another device's replaced (<see cref="ISharedRows.ReplacedPrefix"/>: the server came to keep the row before anything here read it), at the
+    /// next load or catch-up, and the copy goes once the server holds it. Null: the server's row replaces it.
     /// </summary>
     public Func<T, T, T>? Fold { get; init; }
 }
@@ -91,6 +93,8 @@ public sealed class SharedRow<T, TNote> where T : class
     // lets them go, a row of the same one that could not be read does not.
     private string? keptFor;
     private bool keptForNamed;
+    // The profile whose row the last load could not read: a readable row of it the replica hands over is taken as that load would have taken it.
+    private string? unreadableFor;
     private bool loaded;
     private bool stale;
     // A load is reading the row: a change made now would be put back over by what it reads.
@@ -117,6 +121,10 @@ public sealed class SharedRow<T, TNote> where T : class
     private int busy;
     private Task lastSave = Task.CompletedTask;
     private TaskCompletionSource? settled;
+    // Copies the server holds (ServerHolds), never seeded again this run, whether or not their deletion has landed.
+    private readonly List<byte[]> copiesHeld = [];
+    // Confirmations so far: a load that sees one come after it read the row knows the server holds what that read held.
+    private long confirmations;
     // The tags of writes the replica said it will never send, for a catch-up to ask after its own.
     private readonly HashSet<long> refusedWrites = [];
 
@@ -138,6 +146,8 @@ public sealed class SharedRow<T, TNote> where T : class
         // The row a load read against a server that did not keep it, to be folded into the server's (SharedRowRules.Fold): no change of the person's, so
         // nothing is said of it.
         public bool Seed { get; init; }
+        // A seed from the replica's copy of this device's own words (ISharedRows.ReplacedPrefix): the copy's bytes, for letting it go once folded in.
+        public byte[]? Copy { get; init; }
     }
 
     public SharedRow(PrivateState state, string category, string id, SharedRowRules<T> rules)
@@ -212,7 +222,7 @@ public sealed class SharedRow<T, TNote> where T : class
     /// not stale, unless <paramref name="reload"/> (a restore added a row beside the one held); and never while this device's changes are on their way to the
     /// server, which brings its row here as it comes; changes held after their write failed are written then all the same. A row that cannot be read leaves
     /// nothing loaded (<see cref="Profile"/> null) and throws; under hold the changes kept stay, shown over the empty row, until a load of the same profile can
-    /// read it.
+    /// read it, or the replica hands over a readable row of it.
     /// </summary>
     /// <returns>True when the row was read.</returns>
     public async Task<bool> LoadAsync(bool reload = false)
@@ -239,23 +249,36 @@ public sealed class SharedRow<T, TNote> where T : class
                 }
             }
             // From now until the row read is in place a change is refused (held, under the hold policy): one made meanwhile would be put back over by it.
-            lock (sync) reading = true;
+            long confirmedBefore;
+            lock (sync)
+            {
+                reading = true;
+                confirmedBefore = confirmations;
+            }
             // Every write still to be taken lands first, under the profile it was made for, so a row read again never comes back without this device's latest change.
             await FlushAsync().ConfigureAwait(false);
             T read;
+            // The row read is the server's as far as this device knows: no write of this device's waits for the server, so a change it already holds is one the
+            // server holds. One that waits holds this device's own words, which that write may yet lose with.
+            var server = true;
             Exception? unreadable = null;
             try
             {
-                read = next is null ? rules.Empty()
-                    : await state.FollowAsync(next, category, id, new Follower(this, next)).ConfigureAwait(false) is { } bytes ? Parse(bytes) : rules.Empty();
+                var followed = next is null ? default : await state.FollowAsync(next, category, id, new Follower(this, next)).ConfigureAwait(false);
+                server = !followed.Waiting;
+                read = followed.Value is { } bytes ? Parse(bytes) : rules.Empty();
             }
             catch (Exception error)
             {
                 unreadable = error;
                 read = rules.Empty();
             }
+            // This device's own words, kept by the replica when another device's row replaced them, to fold in.
+            var copy = unreadable is null && next is not null ? await CopyAsync(next).ConfigureAwait(false) : null;
             lock (sync)
             {
+                // A write of this device's confirmed since the read: the row read was the newest this device wrote, so the server holds it now.
+                if (confirmations != confirmedBefore) server = true;
                 // Never another profile's changes, whatever the new one holds. A row that could not be read leaves them the profile's they were made under, and
                 // under hold so does a load that finds no profile: only a load of another profile lets them go.
                 if (next is null ? !rules.HoldWhenAbandoned : keptForNamed && next != keptFor)
@@ -272,6 +295,7 @@ public sealed class SharedRow<T, TNote> where T : class
                 value = serverValue = read;
                 carriedValues.Clear();
                 profile = unreadable is null ? next : null;
+                unreadableFor = unreadable is null ? null : next;
                 loaded = unreadable is null;
                 stale = false;
                 reading = false;
@@ -282,13 +306,14 @@ public sealed class SharedRow<T, TNote> where T : class
                     foreach (var change in kept) change.Kind = Kind.Held;
                     value = Shown(read, kept);
                 }
+                if (loaded && next is not null && copy is { } words) SeedCopy(words, Kind.Held);
                 // What was held until now is made over the row just read, and written.
                 var held = kept.Where(change => change.Kind == Kind.Held).ToList();
                 if (loaded && next is not null) SeedFold(next, read);
                 if (loaded && next is not null && held.Count > 0)
                 {
                     kept.RemoveAll(change => change.Kind == Kind.Held);
-                    var (made, survivors) = Replay(read, held, dropped, null);
+                    var (made, survivors) = Replay(read, held, dropped, null, server);
                     if (survivors.Count > 0 && !Same(made, read))
                     {
                         foreach (var change in survivors) change.Kind = KindNow(next);
@@ -296,8 +321,19 @@ public sealed class SharedRow<T, TNote> where T : class
                         Rewrite(survivors);
                         value = made;
                     }
-                    // Already what the row holds: nothing to write, and done.
-                    else foreach (var change in survivors) change.Saved.TrySetResult();
+                    // Already what the row holds: nothing to write, and done. A copy's seed the row holds only as this device's waiting write stays, taken by
+                    // that write: its confirmation lets the copy go, and if it loses, the catch-up folds the copy in again.
+                    else foreach (var change in survivors)
+                    {
+                        change.Saved.TrySetResult();
+                        if (change.Copy is not null && !server)
+                        {
+                            change.Kind = KindNow(next);
+                            change.Taken = true;
+                            kept.Add(change);
+                        }
+                        else ServerHolds(change);
+                    }
                 }
                 Kick();
             }
@@ -470,7 +506,7 @@ public sealed class SharedRow<T, TNote> where T : class
             return false;
         }
         dropped.AddRange(failed.Select(change => change.Note));
-        var (made, survivors) = Replay(serverValue, [.. kept.Where(change => !failed.Contains(change))], dropped, failure);
+        var (made, survivors) = Replay(serverValue, [.. kept.Where(change => !failed.Contains(change))], dropped, failure, server: false);
         kept = survivors;
         value = made;
         version++;
@@ -491,6 +527,31 @@ public sealed class SharedRow<T, TNote> where T : class
             change.Taken = false;
         }
         dirty = true;
+    }
+
+    /// <summary>
+    /// Writes now what waits out the write delay, done once it has landed in the store: for a quit, which would otherwise end the process with it unwritten.
+    /// Throws what failed the write, when it failed.
+    /// </summary>
+    public async Task WriteNowAsync()
+    {
+        lock (sync) busy++;
+        await gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            Task[] waiting;
+            // Not those held for the next load: no write takes them before it.
+            // Only what this flush writes: nothing when no write is due (a seed of the row read, which no write takes until a change is made), and not those held
+            // for the next load.
+            lock (sync) waiting = dirty ? [.. kept.Where(change => !change.Taken && change.Kind != Kind.Held).Select(change => change.Saved.Task)] : [];
+            await FlushAsync().ConfigureAwait(false);
+            await Task.WhenAll(waiting).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (sync) { busy--; Settle(); }
+            gate.Release();
+        }
     }
 
     // Every change taken so far has landed, without waiting out the write delay. Under the gate (a load), so no catch-up pauses the pump meanwhile.
@@ -544,8 +605,9 @@ public sealed class SharedRow<T, TNote> where T : class
     }
 
     // Under the lock: each change made again over `over` as it was made here; one that no longer holds is left out, said to be, and its save (when no write
-    // took it yet) fails with `failure` or what it threw. One that leaves the row as it was is already done there, and retired.
-    private (T Next, List<Kept> Survivors) Replay(T over, List<Kept> changes, List<TNote> dropped, Exception? failure)
+    // took it yet) fails with `failure` or what it threw. One that leaves the row as it was is already done there, and retired, but for a copy's seed over a row
+    // that may not be the server's (`server` false: this device's own words, or the server's as last known): kept, so the copy goes only once the server holds it.
+    private (T Next, List<Kept> Survivors) Replay(T over, List<Kept> changes, List<TNote> dropped, Exception? failure, bool server)
     {
         var next = over;
         var survivors = new List<Kept>();
@@ -557,9 +619,10 @@ public sealed class SharedRow<T, TNote> where T : class
                 try
                 {
                     var made = change.Apply(next);
-                    if (ReferenceEquals(made, next))
+                    if (ReferenceEquals(made, next) && (change.Copy is null || server))
                     {
                         change.Saved.TrySetResult();
+                        ServerHolds(change);
                         continue;
                     }
                     next = made;
@@ -593,8 +656,44 @@ public sealed class SharedRow<T, TNote> where T : class
     private void SeedFold(string owner, T read)
     {
         if (!replica || rules.Fold is not { } fold || state.Shares(owner, category, id) || Same(read, rules.Empty())) return;
-        kept.RemoveAll(change => change.Seed);
+        kept.RemoveAll(change => change.Seed && change.Copy is null);
         kept.Insert(0, new Kept(server => fold(read, server), SharedRowTags.Next(), default!, Kind.Unshared) { Seed = true });
+    }
+
+    // The replica's copy of this device's own words of the row, which another device's replaced before this device had them folded in: read only by a row that
+    // folds them (SharedRowRules.Fold), and none when it cannot be read.
+    private async Task<(byte[] Bytes, T Words)?> CopyAsync(string owner)
+    {
+        if (!replica || rules.Fold is null) return null;
+        try { return await state.ReplacedAsync(owner, category, id).ConfigureAwait(false) is { } bytes ? (bytes, Parse(bytes)) : null; }
+        catch (Exception) { return null; }
+    }
+
+    // Under the lock: the copy kept as the first change, folded into the server's row ahead of the changes made since, and let go once the server holds it (a
+    // write holding it confirmed, or the server's row holding it already: ServerHolds), not when a write of it lands here: a write that then loses after a
+    // restart is made again from what the next run kept, and only the copy still holds those words then. It replaces a seed from the copy an earlier load or
+    // catch-up kept.
+    private void SeedCopy((byte[] Bytes, T Words) copy, Kind kind)
+    {
+        // The server holds it already, and its deletion has not landed yet: folded in again, it would bring back what another device let go since.
+        if (copiesHeld.Any(held => held.AsSpan().SequenceEqual(copy.Bytes))) return;
+        var fold = rules.Fold!;
+        foreach (var earlier in kept.Where(change => change.Copy is not null)) earlier.Saved.TrySetException(new InvalidOperationException("Folded in again."));
+        kept.RemoveAll(change => change.Copy is not null);
+        var seed = new Kept(server => fold(copy.Words, server), SharedRowTags.Next(), default!, kind) { Seed = true, Copy = copy.Bytes };
+        kept.Insert(0, seed);
+    }
+
+    // Under the lock: the server holds `change`; a seed from the copy lets the copy go (off the lock, and only if no newer replacement has put others there).
+    private void ServerHolds(Kept change)
+    {
+        if (change.Copy is not { } copy || keptFor is not { } owner) return;
+        copiesHeld.Add(copy);
+        _ = Task.Run(async () =>
+        {
+            try { await state.ForgetReplacedAsync(owner, category, id, copy).ConfigureAwait(false); }
+            catch (Exception) { /* kept: the next load folds it in again */ }
+        });
     }
 
     // Under the lock: changes let go, said to be (their notes), and each one's save, when no write has answered it yet, failing with `why`.
@@ -626,13 +725,22 @@ public sealed class SharedRow<T, TNote> where T : class
             try
             {
                 var host = current is null ? rules.Empty() : Parse(current);
+                var copy = await CopyAsync(owner).ConfigureAwait(false);
                 lock (sync)
                 {
-                    // A profile no longer loaded, or a row that could not be read: nothing here holds this row.
+                    // The row the last load could not read, readable now: taken as that load would have taken it, and what was held is made over it below.
+                    if (owner != profile && owner == unreadableFor)
+                    {
+                        profile = owner;
+                        loaded = true;
+                        unreadableFor = null;
+                    }
+                    // A profile no longer loaded: nothing here holds this row.
                     if (owner != profile) return new(false, 0);
                     // The waiting writes of the row are all this device's made over the older row.
                     var through = kept.Count > 0 ? lastTag : 0;
-                    var (next, survivors) = Replay(host, kept, dropped, null);
+                    if (copy is { } words) SeedCopy(words, KindNow(owner));
+                    var (next, survivors) = Replay(host, kept, dropped, null, server: true);
                     serverValue = host;
                     // The writes before were made over the older row: none of them is confirmed now.
                     carriedValues.Clear();
@@ -648,7 +756,10 @@ public sealed class SharedRow<T, TNote> where T : class
                     else
                     {
                         // Nothing of this device's is left to send (left out, or already what the server holds): the server's row as it is.
-                        foreach (var change in kept) change.Saved.TrySetResult();
+                        foreach (var change in kept) {
+                            change.Saved.TrySetResult();
+                            ServerHolds(change);
+                        }
                         kept = [];
                         dirty = false;
                         value = host;
@@ -698,13 +809,20 @@ public sealed class SharedRow<T, TNote> where T : class
     {
         lock (sync)
         {
+            confirmations++;
             if (carriedValues.TryGetValue(tag, out var carried)) serverValue = carried;
             foreach (var older in carriedValues.Keys.Where(written => written <= tag).ToList()) carriedValues.Remove(older);
             // A seed goes with the confirmation of the row's last waiting write, even one from a run before it (an older tag): the seed is the row the replica
             // held at the load, which the replica's newest write of it carries (those not sent yet are folded into it), so the server holds it then. Kept, it
             // would fold that row in again over another device's that has let marks go since. Not with an earlier one: a write sent before the restart goes
-            // again as it was, without the marks of the write queued behind it, which the seed alone still holds should that one lose.
-            kept.RemoveAll(change => change.Tag < tag || change.Seed && last);
+            // again as it was, without the marks of the write queued behind it, which the seed alone still holds should that one lose. A copy's seed goes with
+            // any write that carries it: one kept at a load over a waiting write (taken, by no write of this run's) goes with the first confirmation, since every
+            // write waiting then was made after the copy, over it, or holds the words the copy was taken from (#168).
+            foreach (var held in kept.Where(change => change.Tag < tag || change.Seed && last || change.Copy is not null && change.Taken && change.WrittenTag <= tag).ToList())
+            {
+                kept.Remove(held);
+                ServerHolds(held);
+            }
             refusedWrites.RemoveWhere(refused => refused <= tag);
             Settle();
         }
@@ -726,7 +844,7 @@ public sealed class SharedRow<T, TNote> where T : class
             var refused = kept.Where(change => change.Taken && change.WrittenTag > after && change.WrittenTag <= through).ToHashSet();
             if (refused.Count == 0) return;
             LetGo(refused, new InvalidDataException("The server cannot keep this change."), dropped);
-            var (next, survivors) = Replay(serverValue, [.. kept.Where(change => !refused.Contains(change))], dropped, null);
+            var (next, survivors) = Replay(serverValue, [.. kept.Where(change => !refused.Contains(change))], dropped, null, server: false);
             kept = survivors;
             value = next;
             version++;

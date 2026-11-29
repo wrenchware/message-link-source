@@ -50,7 +50,7 @@ namespace MessageLink.Client;
 /// and its write, which waits (<see cref="ParkFirst"/>, doubling) until a newer row of the server's arrives, the wait ends, or the next connection, and says so
 /// (<see cref="Told"/>). A row of such a category that this replica held before it was shared (no rev, nothing queued) is kept through a snapshot and offered
 /// at the end of every sync, create only: if another device's is there first, that one wins, and a copy of this device's is kept under
-/// <see cref="ReplacedPrefix"/> and said to be.</para>
+/// <see cref="ISharedRows.ReplacedPrefix"/> and said to be (the read-here marks fold theirs into the server's row instead, with nothing said).</para>
 /// <para><b>Drafts</b> (protocol 6: <c>draft:</c> and <c>draft-owner:</c>, last writer wins) are plain rows of the replica; the composers keep them in
 /// memory and are told of the server's changes by <see cref="ServerChanged"/> (the keys <see cref="RemoteChanged"/> names), which they judge themselves: a row
 /// with a write pending here is never raised, so the words typed on this device stand, as the other rows with a pending write do. Rows made by an earlier
@@ -185,24 +185,27 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     /// writes the server took. Both under the gate the worker takes a server row under: a row taken before is in what is read, and one taken after is handed to
     /// the follower, so the rev a write is conditional on (the replica's) is always the one the follower's memory was made from.
     /// </summary>
-    public async Task<byte[]?> FollowAsync(string key, ISharedRowFollower follower, CancellationToken cancellationToken = default)
+    public async Task<FollowedRow> FollowAsync(string key, ISharedRowFollower follower, CancellationToken cancellationToken = default)
     {
         byte[]? sealedValue;
+        bool waiting;
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             followers[key] = follower;
             // While the follower before is being abandoned, the row here may hold a write of its made from an older row, landed after the server's was taken
             // and not yet dropped: what is read is the server's row the abandon was over.
-            if (abandoning.TryGetValue(key, out var server)) return server.Value;
-            sealedValue = await Task.Run(() =>
+            if (abandoning.TryGetValue(key, out var server)) return new(server.Value, false);
+            (sealedValue, waiting) = await Task.Run(() =>
             {
                 using var connection = Open();
-                return Scalar(connection, null, "SELECT payload FROM rows WHERE key = $key AND payload IS NOT NULL", ("$key", key)) as byte[];
+                // Waiting too while the key is left to be read back: the row here may still be this device's words of a write that lost.
+                return (Scalar(connection, null, "SELECT payload FROM rows WHERE key = $key AND payload IS NOT NULL", ("$key", key)) as byte[],
+                    Scalar(connection, null, "SELECT 1 FROM pending WHERE key = $key UNION ALL SELECT 1 FROM overtaken WHERE key = $key LIMIT 1", ("$key", key)) is not null);
             }, CancellationToken.None).ConfigureAwait(false);
         }
         finally { gate.Release(); }
-        return sealedValue is null ? null : await protector.UnprotectAsync(sealedValue).ConfigureAwait(false);
+        return new(sealedValue is null ? null : await protector.UnprotectAsync(sealedValue).ConfigureAwait(false), waiting);
     }
 
     /// <summary>
@@ -930,8 +933,10 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     // taken. A snapshot first drops the shared rows held from before of the categories `version` knows (the snapshot's connection's), but for those a write
     // here is still pending for: a newer category's rows were never the server's to give, so they are not its to drop.
     // `arrived`: when what brought the rows came (the event, the sync page); now when not given (a put's answer, a row read back).
+    // `readBack`: rows ResolveAsync read back, taken whatever rev is held. That says nothing of whether this device held them before they were shared, so none
+    // of them is kept as a replaced copy (the read-here marks would fold an already-shared row back over another device's, #168).
     private async Task ApplyAsync(IReadOnlyList<SharedRow> rows, Meta? position, bool reset, string? profile, CancellationToken token, int version = ProtocolVersion.Current,
-        long? arrived = null)
+        long? arrived = null, bool readBack = false)
     {
         rows = rows.Where(row => SharedCategories.Match(row.Key, profile) is not null).ToList();
         // The private reading choice's rows under this profile, for which what the server said is kept while a write of this device's is pending.
@@ -961,6 +966,16 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                 var changed = new List<string>();
                 // The space these rows are of: the position's when it moves the replica on (a snapshot of a new space), otherwise the replica's.
                 var epochNow = position?.Epoch ?? Scalar(connection, transaction, "SELECT epoch FROM meta WHERE id = 1") as string;
+                // Rows read back are taken whatever rev is held, and no longer left to be read back, in the step that takes them: a quit between the two would
+                // leave a row with no rev and nothing to read back, which the next sync offers as words this device held before the row was shared (#168).
+                // One written again meanwhile is that write's to settle.
+                if (readBack)
+                    foreach (var row in rows)
+                        if (Scalar(connection, transaction, "SELECT 1 FROM pending WHERE key = $key LIMIT 1", ("$key", row.Key)) is null)
+                        {
+                            Execute(connection, transaction, "DELETE FROM overtaken WHERE key = $key", ("$key", row.Key));
+                            Execute(connection, transaction, "UPDATE rows SET rev = 0 WHERE key = $key", ("$key", row.Key));
+                        }
                 if (reset)
                 {
                     // Only the rows this client shares: a per-device row is never the server's to replace.
@@ -1031,14 +1046,14 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                     var had = Scalar(connection, transaction, "SELECT 1 FROM rows WHERE key = $key AND payload IS NOT NULL", ("$key", row.Key)) is not null;
                     // Another device's row over a compare-and-set row this device held before it was shared (no rev from the server, nothing queued; a
                     // snapshot's revs are all 0 by now, so it goes by the rows it kept): this device's words are kept, and said to be.
-                    // (The read-here marks are merged by their follower instead, with nothing replaced and nothing said: ReadHereMarks.)
-                    if (had && IsCompareAndSet(row.Key, profile) && !(profile is not null && row.Key == SharedCategories.ReadHereKey(profile)) && (reset ? localOnly.Contains(row.Key) : held == 0))
+                    // The read-here marks' copy is folded into the server's row (ReadHereMarks reads it), so nothing is said of it.
+                    if (had && !readBack && IsCompareAndSet(row.Key, profile) && (reset ? localOnly.Contains(row.Key) : held == 0))
                     {
                         Execute(connection, transaction,
                             "INSERT INTO rows(key, payload, rev, updated) SELECT $copy, payload, 0, $now FROM rows WHERE key = $key " +
                             "ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, updated = excluded.updated",
-                            ("$copy", ReplacedPrefix + row.Key), ("$key", row.Key), ("$now", Now()));
-                        replaced++;
+                            ("$copy", ISharedRows.ReplacedPrefix + row.Key), ("$key", row.Key), ("$now", Now()));
+                        if (!IsReadHere(row.Key, profile)) replaced++;
                     }
                     Execute(connection, transaction,
                         "INSERT INTO rows(key, payload, rev, updated) VALUES($key, $payload, $rev, $now) ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, rev = excluded.rev, updated = excluded.updated",
@@ -1298,6 +1313,11 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                         resolve = true;
                     }
                 }
+                // The server's row the write lost to is taken by the apply below, in its own step, as a row read back: until then the key stays to be read
+                // back, so a quit in between reads it back at the next sync, and a load in between knows the row it reads is not the server's (#168).
+                else if (!more && current is not null)
+                    Execute(connection, transaction, "INSERT INTO overtaken(key, rev) VALUES($key, $rev) ON CONFLICT(key) DO UPDATE SET rev = MAX(rev, excluded.rev)",
+                        ("$key", sent.Key), ("$rev", current.Rev));
                 else if (!more)
                 {
                     Execute(connection, transaction, "DELETE FROM overtaken WHERE key = $key", ("$key", sent.Key));
@@ -1325,7 +1345,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         else if (outcome is { Status: SharedWriteStatus.Refused } && sent.Tag is { } refusedTag && followers.TryGetValue(sent.Key, out var follower))
             try { follower.Refused(refusedAfter, refusedTag); } catch (Exception) { /* a follower that fails must not stop the replica */ }
         // Last writer wins never conflicts; a conditional write that lost takes the server's row unless this PC has written again since.
-        if (current is not null) await ApplyAsync([current], null, reset: false, await ProfileAsync(token).ConfigureAwait(false), token).ConfigureAwait(false);
+        if (current is not null) await ApplyAsync([current], null, reset: false, await ProfileAsync(token).ConfigureAwait(false), token, readBack: !more).ConfigureAwait(false);
         if (resolve) await ResolveAsync(token).ConfigureAwait(false);
     }
 
@@ -1346,6 +1366,10 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         }
         var plain = current is { Deleted: false, Value: { } value } ? System.Text.Encoding.UTF8.GetBytes(value.GetRawText()) : null;
         var sealedValue = plain is null ? null : await protector.ProtectAsync(plain).ConfigureAwait(false);
+        // A create-only write's words were made before the row was shared, or by a run before this one. The read-here marks fold them into the server's row
+        // (ReadHereMarks), so their copy is kept, with nothing said, in the step that lets the write go (none between for a quit to fall in), before the catch-up
+        // that reads it.
+        var folds = sent.IfRev == 0 && sent.Payload is not null && IsReadHere(sent.Key, await ProfileAsync(token).ConfigureAwait(false));
         await gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
@@ -1353,7 +1377,14 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             {
                 using var connection = Open();
                 using var transaction = connection.BeginTransaction();
-                // This write and those queued behind it were all made from a row the server no longer holds.
+                // This write and those queued behind it were all made from a row the server no longer holds. The copy is the newest of them: each was made over
+                // the one before (no row of the server's is taken while one waits), so it holds them all, the marks made after this one was sent too, which
+                // after a restart nothing else holds.
+                if (folds)
+                    Execute(connection, transaction,
+                        "INSERT INTO rows(key, payload, rev, updated) VALUES($copy, COALESCE((SELECT payload FROM pending WHERE key = $key AND payload IS NOT NULL ORDER BY seq DESC LIMIT 1), $payload), 0, $now) " +
+                        "ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, updated = excluded.updated",
+                        ("$copy", ISharedRows.ReplacedPrefix + sent.Key), ("$key", sent.Key), ("$payload", sent.Payload!), ("$now", Now()));
                 Execute(connection, transaction, "DELETE FROM pending WHERE key = $key", ("$key", sent.Key));
                 // None of them carries a change any more: the catch-up's write carries every one left.
                 queuedTags.TryRemove(sent.Key, out _);
@@ -1369,21 +1400,19 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         finally { gate.Release(); }
         log?.Invoke($"shared reapply n={losing}");
         var caught = await CatchUpAsync(sent.Key, plain, token).ConfigureAwait(false);
-        // A create-only write the follower kept no changes for (its words were made before the row was shared, or by a run before this one) and wrote nothing
-        // over: another device's replaced it. One whose changes were left out says so itself; one whose changes the server already held lost nothing.
-        if (sent.IfRev == 0 && caught is { Wrote: false, Through: 0 }) await KeepReplacedAsync(sent, token).ConfigureAwait(false);
+        // Any other row's create-only write the follower kept no changes for and wrote nothing over: another device's replaced it. One whose changes were left
+        // out says so itself; one whose changes the server already held lost nothing.
+        if (!folds && sent.IfRev == 0 && caught is { Wrote: false, Through: 0 }) await KeepReplacedAsync(sent, token).ConfigureAwait(false);
         // What the follower holds now has another device's change in it.
         Raise([sent.Key], Stopwatch.GetTimestamp());
     }
 
-    // This device's words of a row another device's replaced, kept under `replaced:` and the row's key (a category no server keeps, so it stays on this device:
-    // the one copy, the latest, for whoever needs it back), and said to be.
+    // This device's words of a row another device's replaced, kept under ISharedRows.ReplacedPrefix and the row's key (a category no server keeps, so it stays
+    // on this device: the one copy, the latest, for whoever needs it back), and said to be; the read-here marks fold theirs in, so nothing is said of those.
     private async Task KeepReplacedAsync(Pending sent, CancellationToken token)
     {
         if (sent.Payload is null) return;
-        // The read-here marks merge by the later moment per conversation (ReadHereMarks folds what this device made before the row was shared over the server's),
-        // so nothing of this device's is replaced and nothing is said.
-        if (await ProfileAsync(token).ConfigureAwait(false) is { } profile && sent.Key == SharedCategories.ReadHereKey(profile)) return;
+        var quiet = IsReadHere(sent.Key, await ProfileAsync(token).ConfigureAwait(false));
         await gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
@@ -1393,17 +1422,17 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                 using var transaction = connection.BeginTransaction();
                 Execute(connection, transaction,
                     "INSERT INTO rows(key, payload, rev, updated) VALUES($key, $payload, 0, $now) ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, updated = excluded.updated",
-                    ("$key", ReplacedPrefix + sent.Key), ("$payload", sent.Payload), ("$now", Now()));
+                    ("$key", ISharedRows.ReplacedPrefix + sent.Key), ("$payload", sent.Payload), ("$now", Now()));
                 transaction.Commit();
             }, CancellationToken.None).ConfigureAwait(false);
         }
         finally { gate.Release(); }
+        if (quiet) return;
         log?.Invoke("shared local replaced n=1");
         Tell(SharedRowTold.Replaced);
     }
 
-    /// <summary>Where this device's copy of a row another device's replaced is kept: this prefix and the row's key.</summary>
-    public const string ReplacedPrefix = "replaced:";
+    private static bool IsReadHere(string key, string? profile) => profile is not null && key == SharedCategories.ReadHereKey(profile);
 
     private void Tell(SharedRowTold what)
     {
@@ -1491,13 +1520,13 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                 {
                     using var connection = Open();
                     using var transaction = connection.BeginTransaction();
-                    foreach (var key in batch)
+                    // The rows found are taken by the apply below, in its own step.
+                    foreach (var key in batch.Where(key => !found.ContainsKey(key)))
                     {
                         // Written again meanwhile: that write settles it.
                         if (Scalar(connection, transaction, "SELECT 1 FROM pending WHERE key = $key LIMIT 1", ("$key", key)) is not null) continue;
                         Execute(connection, transaction, "DELETE FROM overtaken WHERE key = $key", ("$key", key));
-                        if (found.ContainsKey(key)) Execute(connection, transaction, "UPDATE rows SET rev = 0 WHERE key = $key", ("$key", key));
-                        else if (Execute(connection, transaction, "DELETE FROM rows WHERE key = $key", ("$key", key)) > 0) gone.Add(key);
+                        if (Execute(connection, transaction, "DELETE FROM rows WHERE key = $key", ("$key", key)) > 0) gone.Add(key);
                     }
                     transaction.Commit();
                 }, CancellationToken.None).ConfigureAwait(false);
@@ -1507,7 +1536,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             // its own): never before the replica shows the change.
             foreach (var key in gone.Where(key => Followed(key, profile))) await CatchUpAsync(key, null, token).ConfigureAwait(false);
             if (gone.Count > 0) Raise(gone, Stopwatch.GetTimestamp());
-            await ApplyAsync([.. found.Values], null, reset: false, profile, token).ConfigureAwait(false);
+            await ApplyAsync([.. found.Values], null, reset: false, profile, token, readBack: true).ConfigureAwait(false);
         }
     }
 

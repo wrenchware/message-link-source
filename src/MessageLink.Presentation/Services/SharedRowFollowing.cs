@@ -13,7 +13,7 @@ public interface ISharedRows
     /// same step: every value of the server's the store takes for the row after this read is handed to it, so what it loaded and what the store holds never
     /// part (a write is conditional on the rev the store holds). One a key; a later one replaces it.
     /// </summary>
-    Task<byte[]?> FollowAsync(string key, ISharedRowFollower follower, CancellationToken cancellationToken = default);
+    Task<FollowedRow> FollowAsync(string key, ISharedRowFollower follower, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Whether a write of the row goes to the server now: the server keeps its category (its protocol is that recent). While it does not, the row stays on this
@@ -45,6 +45,13 @@ public interface ISharedRows
     /// loopback <c>state.db</c>, so nothing subscribes there.
     /// </summary>
     event EventHandler<IReadOnlyList<string>>? ServerChanged;
+
+    /// <summary>
+    /// Where the store keeps this device's own words of a compare-and-set row it held before the row was shared, once another device's replaced them: this prefix
+    /// and the row's key. The one copy, the latest, on this device only (no server keeps the category). A row that folds such words into the server's (the
+    /// read-here marks, <see cref="SharedRowRules{T}.Fold"/>) reads it and lets it go once folded in.
+    /// </summary>
+    const string ReplacedPrefix = "replaced:";
 }
 
 /// <summary>
@@ -115,6 +122,12 @@ public interface ISharedRowFollower
     /// </summary>
     Task<long> AbandonAsync();
 }
+
+/// <summary>
+/// A row read by <see cref="ISharedRows.FollowAsync"/>: its value (null: none), and whether a write of this device's is still on its way to the server
+/// (<paramref name="Waiting"/>), so the value is this device's own words, which the server may not hold.
+/// </summary>
+public readonly record struct FollowedRow(byte[]? Value, bool Waiting);
 
 /// <summary>
 /// What <see cref="ISharedRowFollower.CatchUpAsync"/> did. <paramref name="Wrote"/>: it wrote what it holds now. Otherwise it holds the server's row as it is,

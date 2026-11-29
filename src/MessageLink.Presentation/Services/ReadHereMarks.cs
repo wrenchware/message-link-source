@@ -31,7 +31,7 @@ public sealed class ReadHereMarks
 
     /// <summary>
     /// How long a mark waits for others before the row is written, over a client's replica (each write is the whole row, sent to the server and on to every
-    /// device). A store that shares nothing writes at once, as it always did, so a quit soon after a read does not lose it.
+    /// device), and a quit writes what waits at once (<see cref="WriteNowAsync"/>). A store that shares nothing writes at once, as it always did.
     /// </summary>
     public static readonly TimeSpan DefaultWriteDelay = TimeSpan.FromSeconds(2);
 
@@ -102,6 +102,11 @@ public sealed class ReadHereMarks
         try { await row.LoadAsync().ConfigureAwait(false); }
         catch (Exception) { /* Unreadable: nothing is written over the row, and the next load reads it again. */ }
     }
+
+    /// <summary>
+    /// Writes now the marks waiting out <see cref="DefaultWriteDelay"/>, for a quit: written to the store, they reach the server when the replica next can.
+    /// </summary>
+    public Task WriteNowAsync() => row.WriteNowAsync();
 
     /// <summary>The conversation was read here through <paramref name="through"/> without its service being told.</summary>
     public void Mark(string chatId, DateTimeOffset through)

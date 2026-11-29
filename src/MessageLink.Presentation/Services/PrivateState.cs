@@ -31,15 +31,19 @@ public sealed class PrivateState
     public Task WriteAsync<T>(string profile, string category, string id, T value, long tag) => store is ISharedRows shared
         ? shared.WriteAsync(Key(profile, category, id), JsonSerializer.SerializeToUtf8Bytes(value), tag)
         : store.WriteAsync(Key(profile, category, id), JsonSerializer.SerializeToUtf8Bytes(value));
-    // Reads a row a follower will hold, and makes it that row's follower in the same step (ISharedRows.FollowAsync); a store that shares nothing just reads it.
-    public async Task<T?> FollowAsync<T>(string profile, string category, string id, ISharedRowFollower follower)
+    // Reads a row a follower will hold, as its bytes, and makes it that row's follower in the same step (ISharedRows.FollowAsync); a store that shares nothing
+    // just reads it, and nothing of it waits for a server.
+    public async Task<FollowedRow> FollowAsync(string profile, string category, string id, ISharedRowFollower follower) =>
+        store is ISharedRows shared ? await shared.FollowAsync(Key(profile, category, id), follower) : new(await store.ReadAsync(Key(profile, category, id)), false);
+    // This device's own words of the row that another device's replaced (ISharedRows.ReplacedPrefix); none for a store that shares nothing.
+    public Task<byte[]?> ReplacedAsync(string profile, string category, string id) =>
+        Shared is null ? Task.FromResult<byte[]?>(null) : store.ReadAsync(ISharedRows.ReplacedPrefix + Key(profile, category, id));
+    // Lets that copy go once its words are folded in, unless a newer replacement has put others there since.
+    public async Task ForgetReplacedAsync(string profile, string category, string id, byte[] folded)
     {
-        var bytes = store is ISharedRows shared ? await shared.FollowAsync(Key(profile, category, id), follower) : await store.ReadAsync(Key(profile, category, id));
-        return bytes is null ? default : JsonSerializer.Deserialize<T>(bytes);
+        var key = ISharedRows.ReplacedPrefix + Key(profile, category, id);
+        if (await store.ReadAsync(key) is { } now && now.AsSpan().SequenceEqual(folded)) await store.DeleteAsync(key);
     }
-    // As FollowAsync, the row as its bytes, for what reads its own saved form (SharedRow).
-    public Task<byte[]?> FollowAsync(string profile, string category, string id, ISharedRowFollower follower) =>
-        store is ISharedRows shared ? shared.FollowAsync(Key(profile, category, id), follower) : store.ReadAsync(Key(profile, category, id));
     // Whether changes to the row go to a server now, to be made again if they lose (ISharedRows.Shares); never for a store that shares nothing.
     public bool Shares(string profile, string category, string id) => Shared?.Shares(Key(profile, category, id), profile) == true;
     // Without moving the row up among the expendable copies (IPrivateStateStore.WriteInPlaceAsync).
