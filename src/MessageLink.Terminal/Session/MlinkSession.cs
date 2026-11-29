@@ -103,8 +103,9 @@ public sealed class MlinkSession : IAsyncDisposable
         var diagnostics = new ServerDiagnosticsReader(ports.Diagnostics);
         var logs = new ServerLogsProxy(client);
         // Its own folder per server, the identity beside the replica and nothing carried over; its loop is its interface thread; it never reads anything by
-        // itself, so every service is read privately; and its list neither reads ahead nor draws read-here marks, so it makes none and follows none. The files
-        // the rows fall back on with a server too old to keep them are this terminal's own: every server mlink can reach keeps the rows, so they stay empty.
+        // itself, so every service is read privately; and its list does not read ahead, and draws the read-here marks other devices make but changes none
+        // (ReadHereRole.Follows: a /read tells the service, so no mark of its own has anything to cover). The files the rows fall back on with a
+        // server too old to keep them are this terminal's own: every server mlink can reach keeps the rows, so they stay empty.
         var reading = new PrivateReading(PrivateReading.All);
         composed = ClientComposition.Compose(ports, new ClientRows.Replica(client, new ScheduledProxy(client)), layout, new ClientHost
         {
@@ -112,7 +113,7 @@ public sealed class MlinkSession : IAsyncDisposable
             Dispatcher = dispatcher,
             Log = log,
             Reading = () => reading,
-            List = new(ReadsAhead: false, DrawsReadHereMarks: false),
+            List = new(ReadsAhead: false, ReadHere: ReadHereRole.Follows),
         });
         var chatPreferences = composed.ChatPreferences;
         var snoozes = composed.Snoozes;
@@ -122,7 +123,7 @@ public sealed class MlinkSession : IAsyncDisposable
 
         // ---- The conversation list, read as the window reads it (the composition's reader) ----
         var reader = composed.Reader;
-        chats = new ChatListViewModel(reader, composed.PrivateState, merges, labels);
+        chats = new ChatListViewModel(reader, composed.PrivateState, merges, labels, readHere: composed.ReadHereMarks);
         chats.Allocated += (_, line) => log(line);
 
         // ---- Another device's changes, and this terminal's reads, reaching the server's rows (as the window's do) ----
@@ -185,7 +186,8 @@ public sealed class MlinkSession : IAsyncDisposable
 
         // ---- Search, history, and what the console is built from ----
         var search = new MergedSearchBackend(new UniversalSearchBackend(ports.ArchiveSearch, composed.SearchCatalog, tokens, merges, ports.KeptHistory), reader, merges);
-        targets = new ConversationTargets(() => chats.AllLoadedChats, merges, merges.VoiceTextRoute);
+        // The rows as the list shows them, so a conversation read privately on another device is read here too; /read reads the service's own (ExplicitRead).
+        targets = new ConversationTargets(() => chats.AllShownChats, merges, merges.VoiceTextRoute);
         var reads = new ExplicitRead(gate.Explicit, chats, merges, async chatId =>
         {
             if (await NotificationIdentity.ProfileAsync(tokens) is { } profile) await snoozes.SetAsync(profile, chatId, null);
@@ -271,7 +273,7 @@ public sealed class MlinkSession : IAsyncDisposable
     public int QueueReads => host.QueueReads;
 
     /// <summary>Every conversation the list holds now.</summary>
-    public IReadOnlyList<ChatSummary> Conversations => chats?.AllLoadedChats ?? [];
+    public IReadOnlyList<ChatSummary> Conversations => chats?.AllShownChats ?? [];
 
     /// <summary>How long ending the session waits for sends and changes still waiting for their answer. Settable for the checks.</summary>
     public TimeSpan SettleBound { get; set; } = TimeSpan.FromSeconds(5);

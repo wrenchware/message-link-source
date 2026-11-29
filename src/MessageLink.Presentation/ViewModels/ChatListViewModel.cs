@@ -68,6 +68,11 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     /// decide who New chat is allowed to offer.
     /// </summary>
     public IReadOnlyList<ChatSummary> AllLoadedChats => [.. loaded];
+    /// <summary>
+    /// <see cref="AllLoadedChats"/> as the list shows them: read here (the read-here marks, reads in flight), Mark unread counted. What the console names and
+    /// lists; a read it is asked for reads the services' own rows, which say what each service still holds unread.
+    /// </summary>
+    public IReadOnlyList<ChatSummary> AllShownChats => [.. loaded.Select(Present)];
     public void RebuildMerged() => Rebuild();
 
     /// <summary>

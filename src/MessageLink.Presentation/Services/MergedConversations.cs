@@ -365,8 +365,9 @@ public sealed partial class MergedConversations
             if (!known.Any(m => m.IsCallHistory)) continue;
             var present = known.Select(m => byId.GetValueOrDefault(m.Id) ?? m).ToArray();
             var through = ReadThrough(present, byId);
+            // Only a call on this page is told: one a refresh left out has no row here to announce (it is told when a page holds it again).
             foreach (var member in present)
-                if (member.IsCallHistory && member.UnreadCount > 0 && !Counts(member, through)) (settled ??= new(StringComparer.Ordinal)).Add(member.Id);
+                if (member.IsCallHistory && member.UnreadCount > 0 && byId.ContainsKey(member.Id) && !Counts(member, through)) (settled ??= new(StringComparer.Ordinal)).Add(member.Id);
         }
         // Voice is told only once the merges shown are saved: a merge still on its way is undone if its write fails, and Voice would keep the call read.
         // The rebuild that follows the save (the window's, after the change's task) tells it then. A save that failed meanwhile completes too, but the merge it

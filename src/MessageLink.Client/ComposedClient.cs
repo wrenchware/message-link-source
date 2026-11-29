@@ -92,7 +92,8 @@ internal sealed class ComposedClient : IDisposable
         merges = new(this, () => new MergedConversations(privateState.Value, GoogleVoiceIds.TextRouteForCall, host.Clock));
         // A book that cannot be read is logged by the error's type alone.
         labels = new(this, () => new LabelStore(privateState.Value, error => host.Log($"labels load failed error={error}")));
-        if (host.List.DrawsReadHereMarks) readHere = new(this, () => new ReadHereMarks(privateState.Value, host.Reading(), host.ReadHereWriteDelay));
+        if (host.List.ReadHere is not ReadHereRole.None)
+            readHere = new(this, () => new ReadHereMarks(privateState.Value, host.Reading(), host.ReadHereWriteDelay, followsOnly: host.List.ReadHere is ReadHereRole.Follows));
         saved = new(this, () => new SavedMessages(store.Value, host.Clock, host.SavedPhotos?.Invoke()));
         // A Messenger conversation's draft is filed under the account that wrote it (its ids name no account).
         draftOwners = new(this, () => new DraftOwners(ports.Identity, ports.MessengerAccount, privateState.Value, host.Log));

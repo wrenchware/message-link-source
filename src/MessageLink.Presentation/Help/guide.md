@@ -593,7 +593,7 @@ Message Link shows Windows notifications while it's running, including from the 
 
 ### Private reading {#private-reading}
 
-**Settings → Messaging → Private reading** turns it on per service. While it's on, reading a conversation on that service sends **no read receipt** and your typing isn't shown. The conversation is marked read on this PC only, so the other person and your phone still see it unread. Other people's links there show **Load preview** instead of a preview, since fetching one tells the link's site the message was opened.
+**Settings → Messaging → Private reading** turns it on per service. While it's on, reading a conversation on that service sends **no read receipt** and your typing isn't shown. The conversation is marked read in Message Link only: with a Message Link Server, on your other devices that use it too, the console included. The other person and the service's own apps still see it unread. Other people's links there show **Load preview** instead of a preview, since fetching one tells the link's site the message was opened.
 
 To tell them after all: **Send read receipt** in the conversation menu, **Mark read** on a notification, or `/read` in the console.
 

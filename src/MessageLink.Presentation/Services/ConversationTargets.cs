@@ -106,8 +106,8 @@ public sealed class ConversationTargets : IDisposable
         var version = Volatile.Read(ref mergesVersion);
         lock (gate)
         {
-            // The list hands out a fresh copy each time it is asked and replaces a row with a new record whenever that
-            // row changes, so the same rows by reference are the same list, whatever array holds them.
+            // The list hands out a fresh copy each time it is asked, and a row it shows read here is a fresh record each
+            // time too, so rows are compared by value: a record's lists are shared by its copies, so this stays cheap.
             if (version == builtVersion && Same(source, builtFrom)) return built;
             built = Build(source);
             builtFrom = [.. source]; builtVersion = version;
@@ -119,7 +119,7 @@ public sealed class ConversationTargets : IDisposable
     {
         if (before is null || before.Length != source.Count) return false;
         for (var index = 0; index < before.Length; index++)
-            if (!ReferenceEquals(source[index], before[index])) return false;
+            if (!source[index].Equals(before[index])) return false;
         return true;
     }
 

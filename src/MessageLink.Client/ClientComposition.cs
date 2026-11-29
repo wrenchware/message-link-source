@@ -95,7 +95,16 @@ internal sealed record ClientHost
 
 /// <summary>Two things a host's conversation list does.</summary>
 /// <param name="ReadsAhead">The merged reader reads a Google conversation's next page ahead (the window's); mlink's reads only what it is asked.</param>
-/// <param name="DrawsReadHereMarks">
-/// The list draws this PC's read-here marks (the window's): only then are the marks made, and followed when another device changes them.
-/// </param>
-internal sealed record ClientList(bool ReadsAhead, bool DrawsReadHereMarks);
+/// <param name="ReadHere">What the list does with the read-here marks.</param>
+internal sealed record ClientList(bool ReadsAhead, ReadHereRole ReadHere);
+
+/// <summary>What a host's list does with the read-here marks, which are made only for a list that draws them.</summary>
+internal enum ReadHereRole
+{
+    /// <summary>No marks: the checks that count reads and writes without them.</summary>
+    None,
+    /// <summary>Drawn and followed as another device changes them, never changed (mlink: it reads nothing by itself, and /read tells the service).</summary>
+    Follows,
+    /// <summary>Drawn, followed, and made, settled and forgotten as this device reads privately (the window).</summary>
+    Keeps,
+}

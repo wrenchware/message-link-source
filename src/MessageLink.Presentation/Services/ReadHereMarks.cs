@@ -46,9 +46,11 @@ public sealed class ReadHereMarks
 
     /// <param name="state">Where the marks are kept; none (a probe, an offline check) keeps them in memory only.</param>
     /// <param name="writeDelay">At most one write of the row in this time (when not given, <see cref="DefaultWriteDelay"/> over a replica and none otherwise); checks set it short.</param>
-    public ReadHereMarks(PrivateState? state = null, PrivateReading? reading = null, TimeSpan? writeDelay = null)
+    /// <param name="followsOnly">Followed and applied, never changed: see <see cref="FollowsOnly"/>.</param>
+    public ReadHereMarks(PrivateState? state = null, PrivateReading? reading = null, TimeSpan? writeDelay = null, bool followsOnly = false)
     {
         this.reading = reading;
+        FollowsOnly = followsOnly;
         row = new(state ?? new PrivateState(new Nowhere(), () => Task.FromResult<string?>(Nowhere.Profile)), Category, Id, new()
         {
             Empty = () => new(StringComparer.Ordinal),
@@ -56,12 +58,19 @@ public sealed class ReadHereMarks
             Same = Same,
             HoldWhenAbandoned = true,
             WriteDelay = writeDelay ?? (state?.Shared is null ? TimeSpan.Zero : DefaultWriteDelay),
-            Fold = Fold,
+            // A follower has nothing of its own to fold into the server's row: what it read before the server kept the row is never written over it.
+            Fold = followsOnly ? null : Fold,
         });
     }
 
+    /// <summary>
+    /// The marks are followed and applied, never changed: no mark made, settled or forgotten here (mlink, which reads nothing by itself, owner 2026-11-29).
+    /// Tidying a mark the service caught up with is left to a device that makes them, so a terminal never writes the row.
+    /// </summary>
+    public bool FollowsOnly { get; }
+
     /// <summary>Whether a read of this conversation stays on this PC: its service has private reading on.</summary>
-    public bool Wants(string chatId) => reading?.IsOn(chatId) == true;
+    public bool Wants(string chatId) => !FollowsOnly && reading?.IsOn(chatId) == true;
 
     public int Count => row.Value.Count;
 
@@ -95,7 +104,10 @@ public sealed class ReadHereMarks
     }
 
     /// <summary>The conversation was read here through <paramref name="through"/> without its service being told.</summary>
-    public void Mark(string chatId, DateTimeOffset through) => row.Change(marks => Put(marks, chatId, through), new(Kind.Mark));
+    public void Mark(string chatId, DateTimeOffset through)
+    {
+        if (!FollowsOnly) row.Change(marks => Put(marks, chatId, through), new(Kind.Mark));
+    }
 
     /// <summary>
     /// The conversation as read here: nothing unread up to its mark, and its read watermark no earlier than the mark.
@@ -116,7 +128,7 @@ public sealed class ReadHereMarks
     /// </summary>
     public void Settle(IEnumerable<ChatSummary> fromService)
     {
-        if (row.Value.Count == 0) return;
+        if (FollowsOnly || row.Value.Count == 0) return;
         var chats = fromService as IReadOnlyCollection<ChatSummary> ?? [.. fromService];
         // What the service caught up with is worked out once, from the marks held when the change is made; made again over another device's row, the same
         // marks are dropped there, each only if no newer.
@@ -125,7 +137,10 @@ public sealed class ReadHereMarks
     }
 
     /// <summary>Forgets the marks of the conversations the test matches (a service signed out, a Google reset).</summary>
-    public void Forget(Func<string, bool> matches) => row.Change(marks => ForgetWhere(marks, matches), new(Kind.Forget));
+    public void Forget(Func<string, bool> matches)
+    {
+        if (!FollowsOnly) row.Change(marks => ForgetWhere(marks, matches), new(Kind.Forget));
+    }
 
     // ---- The rules, over a value that is never changed in place ----
 
