@@ -37,6 +37,8 @@ internal sealed partial class TailnetDoor
     /// <summary>How long the stop gives the door to close its node after its input ends.</summary>
     internal static TimeSpan StopWait { get; set; } = TimeSpan.FromSeconds(5);
     private const int LongestLine = 1024;
+    // The page's report names the owner's devices (page.go caps them at maxDevices), so it may be longer than any other line.
+    private const int LongestPageLine = 64 * 1024;
 
     [GeneratedRegex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$", RegexOptions.CultureInvariant)]
     private static partial Regex Name();
@@ -66,6 +68,9 @@ internal sealed partial class TailnetDoor
     private readonly string? authKey;
     private readonly Action<string> log, console;
     private readonly TailnetBoard? board;
+    private readonly MessageLink.Server.TailnetOutbound? outbound;
+    // The secret this run of the door was given for its dial door (dial.go): the way out opens with it when the door says its port.
+    private byte[]? dialSecret;
     private readonly Func<ProcessStartInfo, Process> launch;
     private readonly CancellationTokenSource stopping = new();
     private readonly object gate = new();
@@ -84,9 +89,10 @@ internal sealed partial class TailnetDoor
     internal const int ForgetCode = 3;
 
     private TailnetDoor(ProcessStartInfo start, string stateFolder, string? authKey, Action<string> log, Action<string> console, Func<ProcessStartInfo, Process> launch,
-        TailnetBoard? board)
+        TailnetBoard? board, MessageLink.Server.TailnetOutbound? outbound)
     {
         this.start = start; this.stateFolder = stateFolder; this.authKey = authKey; this.log = log; this.console = console; this.launch = launch; this.board = board;
+        this.outbound = outbound;
         if (board is not null) { board.SignOut = SignOut; board.Leave = LeaveAsync; }
     }
 
@@ -187,10 +193,12 @@ internal sealed partial class TailnetDoor
     /// process start (the server's is <see cref="HelperJob.Start"/>, from the one thread a parent-death signal may come from).
     /// <paramref name="authKey"/> is <c>MESSAGES_TAILNET_AUTHKEY</c> (headless setups): written as the first line of each run's input and nowhere else, so
     /// the door's environment stays empty and no argument names it. One not of Tailscale's form is dropped (<c>server tailnet authkey refused reason=form</c>) and the
-    /// sign-in link is offered as without one. Tailscale uses it only while the node has no identity yet.
+    /// sign-in link is offered as without one. Tailscale uses it only while the node has no identity yet. With <paramref name="outbound"/>, each run is given a
+    /// new secret for its dial door (a <c>dial</c> line after the key), and the way out opens on the port the door then says and closes when that run ends.
     /// </summary>
     public static TailnetDoor? Start(string executable, string stateFolder, string socket, string name, int port, Action<string> log, Action<string> console,
-        Func<ProcessStartInfo, Process>? launch = null, TailnetBoard? board = null, string? authKey = null, bool defaultName = false)
+        Func<ProcessStartInfo, Process>? launch = null, TailnetBoard? board = null, string? authKey = null, bool defaultName = false,
+        MessageLink.Server.TailnetOutbound? outbound = null)
     {
         if (authKey is { Length: > 0 } && !LooksLikeAuthKey(authKey))
         {
@@ -210,7 +218,7 @@ internal sealed partial class TailnetDoor
         }
         if (OperatingSystem.IsWindows()) Directory.CreateDirectory(stateFolder);
         else Directory.CreateDirectory(stateFolder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        var door = new TailnetDoor(StartInfo(executable, stateFolder, socket, name, port, authKey is not null, defaultName), stateFolder, authKey, log, console, launch ?? (info => LaunchDoor(info, log)), board);
+        var door = new TailnetDoor(StartInfo(executable, stateFolder, socket, name, port, authKey is not null, defaultName), stateFolder, authKey, log, console, launch ?? (info => LaunchDoor(info, log)), board, outbound);
         if (authKey is not null) log("server tailnet authkey=given");
         door.supervising = Task.Run(door.SuperviseAsync);
         return door;
@@ -255,8 +263,9 @@ internal sealed partial class TailnetDoor
     /// <c>log</c> (the server's), or nowhere (<c>unreadable</c>).
     /// </summary>
     internal static string Route(string line) =>
-        line.Length > LongestLine ? "unreadable"
+        line.Length > LongestPageLine ? "unreadable"
         : PageLine().IsMatch(line) ? "page"
+        : line.Length > LongestLine ? "unreadable"
         : LoginLine().IsMatch(line) || LockLine().IsMatch(line) ? "console"
         : LogLine().IsMatch(line) && !line.StartsWith("tailnet login url", StringComparison.Ordinal) && !line.StartsWith("tailnet lock sign", StringComparison.Ordinal) ? "log"
         : "unreadable";
@@ -265,6 +274,7 @@ internal sealed partial class TailnetDoor
     {
         // The door's own word that the sign-out went through: the leave for a reset counts only this, not the exit code.
         if (line == "tailnet logged_out") Interlocked.Exchange(ref loggedOut, 1);
+        if (DialPort(line) is { } dialPort && Volatile.Read(ref dialSecret) is { } secret) outbound?.Open(dialPort, secret);
         switch (Route(line))
         {
             case "console": console(line); break;
@@ -292,6 +302,12 @@ internal sealed partial class TailnetDoor
                 log("server tailnet started");
                 // The auth key first, before anything could end the input: the door reads it as its first line, then waits for the input to end as before.
                 if (authKey is not null) Give(process, authKey);
+                if (outbound is not null)
+                {
+                    var secret = System.Security.Cryptography.RandomNumberGenerator.GetBytes(MessageLink.Protocol.TailnetDial.SecretLength);
+                    Volatile.Write(ref dialSecret, secret);
+                    Give(process, "dial " + Convert.ToHexStringLower(secret));
+                }
                 // A stop that came while it was starting found nothing to end.
                 if (stopping.IsCancellationRequested) EndInput(process);
                 var errorLines = 0;
@@ -309,6 +325,8 @@ internal sealed partial class TailnetDoor
                 try { await process.WaitForExitAsync().ConfigureAwait(false); } catch (Exception) { }
                 await errors.ConfigureAwait(false);
                 lock (gate) running = null;
+                // That run's way out is gone with it.
+                if (Interlocked.Exchange(ref dialSecret, null) is { } ended) outbound?.Close(ended);
                 // Until the next run says otherwise, the page says Tailscale is starting rather than what a door that ended last said.
                 board?.Set(null);
                 var code = Code(process);
@@ -352,19 +370,25 @@ internal sealed partial class TailnetDoor
         catch (Exception) { return "unknown"; }
     }
 
-    private void Give(Process process, string key)
+    // One line on the door's input: the auth key, or the dial door's secret. Neither is ever logged.
+    private void Give(Process process, string line)
     {
         try
         {
-            process.StandardInput.Write(key + "\n");
+            process.StandardInput.Write(line + "\n");
             process.StandardInput.Flush();
         }
         catch (Exception failure) when (failure is IOException or ObjectDisposedException or InvalidOperationException)
         {
             // A door that already ended: the restart gives it again.
-            log($"server tailnet authkey failed type={failure.GetType().Name}");
+            log($"server tailnet input failed type={failure.GetType().Name}");
         }
     }
+
+    /// <summary>The port of a run's dial door, from its <c>tailnet dial port=</c> line; null for any other line.</summary>
+    internal static int? DialPort(string line) =>
+        line.StartsWith("tailnet dial port=", StringComparison.Ordinal)
+        && int.TryParse(line.AsSpan("tailnet dial port=".Length), NumberStyles.None, CultureInfo.InvariantCulture, out var port) && port is > 0 and <= 65535 ? port : null;
 
     private static void EndInput(Process process)
     {

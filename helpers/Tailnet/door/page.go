@@ -44,6 +44,8 @@ type pageView struct {
 	// The owner's Message Link devices on the tailnet (nodes named messagelink-… or messages-…, other than a server), each with its key expiry and
 	// operating system, for the page's checklist: a phone, or a PC running Message Link's own Tailscale. The field keeps its first name.
 	Phones []phoneView `json:"phones,omitempty"`
+	// The owner's own untagged devices, each by name with its tailnet addresses, so the page can name the device a Hermes report comes from.
+	Devices []deviceView `json:"devices,omitempty"`
 	// How many people's devices the tailnet holds (tagged devices belong to nobody): 1 when only the owner's, where Tailscale's default rule reaches only theirs.
 	Users int `json:"users,omitempty"`
 }
@@ -55,6 +57,15 @@ type phoneView struct {
 	Address string `json:"address,omitempty"`
 	Expiry  string `json:"expiry,omitempty"`
 	OS      string `json:"os,omitempty"`
+}
+
+// maxDevices bounds the devices the page is told of, so its line stays within what the server reads (TailnetDoor.LongestPageLine).
+const maxDevices = 200
+
+// deviceView is one of the owner's devices: its name on the tailnet and every address it has there.
+type deviceView struct {
+	Name      string   `json:"name"`
+	Addresses []string `json:"addresses"`
 }
 
 // view reads what the page shows. A part that cannot be read now is left as it is unknown, never guessed. signedIn says the node was signed in earlier
@@ -97,11 +108,17 @@ func (d *door) view(ctx context.Context, status *ipnstate.Status, port int, sign
 	}
 	for _, peer := range status.Peer {
 		if peer != nil && peer.UserID == self.UserID && (peer.Tags == nil || peer.Tags.Len() == 0) {
+			device := deviceView{Name: peerName(peer)}
 			for _, ip := range peer.TailscaleIPs {
 				owned[ip] = true
+				device.Addresses = append(device.Addresses, ip.String())
+			}
+			if device.Name != "" && len(device.Addresses) > 0 && len(v.Devices) < maxDevices {
+				v.Devices = append(v.Devices, device)
 			}
 		}
 	}
+	sort.Slice(v.Devices, func(i, j int) bool { return v.Devices[i].Name < v.Devices[j].Name })
 	if rules, err := d.client.DebugPacketFilterRules(ctx); err == nil {
 		mine := self.TailscaleIPs
 		v.Rules, v.Others, v.Everyone = reach(rules, mine, port, owned)
@@ -151,10 +168,7 @@ func phones(status *ipnstate.Status) ([]phoneView, int) {
 		if !tagged {
 			users[peer.UserID] = true
 		}
-		name := strings.SplitN(strings.TrimSuffix(peer.DNSName, "."), ".", 2)[0]
-		if name == "" {
-			name = strings.ToLower(peer.HostName)
-		}
+		name := peerName(peer)
 		if tagged || peer.UserID != self.UserID || !(strings.HasPrefix(name, phonePrefix) || strings.HasPrefix(name, "messages-")) || strings.HasPrefix(name, "messages-server") || strings.HasPrefix(name, "messagelink-server") {
 			continue
 		}
@@ -166,6 +180,14 @@ func phones(status *ipnstate.Status) ([]phoneView, int) {
 	}
 	sort.Slice(found, func(i, j int) bool { return found[i].Name < found[j].Name })
 	return found, len(users)
+}
+
+// peerName is a device's name on the tailnet: the first label of its MagicDNS name, or the name it gave itself.
+func peerName(peer *ipnstate.PeerStatus) string {
+	if name := strings.SplitN(strings.TrimSuffix(peer.DNSName, "."), ".", 2)[0]; name != "" {
+		return name
+	}
+	return strings.ToLower(peer.HostName)
 }
 
 func (v pageView) line() string {

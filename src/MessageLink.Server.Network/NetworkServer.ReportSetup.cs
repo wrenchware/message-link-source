@@ -8,7 +8,7 @@ using MessageLink.Core.Services;
 namespace MessageLink.Server.Network;
 
 // Reports set up in one command (HermesReportSetup.cs): what the command downloads, and the two calls its installer makes from where Hermes runs. The probe
-// and the redemption follow the reports' own rules (home network only, never through the tailnet relay, no Origin, no query, every failure of where a request
+// and the redemption follow the reports' own rules (the home network, or a tailnet device through the door, which the token it sets up is then tied to; no Origin, no query, every failure of where a request
 // came from or what it presented a 404 with no body), so an address that works for them works for reports. The installer files are public source whose SHA-256
 // the command names, so they are served to anyone the door answers: from the Docker host itself the server can see a request arrive from Docker's own address,
 // which the home rule refuses, and the very first step must not depend on that.
@@ -53,11 +53,6 @@ internal sealed partial class NetworkServer
             log($"hermes setup outcome=installer file={(path == SetupShellPath ? "sh" : "py")}");
             return;
         }
-        if (Relayed(context))
-        {
-            await ReportAnswerAsync(context, StatusCodes.Status404NotFound, "refused", "setup_relay").ConfigureAwait(false);
-            return;
-        }
         var authorization = request.Headers.Authorization;
         var code = authorization.Count == 1 && authorization[0] is { } presented && presented.StartsWith("Bearer ", StringComparison.Ordinal) ? presented[7..] : null;
         if (!AgentReportRules.WellFormedSetupCode(code))
@@ -68,7 +63,8 @@ internal sealed partial class NetworkServer
         var hash = AgentReportRules.Hash(code!);
         var id = AgentReportRules.SetupTag(hash);
         var peer = context.Connection.RemoteIpAddress;
-        if (!FromHome(context))
+        // The home network, or a tailnet device through the door: the token it sets up is then tied to that device (AgentReportPlace).
+        if (ReportPlace(context) is not { } place)
         {
             await ReportAnswerAsync(context, StatusCodes.Status404NotFound, "refused", "setup_address", id).ConfigureAwait(false);
             return;
@@ -137,7 +133,7 @@ internal sealed partial class NetworkServer
         var from = peer is null ? null : (peer.IsIPv4MappedToIPv6 ? peer.MapToIPv4() : peer).ToString();
         AgentSetupResult outcome;
         try { outcome = await reports.RedeemSetupCodeAsync(hash, Convert.FromHexString(tokenHex), address, from, context.RequestAborted,
-            key is null ? null : new AgentAddRequest(key, hermes ?? [], peerPort)).ConfigureAwait(false); }
+            key is null ? null : new AgentAddRequest(key, hermes ?? [], peerPort), place).ConfigureAwait(false); }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
             log($"hermes setup outcome=failed error={failure.GetType().Name} id={id}");

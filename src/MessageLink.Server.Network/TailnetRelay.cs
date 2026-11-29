@@ -36,20 +36,11 @@ internal static partial class TailnetRelay
         if (!match.Success) return null;
         var family = four.Success ? AddressFamily.InterNetwork : AddressFamily.InterNetworkV6;
         if (!IPAddress.TryParse(match.Groups[1].Value, out var source) || !IPAddress.TryParse(match.Groups[2].Value, out var destination)) return null;
-        if (source.AddressFamily != family || destination.AddressFamily != family || !IsTailnet(source) || !IsTailnet(destination)) return null;
+        if (source.AddressFamily != family || destination.AddressFamily != family || !MessageLink.Core.Services.TailnetAddresses.Contains(source) || !MessageLink.Core.Services.TailnetAddresses.Contains(destination)) return null;
         // IPAddress reads "100.64.1.010" as 100.64.1.10; only the plain form is the protocol's.
         if (family == AddressFamily.InterNetwork && (source.ToString() != match.Groups[1].Value || destination.ToString() != match.Groups[2].Value)) return null;
         if (!int.TryParse(match.Groups[3].Value, out var port) || port > IPEndPoint.MaxPort || !int.TryParse(match.Groups[4].Value, out var to) || to > IPEndPoint.MaxPort) return null;
         return new IPEndPoint(source, port);
-    }
-
-    /// <summary>Whether an address is one Tailscale gives a tailnet's devices: 100.64.0.0/10, or fd7a:115c:a1e0::/48.</summary>
-    public static bool IsTailnet(IPAddress address)
-    {
-        var bytes = address.GetAddressBytes();
-        return address.AddressFamily == AddressFamily.InterNetwork
-            ? bytes[0] == 100 && (bytes[1] & 0xC0) == 64
-            : !address.IsIPv4MappedToIPv6 && bytes is [0xfd, 0x7a, 0x11, 0x5c, 0xa1, 0xe0, ..];
     }
 
     /// <summary>

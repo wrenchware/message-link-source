@@ -18,7 +18,8 @@
 // and on Linux with the server however it ends (parentwatch_linux.go); on Windows the server keeps it in its helpers' job,
 // which ends it with the server, and its node's keys are sealed to the user (store_windows.go). With --authkey-stdin the first line of that input
 // is a Tailscale auth key for a headless sign-in (MESSAGES_TAILNET_AUTHKEY, readAuthKey), so the key is in no argument
-// and no environment. A later "logout" line signs the node out and ends the door with forgetCode (commands). A node that
+// and no environment. A later "logout" line signs the node out and ends the door with forgetCode (commands). A "dial" line
+// gives the secret of the dial door, the server's own way out to one of the owner's devices (dial.go). A node that
 // Tailscale signs out while it runs asks for a new sign-in link by itself (needsLink).
 package main
 
@@ -178,8 +179,15 @@ func run(state, socket, hostname string, port int, authKey string, input io.Read
 	say(fmt.Sprintf("tailnet listening port=%d", port))
 
 	ctx, cancel := context.WithCancel(context.Background())
-	door := &door{client: client, port: port, keyed: authKey != "", dial: func() (net.Conn, error) { return net.DialTimeout("unix", socket, 5*time.Second) }}
+	door := &door{client: client, port: port, keyed: authKey != "", dial: func() (net.Conn, error) { return net.DialTimeout("unix", socket, 5*time.Second) },
+		through: server.Dial}
 	door.who = door.whois
+	var dialing *dialDoor
+	defer func() {
+		if dialing != nil {
+			dialing.close()
+		}
+	}()
 	var watching sync.WaitGroup
 	watching.Add(1)
 	go func() {
@@ -200,6 +208,18 @@ func run(state, socket, hostname string, port int, authKey string, input io.Read
 			} else {
 				say("tailnet logged_out")
 			}
+		}, func(secret []byte) {
+			// Once a run: the server gives its secret once, and a later line with another is ignored.
+			if dialing != nil {
+				return
+			}
+			opened, err := openDialDoor(secret, door.dialPeer)
+			if err != nil {
+				say("tailnet dial failed reason=listen")
+				return
+			}
+			dialing = opened
+			say(fmt.Sprintf("tailnet dial port=%d", opened.port()))
 		})
 		cancel()
 		listener.Close()
@@ -220,8 +240,9 @@ func run(state, socket, hostname string, port int, authKey string, input io.Read
 const forgetCode = 3
 
 // commands reads the server's lines after the auth key until the input ends. "logout" signs the node out (then the input is no longer read: the door is
-// ending); any other line is ignored, so a later server can say more without an older door misreading it.
-func commands(input io.Reader, logout func()) {
+// ending); "dial <hex>" opens the dial door with that secret (dial.go); any other line is ignored, so a later server can say more without an older door
+// misreading it.
+func commands(input io.Reader, logout func(), dial func(secret []byte)) {
 	lines := bufio.NewReaderSize(input, maxKeyLine)
 	for {
 		line, err := lines.ReadSlice('\n')
@@ -237,9 +258,13 @@ func commands(input io.Reader, logout func()) {
 		if err != nil {
 			return
 		}
-		if strings.TrimRight(string(line), "\r\n") == "logout" {
+		text := strings.TrimRight(string(line), "\r\n")
+		if text == "logout" {
 			logout()
 			return
+		}
+		if secret, ok := dialSecret(text); ok {
+			dial(secret)
 		}
 	}
 }
@@ -264,6 +289,8 @@ type door struct {
 	keyed  bool
 	dial   func() (net.Conn, error)
 	who    func(context.Context, netip.AddrPort) (identity, error)
+	// through connects through the node, for the dial door.
+	through func(ctx context.Context, network, address string) (net.Conn, error)
 
 	self     atomic.Pointer[identity]
 	open     atomic.Int64
@@ -271,6 +298,10 @@ type door struct {
 	refused  counter
 	dropped  counter
 	failures counter
+
+	dialed       atomic.Int64
+	dialRefused  counter
+	dialFailures counter
 }
 
 // serve accepts until the listener closes, passing each connection on in a goroutine of its own.

@@ -662,6 +662,19 @@ internal sealed partial class NetworkServer : IAsyncDisposable
     // The private relay socket authenticates the tailnet path before TLS; an address or HTTP header cannot do that.
     private bool FromTrustedNetwork(HttpContext context) => Relayed(context) || FromHome(context);
 
+    // Where a report or its setup comes from: the tailnet device the door named (the relay makes it the connection's address, TailnetRelay), the home network,
+    // or neither. Through the door only while it says its node is untagged: a tagged node can't tell the owner's devices from anyone's (relay.go's admit lets
+    // every untagged device in), and only the owner's may report (owner, 2026-11-29). The device is every address the door names for it now, at a setup and at
+    // each report, so a report over its other address family is still its own, even when the door learned that address after the setup.
+    private MessageLink.Core.Services.AgentReportPlace? ReportPlace(HttpContext context)
+    {
+        if (!Relayed(context)) return FromHome(context) ? MessageLink.Core.Services.AgentReportPlace.Home.Network : null;
+        if (context.Connection.RemoteIpAddress is not { } device || !MessageLink.Core.Services.TailnetAddresses.Contains(device)
+            || options.Tailnet?.Latest is not { Running: true, Tagged: false } view)
+            return null;
+        return new MessageLink.Core.Services.AgentReportPlace.TailnetDevice(view.DeviceAddresses(device));
+    }
+
     // A request that came through a reverse proxy (SWAG, Nginx Proxy Manager, Cloudflare's tunnel) arrives from the proxy's private address whoever sent
     // it, so the home check would let the internet in. The server is never meant to sit behind one; a request that says it did is refused.
     private bool FromHome(HttpContext context)

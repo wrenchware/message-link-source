@@ -30,7 +30,7 @@ internal sealed partial class HermesBackend
         loaded is not { IsCompletedSuccessfully: true } || stop.IsCancellationRequested ? new(AgentSetupOutcome.Unavailable) : access.Probe(codeHash);
 
     public async Task<AgentSetupResult> RedeemSetupCodeAsync(byte[] codeHash, byte[] tokenHash, string address, string? peer, CancellationToken cancellationToken = default,
-        AgentAddRequest? add = null)
+        AgentAddRequest? add = null, AgentReportPlace? place = null)
     {
         if (loaded is not { IsCompletedSuccessfully: true } || stop.IsCancellationRequested) return new(AgentSetupOutcome.Unavailable);
         if (codeHash.Length != 32 || tokenHash.Length != 32) return new(AgentSetupOutcome.Unknown);
@@ -40,7 +40,7 @@ internal sealed partial class HermesBackend
             && await access.AddAsync(adding, add!.Key, key => AddCoreAsync(adding, add, key, peer, cancellationToken)).ConfigureAwait(false) is { } failed)
             return failed;
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try { return await access.RedeemAsync(codeHash, tokenHash, address, peer).ConfigureAwait(false); }
+        try { return await access.RedeemAsync(codeHash, tokenHash, address, peer, place).ConfigureAwait(false); }
         finally { gate.Release(); }
     }
 

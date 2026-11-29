@@ -52,10 +52,14 @@ internal sealed partial class ServerPage
                 "<a class=\"button quiet small\" href=\"" + Html(ask) + "\" aria-label=\"" + Html("Allow " + name + " to message you first") + "\">Allow…</a>", kind: "sub"));
             return;
         }
-        var under = state.LastRefusal == "address"
-            ? (state.LastRefusalAt is { } at ? "A message was refused " + Ago(at) + "." : "A message was refused.") + " It didn't come from your home network."
-            : state.LastReportAt is { } last && last >= (state.Since ?? DateTimeOffset.MinValue) ? "Last message " + Ago(last) + "."
-            : state.SetupFrom is { Length: > 0 } from && state.Since is { } since ? "Turned on " + Ago(since) + " from " + from + ". " + name + " hasn't messaged you yet."
+        // A code set up through the door is taken only from the tailnet device it ran on, named as the door names it (its address until then).
+        var device = state.Place is AgentReportPlace.TailnetDevice { Addresses: [var first, ..] } tied
+            ? (tied.Addresses.Select(a => tailnet?.Latest?.DeviceName(a.ToString())).FirstOrDefault(n => n is not null) ?? first.ToString()) + " through Tailscale" : null;
+        var refused = state.LastRefusalAt is { } at ? "A message was refused " + Ago(at) + "." : "A message was refused.";
+        var under = state.LastRefusal == "address" ? refused + " It didn't come from your home network."
+            : state.LastRefusal == "device" ? refused + " It came from a different device."
+            : state.LastReportAt is { } last && last >= (state.Since ?? DateTimeOffset.MinValue) ? "Last message " + Ago(last) + "." + (device is null ? "" : " From " + device + ".")
+            : state.SetupFrom is { Length: > 0 } from && state.Since is { } since ? "Turned on " + Ago(since) + " from " + (device ?? from) + ". " + name + " hasn't messaged you yet."
             : name + " hasn't messaged you yet.";
         body.Append(Row(FirstLine, under, "On", Act(Menu("Manage messages from " + name, false, [Item(Html(ask), "Set up again…", "Set up " + name + " again"), TurnOffForm(token, agent.Name, name, "item danger")])),
             warn: state.LastRefusal is not null, kind: "sub"));

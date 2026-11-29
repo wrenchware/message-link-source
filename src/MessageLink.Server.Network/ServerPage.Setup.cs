@@ -526,7 +526,7 @@ internal sealed partial class ServerPage
         var view = tailnet?.Latest is { Running: true, Tagged: false } running ? running : null;
         // The home network's address only when the browser came that way: through the tailnet the page's address is the server's tailnet name, already in the code.
         var remote = context.Connection.RemoteIpAddress;
-        var address = DesktopTrust || remote is not null && TailnetRelay.IsTailnet(remote.IsIPv4MappedToIPv6 ? remote.MapToIPv4() : remote) ? null : Address(context.Request);
+        var address = DesktopTrust || remote is not null && MessageLink.Core.Services.TailnetAddresses.Contains(remote.IsIPv4MappedToIPv6 ? remote.MapToIPv4() : remote) ? null : Address(context.Request);
         var link = JoinLink.Build(view?.Name ?? tailnet?.Latest?.Name, address, fingerprint(), code, view?.Owner, tailnet?.Port ?? NetworkEndpoint.DefaultPort);
         var body = new StringBuilder("<section><div class=\"qr-card\"><div class=\"qr\">").Append(QrCode.Encode(link).ToSvg(label: "The join code for Message Link on a phone")).Append("</div><div class=\"grow\">")
             .Append(Para("Open Message Link on your phone, choose I have a server, then Scan your server's code. Check the server shown and choose Join."))

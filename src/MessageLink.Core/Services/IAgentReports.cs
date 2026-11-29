@@ -21,9 +21,9 @@ public interface IAgentReports
     /// <summary>Turns reports off for <paramref name="profile"/>: its token stops.</summary>
     Task TurnOffReportsAsync(string profile, CancellationToken cancellationToken = default);
 
-    /// <summary>Whether <paramref name="tokenHash"/> is a live token, without counting it: the door answers an unknown one as it answers an unknown path,
-    /// before it reads a body.</summary>
-    bool KnowsReportToken(byte[] tokenHash);
+    /// <summary>Where the live token <paramref name="tokenHash"/> may be used from, without counting it; null for one that isn't live. The door answers an
+    /// unknown token as it answers an unknown path, before it reads a body.</summary>
+    AgentReportPlace? ReportTokenPlace(byte[] tokenHash);
 
     /// <summary>Whether <paramref name="tokenHash"/> is a live token (<see cref="AgentReportOutcome.Ready"/>). Checks have a per-minute limit of their own and
     /// never use up the reports'.</summary>
@@ -32,7 +32,8 @@ public interface IAgentReports
     /// <summary>Puts a report in the token's thread. <paramref name="text"/> is already cleaned (<see cref="AgentReportRules.Clean"/>).</summary>
     Task<AgentReportResult> DeliverReportAsync(byte[] tokenHash, string text, string? key, CancellationToken cancellationToken = default);
 
-    /// <summary>A request with this token was refused before it reached the thread (<c>address</c>: not from the home network), for the page's line.</summary>
+    /// <summary>A request with this token was refused before it reached the thread (<c>address</c>: not from the home network; <c>device</c>: not from the
+    /// tailnet device it is tied to), for the page's line.</summary>
     void ReportRefused(byte[] tokenHash, string reason);
 
     /// <summary>A setup code for <paramref name="profile"/> (setup in one command): works once, for <see cref="AgentReportRules.SetupLifetime"/>, and replaces any
@@ -45,11 +46,12 @@ public interface IAgentReports
 
     /// <summary>Uses a setup code: the profile's token becomes the one whose hash is <paramref name="tokenHash"/>, made where Hermes runs, with
     /// <paramref name="address"/> (how Hermes reaches the server) and <paramref name="peer"/> (where the server saw the request come from) kept beside it. The
-    /// same code with the same token's hash again is the same setup, done; with another hash it was already used. Nothing changes unless the token is saved.</summary>
+    /// same code with the same token's hash again is the same setup, done; with another hash it was already used. Nothing changes unless the token is saved.
+    /// <paramref name="place"/> is where the token will be taken from: a setup through the tailnet door ties it to that device (<see cref="AgentReportPlace"/>).</summary>
     /// <remarks>An add code (<see cref="IssueAddCode"/>) also needs <paramref name="add"/>: the profile is added with that key, at the first Hermes address that
     /// answers with it, before its token is saved. When none does, nothing changes and the code keeps waiting.</remarks>
     Task<AgentSetupResult> RedeemSetupCodeAsync(byte[] codeHash, byte[] tokenHash, string address, string? peer, CancellationToken cancellationToken = default,
-        AgentAddRequest? add = null);
+        AgentAddRequest? add = null, AgentReportPlace? place = null);
 
     /// <summary>Where the setup code <paramref name="id"/> of <paramref name="profile"/> stands, for the page that shows its command; null for an id not issued.</summary>
     AgentSetupState? SetupState(string profile, string id);
@@ -93,13 +95,51 @@ public sealed record AgentSetupState(AgentSetupPhase Phase, DateTimeOffset? Expi
 
 public enum AgentReportOutcome { Delivered, Duplicate, KeyReused, Unknown, Limited, Unavailable, Ready }
 
+/// <summary>
+/// Where a report token may be used from (owner, 2026-11-29). One set up in one command through the server's tailnet door is tied to the tailnet device the
+/// command ran on, and is taken from that device alone, through the door. Every other token (set up from the home network or the server's own PC, or by hand)
+/// is taken from the home network only, never through the door, as before. The tie is kept with the token when the setup came through the door
+/// (<see cref="Of"/>), never guessed from an address: the home network can hold Tailscale's IPv6 range too (a host running Tailscale itself), so a token
+/// saved before the tie, with no device kept, stays a home one.
+/// </summary>
+public abstract record AgentReportPlace
+{
+    private AgentReportPlace() { }
+
+    /// <summary>The home network, or the server's own PC.</summary>
+    public sealed record Home : AgentReportPlace
+    {
+        public static Home Network { get; } = new();
+    }
+
+    /// <summary>One of the owner's devices on the tailnet, by its tailnet addresses: every one Tailscale gives it, IPv4 and IPv6, as far as the door said.</summary>
+    public sealed record TailnetDevice(IReadOnlyList<System.Net.IPAddress> Addresses) : AgentReportPlace;
+
+    /// <summary>The place of a token whose kept device addresses are <paramref name="device"/>: none, a home one.</summary>
+    public static AgentReportPlace Of(IReadOnlyList<string>? device)
+    {
+        System.Net.IPAddress[] addresses = [.. (device ?? []).Select(text => System.Net.IPAddress.TryParse(text, out var address) ? address : null)
+            .OfType<System.Net.IPAddress>().Where(TailnetAddresses.Contains)];
+        return addresses.Length > 0 ? new TailnetDevice(addresses) : Home.Network;
+    }
+
+    /// <summary>Whether a token tied here is taken from <paramref name="from"/>.</summary>
+    public bool Takes(AgentReportPlace from) => (this, from) switch
+    {
+        (Home, Home) => true,
+        (TailnetDevice tied, TailnetDevice asking) => asking.Addresses.Any(address => tied.Addresses.Contains(address)),
+        _ => false,
+    };
+}
+
 /// <summary>What a report or a check came to. <paramref name="Tag"/> is the token's one-way log tag when the token was known.</summary>
 public sealed record AgentReportResult(AgentReportOutcome Outcome, string? MessageId = null, TimeSpan? RetryAfter = null, string? Tag = null);
 
-/// <summary>One profile's reports: on or off, since when, the last refusal the page should say (<c>address</c>), if any, the address the current code
-/// names, when the last report arrived, and, for a code set up in one command, the address the setup came from as the server saw it.</summary>
+/// <summary>One profile's reports: on or off, since when, the last refusal the page should say (<c>address</c>: not from the home network; <c>device</c>: not from the tailnet device the code is tied to), if any, the address the current code
+/// names, when the last report arrived, for a code set up in one command, the address the setup came from as the server saw it, and where the code is taken
+/// from (<see cref="AgentReportPlace"/>; null while off).</summary>
 public sealed record AgentReportsState(string Profile, bool On, DateTimeOffset? Since = null, string? LastRefusal = null, DateTimeOffset? LastRefusalAt = null,
-    string? Address = null, DateTimeOffset? LastReportAt = null, string? SetupFrom = null);
+    string? Address = null, DateTimeOffset? LastReportAt = null, string? SetupFrom = null, AgentReportPlace? Place = null);
 
 /// <summary>The wire rules of a report (docs/research/hermes-reports-plan.md, section 5): the token, the text and the idempotency key.</summary>
 public static class AgentReportRules

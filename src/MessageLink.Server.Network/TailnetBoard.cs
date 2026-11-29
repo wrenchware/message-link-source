@@ -17,9 +17,10 @@ namespace MessageLink.Server.Network;
 /// <param name="Phones">The owner's Message Link devices on the tailnet (nodes named <c>messagelink-…</c> or <c>messages-…</c> other than a server), each with its
 /// key expiry: phones, and PCs running Message Link's own Tailscale (<see cref="TailnetPhone.Pc"/>). The door's field keeps its first name.</param>
 /// <param name="Users">How many people's devices the tailnet holds; 1 when only the owner's.</param>
+/// <param name="Devices">The owner's own untagged devices, for naming the one a Hermes report comes from.</param>
 internal sealed record TailnetView(string State, string? Login = null, string? Name = null, string? DnsName = null, string? Address = null, string? Owner = null,
     bool Tagged = false, string? Expiry = null, string Lock = "unknown", string? NodeKey = null, string Rules = "unknown", int Others = 0, bool Everyone = false,
-    bool SignedOut = false, IReadOnlyList<TailnetPhone>? Phones = null, int Users = 0)
+    bool SignedOut = false, IReadOnlyList<TailnetPhone>? Phones = null, int Users = 0, IReadOnlyList<TailnetDevice>? Devices = null)
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip };
 
@@ -56,7 +57,26 @@ internal sealed record TailnetView(string State, string? Login = null, string? N
 
     /// <summary>Whether everything the page's checklist asks for is done.</summary>
     [JsonIgnore] public bool AllDone => Running && !NeedsAttention;
+
+    /// <summary>Every tailnet address of the owner's device that has <paramref name="address"/>, as the door named them; that address alone when it named none.</summary>
+    public IReadOnlyList<System.Net.IPAddress> DeviceAddresses(System.Net.IPAddress address)
+    {
+        foreach (var device in Devices ?? [])
+        {
+            System.Net.IPAddress[] all = [.. (device.Addresses ?? []).Select(a => System.Net.IPAddress.TryParse(a, out var known) ? known : null).OfType<System.Net.IPAddress>()];
+            if (all.Contains(address)) return all;
+        }
+        return [address];
+    }
+
+    /// <summary>The name of the owner's device that has <paramref name="address"/> on the tailnet, or null when the door hasn't named one.</summary>
+    public string? DeviceName(string? address) =>
+        address is null || !System.Net.IPAddress.TryParse(address, out var wanted) ? null
+        : (Devices ?? []).FirstOrDefault(device => (device.Addresses ?? []).Any(a => System.Net.IPAddress.TryParse(a, out var known) && known.Equals(wanted)))?.Name;
 }
+
+/// <summary>One of the owner's own untagged devices on the tailnet, as the door names it, with every address it has there.</summary>
+internal sealed record TailnetDevice(string Name, IReadOnlyList<string> Addresses);
 
 /// <summary>
 /// One of the owner's Message Link devices on the tailnet, as the door names it: its node name, its address, <c>off</c> or when its key expires, and Tailscale's

@@ -19,7 +19,8 @@ public static class BackendServices
     // client with its own (IdentityAccessTokens, which reads the server's pushed state) replaces it; the backends must not follow it.
     public const string ServerTokensKey = "host-tokens";
 
-    public static IServiceCollection AddBackends(this IServiceCollection collection)
+    /// <param name="hermesConnect">How the Hermes backend opens a connection (<see cref="MessageLink.App.Services.Hermes.HermesBackend"/>); a plain socket when null.</param>
+    public static IServiceCollection AddBackends(this IServiceCollection collection, Func<System.Net.DnsEndPoint, CancellationToken, ValueTask<Stream>>? hermesConnect = null)
     {
         collection.AddSingleton<GoogleSessionProfile>();
         // The unkeyed first: a client that swaps it (ServiceCollection.Replace) takes the first match.
@@ -45,7 +46,7 @@ public static class BackendServices
         collection.AddSingleton<IMessengerAccount, MessengerAccount>();
         collection.AddSingleton<InstagramBackend>();
         collection.AddSingleton<IInstagramAccount, InstagramAccountLifecycle>();
-        collection.AddSingleton(sp => new MessageLink.App.Services.Hermes.HermesBackend(sp.GetRequiredService<IStateProtector>()));
+        collection.AddSingleton(sp => new MessageLink.App.Services.Hermes.HermesBackend(sp.GetRequiredService<IStateProtector>(), connect: hermesConnect));
         collection.AddSingleton<IHermesAccount>(sp => sp.GetRequiredService<MessageLink.App.Services.Hermes.HermesBackend>());
         collection.AddSingleton<IHermesPrompts>(sp => sp.GetRequiredService<MessageLink.App.Services.Hermes.HermesBackend>());
         collection.AddSingleton<ProviderAccounts>();

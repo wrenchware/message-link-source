@@ -9,9 +9,10 @@ using MessageLink.Core.Services;
 namespace MessageLink.Server.Network;
 
 // The report route (IAgentReports; wire format in PROVIDERS.md, Hermes): POST /v1/reports puts a plain-text message into the thread the bearer token picks, and
-// GET /v1/reports/check says whether a token is live. From the home network only, as the page is, and never through the tailnet relay: a relayed or NAT'd peer
-// address proves nothing about where a report came from, and the token alone is the authentication. Every failure of where it came from or what it presented is
-// a 404 with no body, as an unknown path is. Each answer closes its connection.
+// GET /v1/reports/check says whether a token is live. From the home network, as the page is, or, for a token set up in one command through the tailnet door,
+// from that one tailnet device through the door (AgentReportPlace, owner 2026-11-29): the door names a device only after Tailscale said it is the owner's, so
+// its address proves which device asks, which a NAT'd peer's never does. The token is the authentication. Every failure of where it came from or what it
+// presented is a 404 with no body, as an unknown path is. Each answer closes its connection.
 internal sealed partial class NetworkServer
 {
     internal const string ReportPath = AgentReportCode.Path, ReportCheckPath = AgentReportCode.Path + "/check";
@@ -33,11 +34,6 @@ internal sealed partial class NetworkServer
             await ReportAnswerAsync(context, StatusCodes.Status404NotFound, "refused", "route").ConfigureAwait(false);
             return;
         }
-        if (Relayed(context))
-        {
-            await ReportAnswerAsync(context, StatusCodes.Status404NotFound, "refused", "relay").ConfigureAwait(false);
-            return;
-        }
         // A browser always names its page's origin; an agent never does. A cross-site form post needs no preflight, so it is refused here, token or not.
         if (request.Headers.ContainsKey("Origin") || request.QueryString.HasValue)
         {
@@ -53,17 +49,24 @@ internal sealed partial class NetworkServer
         }
         var hash = AgentReportRules.Hash(token!);
         var tag = AgentReportRules.Tag(token!);
-        // The plain home check, without the relay's exception. A peer behind Docker's published port shows as the bridge's gateway, which FromHome refuses:
-        // the page's Reports line says so, so a setup that can never work is seen without the logs.
-        if (!FromHome(context))
+        // Where it came from: the tailnet device the door names, or the home network by the plain home check. A peer behind Docker's published port shows as
+        // the bridge's gateway, which FromHome refuses: the page's Reports line says so, so a setup that can never work is seen without the logs.
+        if (ReportPlace(context) is not { } from)
         {
             reports.ReportRefused(hash, "address");
             await ReportAnswerAsync(context, StatusCodes.Status404NotFound, "refused", "address", tag).ConfigureAwait(false);
             return;
         }
-        if (!reports.KnowsReportToken(hash))
+        if (reports.ReportTokenPlace(hash) is not { } tied)
         {
             await ReportAnswerAsync(context, StatusCodes.Status404NotFound, "refused", "token").ConfigureAwait(false);
+            return;
+        }
+        // A token tied to a tailnet device is taken from that device alone; any other token never through the door (AgentReportPlace).
+        if (!tied.Takes(from))
+        {
+            if (tied is AgentReportPlace.TailnetDevice) reports.ReportRefused(hash, "device");
+            await ReportAnswerAsync(context, StatusCodes.Status404NotFound, "refused", tied is AgentReportPlace.TailnetDevice ? "device" : "relay", tag).ConfigureAwait(false);
             return;
         }
         // Only a known token from the home network learns the server is stopping; anyone else gets the same 404 as ever.

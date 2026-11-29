@@ -32,7 +32,7 @@ internal sealed partial class ServerPage
         // With none set up yet, Hermes's own default profile is the likely first.
         var profile = form is null ? state.Agents.Count == 0 ? HermesClient.DefaultProfile : "" : form["profile"].ToString().Trim().ToLowerInvariant();
         var given = form is null ? "" : form["title"].ToString().Trim();
-        string Ask(string? problem) => AddForm(context, token, problem, profile, given);
+        string Ask(string? problem) => AddForm(context, token, problem, profile, given, form?["where"]);
         if (form is null)
         {
             await PageAsync(context, StatusCodes.Status200OK, title, Ask(null)).ConfigureAwait(false);
@@ -45,6 +45,13 @@ internal sealed partial class ServerPage
             return;
         }
         if (!await PasswordAgainAsync(context, form, "hermes_add", title, Ask).ConfigureAwait(false)) return;
+        // Read once: the command names the addresses that were checked here.
+        var elsewhere = Elsewhere(form);
+        if (elsewhere is { Count: 0 })
+        {
+            await PageAsync(context, StatusCodes.Status400BadRequest, title, Ask(TailnetFirst)).ConfigureAwait(false);
+            return;
+        }
         AgentSetupIssue issued;
         try { issued = reports.IssueAddCode(profile, given); }
         catch (ArgumentException refused)
@@ -55,30 +62,28 @@ internal sealed partial class ServerPage
         }
         // Hermes reaches this server from where any other assistant's reports do, when one has them on: they all run in the one Hermes.
         var kept = reports.ReportsState.Select(r => r.Address).FirstOrDefault(a => a is { Length: > 0 });
-        var command = DesktopTrust ? WindowsCommand(issued.Code, profile, add: true) : ShellCommand(issued.Code, profile, kept, context.Request, add: true);
+        var (command, where) = SetupCommand(context.Request, issued.Code, profile, kept, add: true, elsewhere);
         log("server page hermes outcome=add_shown");
         context.Response.Headers.CacheControl = "no-store";
         var name = given.Length > 0 ? given : HermesBackend.DefaultTitle(profile);
-        await PageAsync(context, StatusCodes.Status200OK, title, AddBody(command, profile, name, issued.Id)).ConfigureAwait(false);
+        await PageAsync(context, StatusCodes.Status200OK, title, AddBody(command, where, profile, name, issued.Id)).ConfigureAwait(false);
     }
 
-    private string AddForm(HttpContext context, string token, string? problem, string profile, string given)
+    private string AddForm(HttpContext context, string token, string? problem, string profile, string given, string? where)
     {
         var fields = new StringBuilder()
             .Append("<label for=\"profile\">Hermes profile</label><input id=\"profile\" name=\"profile\" type=\"text\" value=\"").Append(Html(profile))
             .Append("\" autocomplete=\"off\" spellcheck=\"false\" required><p class=\"hint\">The Hermes profile named default is Hermes's own.</p>")
             .Append("<label for=\"title\">Name (optional)</label><input id=\"title\" name=\"title\" type=\"text\" value=\"").Append(Html(given)).Append("\" maxlength=\"")
             .Append(HermesBackend.MaxTitleLength).Append("\" autocomplete=\"off\"><p class=\"hint\">What its conversation is called. Leave it blank to use the profile's name.</p>");
+        if (DesktopTrust) fields.Append(WhereField(where));
         return AskBody(context, "hermes_add", AddPath, token, "Chat with a Hermes profile in Message Link. You run one command where Hermes runs, and the assistant gets its own conversation.",
             "Show the command", problem, before: fields.ToString())
             .Replace("</section>", "<p><a href=\"/hermes\">Set up by hand instead</a></p></section>", StringComparison.Ordinal);
     }
 
-    private string AddBody(string command, string profile, string name, string id)
+    private string AddBody(string command, string where, string profile, string name, string id)
     {
-        var where = DesktopTrust
-            ? "Run this in PowerShell on this PC, where Hermes runs."
-            : "Run this on the computer that runs Hermes. If Hermes runs in Docker, run it there, not inside the container.";
         return new StringBuilder("<section>").Append(Para(where))
             .Append("<div id=\"setup-command\"><p class=\"copy block line\">").Append(Html(command)).Append("</p>")
             .Append("<p><button type=\"button\" class=\"quiet small\" data-copy-code=\"").Append(Html(command)).Append("\">Copy</button></p>")

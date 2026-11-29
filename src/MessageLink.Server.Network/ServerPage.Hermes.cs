@@ -33,8 +33,11 @@ internal sealed partial class ServerPage
     private const string HermesMark = "<span class=\"ic hm\" aria-hidden=\"true\"></span>";
 
     private const string HermesStyle =
+        // Where Hermes runs, asked on the Windows server's setup forms (WhereField).
+        "fieldset.where{border:0;padding:0;margin:0 0 14px;min-width:0}fieldset.where legend{font-weight:500;padding:0;margin:0 0 6px}fieldset.where label{font-weight:400;margin:0 0 4px}"
+        + "fieldset.where .hint{margin:2px 0 8px 24px;max-width:520px}"
         // The form: titled cards as the status pages have. Where Hermes runs, with how to set it up by hand folded under it.
-        "form.hermes>.sec{margin:0 0 24px}form.hermes>.lead{color:var(--soft);margin:0 2px 20px}.hf{padding:14px 16px}.hf input{max-width:420px;margin:0}.hf .hint{margin:6px 0 0}"
+        + "form.hermes>.sec{margin:0 0 24px}form.hermes>.lead{color:var(--soft);margin:0 2px 20px}.hf{padding:14px 16px}.hf input{max-width:420px;margin:0}.hf .hint{margin:6px 0 0}"
         + "details.how{margin:0;padding:0 16px}details.how>summary{display:flex;align-items:center;gap:10px;min-height:44px;color:var(--soft);font-size:13px;list-style:none}details.how>summary::-webkit-details-marker{display:none}"
         + "details.how>summary:hover{color:var(--fg)}details.how>summary .chev{transform:rotate(45deg);margin-left:auto}details.how[open]>summary .chev{transform:rotate(135deg)}details.how ol.steps{margin:0 0 14px}"
         // The profiles: one line each under the columns' names, the name of a saved one as text (its key is kept under it), a blank line to add one.
@@ -87,11 +90,13 @@ internal sealed partial class ServerPage
     }
 
 
+    internal const string BetaLine = "Beta. How it works may change between versions.";
+
     // /manage/hermes: each assistant's state, and the way to change them. Whether a profile is still being checked, so the page looks again soon.
     private bool HermesCard(StringBuilder body, string token)
     {
         var state = Hermes!.State;
-        body.Append("<section id=\"hermes\"><h2>Assistants</h2>");
+        body.Append(Para(BetaLine)).Append("<section id=\"hermes\"><h2>Assistants</h2>");
         if (state.Agents.Count == 0)
         {
             body.Append("<div class=\"box\">").Append(Row("Set up Hermes", "Chat with your Hermes assistants in Message Link. Each assistant gets its own conversation.", "Not set up",

@@ -36,12 +36,12 @@ internal sealed partial class HermesBackend : IAgentReports
         finally { gate.Release(); }
     }
 
-    public bool KnowsReportToken(byte[] tokenHash)
+    public AgentReportPlace? ReportTokenPlace(byte[] tokenHash)
     {
         // The door asks without loading. Tokens that couldn't be read are asked for again here (LoadAsync waits out its own
         // backoff), so the report after they can be read finds its token without a restart.
         if (loaded is { IsCompletedSuccessfully: true } && (reportsPending || settingsPending)) _ = LoadAsync();
-        return loaded is { IsCompletedSuccessfully: true } && access.Token(tokenHash) is not null;
+        return loaded is { IsCompletedSuccessfully: true } && access.Token(tokenHash) is { } row ? AgentReportPlace.Of(row.SetupDevice) : null;
     }
 
     public void ReportRefused(byte[] tokenHash, string reason) => access.Refused(tokenHash, reason);

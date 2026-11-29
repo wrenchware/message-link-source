@@ -58,21 +58,43 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
 
     private sealed record Status(string Word, string? Title, DateTimeOffset NextCheck, int Failures);
 
-    public HermesBackend(IStateProtector protector, HermesStore? store = null, HttpClient? http = null, TimeProvider? clock = null, Action<string>? log = null)
+    /// <param name="connect">Opens each connection to Hermes: the server's, which reaches a Hermes at a tailnet address through its own tailnet door
+    /// (<c>TailnetOutbound</c>). Without it, a plain socket.</param>
+    public HermesBackend(IStateProtector protector, HermesStore? store = null, HttpClient? http = null, TimeProvider? clock = null, Action<string>? log = null,
+        Func<System.Net.DnsEndPoint, CancellationToken, ValueTask<Stream>>? connect = null)
     {
         this.store = store ?? new HermesStore(AppPaths.Combine("Hermes"), protector);
         this.clock = clock ?? TimeProvider.System;
         this.log = log ?? AppLog.Write;
         this.store.Log ??= this.log;
         access = new(this.store, this.clock, this.log, MaxProfiles);
+        client = new HermesClient(http ?? Http(connect));
+        realtime = new(256, line => this.log("hermes " + line));
+    }
+
+    /// <summary>The client Hermes is reached with, each connection opened by <paramref name="connect"/> when one is given.</summary>
+    internal static HttpClient Http(Func<System.Net.DnsEndPoint, CancellationToken, ValueTask<Stream>>? connect)
+    {
         // No redirects: a 307 would carry the turn and its pictures to another host. A buffered answer (models, approvals, errors, the session read)
         // is a few kilobytes; the cap keeps an address that answers without end from filling the server's memory.
-        client = new HermesClient(http ?? new HttpClient(new SocketsHttpHandler
+        var handler = new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(10), PooledConnectionLifetime = TimeSpan.FromMinutes(10), AllowAutoRedirect = false };
+        // With its own way to connect, a tailnet Hermes is never reached through a proxy: the callback would be handed the proxy's address instead of
+        // Hermes's, so its requests, key included, would go to the proxy, not through the door (review of #183). Any other address keeps the
+        // machine's proxy, as before.
+        if (connect is not null)
         {
-            ConnectTimeout = TimeSpan.FromSeconds(10), PooledConnectionLifetime = TimeSpan.FromMinutes(10), AllowAutoRedirect = false,
-        })
-        { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 8 * 1024 * 1024 });
-        realtime = new(256, line => this.log("hermes " + line));
+            handler.Proxy = new TailnetBypass();
+            handler.ConnectCallback = (context, cancellationToken) => connect(context.DnsEndPoint, cancellationToken);
+        }
+        return new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 8 * 1024 * 1024 };
+    }
+
+    // The machine's proxy, read at each request, for everything but a tailnet host.
+    private sealed class TailnetBypass : System.Net.IWebProxy
+    {
+        public System.Net.ICredentials? Credentials { get => System.Net.Http.HttpClient.DefaultProxy.Credentials; set => System.Net.Http.HttpClient.DefaultProxy.Credentials = value; }
+        public Uri? GetProxy(Uri destination) => System.Net.Http.HttpClient.DefaultProxy.GetProxy(destination);
+        public bool IsBypassed(Uri host) => TailnetAddresses.IsTailnetHost(host.Host) || System.Net.Http.HttpClient.DefaultProxy.IsBypassed(host);
     }
 
     public event EventHandler? Changed;

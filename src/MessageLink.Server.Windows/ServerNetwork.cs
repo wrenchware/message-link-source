@@ -221,7 +221,7 @@ internal sealed class ServerNetwork : IAsyncDisposable
         }
         // Owned from here, before anything else can fail: a door already listening that the run held no ServerNetwork for was never drained or stopped. What follows
         // is the door's extras, and a failure of one is logged and leaves the door serving.
-        var opened = new ServerNetwork(network, new DoorSwitch(root, settings, keys, relay, tailnet, log), relay);
+        var opened = new ServerNetwork(network, new DoorSwitch(root, settings, keys, relay, tailnet, log, protocolServer.Tailnet), relay);
         try { LocalPageLink.WritePort(root, network.Port, network.Fingerprint); }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { log($"server network port_file failed type={failure.GetType().Name}"); }
         // Inside the pipe's own bound at the stop (ServerRun.StopNetworkAsync): the door has two seconds to close its node before it is ended.
@@ -239,7 +239,8 @@ internal sealed class ServerNetwork : IAsyncDisposable
     /// The tailnet door, on or off as the page's switch says: the choice written to <c>Server\network.json</c> first, so a failed start is still the
     /// person's choice at the next start, then the door started or stopped. One change at a time.
     /// </summary>
-    internal sealed class DoorSwitch(string root, ServerNetworkSettings settings, string keys, string relay, TailnetBoard board, Action<string> log)
+    internal sealed class DoorSwitch(string root, ServerNetworkSettings settings, string keys, string relay, TailnetBoard board, Action<string> log,
+        MessageLink.Server.TailnetOutbound? outbound = null)
     {
         private readonly object gate = new();
         private TailnetDoor? running;
@@ -261,7 +262,7 @@ internal sealed class ServerNetwork : IAsyncDisposable
                     running = TailnetDoor.Start(Path.Combine(AppContext.BaseDirectory, TailnetDoor.Executable + ".exe"), Path.Combine(keys, TailnetDoor.StateFolder), relay,
                         current.TailnetName, current.Port == 0 ? MessageLink.Protocol.NetworkEndpoint.DefaultPort : current.Port, log,
                         // The sign-in link and the Tailnet Lock key: the page shows them (its Tailscale card reads the board); a Windows server has no console to print them to.
-                        _ => { }, board: board);
+                        _ => { }, board: board, outbound: outbound);
                     if (running is null) return false;
                 }
                 else if (!on && running is not null) (stopping, running) = (running, null);

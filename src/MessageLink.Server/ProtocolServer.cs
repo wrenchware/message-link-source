@@ -61,7 +61,7 @@ internal sealed record ProtocolServerOptions(
     IRemoteSignInHost? RemoteSignIn = null, Func<bool>? BrowserOutOfDate = null, IRemoteSignInHost? VoiceRemoteSignIn = null,
     Func<string, SemaphoreSlim>? AccountLocks = null, IServerLogs? Logs = null, IServerAdmin? Admin = null, IPrivateStateStore? ConversationSyncStore = null,
     MessageLink.Storage.HistoryDatabase? WholeHistory = null, IServerBackup? Backup = null, IRemoteCookieSignInHost? MetaRemoteSignIn = null, ProviderAccounts? Accounts = null, IHelperCellUnprotector? HelperCells = null,
-    MessageLink.App.Services.Hermes.HermesBackend? Hermes = null);
+    MessageLink.App.Services.Hermes.HermesBackend? Hermes = null, TailnetOutbound? Tailnet = null);
 
 /// <summary>
 /// The ports a server serves in place of the providers it does not run (the Linux server: Google Messages, Google Voice and Instagram).
@@ -95,6 +95,8 @@ internal sealed class ProtocolServer : IDisposable
     private ServerRepeats? repeats;
     /// <summary>Hermes as the server's page sets it up: the backend itself, since a server's clients may not (ServerHermesAccount). Null where Hermes does not run.</summary>
     internal IHermesAccount? HermesSetup { get; private init; }
+    /// <summary>The way out through the server's tailnet door, which the door opens for each of its runs (TailnetDoor). Null where no server composed it.</summary>
+    internal TailnetOutbound? Tailnet { get; private init; }
     private ProtocolServer(ProtocolServices services, string version, EventLog eventLog, StatePublisher statePublisher, OperationJournal journal, UploadStore uploads, TypingHub typingHub,
         BackendCaughtUp caughtUp, IServerIdentity? identity, ServerScheduledSends? scheduled, ServerSavedPhotos? savedPhotos, ConversationHistory? history)
     {
@@ -298,7 +300,7 @@ internal sealed class ProtocolServer : IDisposable
             eventLog.Start();
         }
 
-        return new ProtocolServer(services, options.Version, eventLog, statePublisher, journal, uploads, typingHub, caughtUp, identity, scheduled, savedPhotos, history) { repeats = repeats, HermesSetup = options.Hermes };
+        return new ProtocolServer(services, options.Version, eventLog, statePublisher, journal, uploads, typingHub, caughtUp, identity, scheduled, savedPhotos, history) { repeats = repeats, HermesSetup = options.Hermes, Tailnet = options.Tailnet };
     }
 
     /// <summary>Stops publishing state. A transport calls it before it closes its clients, and <see cref="Dispose"/> repeats it harmlessly.</summary>

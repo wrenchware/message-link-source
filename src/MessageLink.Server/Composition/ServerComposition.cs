@@ -40,8 +40,9 @@ internal static class ServerComposition
         collection.AddSingleton<ISavedPhotoStore>(sp => new MessageLink.Storage.SavedPhotoStore(layout.SavedPhotos, sp.GetRequiredService<IStateProtector>()));
         collection.AddSingleton(sp => new SavedPhotos(sp.GetRequiredService<ISavedPhotoStore>(), () => sp.GetService<IMediaReader>(), AppLog.Write));
         collection.AddSingleton<ComposerActivity>();
-        // The providers and the routers over them.
-        collection.AddBackends();
+        // The providers and the routers over them. Hermes on another computer is reached through the server's own tailnet door when it runs (TailnetOutbound).
+        var tailnet = new TailnetOutbound();
+        collection.AddBackends(tailnet.ConnectAsync);
         // What the server knows of its clients (client.state): Instagram's poll, the Google keeper's busy check and the routers' private-reading net read it.
         // With no client connected it says nobody is looking, so a headless server never polls at the "present" pace.
         collection.AddSingleton(sp => new ServerClientState(layout.ClientState, sp.GetRequiredService<IStateProtector>(), AppLog.Write));
@@ -110,7 +111,7 @@ internal static class ServerComposition
             // Every conversation kept whole (protocol 24), sealed under the state key like the other stores; the app's in-process server keeps none.
             WholeHistory: new MessageLink.Storage.HistoryDatabase(layout.History, protector),
             // Its status to every device, Back up now and its password to the owner (protocol 26).
-            Backup: backup, Accounts: backends.Accounts, HelperCells: platform.HelperCells, Hermes: hermes);
+            Backup: backup, Accounts: backends.Accounts, HelperCells: platform.HelperCells, Hermes: hermes, Tailnet: tailnet);
         var host = ProtocolServer.Create(options);
         built = host;
         // Each change in how the backup stands is a signal in the server's sequence, so a client of 26 reads the status again.

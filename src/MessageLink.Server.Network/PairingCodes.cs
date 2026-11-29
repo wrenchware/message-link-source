@@ -150,7 +150,7 @@ internal sealed class PairingCodes(TimeProvider time, Action<string> log, Action
         if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
         if (address.AddressFamily != AddressFamily.InterNetworkV6) return address.ToString();
         var bytes = address.GetAddressBytes();
-        return "v6:" + Convert.ToHexStringLower(bytes, 0, TailnetRelay.IsTailnet(address) ? 16 : 8);
+        return "v6:" + Convert.ToHexStringLower(bytes, 0, MessageLink.Core.Services.TailnetAddresses.Contains(address) ? 16 : 8);
     }
 
     /// <summary>Whether <paramref name="presented"/> is the code <paramref name="taken"/> (from <see cref="Take(string?)"/>), in fixed time.</summary>

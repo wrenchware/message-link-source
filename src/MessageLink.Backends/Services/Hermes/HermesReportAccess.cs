@@ -154,7 +154,8 @@ internal sealed class HermesReportAccess(HermesStore store, TimeProvider clock, 
                     var row = tokens.Rows.FirstOrDefault(r => r.Profile == name);
                     var refused = refusals.TryGetValue(name, out var r) ? r : default;
                     return new AgentReportsState(name, row is not null, row?.Created, row is null ? null : refused.Reason, row is null ? null : refused.Reason is null ? null : refused.At,
-                        row?.Address, lastReports.TryGetValue(name, out var last) ? last : null, row?.SetupFrom);
+                        row?.Address, lastReports.TryGetValue(name, out var last) ? last : null, row?.SetupFrom,
+                        row is null ? null : AgentReportPlace.Of(row.SetupDevice));
                 })];
         }
     }
@@ -417,7 +418,7 @@ internal sealed class HermesReportAccess(HermesStore store, TimeProvider clock, 
     /// Uses a code: the profile's token becomes the one whose hash is <paramref name="tokenHash"/>. Used already, the same token's hash is the same setup (its
     /// answer was lost), done again with nothing changed; any other was someone else. Under the backend's gate.
     /// </summary>
-    public async Task<AgentSetupResult> RedeemAsync(byte[] codeHash, byte[] tokenHash, string named, string? peer)
+    public async Task<AgentSetupResult> RedeemAsync(byte[] codeHash, byte[] tokenHash, string named, string? peer, AgentReportPlace? place)
     {
         var hex = Convert.ToHexStringLower(codeHash);
         var tokenHex = Convert.ToHexStringLower(tokenHash);
@@ -437,7 +438,8 @@ internal sealed class HermesReportAccess(HermesStore store, TimeProvider clock, 
             // A token's hash already in use (another profile's, or this one's current) is refused: each profile's token is its own.
             if (tokens.Rows.Any(r => r.Hash == tokenHex)) return new(AgentSetupOutcome.AlreadyUsed, Tag: id);
             next = new([.. tokens.Rows.Where(r => r.Profile != profile),
-                new(profile, ReportSource, tokenHex, AgentReportRules.TagOfHash(tokenHash), clock.GetUtcNow(), named, hex, code.Id, peer)]);
+                new(profile, ReportSource, tokenHex, AgentReportRules.TagOfHash(tokenHash), clock.GetUtcNow(), named, hex, code.Id, peer,
+                    place is AgentReportPlace.TailnetDevice device ? [.. device.Addresses.Select(address => address.ToString())] : null)]);
         }
         // The old token keeps working until this is on disk; a failed save leaves the code waiting and the old token as it was.
         await store.SaveReportTokensAsync(next).ConfigureAwait(false);

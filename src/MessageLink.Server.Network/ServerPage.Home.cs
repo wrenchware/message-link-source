@@ -138,7 +138,8 @@ internal sealed partial class ServerPage
                 if (await CopiesCardAsync(card, token, context.RequestAborted).ConfigureAwait(false)) refresh = 5;
                 break;
             case "/manage/hermes" when Hermes is not null:
-                title = "Hermes";
+                // Beta here and in the guide only, never in the apps (owner, 2026-11-29).
+                title = "Hermes (beta)";
                 if (HermesCard(card, token)) refresh = 5;
                 break;
             default:

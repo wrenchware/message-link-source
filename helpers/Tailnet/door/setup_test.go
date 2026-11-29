@@ -35,7 +35,7 @@ func TestCommands(t *testing.T) {
 		done := make(chan struct{})
 		count := 0
 		go func() {
-			commands(strings.NewReader(c.input), func() { count++ })
+			commands(strings.NewReader(c.input), func() { count++ }, func([]byte) {})
 			close(done)
 		}()
 		select {

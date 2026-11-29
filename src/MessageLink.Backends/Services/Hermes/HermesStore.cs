@@ -74,9 +74,10 @@ public sealed record HermesReportTokens(IReadOnlyList<HermesReportToken> Rows)
 }
 /// <summary>One token: the profile whose thread it writes into, the kind of agent behind it ("hermes" today), its hash, tag and when it was made, and the
 /// address its code names (host and port; absent in older files), which a new code starts from. A token set up in one command also keeps the setup code's
-/// hash and id (so a setup whose answer was lost can finish, even after a restart, and the page can say it is done) and the address the setup came from.</summary>
+/// hash and id (so a setup whose answer was lost can finish, even after a restart, and the page can say it is done) and the address the setup came from. A
+/// setup through the tailnet door keeps that device's tailnet addresses too: the token is then taken from it alone (AgentReportPlace; absent in older files: a home one).</summary>
 public sealed record HermesReportToken(string Profile, string Source, string Hash, string Tag, DateTimeOffset Created, string? Address = null,
-    string? SetupHash = null, string? SetupId = null, string? SetupFrom = null);
+    string? SetupHash = null, string? SetupId = null, string? SetupFrom = null, IReadOnlyList<string>? SetupDevice = null);
 
 /// <summary>A thread: its Hermes session and its messages.</summary>
 public sealed record HermesThread(string Profile, string SessionId, IReadOnlyList<HermesStoredMessage> Messages, string? Title = null,
