@@ -30,7 +30,8 @@ public static class MediaAnswers
     public static bool IsUnavailable(Exception failure) => failure is InvalidOperationException { Message: "media_unavailable" };
 
     // A not-yet picture asks again by itself only a few times, a while apart: its message being handed out (MediaNews),
-    // a provider recovering (RetryIfFailed) or the tile being drawn again are what it really waits for. An answer for a
+    // a provider recovering (RetryIfFailed) or the tile being drawn again are what it really waits for. Every media tile's
+    // schedule, a GIF clip's and the gallery's link thumbnails' included (owner, 2026-11-29). An answer for a
     // message the helper has not seen is local to the helper (1-2 ms for Google, 32 ms for Instagram with the disk cache
     // in front), so these cost nothing on the account.
     public static readonly TimeSpan[] NotYetDelays = [TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30)];

@@ -86,6 +86,8 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
     private bool notYet;
     private int notYetTries;
     private bool gone;
+    // News naming this picture's message came while it was being read (Heard).
+    private bool heardDuringLoad;
     // MediaNews.Sequence when the current read began: whether the message had been handed out by then.
     private long loadSequence;
     // When this tile first had to wait, for "media recovered"; and the last reason "media waiting" was said for, so a tile
@@ -161,8 +163,9 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
         if (!HasPreview || picture is not null) return;
         var show = ++shows;
         // A link card whose picture its provider has said is gone (with its message handed out) waits, picture area
-        // folded away, for that message to be handed out again rather than asking each time its row is drawn.
-        if (gone && LinkPictureKnownMissing) { Watch(); return; }
+        // folded away, for that message to be handed out again rather than asking each time its row is drawn. One decoded
+        // meanwhile (the incoming-photo warmer, or a conversation while a gallery was closed) is drawn from the cache instead.
+        if (gone && LinkPictureKnownMissing && !source.TryGet(attachment, out _)) { Watch(); return; }
         // A picture already decoded is drawn in the frame its tile appears in. Waiting for the account check first
         // left one or more frames of empty grey box on every row scrolled back into view. The check still runs, just
         // after, and an account changed meanwhile takes the picture away again and loads this account's.
@@ -259,8 +262,14 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
 
     void IMediaNewsListener.Heard(string chat, IReadOnlyList<string>? ids)
     {
-        if (!shown || loading is not null || picture is not null || !notYet && !gone) return;
+        if (!shown || picture is not null) return;
         if (origin() is not { } at || at.Chat != chat) return;
+        // News naming its message during a read is kept for that read's answer: an "unavailable" that began before the news
+        // says nothing about it, and the last scheduled try swallowing it left the tile dormant with nothing left to wake it
+        // (review, 2026-11-29). Any read, a gone picture's asking again included (LoadAsync clears gone). Only news naming
+        // it: a read naming none comes with every update of a busy conversation, and kept, it replaced every backoff.
+        if (loading is not null) { heardDuringLoad |= ids is not null && ids.Any(at.Messages.Contains); return; }
+        if (!notYet && !gone) return;
         // A gone picture comes back only for its own message handed out again; a not-yet one also tries when its
         // conversation was read without saying which messages it held.
         if (ids is null ? !notYet : !ids.Any(at.Messages.Contains)) return;
@@ -291,7 +300,7 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
         if (!HasPreview) return;
         var began = clock.GetTimestamp();
         loadSequence = MediaNews.Sequence;
-        gone = false;
+        gone = false; heardDuringLoad = false;
         CancelWaiting();
         loading?.Cancel();
         using var operation = new CancellationTokenSource();
@@ -368,6 +377,8 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
             if (PendingState() is { } phone) { ShowPending(phone); return; }
             if (MediaAnswers.Judge(unavailable, attachment.Id, HandedOut()) == MediaAnswers.Verdict.NotYet) ShowNotYet(began);
             else { NoteFailure("media_unavailable", began); ShowGone(); }
+            // Its message was handed out while this read was under way: ask again rather than wait for news that has come.
+            if (heardDuringLoad) _ = RetryWhenReadyAsync(NewsSettle);
         }
         catch (Exception failure) { if (!operation.IsCancellationRequested) { NoteFailure(failure.GetType().Name, began); ShowFailure(); } }
         finally
