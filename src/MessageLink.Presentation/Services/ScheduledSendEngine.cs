@@ -72,15 +72,30 @@ public sealed class ScheduledSendEngine : IDisposable
     {
         this.store = store; this.outlet = outlet; this.conditions = conditions; this.custody = custody;
         this.clock = clock ?? TimeProvider.System; this.log = log;
-        alarm = new LocalAlarm(this.clock, RunDueAsync, dispatcher);
+        alarm = new LocalAlarm(this.clock, PassAsync, dispatcher);
         outlet.Changed += OutletChanged;
     }
 
     public IReadOnlyList<ScheduledSend> ForChat(string chatId) => [.. items.Where(item => item.ChatId == chatId).OrderBy(item => item.Due)];
     public IReadOnlyList<ScheduledSend> All => [.. items.OrderBy(item => item.Due)];
     public ScheduledSend? Find(string id) => items.FirstOrDefault(item => item.Id == id);
-    // The latest pass; the offline checks await it after moving the clock.
-    public Task Idle => alarm.Idle;
+    // Work the outlet's events started (a send's answer being saved), and when it is all done.
+    private readonly Lock outletGate = new();
+    private int outletWork;
+    private TaskCompletionSource outletQuiet = Quiet();
+    private static TaskCompletionSource Quiet() { var quiet = new TaskCompletionSource(); quiet.SetResult(); return quiet; }
+
+    /// <summary>The latest pass, and the outlet's answers being saved; the offline checks await it after moving the clock.</summary>
+    public Task Idle
+    {
+        get
+        {
+            var pass = alarm.Idle;
+            Task outlet;
+            lock (outletGate) outlet = outletQuiet.Task;
+            return outlet.IsCompleted ? pass : pass.IsCompleted ? outlet : Task.WhenAll(pass, outlet);
+        }
+    }
 
     /// <summary>
     /// Reads this profile's scheduled messages, once per run (again if the profile changes). A message found sending was
@@ -143,7 +158,11 @@ public sealed class ScheduledSendEngine : IDisposable
     /// caller has to know it before it is kept (a server makes it from the client's operation id, so a lost answer can be looked for); a message with that
     /// id already here is returned as it is, kept once.
     /// </summary>
-    public async Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId = null, string? replyPreview = null, string? id = null)
+    public Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId = null, string? replyPreview = null, string? id = null) =>
+        ScheduleAsync(chatId, text, due, replyToId, replyPreview, id, null);
+
+    // onlyFor: the profile a client's command started under (ScheduledSends); the server's own schedule passes none.
+    internal async Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId, string? replyPreview, string? id, string? onlyFor)
     {
         await LoadAsync();
         if (id is not null && Find(id) is { } already) return already;
@@ -156,6 +175,9 @@ public sealed class ScheduledSendEngine : IDisposable
         var scope = conditions.TracksAccounts ? await conditions.AccountOfAsync(chatId) : null;
         if (scope is null && conditions.TracksAccounts && conditions.ExpectsAccount(chatId))
             throw new InvalidOperationException("Message Link can't tell which account this conversation belongs to yet. Try again in a moment.");
+        // A client's device joined its server again while this was being asked: the list here is another profile's now. Refused before it is added, so the new
+        // profile's list never keeps the earlier one's message, and the box keeps the words.
+        if (onlyFor is not null && profile != onlyFor) throw new InvalidOperationException(ScheduledSends.NotConnectedSentence);
         var item = new ScheduledSend(id ?? "local:scheduled:" + Guid.NewGuid().ToString("N"), chatId, text, due, now, replyToId,
             replyToId is null ? null : replyPreview, Scope: scope);
         items.Add(item);
@@ -250,14 +272,39 @@ public sealed class ScheduledSendEngine : IDisposable
         return true;
     }
 
-    /// <summary>Removes every scheduled message this predicate names that is not already sending (a Google reset).</summary>
-    public async Task<int> ForgetAsync(Func<string, bool> chat)
+    /// <summary>
+    /// Removes every scheduled message this predicate names that is not already sending (a Google reset). When the removal is not kept, none is removed: they are
+    /// all back as they were, the store's failure is thrown as it came, and nothing kept at all (the profile changed meanwhile) returns 0.
+    /// </summary>
+    public Task<int> ForgetAsync(Func<string, bool> chat) => ForgetAsync(chat, null);
+
+    // onlyFor: the profile a reset started under. One loaded meanwhile (the device joined again) is not this reset's to empty.
+    internal async Task<int> ForgetAsync(Func<string, bool> chat, string? onlyFor)
     {
         await LoadAsync();
+        if (onlyFor is not null && profile != onlyFor) return 0;
         var gone = items.Where(item => item.State != ScheduledSendState.Sending && chat(item.ChatId)).ToArray();
         if (gone.Length == 0) return 0;
-        foreach (var item in gone) { items.Remove(item); Log("cancelled", item, "by=reset"); }
-        await SaveAsync();
+        var from = profile;
+        foreach (var item in gone) items.Remove(item);
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo? failed = null;
+        bool saved;
+        try { saved = await SaveAsync(); }
+        catch (Exception failure) { failed = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure); saved = false; }
+        if (!saved)
+        {
+            // Not removed: the store still holds them, and the next run would send them, so they stay here too, drawn and cancellable. Another save made
+            // meanwhile may have written the list without them, so it is saved again as it is now.
+            if (profile == from)
+            {
+                foreach (var item in gone) if (!items.Any(existing => existing.Id == item.Id)) items.Add(item);
+                await SaveAgainAsync();
+            }
+            foreach (var item in gone) Log("cancel_failed", item, "by=reset");
+            failed?.Throw();
+            return 0;
+        }
+        foreach (var item in gone) Log("cancelled", item, "by=reset");
         Changed?.Invoke(this, "");
         return gone.Length;
     }
@@ -268,10 +315,130 @@ public sealed class ScheduledSendEngine : IDisposable
     public Task StartAsync() => LoadAsync();
 
     /// <summary>No scheduled message starts sending after this: quitting leaves waiting ones for the next run.</summary>
-    public void Stop() { stopped = true; alarm.Stop(); }
+    public void Stop() { stopped = true; alarm.Stop(); EndBetween(); }
 
-    /// <summary>One pass: every waiting message whose time has come is sent, waited for, or held.</summary>
-    public async Task RunDueAsync()
+    /// <summary>
+    /// Asks for a pass now, through the alarm: on its dispatcher, as the alarm's own passes are, and never alongside one already running, which runs once more
+    /// instead. With <see cref="BetweenPassesAsync"/>, the only way a pass starts from outside (ScheduledSends, when custody becomes this engine's); <see cref="Idle"/>
+    /// covers it.
+    /// </summary>
+    public void RequestPass() => _ = alarm.RunAsync();
+
+    // ---- ScheduledSends' own work on this list while a server holds custody: none of it decides when a message goes ----
+
+    private readonly System.Collections.Concurrent.ConcurrentQueue<(Func<Task> Work, TaskCompletionSource Done)> between = new();
+
+    /// <summary>
+    /// Runs <paramref name="work"/> through the alarm, before its next pass: on its dispatcher and never alongside a pass, as the passes are. Completes when it has run;
+    /// once stopped it runs no more and completes at once. <see cref="Idle"/> covers it.
+    /// </summary>
+    internal Task BetweenPassesAsync(Func<Task> work)
+    {
+        if (stopped) return Task.CompletedTask;
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        between.Enqueue((work, done));
+        // Stopped meanwhile: the alarm runs nothing more.
+        if (stopped) EndBetween();
+        else _ = alarm.RunAsync();
+        return done.Task;
+    }
+
+    private void EndBetween() { while (between.TryDequeue(out var job)) job.Done.TrySetResult(); }
+
+    private async Task PassAsync()
+    {
+        while (between.TryDequeue(out var job))
+        {
+            try { await job.Work(); job.Done.TrySetResult(); }
+            catch (Exception failure) { job.Done.TrySetException(failure); }
+        }
+        await RunDueAsync();
+    }
+
+    /// <summary>
+    /// The fence of a moved send: the message saved as not sent (moved), which no pass fires, before a server is asked to make it. Returns it as fenced, or null when
+    /// it is not here, is sending, or could not be saved: then it is as it was.
+    /// </summary>
+    internal async Task<ScheduledSend?> FenceAsync(string id)
+    {
+        if (Find(id) is not { State: not ScheduledSendState.Sending } item) return null;
+        if (item is { State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Moved }) return item;
+        var from = profile;
+        var fenced = item with { State = ScheduledSendState.NotSent, Reason = ScheduledSendReason.Moved };
+        Replace(fenced);
+        bool saved;
+        try { saved = await SaveAsync(); }
+        catch (Exception) { saved = false; }
+        if (!saved)
+        {
+            // As it was, here and in the store: another save made meanwhile may have written the fence, so the list is saved again as it is now.
+            if (profile == from && Find(id) == fenced) { Replace(item); await SaveAgainAsync(); }
+            Log("move_failed", item, "reason=unsaved");
+            return null;
+        }
+        waited.Remove(id);
+        heldAfterFailure.Remove(id);
+        Log("moved", item);
+        Changed?.Invoke(this, item.ChatId);
+        return fenced;
+    }
+
+    /// <summary>Removes a fenced message, once the server holds it. False when it is not here or not fenced, or the removal could not be saved: then it stays, fenced.</summary>
+    internal async Task<bool> DropMovedAsync(string id)
+    {
+        if (Find(id) is not { State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Moved } item) return false;
+        var from = profile;
+        items.Remove(item);
+        bool saved;
+        try { saved = await SaveAsync(); }
+        catch (Exception) { saved = false; }
+        if (!saved)
+        {
+            // Another save made meanwhile may have written the list without it.
+            if (profile == from && Find(id) is null) { items.Add(item); await SaveAgainAsync(); }
+            Log("move_drop_failed", item, "reason=unsaved");
+            return false;
+        }
+        Log("cancelled", item, "by=move");
+        Changed?.Invoke(this, item.ChatId);
+        return true;
+    }
+
+    /// <summary>
+    /// Records each message found sending that the outlet holds nothing for as an interrupted send, then removes it, as a load with custody does: while a server holds
+    /// custody this engine never loads with it, and such a row would sit unseen. The record is kept first; one that could not be kept leaves its row for the next call.
+    /// Asks <paramref name="may"/> before each, and stops when it says no. Runs between passes (<see cref="BetweenPassesAsync"/>).
+    /// </summary>
+    internal async Task CarryStrandedAsync(Func<bool> may)
+    {
+        foreach (var item in items.Where(item => item.State == ScheduledSendState.Sending).ToArray())
+        {
+            if (stopped || !may()) return;
+            // The outbox's to settle: its answer reaches this list through the outlet's event.
+            if (outlet.StateOf(item.Id) is not null) continue;
+            try { await outlet.CarryInterruptedAsync(item, new InterruptedSend(item.Id, item.ChatId, item.SendingAt ?? item.Due, null, null)); }
+            catch (Exception failure) { Log("interrupted_unrecorded", item, "error=" + failure.GetType().Name); continue; }
+            if (Find(item.Id) is not { State: ScheduledSendState.Sending } still) continue;
+            var from = profile;
+            items.Remove(still);
+            bool saved;
+            try { saved = await SaveAsync(); }
+            catch (Exception) { saved = false; }
+            // Recorded, and the store still holds it as sending: kept here too, so the next call takes it out again (the record is kept once).
+            if (!saved && profile == from && Find(item.Id) is null) { items.Add(still); await SaveAgainAsync(); continue; }
+            Log("interrupted", item, "by=custody");
+            Changed?.Invoke(this, item.ChatId);
+        }
+    }
+
+    // After a change put back: the store must hold the list as it is now. If this fails too it is as unsaved as before.
+    private async Task SaveAgainAsync()
+    {
+        try { await SaveAsync(); } catch (Exception) { /* The store is still failing. */ }
+    }
+
+    // One pass: every waiting message whose time has come is sent, waited for, or held. Only the alarm runs it.
+    private async Task RunDueAsync()
     {
         if (stopped) return;
         if (await CustodyLostAsync()) return;
@@ -439,6 +606,19 @@ public sealed class ScheduledSendEngine : IDisposable
     // (Restore puts it back in the composer) or uncertain (an interrupted send if Messages closes). Its schedule ends.
     private async void OutletChanged(object? source, string localId)
     {
+        // Counted before the handler returns, so Idle awaited after the event includes it.
+        lock (outletGate) { if (outletWork++ == 0) outletQuiet = new(TaskCreationOptions.RunContinuationsAsynchronously); }
+        try { await SettleOutletAsync(localId); }
+        finally
+        {
+            TaskCompletionSource? done = null;
+            lock (outletGate) { if (--outletWork == 0) done = outletQuiet; }
+            done?.TrySetResult();
+        }
+    }
+
+    private async Task SettleOutletAsync(string localId)
+    {
         if (Find(localId) is not { State: ScheduledSendState.Sending } item) return;
         var sent = outlet.StateOf(localId);
         if (sent is OutgoingState.Sending) return;
@@ -477,14 +657,15 @@ public sealed class ScheduledSendEngine : IDisposable
     private async Task<bool> SaveAsync()
     {
         if (store is null) return true;
-        if (!loaded || profile is null) return false;
+        if (!loaded || profile is not { } at) return false;
+        // The list and its profile taken together: a load of another profile while this waits its turn must not have this list written under that one.
         var records = items.ToArray();
         await writing.WaitAsync();
         try
         {
             // A different account on this PC keeps its own schedule; nothing carries across profiles.
-            if (await store.ProfileAsync() != profile) return false;
-            await store.WriteAsync(profile, records);
+            if (profile != at || await store.ProfileAsync() != at) return false;
+            await store.WriteAsync(at, records);
             return true;
         }
         finally { writing.Release(); }

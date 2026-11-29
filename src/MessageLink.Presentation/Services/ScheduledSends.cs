@@ -27,124 +27,543 @@ public sealed record ScheduledSend(string Id, string ChatId, string Text, DateTi
     // then not written at all, so a row there is exactly the bytes it always was.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Attempt = 0);
 
+/// <summary>What <see cref="ScheduledSends"/> asks of each of its two schedules, the PC's and the server's. No caller sees either.</summary>
+internal interface IScheduledSchedule
+{
+    IReadOnlyList<ScheduledSend> All { get; }
+    ScheduledSend? Find(string id);
+    bool IsSendingIn(Func<string, bool> chat);
+    Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId = null, string? replyPreview = null);
+    Task<bool> CancelAsync(string id);
+    Task<ScheduledSend?> TakeForEditAsync(string id);
+    Task<bool> SendNowAsync(string id);
+    Task<int> ForgetAsync(Func<string, bool> chat);
+    event EventHandler<string>? Changed;
+}
+
 /// <summary>
-/// Send later in the in-process app: text kept on this PC until its time, then sent through the same outbox the composer
-/// uses, once. The rules are <see cref="ScheduledSendEngine"/>'s; this gives it this PC's protected store
-/// (<see cref="PrivateState"/>), the one <see cref="Outbox"/>, the interrupted-send record and the backends' send check,
-/// and its schedule is always this PC's (custody is local until a schedule can move to a server).
+/// Send later, as the window and the held notices use it. A message is kept by one of two schedules: the PC's own (<see cref="ScheduledSendEngine"/>, over this PC's
+/// protected store, the one <see cref="Outbox"/>, the interrupted-send record and the backends' send check), or, for a client of a server of protocol 9 or later,
+/// the server's (drawn from the replica, every change a command). This module alone decides between them.
 /// </summary>
+/// <remarks>
+/// <para><b>Custody</b> (which schedule may fire) is one settled value read from the link: unknown, the PC's or the server's. It is revoked the moment the link says
+/// it may have changed, so the engine fires nothing while an answer is on its way; settles run one at a time, and one publishes only if no newer one started. Each
+/// command reads it once. Without a link (the sample, the layout probe) it is always the PC's, and every member is the engine's own.</para>
+/// <para><b>Commands go to the schedule whose row it is</b>, whatever custody says then. Custody decides only where a new message is kept, whether the engine may
+/// fire, and how the PC's rows are drawn: as they are, or, once the server holds custody, as moved sends (not sent, moved), which nobody fires.</para>
+/// <para><b>Moved sends</b> are claimed, fenced on the PC (saved as not sent, moved), made on the server, removed from the PC and sent, in that order. Each settle
+/// removes a fenced one the server holds and, under the server's custody, records a PC row left sending that nothing will settle as an interrupted send.</para>
+/// <para><b>One profile at a time</b> (the hash of this device's credential to its server, which changes when it joins again): read at start, at each settle, refresh and
+/// command, and before a stand-in is kept. When it changed, nothing of the earlier one is drawn or commanded: the server's schedule drops its overlay and reads the new
+/// profile's rows and stand-ins, and the PC's list is drawn again once the engine has loaded the new one's. An answer for an earlier profile is not drawn. With none,
+/// nothing is drawn and nothing can be scheduled.</para>
+/// <para><b><see cref="Idle"/></b> completes when nothing this module started is running or queued: no custody settle, no read of the replica or its stand-ins, no
+/// moved-send cleanup, no stuck-sending recovery, no engine pass. A future timer is not running work; a check moves the clock and then awaits it.</para>
+/// </remarks>
 public sealed class ScheduledSends : IDisposable
 {
-    public static readonly TimeSpan SendWindow = ScheduledSendEngine.SendWindow;
-    public static readonly TimeSpan RetryInterval = ScheduledSendEngine.RetryInterval;
-    public static readonly TimeSpan CancelGrace = ScheduledSendEngine.CancelGrace;
-    public const int Limit = ScheduledSendEngine.Limit;
+    internal const string NotConnectedSentence = "Message Link isn't connected to its server yet. Try again in a moment.";
     private const string Category = "scheduled", Key = "all";
     private readonly ScheduledSendEngine engine;
-    // A client of a Messages Server: the server's schedule, drawn from the replica. Null in the in-process app and the loopback, where every
-    // member below is the engine's call exactly as it was.
+    private readonly PcSchedule pc;
+    // A client of a server: the server's schedule and the link it is drawn through. Null in the sample and the layout probe.
     private readonly IScheduledSendServerLink? link;
-    private readonly HostedScheduledSends? hosted;
-    // The server fires this client's scheduled sends (decided at load and again whenever the link says it may have changed).
-    private volatile bool useServer;
+    private readonly HostedScheduledSends? server;
+    private readonly Action<string>? log;
+    // Where the engine runs and the window draws; null in checks with no interface thread.
+    private readonly IUiDispatcher? dispatcher;
+
+    private enum Custody { Unknown, Pc, Server }
+    private readonly Lock custodyGate = new();
+    private Custody custody;
+    // Settles asked for (one each time the link says custody may have changed) and the one whose answer custody holds: unequal, custody is revoked. Cleaned: the
+    // latest settle whose moved-send cleanup is done; until it is the answered one, the engine is not told the custody is its own.
+    private long asked, answered, cleaned;
+    // Moved sends under way, by the PC's id, with their conversation: while one runs, its Edit, Cancel and Send now (by either id) are refused.
+    private readonly Dictionary<string, string> moving = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim settling = new(1, 1);
+
+    private const string SignInSentence = "Sign in to a service before scheduling a message.";
+    // The profile both schedules are drawn for: the store's (the hash of this device's credential to its server), and how many times it has changed. Read again at
+    // start, at each settle, refresh and command, and before a stand-in is kept; one at a time, so a later read is never overtaken by an earlier one.
+    private readonly Func<Task<string?>> profileOf;
+    private readonly SemaphoreSlim following = new(1, 1);
+    private readonly Lock profileGate = new();
+    private bool profileRead;
+    private string? profile;
+    private long profileGeneration;
+    // The PC's list is the earlier profile's until the engine has loaded the one there is now: not drawn, so not commanded, meanwhile. reloading: a load is on its way.
+    private bool pcStale, reloading;
+    // The PC's list could not be read at start. Unlike a stale list it hides nothing (none was read) and withholds no custody: it only asks for the reload.
+    private bool pcUnread;
+
+    private readonly Lock workGate = new();
+    private int working;
+    private TaskCompletionSource quiet = Done();
+    // Completed by Stop, so an Idle already awaited ends too.
+    private readonly TaskCompletionSource stopping = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private volatile bool stopped;
+
     public event EventHandler<string>? Changed;
 
     /// <param name="hostLink">
-    /// Given by a client of a server (<c>local</c> and <c>remote</c>). The engine is then the older-host path only: its custody is local exactly while the
-    /// server certainly does not fire (a host below protocol 9), so it never fires beside a server that does and never while that is not known; with a host
-    /// of 9 or later every member goes to the server's schedule (<see cref="HostedScheduledSends"/>) and the alarm does not run here.
+    /// Given by a client of a server (<c>local</c> and <c>remote</c>): the server keeps and fires the schedule from protocol 9, and this PC's engine only for an older
+    /// server. Null otherwise: every member is the engine's.
     /// </param>
     public ScheduledSends(Outbox outbox, IMessageSender sender, IMessageActions? actions = null, PrivateState? state = null,
         InterruptedSends? interrupted = null, TimeProvider? clock = null, IUiDispatcher? dispatcher = null, Action<string>? log = null,
         Func<string, Task<string?>>? scopeOf = null, IScheduledSendServerLink? hostLink = null)
     {
         link = hostLink;
+        this.log = log;
+        this.dispatcher = dispatcher;
+        profileOf = state is null ? () => Task.FromResult<string?>("") : state.ProfileAsync;
         engine = new ScheduledSendEngine(state is null ? null : new Store(state), new Outlet(outbox, sender, actions, interrupted),
-            new Conditions(sender, scopeOf), hostLink is null ? ScheduledSendCustody.Local : new ServerLinkCustody(hostLink), clock, dispatcher, log);
+            new Conditions(sender, scopeOf), hostLink is null ? ScheduledSendCustody.Local : new SettledCustody(this), clock, dispatcher, log);
+        pc = new PcSchedule(engine);
         // Raised as this object, as it was before the rules moved into the engine.
-        engine.Changed += (_, chatId) => Changed?.Invoke(this, chatId);
+        pc.Changed += (_, chatId) => Raise(chatId);
         if (hostLink is not null)
         {
-            hosted = new HostedScheduledSends(hostLink, clock, log);
-            hosted.Changed += (_, chatId) => Changed?.Invoke(this, chatId);
-            hostLink.ServerChanged += (_, _) => _ = SettleModeQuietAsync();
+            server = new HostedScheduledSends(hostLink, work => Track(work), () => FollowAsync(), clock, log);
+            server.Changed += (_, chatId) => RaiseFromServer(chatId);
+            hostLink.ServerChanged += ServerChanged;
         }
     }
 
-    // Decided from the link: the server's schedule when it fires, this client's own engine otherwise (older host, or a host not heard yet, whose custody is false
-    // and which therefore only reads). Moving to the server's draws its rows; leaving it lets the engine's alarm look at its own.
-    private async Task SettleModeAsync()
+    // ---- Custody ----
+
+    // Revoked here, before the handler returns: until the settle it starts has answered, the engine fires nothing and nothing new is scheduled.
+    private void ServerChanged(object? sender, EventArgs e) => Settle();
+
+    private Task Settle()
     {
-        if (link is null || hosted is null) return;
-        var fires = await link.ServerFiresAsync().ConfigureAwait(false);
-        var was = useServer;
-        useServer = fires == true;
-        if (useServer) await hosted.LoadAsync().ConfigureAwait(false);
-        if (was != useServer) Changed?.Invoke(this, "");
-        if (fires == false) _ = engine.RunDueAsync();
+        long generation;
+        lock (custodyGate) generation = ++asked;
+        return Track(() => SettleAsync(generation));
     }
 
-    private async Task SettleModeQuietAsync()
+    private async Task SettleAsync(long generation)
     {
-        try { await SettleModeAsync().ConfigureAwait(false); }
-        catch (Exception) { /* the next change of the link, or the next call, decides again */ }
+        Custody before, after;
+        await FollowAsync().ConfigureAwait(false);
+        await settling.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            // A newer settle was asked for while this one waited its turn: that one answers. One whose answer fails leaves custody revoked until the link next
+            // says it may have changed: the engine fires nothing and nothing new is scheduled meanwhile, which is safe.
+            lock (custodyGate) if (generation != asked) return;
+            var fires = await link!.ServerFiresAsync().ConfigureAwait(false);
+            lock (custodyGate)
+            {
+                // Made stale while it was asked: its answer may be one the link no longer gives.
+                if (generation != asked) return;
+                before = custody;
+                custody = fires switch { true => Custody.Server, false => Custody.Pc, null => Custody.Unknown };
+                answered = generation;
+                after = custody;
+            }
+        }
+        finally { settling.Release(); }
+        if (before != after) RaiseFromServer("");
+        // The server's rows read again, and this device's stand-ins if they could not be read before.
+        var read = true;
+        try { await server!.LoadAsync().ConfigureAwait(false); }
+        catch (Exception failure) { read = false; log?.Invoke($"scheduled-send hosted refresh failed error={failure.GetType().Name}"); }
+        // Then the PC's list is tidied. While it is still an earlier profile's, the reload under way tidies the new one instead.
+        long profileAt;
+        bool stale;
+        lock (profileGate) { profileAt = profileGeneration; stale = pcStale; }
+        var tidied = !stale && await TidyAsync(read, profileAt).ConfigureAwait(false);
+        // Done once it has run, whatever it could remove: a fenced row it left is one no pass fires, and it is tried again at the next settle. Waiting for every removal
+        // to be saved instead would stop the PC's every other message for one row.
+        if (tidied) lock (custodyGate) cleaned = Math.Max(cleaned, generation);
+        // The engine looks at its own rows as soon as they are its to fire, through its alarm.
+        if (after == Custody.Pc) engine.RequestPass();
     }
 
-    public IReadOnlyList<ScheduledSend> ForChat(string chatId) => useServer ? [.. hosted!.ForChat(chatId), .. Leftovers().Where(item => item.ChatId == chatId)] : engine.ForChat(chatId);
-    public IReadOnlyList<ScheduledSend> All => useServer ? [.. hosted!.All, .. Leftovers()] : engine.All;
-    public ScheduledSend? Find(string id) => useServer ? hosted!.Find(id) ?? Leftovers().FirstOrDefault(item => item.Id == id) : engine.Find(id);
-
-    // What this PC kept for an older server, once the server is one that fires for every client: the PC's engine has no custody then and fires none of it, and a
-    // message that went dark would be a message lost. It is drawn as not sent (moved) with Send now, Edit and Cancel, none of which fires anything by itself: Send now makes it on
-    // the server as a new operation (HostedScheduledSends.SendMovedAsync), Edit and Cancel are this PC's own, as they were. One found sending is the engine's to settle, and not drawn.
-    private IEnumerable<ScheduledSend> Leftovers() => engine.All.Where(item => item.State != ScheduledSendState.Sending)
-        .Select(item => item with { State = ScheduledSendState.NotSent, Reason = ScheduledSendReason.Moved });
-    private bool IsLeftover(string id) => useServer && hosted!.Find(id) is null && engine.Find(id) is { State: not ScheduledSendState.Sending };
-    // The latest pass; the offline checks await it after moving the clock.
-    public Task Idle => engine.Idle;
-
-    /// <inheritdoc cref="ScheduledSendEngine.LoadAsync"/>
-    public Task LoadAsync() => link is null ? engine.LoadAsync() : LoadWithServerAsync();
-    private async Task LoadWithServerAsync()
+    // The PC's list tidied where its passes run, never alongside one: fenced moved sends the server holds go, and under the server's custody a row left sending that
+    // nothing will settle becomes an interrupted send. Only while the list is that of the profile at profileAt: an earlier profile's stranded send recorded now would be
+    // recorded under the profile there is now. True once it has run. Every await inside stays on the engine's thread: the list is changed, and Changed raised, only there.
+    private async Task<bool> TidyAsync(bool read, long profileAt)
     {
-        await engine.LoadAsync().ConfigureAwait(false);
-        await SettleModeAsync().ConfigureAwait(false);
+        var tidied = false;
+        await engine.BetweenPassesAsync(async () =>
+        {
+            if (!ProfileIs(profileAt)) return;
+            if (read) await TidyMovedAsync();
+            tidied = true;
+            if (Current == Custody.Server) await engine.CarryStrandedAsync(() => Current == Custody.Server && ProfileIs(profileAt));
+        }).ConfigureAwait(false);
+        return tidied;
     }
-    /// <inheritdoc cref="ScheduledSendEngine.ScheduleAsync"/>
-    public Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId = null, string? replyPreview = null) =>
-        link is null ? engine.ScheduleAsync(chatId, text, due, replyToId, replyPreview) : ScheduleWithServerAsync(chatId, text, due, replyToId, replyPreview);
-    private async Task<ScheduledSend> ScheduleWithServerAsync(string chatId, string text, DateTimeOffset due, string? replyToId, string? replyPreview)
+
+    // Removes every fenced moved send whose moved id the server's rows hold: the server has the message, and the PC's copy must not be one the engine could be asked to
+    // send. One whose removal is not saved stays, fenced.
+    private async Task TidyMovedAsync()
     {
-        await SettleModeAsync().ConfigureAwait(false);
-        if (useServer) return await hosted!.ScheduleAsync(chatId, text, due, replyToId, replyPreview).ConfigureAwait(false);
-        // No server heard yet: the server that may hold the schedule is the one thing this must not guess at, so nothing is scheduled until one is (an older server,
-        // which does not fire, lets the engine keep it as before).
-        if (await link!.ServerFiresAsync().ConfigureAwait(false) is null)
-            throw new InvalidOperationException("Message Link isn't connected to its server yet. Try again in a moment.");
-        return await engine.ScheduleAsync(chatId, text, due, replyToId, replyPreview).ConfigureAwait(false);
+        foreach (var item in pc.All.Where(item => item is { State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Moved }).ToArray())
+            if (server!.Find(HostedScheduledSends.MovedId(item)) is not null) await engine.DropMovedAsync(item.Id);
     }
-    /// <inheritdoc cref="ScheduledSendEngine.CancelAsync"/>
-    public Task<bool> CancelAsync(string id) => useServer && !IsLeftover(id) ? hosted!.CancelAsync(id) : engine.CancelAsync(id);
-    /// <inheritdoc cref="ScheduledSendEngine.TakeForEditAsync"/>
-    public Task<ScheduledSend?> TakeForEditAsync(string id) => useServer && !IsLeftover(id) ? hosted!.TakeForEditAsync(id) : engine.TakeForEditAsync(id);
-    /// <inheritdoc cref="ScheduledSendEngine.SendNowAsync"/>
-    public Task<bool> SendNowAsync(string id) =>
-        !useServer ? engine.SendNowAsync(id) : IsLeftover(id) ? hosted!.SendMovedAsync(engine.Find(id)!, () => engine.CancelAsync(id)) : hosted!.SendNowAsync(id);
-    /// <inheritdoc cref="ScheduledSendEngine.ForgetAsync"/>
-    public Task<int> ForgetAsync(Func<string, bool> chat) => useServer ? ForgetBothAsync(chat) : engine.ForgetAsync(chat);
-    private async Task<int> ForgetBothAsync(Func<string, bool> chat) => await hosted!.ForgetAsync(chat).ConfigureAwait(false) + await engine.ForgetAsync(chat).ConfigureAwait(false);
-    public bool IsSendingIn(Func<string, bool> chat) => useServer ? hosted!.IsSendingIn(chat) : engine.IsSendingIn(chat);
-    /// <inheritdoc cref="ScheduledSendEngine.StartAsync"/>
-    public Task StartAsync() => link is null ? engine.StartAsync() : LoadWithServerAsync();
-    /// <inheritdoc cref="ScheduledSendEngine.Stop"/>
-    public void Stop() => engine.Stop();
-    /// <inheritdoc cref="ScheduledSendEngine.RunDueAsync"/>
-    public Task RunDueAsync() => engine.RunDueAsync();
+
+    // Custody read once: Now, as a command acts on it (unknown while a settle is on its way); Drawn, as the rows are drawn (the last answer, so a reconnect that
+    // settles to the same answer does not flicker them; a command pressed meanwhile reads Now and is refused).
+    private (Custody Now, Custody Drawn) Read()
+    {
+        if (link is null) return (Custody.Pc, Custody.Pc);
+        lock (custodyGate) return (answered == asked ? custody : Custody.Unknown, custody);
+    }
+    private Custody Current => Read().Now;
+
+    // The engine's custody port: the PC's only when custody is the PC's, no settle is on its way, that settle's moved-send cleanup is done and the PC's list is the
+    // profile's there is now (a pass of the earlier profile's list stops where it is, as for a custody change). Asked by the engine at each of its own points.
+    private sealed class SettledCustody(ScheduledSends module) : IScheduledSendCustody
+    {
+        public ValueTask<bool> IsLocalAsync()
+        {
+            if (module.PcStale) return ValueTask.FromResult(false);
+            lock (module.custodyGate) return ValueTask.FromResult(module.answered == module.asked && module.custody == Custody.Pc && module.cleaned == module.answered);
+        }
+    }
+
+    // ---- The profile ----
+
+    /// <summary>
+    /// Reads the profile and, when it is not the one loaded, moves both schedules to it: the server's drops the earlier profile's placeholders, kept answers, taken ids and
+    /// stand-ins at once and reads the new one's, and the PC's list is not drawn until the engine has loaded the new profile's. Returns the profile there is now (null: none).
+    /// </summary>
+    private async Task<string?> FollowAsync()
+    {
+        if (link is null) return "";
+        bool changed, reload;
+        long generation;
+        string? now;
+        await following.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            now = await profileOf().ConfigureAwait(false);
+            lock (profileGate)
+            {
+                // The first read is the profile everything is loaded for at start.
+                changed = profileRead && now != profile;
+                if (!profileRead || changed) { profileRead = true; profile = now; generation = ++profileGeneration; }
+                else generation = profileGeneration;
+                if (changed) pcStale = true;
+                // A load that failed is tried again at the next read.
+                reload = (pcStale || pcUnread) && !reloading;
+                if (reload) reloading = true;
+            }
+            // Inside the gate, so the server's schedule moves profile in the order the reads were made.
+            if (changed) server!.Follow();
+        }
+        finally { following.Release(); }
+        // Counted before anything is told, so an Idle awaited from a listener includes the load.
+        if (reload) _ = Track(() => ReloadAsync(generation));
+        if (changed)
+        {
+            log?.Invoke("scheduled-send profile changed");
+            RaiseFromServer("");
+        }
+        return now;
+    }
+
+    // The engine loads the profile there is now, between its passes as all work on its list is (a pass of the earlier list stops at its next custody check, and none
+    // runs alongside the load); the server's rows and stand-ins are read for it whatever the PC's list did; then the new list is tidied as a settle tidies one, and only
+    // then drawn and fired. Only one runs at a time, through its read of the server's rows: that read follows the profile too, and must not start another load (a load
+    // that failed would start the next at once, without end). A load that failed is tried again at the next read of the profile from outside it.
+    private async Task ReloadAsync(long generation)
+    {
+        var current = false;
+        try
+        {
+            Exception? failed = null;
+            try { await engine.BetweenPassesAsync(engine.LoadAsync).ConfigureAwait(false); }
+            catch (Exception failure) { failed = failure; }
+            var read = true;
+            try { await server!.LoadAsync().ConfigureAwait(false); }
+            catch (Exception failure) { read = false; log?.Invoke($"scheduled-send hosted refresh failed error={failure.GetType().Name}"); }
+            if (failed is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failed);
+            if (stopped) return;
+            long tidiedFor;
+            lock (custodyGate) tidiedFor = answered;
+            var tidied = await TidyAsync(read, generation).ConfigureAwait(false);
+            lock (profileGate) { current = generation == profileGeneration; if (current) { pcStale = false; pcUnread = false; } }
+            if (current)
+            {
+                // The settle that answered custody skipped the tidy while the list was the earlier profile's: this one stands for it. One that answered while this
+                // tidied skipped its own too, and this tidy was not for it: custody is settled again, now with the list current, so that one's tidy is not left undone.
+                bool overtaken;
+                // Only while that answer still lacks its tidy and no newer settle is on its way, which tidies for itself.
+                lock (custodyGate) { if (tidied) cleaned = Math.Max(cleaned, tidiedFor); overtaken = answered != tidiedFor && cleaned != answered && asked == answered; }
+                if (overtaken) _ = Settle();
+                RaiseFromServer("");
+                // The load ran with custody withheld, so it only read: the engine settles and fires the new list at a pass of its own.
+                if (Current == Custody.Pc) engine.RequestPass();
+            }
+        }
+        finally { lock (profileGate) reloading = false; }
+        // A newer profile came while this one loaded: that one's load runs now.
+        if (!current) await FollowAsync().ConfigureAwait(false);
+    }
+
+    private bool PcStale { get { lock (profileGate) return pcStale; } }
+    private bool ProfileIs(long generation) { lock (profileGate) return profileGeneration == generation; }
+
+    // ---- The settled signal ----
+
+    // Counted before it starts, so an Idle awaited once the caller returns includes it. A failure is logged and still ends the work.
+    private Task Track(Func<Task> work)
+    {
+        lock (workGate) { if (working++ == 0) quiet = new(TaskCreationOptions.RunContinuationsAsynchronously); }
+        return RunTrackedAsync(work);
+    }
+
+    private async Task RunTrackedAsync(Func<Task> work)
+    {
+        try { await work().ConfigureAwait(false); }
+        catch (Exception failure) { log?.Invoke($"scheduled-send work failed error={failure.GetType().Name}"); }
+        finally
+        {
+            TaskCompletionSource? ended = null;
+            lock (workGate) { if (--working == 0) ended = quiet; }
+            ended?.TrySetResult();
+        }
+    }
+
+    /// <summary>
+    /// Completes when no custody settle, no read of the replica or its stand-ins, no moved-send cleanup, no stuck-sending recovery and no engine pass is running
+    /// or queued. Commands are not part of it. <see cref="Stop"/>
+    /// completes it.
+    /// </summary>
+    public Task Idle => IdleAsync();
+
+    private async Task IdleAsync()
+    {
+        while (!stopped)
+        {
+            Task tracked;
+            lock (workGate) tracked = quiet.Task;
+            await Task.WhenAny(tracked, stopping.Task).ConfigureAwait(false);
+            if (stopped) return;
+            var pass = engine.Idle;
+            await Task.WhenAny(pass, stopping.Task).ConfigureAwait(false);
+            // A pass that failed is over; the alarm tries again at its next wake.
+            _ = pass.Exception;
+            // A pass can start more (a settle's), and work can start a pass: quiet only when both are.
+            lock (workGate) if (working == 0 && engine.Idle.IsCompleted) return;
+        }
+    }
+
+    private static TaskCompletionSource Done() { var done = new TaskCompletionSource(); done.SetResult(); return done; }
+
+    // ---- The rows ----
+
+    public IReadOnlyList<ScheduledSend> ForChat(string chatId) => server is null ? engine.ForChat(chatId) : [.. Rows(Read().Drawn).Where(item => item.ChatId == chatId).OrderBy(item => item.Due)];
+    public IReadOnlyList<ScheduledSend> All => server is null ? pc.All : [.. Rows(Read().Drawn).OrderBy(item => item.Due)];
+    public ScheduledSend? Find(string id) => server is null ? pc.Find(id) : Rows(Read().Drawn).FirstOrDefault(item => item.Id == id);
+    // A moved send under way counts: its Send now is on its way.
+    public bool IsSendingIn(Func<string, bool> chat) => server?.IsSendingIn(chat) == true || pc.IsSendingIn(chat) || MovingIn(chat);
+    private bool MovingIn(Func<string, bool> chat) { lock (moving) return moving.Values.Any(chat); }
+
+    // The server's rows (the replica's, placeholders, stand-ins) under every custody: the replica holds server rows only where a server of protocol 9 or later wrote
+    // them, and one that may still send never disappears. The PC's as they are while custody is unknown or the PC's; once it is the server's, as moved sends (not
+    // sent, moved: fired by nobody), leaving out one found sending, which is the engine's to settle. Never a PC row whose moved id the server's rows hold: that is one
+    // message, drawn once.
+    private List<ScheduledSend> Rows(Custody drawn)
+    {
+        var rows = new List<ScheduledSend>(server!.All);
+        var held = rows.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+        var moved = drawn == Custody.Server;
+        // Another profile's list is never drawn: the earlier one's until the engine has loaded the one there is now.
+        if (PcStale) return rows;
+        foreach (var item in pc.All)
+        {
+            if (held.Contains(HostedScheduledSends.MovedId(item))) continue;
+            if (!moved) rows.Add(item);
+            else if (item.State != ScheduledSendState.Sending) rows.Add(item with { State = ScheduledSendState.NotSent, Reason = ScheduledSendReason.Moved });
+        }
+        return rows;
+    }
+
+    private void Raise(string chatId)
+    {
+        try { Changed?.Invoke(this, chatId); }
+        catch (Exception) { /* a listener that fails must not stop the schedule */ }
+    }
+
+    // The server's changes arrive on any thread (the replica's events, a deadline's timer, a command's continuation); the window draws on its own, so they are
+    // raised there, and Idle waits for the delivery. The engine's are raised where it runs, as they always were.
+    private void RaiseFromServer(string chatId)
+    {
+        if (dispatcher is null) { Raise(chatId); return; }
+        Track(() => dispatcher.InvokeAsync(() => { Raise(chatId); return Task.CompletedTask; }));
+    }
+
+    // ---- Start and stop ----
+
+    /// <summary>
+    /// Loads this PC's list, settles custody, then reads the server's rows and this device's stand-ins (under every custody: a server's row may still send), and from
+    /// then on follows the link.
+    /// </summary>
+    public Task StartAsync() => server is null ? engine.StartAsync() : StartWithServerAsync();
+
+    private async Task StartWithServerAsync()
+    {
+        // On the caller's thread, as the engine's own work is. With custody not known yet the load only reads; the pass custody's answer requests settles the rest.
+        // The profile is read first: it is the one both schedules load.
+        await FollowAsync();
+        Exception? failed = null;
+        try { await engine.StartAsync(); }
+        // Not read: under the server's custody nothing else would load it (the engine loads only at a pass with custody), and its moved and stranded sends would stay
+        // hidden for the run. It is loaded again at each read of the profile until it is read; under the PC's custody the engine's own passes try as well.
+        catch (Exception failure) { failed = failure; lock (profileGate) pcUnread = true; }
+        // Settled and read whatever the PC's list did: a server's row may still send.
+        await Settle().ConfigureAwait(false);
+        await Track(server!.LoadAsync).ConfigureAwait(false);
+        if (failed is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failed);
+    }
+
+    /// <summary>No scheduled message starts sending after this: quitting leaves waiting ones for the next run.</summary>
+    public void Stop() { stopped = true; engine.Stop(); stopping.TrySetResult(); }
+
+    // ---- Commands ----
+
+    /// <summary>
+    /// Keeps this text for <paramref name="due"/> in the schedule custody names now: the server's, or this PC's. With custody not known (no server heard yet, or an answer
+    /// on its way) nothing is kept. Throws, with words safe to show, when it was not kept.
+    /// </summary>
+    public async Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId = null, string? replyPreview = null)
+    {
+        // With no profile there is nowhere to keep it, whichever schedule holds custody.
+        if (await FollowAsync() is not { } started) throw new InvalidOperationException(SignInSentence);
+        return await (Current switch
+        {
+            // Kept only in the list of the profile it was asked under: B's list loaded while the account was looked up refuses A's message.
+            Custody.Pc when link is not null => engine.ScheduleAsync(chatId, text, due, replyToId, replyPreview, null, started),
+            Custody.Pc => pc.ScheduleAsync(chatId, text, due, replyToId, replyPreview),
+            Custody.Server => server!.ScheduleAsync(chatId, text, due, replyToId, replyPreview),
+            // The server that may hold the schedule is the one thing this must not guess at.
+            _ => Task.FromException<ScheduledSend>(new InvalidOperationException(NotConnectedSentence)),
+        });
+    }
+
+    /// <summary>Removes a message that has not started sending, in the schedule that holds it. False once it has, or when it is not here.</summary>
+    public async Task<bool> CancelAsync(string id)
+    {
+        await FollowAsync();
+        return !Moving(id) && await (Owner(id, Read().Drawn)?.CancelAsync(id) ?? Task.FromResult(false));
+    }
+
+    /// <summary>Takes a message that has not started sending back for the composer, from the schedule that holds it. Null when it cannot be taken.</summary>
+    public async Task<ScheduledSend?> TakeForEditAsync(string id)
+    {
+        await FollowAsync();
+        return Moving(id) ? null : await (Owner(id, Read().Drawn)?.TakeForEditAsync(id) ?? Task.FromResult<ScheduledSend?>(null));
+    }
+
+    /// <summary>
+    /// Sends a waiting or not-sent message now, through the schedule that holds it. A PC row while the server holds custody is a moved send: made on the server, then
+    /// sent from there.
+    /// </summary>
+    public async Task<bool> SendNowAsync(string id)
+    {
+        await FollowAsync();
+        return await SendNowCoreAsync(id);
+    }
+
+    private Task<bool> SendNowCoreAsync(string id)
+    {
+        if (Moving(id)) return Task.FromResult(false);
+        var (now, drawn) = Read();
+        var owner = Owner(id, drawn);
+        if (owner == pc && server is not null && now == Custody.Server && pc.Find(id) is { State: not ScheduledSendState.Sending } local)
+            return MoveAsync(local);
+        return owner?.SendNowAsync(id) ?? Task.FromResult(false);
+    }
+
+    // A moved send, in this order: claimed here, so nothing else acts on it meanwhile; fenced, saved as not sent (moved) so the engine never fires it whatever custody
+    // does next (not saved, nothing is made on the server and it is as it was); made on the server under moved:<id>, which its journal answers once however often it
+    // is asked; the PC's copy removed (failing that, it goes at the next settle, and the move carries on); then sent now.
+    private async Task<bool> MoveAsync(ScheduledSend local)
+    {
+        lock (moving) if (!moving.TryAdd(local.Id, local.ChatId)) return false;
+        try
+        {
+            // The profile the press was made under, read before the fence: once it has changed, nothing more of the move is asked of the server.
+            var at = await server!.GenerationAsync();
+            // Between the engine's passes: a pass that reloaded the list while the fence was being saved would put the message back as waiting, for it to fire.
+            ScheduledSend? fenced = null;
+            await engine.BetweenPassesAsync(async () => fenced = await engine.FenceAsync(local.Id)).ConfigureAwait(false);
+            if (fenced is null) return false;
+            return await server.SendMovedAsync(fenced, at, () => engine.BetweenPassesAsync(async () =>
+            {
+                if (!await engine.DropMovedAsync(local.Id)) log?.Invoke($"scheduled-send moved copy kept id={Tag(local.Id)} chat={Tag(local.ChatId)}");
+            })).ConfigureAwait(false);
+        }
+        finally { lock (moving) moving.Remove(local.Id); }
+    }
+
+    // Whether this id, the PC's or the moved id the server gives it, names a moved send under way.
+    private bool Moving(string id)
+    {
+        lock (moving)
+        {
+            if (moving.Count == 0) return false;
+            return moving.ContainsKey(id) || HostedScheduledSends.LocalIdOfMoved(id) is { } local && moving.ContainsKey(local);
+        }
+    }
+
+    /// <summary>Removes every scheduled message this predicate names that is not already sending, from both schedules (a Google reset).</summary>
+    public Task<int> ForgetAsync(Func<string, bool> chat) => server is null ? pc.ForgetAsync(chat) : ForgetBothAsync(chat);
+    // Back on the caller's thread for the PC's half: the engine's list is changed only where its passes run.
+    private async Task<int> ForgetBothAsync(Func<string, bool> chat)
+    {
+        // With no profile neither schedule holds anything of this device's (the engine reads an empty list for none).
+        if (await FollowAsync() is not { } started) return 0;
+        long at;
+        lock (profileGate) at = profileGeneration;
+        var gone = await server!.ForgetAsync(chat);
+        // A reset is of the profile it started under: one changed meanwhile has the new profile's list on the PC, which is not this reset's to empty.
+        await FollowAsync();
+        lock (profileGate) if (at != profileGeneration || pcStale) return gone;
+        return gone + await engine.ForgetAsync(chat, started);
+    }
+
+    // Whose row this is, by the row drawn: the server's rows, placeholders and stand-ins are the server's; the PC's drawn rows the PC's. Null when none is drawn.
+    private IScheduledSchedule? Owner(string id, Custody drawn)
+    {
+        if (server is null) return pc;
+        if (server.Find(id) is not null) return server;
+        return Rows(drawn).Any(item => item.Id == id) ? pc : null;
+    }
 
     // A one-way tag of the message and of its conversation, so a live run can be followed without naming anything.
     public static string Tag(string value) => ScheduledSendEngine.Tag(value);
 
-    public void Dispose() => engine.Dispose();
+    public void Dispose()
+    {
+        stopped = true;
+        stopping.TrySetResult();
+        if (link is not null) link.ServerChanged -= ServerChanged;
+        server?.Dispose();
+        engine.Dispose();
+    }
+
+    // The PC's schedule: the engine, as it was built before custody could move to a server.
+    private sealed class PcSchedule(ScheduledSendEngine engine) : IScheduledSchedule
+    {
+        public IReadOnlyList<ScheduledSend> All => engine.All;
+        public ScheduledSend? Find(string id) => engine.Find(id);
+        public bool IsSendingIn(Func<string, bool> chat) => engine.IsSendingIn(chat);
+        public Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId = null, string? replyPreview = null) =>
+            engine.ScheduleAsync(chatId, text, due, replyToId, replyPreview);
+        public Task<bool> CancelAsync(string id) => engine.CancelAsync(id);
+        public Task<ScheduledSend?> TakeForEditAsync(string id) => engine.TakeForEditAsync(id);
+        public Task<bool> SendNowAsync(string id) => engine.SendNowAsync(id);
+        public Task<int> ForgetAsync(Func<string, bool> chat) => engine.ForgetAsync(chat);
+        public event EventHandler<string>? Changed { add => engine.Changed += value; remove => engine.Changed -= value; }
+    }
 
     // This PC's protected store: one list per profile under scheduled:all, removed when empty.
     private sealed class Store(PrivateState state) : IScheduledSendStore

@@ -176,14 +176,21 @@ public sealed class InterruptedSends : IDisposable
 
     // A send another part of the app began and cannot vouch for: Send later's, when Messages closed or crashed after the
     // message was handed to be sent. Recorded like any send left open, never sent again. One already carried under the
-    // same id (the outbox's own record of it) is kept as it is, since that one may know more.
+    // same id (the outbox's own record of it) is kept as it is, since that one may know more. A record that could not be saved is taken back and the failure thrown:
+    // the caller keeps its own copy and asks again, and a second call must not find this one and take it for kept.
     public async Task CarryAsync(InterruptedSend send)
     {
         await LoadAsync();
         if (carried.Any(known => known.LocalId == send.LocalId) || outbox.Find(send.LocalId) is not null) return;
         carried = [.. carried, send];
-        Changed?.Invoke(this, send.ChatId);
-        await SaveAsync();
+        // A listener that throws is a failure like the save's: the record is taken back either way, so a second call never finds an unsaved one and takes it for kept.
+        try { Changed?.Invoke(this, send.ChatId); await SaveAsync(); }
+        catch (Exception)
+        {
+            carried = [.. carried.Where(known => !ReferenceEquals(known, send))];
+            try { Changed?.Invoke(this, send.ChatId); } catch (Exception) { /* the failure that matters is the first */ }
+            throw;
+        }
     }
 
     // all: every record of the conversation, those this PC leaves out of the banner too (Google's renumbering reset). Otherwise only what
