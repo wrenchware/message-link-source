@@ -2252,6 +2252,14 @@ func (s *store) kindOf(key int64) (int64, bool) {
 	return int64(current.kind), current.kind == table.ENCRYPTED_OVER_WA_ONE_TO_ONE || current.kind == table.ENCRYPTED_OVER_WA_GROUP
 }
 
+// Whether Facebook has said this account can no longer write in the conversation (cannotReply, as the list's readOnly reads it).
+func (s *store) cannotReplyIn(key int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	current, ok := s.threads[key]
+	return ok && current.cannotReply
+}
+
 func (s *store) encryptedThread(key int64) (bool, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

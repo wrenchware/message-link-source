@@ -40,6 +40,7 @@ internal sealed class GoogleVoiceConversations(GoogleVoiceBackend voice) : IConv
     public Task DeleteAsync(string chatId, string messageId, bool forEveryone, CancellationToken cancellationToken)
         => Task.FromException(GoogleVoiceBackend.Refused("Google Voice can't remove a sent message."));
     public Task<MessageActionOptions> GetOptionsAsync(string chatId, string messageId, CancellationToken cancellationToken) => Task.FromResult(new MessageActionOptions(false, [], []));
+    public bool ChangesSentMessages => false;
     public Task<SendReceipt> ReplyAsync(string chatId, string messageId, string text, CancellationToken cancellationToken)
         => Task.FromException<SendReceipt>(GoogleVoiceBackend.Refused("Google Voice doesn't support replies."));
     public Task ReactAsync(string chatId, string messageId, string reaction, bool remove, CancellationToken cancellationToken)

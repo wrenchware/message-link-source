@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"testing"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
@@ -41,6 +43,19 @@ func TestEditChangesTheWordsAndSaysWhatToRedraw(t *testing.T) {
 	s.applyEdit(7, "b", "theirs, corrected", 500)
 	if s.threads[7].snippet != "theirs, corrected" {
 		t.Fatalf("the list still says %q", s.threads[7].snippet)
+	}
+}
+
+// A conversation that turned read-only refuses an edit before anything is asked of Facebook, even while the app still lists it as writable.
+func TestEditInAReadOnlyConversationIsRefused(t *testing.T) {
+	s := editableStore()
+	s.threads[7].cannotReply = true
+	a := &adapter{chats: s}
+	if _, refusal := a.editMessage(context.Background(), request{Params: json.RawMessage(`{"chatId":"7","messageId":"a","text":"corrected"}`)}); refusal != "read_only" {
+		t.Fatalf("the edit was answered %q", refusal)
+	}
+	if s.messages[7]["a"].text != "first" {
+		t.Fatalf("the message reads %q", s.messages[7]["a"].text)
 	}
 }
 

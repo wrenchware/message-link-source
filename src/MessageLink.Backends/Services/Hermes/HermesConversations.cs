@@ -44,6 +44,7 @@ internal sealed class HermesConversations(HermesBackend? hermes) : IConversation
     public Task EditAsync(string chatId, string messageId, string? originalText, string text, CancellationToken cancellationToken) => Task.FromException(Cannot("edit a message"));
     public Task DeleteAsync(string chatId, string messageId, bool forEveryone, CancellationToken cancellationToken) => Task.FromException(Cannot("remove a message"));
     public Task<MessageActionOptions> GetOptionsAsync(string chatId, string messageId, CancellationToken cancellationToken) => Task.FromResult(new MessageActionOptions(false, [], []));
+    public bool ChangesSentMessages => false;
     public Task<SendReceipt> ReplyAsync(string chatId, string messageId, string text, CancellationToken cancellationToken) => Task.FromException<SendReceipt>(Cannot("reply to a message"));
     public Task ReactAsync(string chatId, string messageId, string reaction, bool remove, CancellationToken cancellationToken) => Task.FromException(Cannot("react to a message"));
     public async Task<ChatSettings> GetSettingsAsync(string chatId, CancellationToken cancellationToken) => new(await H.GetChatAsync(chatId, cancellationToken), false);

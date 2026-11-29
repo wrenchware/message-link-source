@@ -965,7 +965,8 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
 
     private static string MutationReason(string code, bool edit) => code switch
     {
-        "not_yours" => edit ? "Only your own messages can be edited." : "Only your own messages can be taken back for everyone.",
+        "read_only" => MessagingRouter.EditRefusal,
+        "not_yours" => edit ?"Only your own messages can be edited." : "Only your own messages can be taken back for everyone.",
         "message_unavailable" => "That message is no longer loaded.",
         "edit_rejected" => "Facebook refused the edit. It may be too old to change.",
         "delete_me_only_unsupported" => "An end-to-end encrypted conversation has no way to hide a message from you alone. It can only be taken back for everyone.",

@@ -73,6 +73,10 @@ func (a *adapter) editMessage(ctx context.Context, r request) (any, string) {
 	if refusal != "" {
 		return nil, refusal
 	}
+	// A conversation Facebook no longer lets this account write in (the app's list may not have heard yet) takes no edit either.
+	if a.chats.cannotReplyIn(key) {
+		return nil, "read_only"
+	}
 	if !target.Outgoing {
 		return nil, "not_yours"
 	}

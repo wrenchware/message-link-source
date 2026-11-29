@@ -48,6 +48,11 @@ internal interface IConversationService
     Task EditAsync(string chatId, string messageId, string? originalText, string text, CancellationToken cancellationToken);
     Task DeleteAsync(string chatId, string messageId, bool forEveryone, CancellationToken cancellationToken);
     Task<MessageActionOptions> GetOptionsAsync(string chatId, string messageId, CancellationToken cancellationToken);
+    /// <summary>
+    /// Whether the service can edit or remove a sent message at all. One that can has each edit and delete checked against <see cref="GetOptionsAsync"/> as it
+    /// goes (MessagingRouter); one that cannot refuses both in its own words, which say so better than "no longer".
+    /// </summary>
+    bool ChangesSentMessages => true;
     Task<SendReceipt> ReplyAsync(string chatId, string messageId, string text, CancellationToken cancellationToken);
     Task ReactAsync(string chatId, string messageId, string reaction, bool remove, CancellationToken cancellationToken);
     Task<ChatSettings> GetSettingsAsync(string chatId, CancellationToken cancellationToken);

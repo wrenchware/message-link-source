@@ -319,7 +319,7 @@ The emoji button beside Send opens a picker with three tabs.
 
 - On Messenger and Instagram, press <kbd>Up</kbd> in an empty message box to edit your newest message. It must be text only and already confirmed by the service.
 - An **Editing message** bar appears, the message is tinted, and Send becomes a tick. <kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels, <kbd>Shift+Enter</kbd> adds a line. Your draft is set aside and comes back afterwards.
-- **Edit message** in a message's menu edits any of your own text messages on those services. Edited messages are labeled **Edited**. The new words show the moment you save; if the service turns the edit down, the message goes back to what it said and a notice says why.
+- **Edit message** in a message's menu edits any of your own text messages on those services. Edited messages are labeled **Edited**. The new words show the moment you save; if the service turns the edit down, the message goes back to what it said and a notice says why. An edit or delete is checked against what the message allows at the moment it goes, so one that is no longer possible (the conversation became read-only, the message was removed) changes nothing and says so.
 - An edit can't leave a message empty. If Message Link couldn't confirm an earlier change to a message, it won't change it again until you've checked.
 
 ### Safety nets {#safety-nets}
@@ -329,7 +329,7 @@ Message Link never sends anything twice behind your back.
 - If a service turns a message, photo or file down, it stays in the conversation marked **Not sent** in red; point at the words to see why. **Retry** sends it again from there, once. **Edit** (text only) puts the words back in the message box, and **Remove** takes it out of the conversation. Nothing is sent again unless you choose Retry.
 - "**Not confirmed yet** · It won't be sent twice" means the service hasn't answered yet. **Check again** in the message's menu asks it, without resending.
 - "**May not have sent** · Check the conversation before sending it again" means Message Link can't know. It never resends; look at the conversation on another device first.
-- If Message Link closed while messages were still unconfirmed, the next start says so: "A message sent at 3:42 PM wasn't confirmed before Message Link closed."
+- If Message Link closed while messages were still unconfirmed, the next start says so: "A message sent at 3:42 PM wasn't confirmed before Message Link closed." A scheduled message that was on its way says "A scheduled message sent at 3:42 PM may not have gone through."
 - At most 100 sends can be waiting for confirmation at once.
 
 ## 7. Photos, files and voice messages {#media}

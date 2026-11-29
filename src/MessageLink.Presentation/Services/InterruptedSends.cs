@@ -11,7 +11,8 @@ public sealed record InterruptedSend(string LocalId, string ChatId, DateTimeOffs
     string? OperationId = null,
     // Kept by a server for a send it made on a client's behalf (a scheduled one, or any device's ordinary send): shown as the server's, and dismissed on the server for every device (outbox.dismiss). Never stored on this PC.
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool OnServer = false,
-    // A server's record of a scheduled message it fired (SharedUnsettledSend.ScheduledId), as against an ordinary send from this or another device: only these are worded "scheduled".
+    // A scheduled message, as against an ordinary send from this or another device: a server's record of one it fired (SharedUnsettledSend.ScheduledId), or one
+    // this PC's schedule found sending (ScheduledSendEngine). Only these are worded "scheduled", and never as cut off by Message Link closing.
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool Scheduled = false,
     // A server's record of a send its service refused (UnsettledStates.Failed): certainly not sent, as against one whose outcome is unknown.
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool Refused = false);
@@ -164,7 +165,8 @@ public sealed class InterruptedSends : IDisposable
                 }
                 looked.Add(send.LocalId);
                 if (!complete) continue;
-                carried = [.. carried.Where(known => !ReferenceEquals(known, send))];
+                // By id: the record may have been replaced while the lookup ran (CarryAsync's scheduled wording), and the send it names is confirmed either way.
+                carried = [.. carried.Where(known => known.LocalId != send.LocalId)];
                 Changed?.Invoke(this, send.ChatId);
                 await SaveAsync();
             }
@@ -181,7 +183,24 @@ public sealed class InterruptedSends : IDisposable
     public async Task CarryAsync(InterruptedSend send)
     {
         await LoadAsync();
-        if (carried.Any(known => known.LocalId == send.LocalId) || outbox.Find(send.LocalId) is not null) return;
+        if (outbox.Find(send.LocalId) is not null) return;
+        if (carried.FindIndex(known => known.LocalId == send.LocalId) is >= 0 and var at)
+        {
+            // The outbox's own record of a scheduled message, saved before Message Link stopped: kept, now worded as the scheduled message it is.
+            // Not saved, it is put back as it was and the failure thrown, as for a new record: the schedule keeps its row and carries it again.
+            if (!send.Scheduled || carried[at].Scheduled) return;
+            var was = carried[at];
+            var marked = was with { Scheduled = true };
+            carried = [.. carried.Select(known => ReferenceEquals(known, was) ? marked : known)];
+            try { Changed?.Invoke(this, send.ChatId); await SaveAsync(); }
+            catch (Exception)
+            {
+                carried = [.. carried.Select(known => ReferenceEquals(known, marked) ? was : known)];
+                try { Changed?.Invoke(this, send.ChatId); } catch (Exception) { /* the failure that matters is the first */ }
+                throw;
+            }
+            return;
+        }
         carried = [.. carried, send];
         // A listener that throws is a failure like the save's: the record is taken back either way, so a second call never finds an unsaved one and takes it for kept.
         try { Changed?.Invoke(this, send.ChatId); await SaveAsync(); }

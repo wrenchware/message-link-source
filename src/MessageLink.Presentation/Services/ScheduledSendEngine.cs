@@ -139,7 +139,7 @@ public sealed class ScheduledSendEngine : IDisposable
                 items.Remove(item);
                 // A record that could not be kept fails the load: the store still holds the message as sending, so the next load reads it and carries it again, and no save made
                 // meanwhile can write a list without it (nothing is saved until a load has finished).
-                try { await outlet.CarryInterruptedAsync(item, new InterruptedSend(item.Id, item.ChatId, item.SendingAt ?? item.Due, null, null)); }
+                try { await outlet.CarryInterruptedAsync(item, Carried(item)); }
                 catch (Exception) { loaded = false; throw; }
                 Log("interrupted", item);
             }
@@ -412,6 +412,10 @@ public sealed class ScheduledSendEngine : IDisposable
     /// custody this engine never loads with it, and such a row would sit unseen. The record is kept first; one that could not be kept leaves its row for the next call.
     /// Asks <paramref name="may"/> before each, and stops when it says no. Runs between passes (<see cref="BetweenPassesAsync"/>).
     /// </summary>
+    // A message found sending, as the interrupted-send record holds it: worded as a scheduled message that may not have gone, never as one Message Link closed on
+    // (owner, 2026-11-29, #184): found after the server took custody, nothing need have closed.
+    private static InterruptedSend Carried(ScheduledSend item) => new(item.Id, item.ChatId, item.SendingAt ?? item.Due, null, null, Scheduled: true);
+
     internal async Task CarryStrandedAsync(Func<bool> may)
     {
         foreach (var item in items.Where(item => item.State == ScheduledSendState.Sending).ToArray())
@@ -419,7 +423,7 @@ public sealed class ScheduledSendEngine : IDisposable
             if (stopped || !may()) return;
             // The outbox's to settle: its answer reaches this list through the outlet's event.
             if (outlet.StateOf(item.Id) is not null) continue;
-            try { await outlet.CarryInterruptedAsync(item, new InterruptedSend(item.Id, item.ChatId, item.SendingAt ?? item.Due, null, null)); }
+            try { await outlet.CarryInterruptedAsync(item, Carried(item)); }
             catch (Exception failure) { Log("interrupted_unrecorded", item, "error=" + failure.GetType().Name); continue; }
             if (Find(item.Id) is not { State: ScheduledSendState.Sending } still) continue;
             var from = profile;

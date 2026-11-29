@@ -62,6 +62,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
     }
 
     private readonly Rows rows;
+    private readonly ServerUnsettledSends unsettled;
     private readonly ScheduledSendEngine engine;
     private readonly IScheduledSendCustody custody;
     private readonly Outlet outlet;
@@ -75,13 +76,14 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
 
     /// <param name="store">The server's shared state: the rows are filed under the profile it files the server's rows under (its space key's once pinned), read when asked.</param>
     public ServerScheduledSends(SharedStateStore store, IMessageSender sender, IMessageActions actions,
-        IChatReader chats, IServerIdentity? identity, OperationJournal journal, ServerScheduled options, Action<string> log)
+        IChatReader chats, IServerIdentity? identity, OperationJournal journal, ServerUnsettledSends unsettled, ServerScheduled options, Action<string> log)
     {
         this.log = log;
         var clock = options.Clock ?? TimeProvider.System;
         rows = new Rows(store);
         this.clock = clock;
-        outlet = new Outlet(sender, actions, journal, rows, clock, serial, log);
+        this.unsettled = unsettled;
+        outlet =new Outlet(sender, actions, journal, unsettled, clock, serial, log);
         var conditions = new Conditions(sender, chats, identity);
         custody = new Custody(options.Custody);
         engine = new ScheduledSendEngine(rows, outlet, conditions, custody, clock, serial, log) { NumbersAttempts = true, KeepsRejected = true };
@@ -95,12 +97,8 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
     public Task StartAsync() => serial.Run(async () =>
     {
         await engine.StartAsync().ConfigureAwait(true);
-        // Unsettled sends the clients have had a week to see: the rows are the server's alone to remove.
-        await rows.PruneUnsettledAsync(clock.GetUtcNow() - UnsettledKept).ConfigureAwait(true);
         return true;
     });
-
-    private static readonly TimeSpan UnsettledKept = TimeSpan.FromDays(7);
 
     /// <summary>
     /// <see cref="StartAsync"/> until it has loaded: a start that fails (the key or the store could not be read yet) is tried again after 5 seconds, then 10, 20, 40 and every
@@ -297,7 +295,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
     public Task<Done> DismissAsync(RefusedDismissParams request, CancellationToken cancellationToken = default) => serial.Run(async () =>
     {
         if (request.OperationId is not { Length: > 0 and <= 300 }) throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, "The request's params are missing or not valid."));
-        await rows.DismissUnsettledAsync(request.OperationId).ConfigureAwait(true);
+        await unsettled.DismissAsync(request.OperationId).ConfigureAwait(true);
         log("scheduled unsettled dismissed");
         return new Done();
     }, cancellationToken);
@@ -365,7 +363,6 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         // The whole-list row the in-process app keeps (scheduled:<H(profile, "all")>) is an array, not a message: not one of these.
         private readonly SharedSpaceView<ScheduledSend> scheduled =
             store.View<ScheduledSend>(SharedCategories.Scheduled, item => item is { Id.Length: > 0, ChatId.Length: > 0 } ? item.Id : null, RowValue);
-        private readonly SharedSpaceView<SharedUnsettledSend> unsettled = ServerUnsettledSends.Rows(store);
         // What the space held for the profile at the last read or save, by message id, and that profile: a save under another one compares with nothing
         // and removes nothing, since a row of another profile is neither read nor deleted.
         private Dictionary<string, byte[]> known = new(StringComparer.Ordinal);
@@ -413,30 +410,6 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
 
         public Task<bool> IsRetiredAsync(string id) => store.IsRetiredAsync(id);
         public Task RetireAsync(string id) => store.RetireAsync([id]);
-
-        /// <summary>Keeps the record of a send that may not have gone, as a row every client draws. Throws when it could not be kept: nothing may go on as if it had been.</summary>
-        public async Task WriteUnsettledAsync(SharedUnsettledSend send)
-        {
-            var filed = await unsettled.FiledAsync().ConfigureAwait(false) ?? throw new IOException("There is no key to file the record under.");
-            await filed.WriteAsync([(send.OperationId, send)], pin: true).ConfigureAwait(false);
-        }
-
-        /// <summary>Removes the record; one that is not there is done.</summary>
-        public async Task DismissUnsettledAsync(string operationId)
-        {
-            if (await unsettled.FiledAsync().ConfigureAwait(false) is not { } filed) return;
-            await filed.WriteAsync([(operationId, null)], retire: [ServerUnsettledSends.RetirementId(operationId)]).ConfigureAwait(false);
-        }
-
-        /// <summary>Removes the records older than <paramref name="before"/>: a week is long enough to have seen one.</summary>
-        public async Task PruneUnsettledAsync(DateTimeOffset before)
-        {
-            if (await unsettled.FiledAsync().ConfigureAwait(false) is not { } filed) return;
-            var old = (await filed.RowsAsync().ConfigureAwait(false)).Where(row => (row.Value.RecordedAt ?? row.Value.CreatedAt) < before)
-                .Select(row => (row.Id, (SharedUnsettledSend?)null)).ToList();
-            for (var at = 0; at < old.Count; at += SharedLimits.PutWrites)
-                await filed.WriteAsync(old.Skip(at).Take(SharedLimits.PutWrites).ToArray()).ConfigureAwait(false);
-        }
 
         /// <summary>The rev of the message's row, or 0 when it has none.</summary>
         public async Task<long> RevOfAsync(string id) =>
@@ -497,7 +470,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         private readonly IMessageSender sender;
         private readonly IMessageActions actions;
         private readonly OperationJournal journal;
-        private readonly Rows rows;
+        private readonly ServerUnsettledSends unsettled;
         private readonly TimeProvider clock;
         private readonly ServerSerialContext serial;
         private readonly Action<string> log;
@@ -505,9 +478,9 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         private readonly Dictionary<string, OutgoingState> states = new(StringComparer.Ordinal);
         public event EventHandler<string>? Changed;
 
-        public Outlet(IMessageSender sender, IMessageActions actions, OperationJournal journal, Rows rows, TimeProvider clock, ServerSerialContext serial, Action<string> log)
+        public Outlet(IMessageSender sender, IMessageActions actions, OperationJournal journal, ServerUnsettledSends unsettled, TimeProvider clock, ServerSerialContext serial, Action<string> log)
         {
-            this.sender = sender; this.actions = actions; this.journal = journal; this.rows = rows; this.clock = clock; this.serial = serial; this.log = log;
+            this.sender = sender; this.actions = actions; this.journal = journal; this.unsettled = unsettled; this.clock = clock; this.serial = serial; this.log = log;
         }
 
         public OutgoingState? StateOf(string id) => states.TryGetValue(id, out var found) ? found : null;
@@ -606,7 +579,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         // Not kept, this throws: the row still says sending, the load fails and is tried again, and the message is neither dropped nor sent.
         public async Task CarryInterruptedAsync(ScheduledSend item, InterruptedSend send)
         {
-            await rows.WriteUnsettledAsync(Record(item, OperationId(item.Id, Math.Max(1, item.Attempt)))).ConfigureAwait(false);
+            await unsettled.RecordAsync(Record(item, OperationId(item.Id, Math.Max(1, item.Attempt)))).ConfigureAwait(false);
             log($"scheduled interrupted id={ScheduledSendEngine.Tag(send.LocalId)}");
         }
 
@@ -616,7 +589,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
 
         private async Task<bool> CarryAsync(ScheduledSend item, string operationId)
         {
-            try { await rows.WriteUnsettledAsync(Record(item, operationId)).ConfigureAwait(true); return true; }
+            try { await unsettled.RecordAsync(Record(item, operationId)).ConfigureAwait(true); return true; }
             catch (Exception failure)
             {
                 log($"scheduled unsettled record failed error={failure.GetType().Name}");

@@ -91,11 +91,46 @@ internal sealed partial class MessagingRouter(ConversationOwners owners, Message
     public Task LoadLinkPreviewsAsync(string chatId, IReadOnlyList<string> messageIds, CancellationToken cancellationToken = default)
         => Owner(chatId).LoadLinkPreviewsAsync(chatId, messageIds, cancellationToken);
 
-    public Task EditAsync(string chatId, string messageId, string? originalText, string text, CancellationToken cancellationToken = default)
-        => Owner(chatId).EditAsync(chatId, messageId, originalText, text, cancellationToken);
+    internal const string EditRefusal = "This message can no longer be edited.";
+    internal const string RemoveRefusal = "This message can no longer be removed.";
+    internal const string UnsendRefusal = "This message can no longer be taken back for everyone.";
 
-    public Task DeleteAsync(string chatId, string messageId, bool forEveryone, CancellationToken cancellationToken = default)
-        => Owner(chatId).DeleteAsync(chatId, messageId, forEveryone, cancellationToken);
+    public async Task EditAsync(string chatId, string messageId, string? originalText, string text, CancellationToken cancellationToken = default)
+    {
+        var owner = Owner(chatId);
+        var offer = await OfferedAsync(owner, chatId, messageId, offer => offer.CanEdit, EditRefusal, cancellationToken).ConfigureAwait(false);
+        // The words mlink's /edit says, for a client that does not hold the edit to the offer's length itself.
+        if (offer is not null && text.Length > offer.MaxEditLength)
+            throw new SendException(false, $"That's longer than {owner.Tag.Name} allows ({offer.MaxEditLength.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)} characters).");
+        await owner.EditAsync(chatId, messageId, originalText, text, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task DeleteAsync(string chatId, string messageId, bool forEveryone, CancellationToken cancellationToken = default)
+    {
+        var owner = Owner(chatId);
+        await OfferedAsync(owner, chatId, messageId, offer => forEveryone ? offer.CanDeleteForEveryone : offer.CanDeleteForMe,
+            forEveryone ? UnsendRefusal : RemoveRefusal, cancellationToken).ConfigureAwait(false);
+        await owner.DeleteAsync(chatId, messageId, forEveryone, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The offer the menu showed is asked again as the change goes (#180 review, owner 2026-11-29): a conversation that turned read-only, a message removed or a
+    // service that went away since the menu opened is refused here, certainly and with nothing sent, rather than handed to the service. The same question the menu
+    // asks, so it costs what opening the menu does (Instagram reads its newest page only for a message it no longer holds). An offer that cannot be read is a
+    // refusal too: nothing has been asked of the service yet, and so is a cancellation while it is read, which would otherwise reach the journal as a change
+    // whose outcome is unknown. Null for a service that changes no sent message, which refuses in its own words.
+    private static async Task<MessageActionOptions?> OfferedAsync(IConversationService owner, string chatId, string messageId, Func<MessageActionOptions, bool> allows,
+        string refusal, CancellationToken cancellationToken)
+    {
+        if (!owner.ChangesSentMessages) return null;
+        MessageActionOptions offer;
+        try { offer = await owner.GetOptionsAsync(chatId, messageId, cancellationToken).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw new SendException(false, "The request was canceled."); }
+        catch (Exception) { throw new SendException(false, refusal); }
+        if (!allows(offer)) throw new SendException(false, refusal);
+        // Asked of the service only from here: a cancellation that came while the offer was read has still asked nothing.
+        if (cancellationToken.IsCancellationRequested) throw new SendException(false, "The request was canceled.");
+        return offer;
+    }
 
     public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default)
         => Owner(chatId).GetSendPermissionAsync(chatId, cancellationToken);

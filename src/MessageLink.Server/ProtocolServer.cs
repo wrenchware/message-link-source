@@ -203,19 +203,21 @@ internal sealed class ProtocolServer : IDisposable
         // LocalKey from then on, so a later Google pairing on the server cannot orphan the rows. Only a server given a shared state (the two
         // servers) does this; the app's in-process and loopback hosts serve the live key exactly as before and never touch the file.
         if (options.SharedState is { } shared && identity is not null) identity = shared.AttachSpace(change => eventLog.AppendShared(change), identity);
+        // The records of sends that may not have gone, ordinary and scheduled, have this one writer.
+        ServerUnsettledSends? unsettled = null;
         if (options.SharedState is { } unsettledRows && identity is not null)
         {
-            journal.UnsettledSendRecorder = new ServerUnsettledSends(unsettledRows).RecordAsync;
-            _ = journal.PublishUnsettledSendsAsync();
+            unsettled = new ServerUnsettledSends(unsettledRows, log: log);
+            unsettled.Serve(journal);
         }
         // A server keeps and fires its clients' scheduled sends: the rows are its shared state's, filed under the key it serves, and a send goes
         // through its one journal. Started below, once the services stand.
         ServerScheduledSends? scheduled = null;
-        if (options.Scheduled is { } scheduledOptions && options.SharedState is { } rowsStore && identity is { } scheduledIdentity)
+        if (options.Scheduled is { } scheduledOptions && options.SharedState is { } rowsStore && identity is { } scheduledIdentity && unsettled is not null)
         {
             // Through the whole history, so a scheduled send is read back into the copy as one sent now is.
             scheduled = new ServerScheduledSends(rowsStore,
-                history is null ? messaging : history, history is null ? messaging : history, messaging, scheduledIdentity, journal, scheduledOptions, log);
+                history is null ? messaging : history, history is null ? messaging : history, messaging, scheduledIdentity, journal, unsettled, scheduledOptions, log);
             log("scheduled sends via=host");
         }
         // Hermes (protocol 31): its account as clients see it. A server takes the address and keys on its own page (CanConfigure false), as every account; an app

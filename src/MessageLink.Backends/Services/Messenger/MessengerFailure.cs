@@ -3,7 +3,9 @@ namespace MessageLink.App.Services.Messenger;
 internal static class MessengerFailure
 {
     public static bool IsUnknown(string code) => code is not ("send_rejected" or "upload_failed" or "react_rejected" or "not_connected" or "login_required"
-        or "invalid_input" or "reply_unavailable" or "reaction_unavailable" or "e2ee_off" or "e2ee_offline");
+        or "invalid_input" or "reply_unavailable" or "reaction_unavailable" or "e2ee_off" or "e2ee_offline"
+        // The helper refused an edit before asking Facebook: the conversation no longer takes one.
+        or "read_only");
 
     public static string Explain(string code) => code switch
     {

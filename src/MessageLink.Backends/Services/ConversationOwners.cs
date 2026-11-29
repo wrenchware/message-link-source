@@ -120,6 +120,7 @@ internal sealed class UnownedConversations(Action<string> log) : IConversationSe
     public Task EditAsync(string chatId, string messageId, string? originalText, string text, CancellationToken cancellationToken) => Fail(chatId, "edit");
     public Task DeleteAsync(string chatId, string messageId, bool forEveryone, CancellationToken cancellationToken) => Fail(chatId, "delete");
     public Task<MessageActionOptions> GetOptionsAsync(string chatId, string messageId, CancellationToken cancellationToken) => Fail<MessageActionOptions>(chatId, "options");
+    public bool ChangesSentMessages => false;
     public Task<SendReceipt> ReplyAsync(string chatId, string messageId, string text, CancellationToken cancellationToken) => Fail<SendReceipt>(chatId, "reply");
     public Task ReactAsync(string chatId, string messageId, string reaction, bool remove, CancellationToken cancellationToken) => Fail(chatId, "react");
     public Task<ChatSettings> GetSettingsAsync(string chatId, CancellationToken cancellationToken) => Fail<ChatSettings>(chatId, "settings");

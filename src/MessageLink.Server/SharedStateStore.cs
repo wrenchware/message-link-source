@@ -277,12 +277,10 @@ public sealed class SharedStateStore : ISharedState
     private async Task<List<int>> AddAbsentAsync(string? name, List<(string Key, byte[] Value, int Since, byte[] Sealed)> accepted, long now,
         Action<SqliteConnection, SqliteTransaction, int>? within)
     {
-        var (epoch, firstRev, added) = await Task.Run(() =>
+        var (_, added) = await CommitAsync(now, (connection, transaction, _) =>
         {
-            using var connection = Open();
-            using var transaction = connection.BeginTransaction();
-            var meta = Query(connection, "SELECT epoch, rev, horizon FROM meta WHERE id = 1", r => new Meta(r.GetString(0), r.GetInt64(1), r.GetInt64(2)), transaction).Single();
             var added = new List<int>();
+            var kept = new List<Kept>();
             for (var i = 0; i < accepted.Count; i++)
             {
                 // A key an earlier, unfinished run took in is never taken in again: ended since, its delete may be forgotten (after 90 days), and the
@@ -294,37 +292,61 @@ public sealed class SharedStateStore : ISharedState
                     Execute(connection, transaction, "INSERT OR IGNORE INTO import_keys(name, key) VALUES($name, $key)", ("$name", name), ("$key", accepted[i].Key));
                 }
                 if (seen || Query(connection, "SELECT 1 FROM rows WHERE key = $key", r => 1, transaction, ("$key", accepted[i].Key)).Count > 0) continue;
-                Execute(connection, transaction, "INSERT INTO rows(key, payload, rev, deleted, size, since, updated) VALUES($key, $payload, $rev, 0, $size, $since, $now)",
-                    ("$key", accepted[i].Key), ("$payload", accepted[i].Sealed), ("$rev", meta.Rev + 1 + added.Count / SharedLimits.PutWrites), ("$size", accepted[i].Value.Length),
-                    ("$since", accepted[i].Since), ("$now", now));
+                kept.Add(new Kept(accepted[i].Key, accepted[i].Value, accepted[i].Sealed, accepted[i].Since));
                 added.Add(i);
             }
-            // The last rev used, which is where the space stands for a client that reads it all (and what a move reports as its position).
-            if (added.Count > 0) Execute(connection, transaction, "UPDATE meta SET rev = $rev", ("$rev", meta.Rev + 1 + (added.Count - 1) / SharedLimits.PutWrites));
             within?.Invoke(connection, transaction, added.Count);
-            transaction.Commit();
-            return (meta.Epoch, meta.Rev + 1, added);
-        }).ConfigureAwait(false);
-        if (added.Count > 0)
-        {
-            // One event per commit, as a put's: the clients already connected hear of it (none is, the first time: this runs before anything is served).
-            for (var from = 0; from < added.Count; from += SharedLimits.PutWrites)
-            {
-                var rev = firstRev + from / SharedLimits.PutWrites;
-                var budget = SharedLimits.EventBytes;
-                var rows = new List<SharedRow>(SharedLimits.PutWrites);
-                foreach (var i in added.Skip(from).Take(SharedLimits.PutWrites))
-                {
-                    var (key, value, since, _) = accepted[i];
-                    var inline = value.Length <= SharedLimits.InlineBytes && value.Length <= budget;
-                    if (inline) budget -= value.Length;
-                    rows.Add(new SharedRow(key, rev, inline ? JsonSerializer.Deserialize<JsonElement>(value) : null, false, value.Length) { Since = since });
-                }
-                try { Publish(new SharedChange(epoch, rev, rows)); } catch (Exception) { /* as a put's: clients catch up with state.sync */ }
-            }
-            Space.RowsAdded();
-        }
+            return (kept, added);
+        }, SharedLimits.PutWrites).ConfigureAwait(false);
+        if (added.Count > 0) Space.RowsAdded();
         return added;
+    }
+
+    // One row a commit keeps: its key, its value's JSON (null: a delete, kept as a tombstone), that value sealed, and its category's protocol version.
+    private sealed record Kept(string Key, byte[]? Value, byte[]? Sealed, int Since);
+
+    private const string Upsert = "INSERT INTO rows(key, payload, rev, deleted, size, since, updated) VALUES($key, $payload, $rev, $deleted, $size, $since, $now) " +
+        "ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, rev = excluded.rev, deleted = excluded.deleted, size = excluded.size, since = excluded.since, updated = excluded.updated";
+
+    // Under the gate: the store's one commit, for a client's put, the server's own writes and the imports alike. `decide` runs inside the transaction with the file's
+    // meta, says which rows to keep and does the caller's own bookkeeping there (the put's applied answer, the retired ids, an import's record), so it all commits or
+    // none of it does; a throw keeps nothing. The rows take the revs after meta's, `perRev` to a rev (the imports': a commit is never split across state.sync pages, so
+    // one rev for tens of thousands of rows would be a page no frame could carry), and meta moves to the last. Once committed, each rev is published as one shared
+    // event, a value inline while it fits the event's budget, still under the gate so no later commit's event overtakes it. Returns the last rev (0 when nothing was kept).
+    private async Task<(long Rev, T Result)> CommitAsync<T>(long now, Func<SqliteConnection, SqliteTransaction, Meta, (IReadOnlyList<Kept> Rows, T Result)> decide,
+        int perRev = int.MaxValue)
+    {
+        var (epoch, first, kept, result) = await Task.Run(() =>
+        {
+            using var connection = Open();
+            using var transaction = connection.BeginTransaction();
+            var meta = Query(connection, "SELECT epoch, rev, horizon FROM meta WHERE id = 1", r => new Meta(r.GetString(0), r.GetInt64(1), r.GetInt64(2)), transaction).Single();
+            var (kept, result) = decide(connection, transaction, meta);
+            for (var i = 0; i < kept.Count; i++)
+                Execute(connection, transaction, Upsert, ("$key", kept[i].Key), ("$payload", (object?)kept[i].Sealed ?? DBNull.Value), ("$rev", meta.Rev + 1 + i / perRev),
+                    ("$deleted", kept[i].Value is null ? 1 : 0), ("$size", kept[i].Value?.Length ?? 0), ("$since", kept[i].Since), ("$now", now));
+            // The last rev used, which is where the space stands for a client that reads it all (and what a move reports as its position).
+            if (kept.Count > 0) Execute(connection, transaction, "UPDATE meta SET rev = $rev", ("$rev", meta.Rev + 1 + (kept.Count - 1) / perRev));
+            transaction.Commit();
+            return (meta.Epoch, meta.Rev + 1, kept, result);
+        }, CancellationToken.None).ConfigureAwait(false);
+        if (kept.Count == 0) return (0, result);
+        for (var from = 0; from < kept.Count; from += perRev)
+        {
+            var rev = first + from / perRev;
+            var budget = SharedLimits.EventBytes;
+            var rows = new List<SharedRow>(Math.Min(perRev, kept.Count - from));
+            foreach (var row in kept.Skip(from).Take(perRev))
+            {
+                var size = row.Value?.Length ?? 0;
+                var inline = row.Value is not null && size <= SharedLimits.InlineBytes && size <= budget;
+                if (inline) budget -= size;
+                // Since: the dispatcher hands each connection only the rows its version knows.
+                rows.Add(new SharedRow(row.Key, rev, inline ? JsonSerializer.Deserialize<JsonElement>(row.Value!) : null, row.Value is null, size) { Since = row.Since });
+            }
+            try { Publish(new SharedChange(epoch, rev, rows)); } catch (Exception) { /* a log that fails must not undo a commit; clients catch up with state.sync */ }
+        }
+        return (first + (kept.Count - 1) / perRev, result);
     }
 
     /// <summary>What <see cref="ImportBundleAsync"/> did, by a fixed word and counts.</summary>
@@ -547,7 +569,7 @@ public sealed class SharedStateStore : ISharedState
     /// The server's own write of rows in one commit, one rev and one <c>shared</c> event, with no operation id: every write of the server's own features
     /// (<see cref="SharedSpaceView{T}"/>). The scheduled sends save a whole list, which is rows here; a snooze is one row, written whatever the space's key (a row
     /// keyed by conversation never decides the space, <see cref="SharedSpace"/>). A delete of a row that is not live is skipped, and a batch with nothing left
-    /// to write commits nothing. Returns the commit's rev, or 0 when there was none. Each key must be a fixed-row-less shared key (<see cref="SharedCategories.Match"/>
+    /// to write commits no row (its <paramref name="retire"/> ids are still retired). Returns the commit's rev, or 0 when there was none. Each key must be a fixed-row-less shared key (<see cref="SharedCategories.Match"/>
     /// with no row), or a category's one row filed under <paramref name="filedUnder"/>. At most <see cref="SharedLimits.PageRows"/> rows, so one commit is
     /// always one page of <c>state.sync</c>.
     /// </summary>
@@ -619,57 +641,35 @@ public sealed class SharedStateStore : ISharedState
                 throw SpaceUnavailableException.Answer();
             }
             var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
-            var committed = await Task.Run(() =>
+            var (rev, _) = await CommitAsync(now, (connection, transaction, _) =>
             {
-                using var connection = Open();
-                using var transaction = connection.BeginTransaction();
                 if (makes is { Count: > 0 })
                 {
                     Execute(connection, transaction, RetiredTable);
                     var gone = makes.Where(id => Query(connection, "SELECT 1 FROM retired WHERE id = $id", r => 1, transaction, ("$id", NotificationIdentity.Hash(id))).Count > 0).ToList();
                     if (gone.Count > 0) throw new RetiredIdException(gone);
                 }
-                var written = new List<int>();
+                var kept = new List<Kept>();
                 for (var i = 0; i < writes.Count; i++)
                 {
                     if (writes[i].Value is null
                         && Query(connection, "SELECT 1 FROM rows WHERE key = $key AND deleted = 0", r => 1, transaction, ("$key", writes[i].Key)).Count == 0)
                         continue;
-                    written.Add(i);
+                    kept.Add(new Kept(writes[i].Key, writes[i].Value, sealedValues[i], categories[i].Since));
                 }
-                if (written.Count == 0) return ((string, long, List<int>)?)null;
-                var meta = Query(connection, "SELECT epoch, rev, horizon FROM meta WHERE id = 1", r => new Meta(r.GetString(0), r.GetInt64(1), r.GetInt64(2)), transaction).Single();
-                var rev = meta.Rev + 1;
-                foreach (var i in written)
-                    Execute(connection, transaction, "INSERT INTO rows(key, payload, rev, deleted, size, since, updated) VALUES($key, $payload, $rev, $deleted, $size, $since, $now) " +
-                        "ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, rev = excluded.rev, deleted = excluded.deleted, size = excluded.size, since = excluded.since, updated = excluded.updated",
-                        ("$key", writes[i].Key), ("$payload", (object?)sealedValues[i] ?? DBNull.Value), ("$rev", rev), ("$deleted", writes[i].Value is null ? 1 : 0),
-                        ("$size", writes[i].Value?.Length ?? 0), ("$since", categories[i].Since), ("$now", now));
-                Execute(connection, transaction, "UPDATE meta SET rev = $rev", ("$rev", rev));
                 // The ids the commit retires (the messages it removes), in the same transaction: a removal and its tombstone are one fact, kept past any journal window.
+                // Retired also when there was no row to remove: a dismissal that comes before its record is published must still keep that record from appearing.
                 if (retire is { Count: > 0 })
                 {
                     Execute(connection, transaction, RetiredTable);
                     foreach (var id in retire)
                         Execute(connection, transaction, "INSERT OR IGNORE INTO retired(id, at) VALUES($id, $now)", ("$id", NotificationIdentity.Hash(id)), ("$now", now));
                 }
-                transaction.Commit();
-                return (meta.Epoch, rev, written);
-            }, CancellationToken.None).ConfigureAwait(false);
-            if (committed is not { } commit) return 0;
-            var budget = SharedLimits.EventBytes;
-            var rows = new List<SharedRow>(commit.Item3.Count);
-            foreach (var i in commit.Item3)
-            {
-                var value = writes[i].Value;
-                var size = value?.Length ?? 0;
-                var inline = value is not null && size <= SharedLimits.InlineBytes && size <= budget;
-                if (inline) budget -= size;
-                rows.Add(new SharedRow(writes[i].Key, commit.Item2, inline ? JsonSerializer.Deserialize<JsonElement>(value!) : null, value is null, size) { Since = categories[i].Since });
-            }
-            try { Publish(new SharedChange(commit.Item1, commit.Item2, rows)); } catch (Exception) { /* as a put's: clients catch up with state.sync */ }
+                return (kept, 0);
+            }).ConfigureAwait(false);
+            if (rev == 0) return 0;
             if (asClient && filing?.Profile is { } pinnedUnder && readingDefaults && !readingDefaultsLooked && spaced) await ReadingDefaultsAsync(pinnedUnder).ConfigureAwait(false);
-            return commit.Item2;
+            return rev;
         }
         finally { gate.Release(); }
     }
@@ -898,35 +898,14 @@ public sealed class SharedStateStore : ISharedState
             foreach (var i in written)
                 if (values[i] is { } value) payloads[i] = await protector.ProtectAsync(value).ConfigureAwait(false);
             var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
-            await Task.Run(() =>
+            await CommitAsync(now, (connection, transaction, current) =>
             {
-                using var connection = Open();
-                using var transaction = connection.BeginTransaction();
-                foreach (var i in written)
-                    Execute(connection, transaction, "INSERT INTO rows(key, payload, rev, deleted, size, since, updated) VALUES($key, $payload, $rev, $deleted, $size, $since, $now) " +
-                        "ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, rev = excluded.rev, deleted = excluded.deleted, size = excluded.size, since = excluded.since, updated = excluded.updated",
-                        ("$key", writes[i].Key), ("$payload", (object?)payloads[i] ?? DBNull.Value), ("$rev", rev), ("$deleted", values[i] is null ? 1 : 0),
-                        ("$size", values[i]?.Length ?? 0), ("$since", categories[i]!.Since), ("$now", now));
-                if (written.Count > 0) Execute(connection, transaction, "UPDATE meta SET rev = $rev", ("$rev", rev));
+                // The results name rev before the transaction; nothing else commits under the gate, so the file still stands where it was read.
+                if (current.Rev != meta.Rev) throw new InvalidOperationException("The shared state moved outside its gate.");
                 Execute(connection, transaction, "INSERT INTO applied(client_op_id, fingerprint, rev, result, at) VALUES($id, $fingerprint, $rev, $result, $now)",
                     ("$id", request.ClientOpId), ("$fingerprint", fingerprint), ("$rev", result.Rev), ("$result", sealedResult), ("$now", now));
-                transaction.Commit();
-            }, CancellationToken.None).ConfigureAwait(false);
-            if (written.Count > 0)
-            {
-                // Under the gate, so the next commit's event cannot overtake this one's. The values the client wrote go out as they came.
-                var budget = SharedLimits.EventBytes;
-                var rows = new List<SharedRow>(written.Count);
-                foreach (var i in written)
-                {
-                    var size = values[i]?.Length ?? 0;
-                    var inline = values[i] is not null && size <= SharedLimits.InlineBytes && size <= budget;
-                    if (inline) budget -= size;
-                    // Since: the dispatcher hands each connection only the rows its version knows.
-                    rows.Add(new SharedRow(writes[i].Key, rev, inline ? writes[i].Value : null, values[i] is null, size) { Since = categories[i]!.Since });
-                }
-                try { Publish(new SharedChange(meta.Epoch, rev, rows)); } catch (Exception) { /* a log that fails must not undo a commit; clients catch up with state.sync */ }
-            }
+                return (written.Select(i => new Kept(writes[i].Key, values[i], payloads[i], categories[i]!.Since)).ToList(), 0);
+            }).ConfigureAwait(false);
             // A row kept means the space is pinned under this profile: private reading's defaults, after this put's own commit and event.
             if (written.Count > 0 && readingDefaults && !readingDefaultsLooked && spaced && filedUnder is not null) await ReadingDefaultsAsync(filedUnder).ConfigureAwait(false);
             return result;
