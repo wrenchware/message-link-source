@@ -28,6 +28,7 @@ public interface IVisibleReadScreen
 /// <param name="ServiceConnected">Whether a plain conversation's own service (a Voice conversation's own account) is connected.</param>
 /// <param name="ScopeOf">The connection a conversation id belongs to (ProviderScopes.OfChat).</param>
 /// <param name="GoogleScope">Google Messages' own scope, whose reads are shown before its service is asked.</param>
+/// <param name="Present">Someone is at the PC (not locked, no screen saver, input lately). One that throws counts as nobody.</param>
 public sealed record VisibleReadPorts(
     Func<IReadStateWriter> Reads,
     Func<string?, bool> ServiceConnected,
@@ -36,6 +37,7 @@ public sealed record VisibleReadPorts(
     Func<MergedConversations> Merges,
     Func<IChatSnoozes> Snoozes,
     Func<PrivateReading?> PrivateReading,
+    Func<bool> Present,
     Action<string> Log);
 
 /// <summary>
@@ -62,8 +64,11 @@ public sealed class VisibleRead(ConversationViewModel history, ChatListViewModel
     /// <summary>How long a read waits after the conversation is in view before it is told. Settable for the offline checks.</summary>
     public TimeSpan Settle { get; init; } = TimeSpan.FromMilliseconds(500);
 
+    /// <summary>How often a read held while nobody is at the PC looks for them coming back. Settable for the offline checks.</summary>
+    public TimeSpan PresenceEvery { get; init; } = TimeSpan.FromSeconds(2);
+
     /// <summary>Stops a read waiting or under way (the conversation is being left, or a search result opened).</summary>
-    public void Cancel() => current?.Cancel();
+    public void Cancel() { current?.Cancel(); awaitingReturn?.Cancel(); }
 
     // The conversation left open when Messages was brought forward for something else (a share from Explorer, whose
     // picker opens over it): on screen, but nobody chose to read it. Its reads wait until the user clicks, types or
@@ -90,9 +95,51 @@ public sealed class VisibleRead(ConversationViewModel history, ChatListViewModel
     private bool Held => heldFor is not null && heldFor == history.ActiveChatId;
 
     /// <summary>Whether the conversation on screen counts as read now.</summary>
+    public bool CanRead() => Viewable() && Present();
+
     // A window of older history (a search result far back) is not the newest message, however far down it is read.
-    public bool CanRead() => !screen.Closed && !screen.OpeningSearchResult && !Held && !history.IsInWindow && screen.Active &&
+    private bool Viewable() => !screen.Closed && !screen.OpeningSearchResult && !Held && !history.IsInWindow && screen.Active &&
         Connected() && !history.IsBusy && !screen.Obscured && screen.AtNewest;
+
+    // A focused window on an unlocked PC nobody is at read every new message in the open conversation, and the phone's
+    // notification for it cleared (owner, 2026-11-29, #179): away is the phone's own rule, so both agree on who is there.
+    private bool Present()
+    {
+        try { return ports.Present(); }
+        catch (Exception) { return false; }
+    }
+
+    // Coming back has no event of its own: nothing in the view moves when the mouse does. So a read that only presence held
+    // looks again every PresenceEvery and reads once someone is back. Anything else that stops it (focus gone, a dialog,
+    // scrolled up) ends the wait, as those come with viewing activity of their own that schedules the read again.
+    private CancellationTokenSource? awaitingReturn;
+
+    private bool ReadableNow()
+    {
+        if (!Viewable()) return false;
+        if (Present()) return true;
+        if (awaitingReturn is null) _ = AwaitReturnAsync();
+        return false;
+    }
+
+    private async Task AwaitReturnAsync()
+    {
+        using var wait = new CancellationTokenSource(); awaitingReturn = wait;
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(PresenceEvery, clock, wait.Token);
+                if (!Viewable()) return;
+                if (!Present()) continue;
+                awaitingReturn = null;
+                await ScheduleAsync();
+                return;
+            }
+        }
+        catch (OperationCanceledException) { }
+        finally { if (ReferenceEquals(awaitingReturn, wait)) awaitingReturn = null; }
+    }
 
     // A merged conversation's members are each read against their own service below; a plain one against its own
     // service's live connection (ServiceConnected), never Google's alone.
@@ -126,7 +173,7 @@ public sealed class VisibleRead(ConversationViewModel history, ChatListViewModel
     {
         if (writing) { readAgain = true; return; }
         current?.Cancel();
-        if (writing || !CanRead() || history.ActiveChatId is not { } chatId) return;
+        if (writing || !ReadableNow() || history.ActiveChatId is not { } chatId) return;
         if (history.IsMerged) { await ReadMergedAsync(chatId); return; }
         if (ReloadAwaited(chatId)) return;
         var message = history.Messages.LastOrDefault(m => !m.Message.Id.StartsWith("local:", StringComparison.Ordinal))?.Message;
@@ -146,7 +193,7 @@ public sealed class VisibleRead(ConversationViewModel history, ChatListViewModel
             await Task.Delay(Settle, request.Token);
             var profile = await NotificationIdentity.ProfileAsync(tokens, request.Token);
             var key = profile + "\n" + chatId + "\n" + message.Id;
-            if (profile is null || !CanRead() || history.ActiveChatId != chatId || ReloadAwaited(chatId)) return;
+            if (profile is null || !ReadableNow() || history.ActiveChatId != chatId || ReloadAwaited(chatId)) return;
             // The newest message was already marked read here; newer list activity (such as a delayed chat update) is not
             // a reason to show the open conversation as unread again, nor to send the same marker twice.
             // Known only while the service agrees, once its grace is over: a read it took and then lost (unread again for the same
@@ -209,7 +256,7 @@ public sealed class VisibleRead(ConversationViewModel history, ChatListViewModel
         {
             await Task.Delay(Settle, request.Token);
             var profile = await NotificationIdentity.ProfileAsync(tokens, request.Token);
-            if (profile is null || history.ActiveChatId != displayId || !CanRead()) return;
+            if (profile is null || history.ActiveChatId != displayId || !ReadableNow()) return;
             writing = true;
             var anyRead = false;
             // Every member that will be read shows read at once, before the first service is told. The services are told one

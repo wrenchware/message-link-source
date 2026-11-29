@@ -462,6 +462,7 @@ Hover a message for a small toolbar: **Reply**, **React**, **Save photo** (when 
 ### When a conversation is marked read {#read-state}
 
 - Half a second after you reach the bottom, and only while the window is in front with nothing covering it (Settings, New chat, the viewer, a dialog).
+- Never while you're away: the PC is locked, the screen saver is on, or there's been no mouse or keyboard input for 3 minutes. It's marked read once you're back.
 - Never while you're looking at an older stretch opened from search.
 - After a notification or a share brings Message Link forward, it waits until you click, type or scroll.
 - With [private reading](#private-reading) on for that service, it's marked read in Message Link only.
