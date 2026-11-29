@@ -49,8 +49,8 @@ internal enum HelperRestartStep { Waiting, Asking, Restarting }
 
 /// <summary>
 /// Restarts one helper at a time per service, and never under a send: it first waits for the calls someone else would
-/// see to be answered, and past <see cref="Patience"/> it asks before going on. A helper that takes a new one between the
-/// wait and the stop is waited for again, since the provider refuses to stop it (<see cref="Busy"/>).
+/// see to be answered, and past <see cref="Patience"/> it has the caller ask before going on. A helper that takes a new one
+/// between the wait and the stop is not stopped, since the provider refuses to (<see cref="Busy"/>).
 /// </summary>
 /// <remarks>
 /// Polled, as shutdown's wait is: this runs when someone presses a button, and a wait that every reply had to wake would
@@ -69,56 +69,8 @@ internal sealed class HelperRestarts(TimeProvider time, Action<string> log)
     public bool IsRunning(string scope) { lock (running) return running.Contains(scope); }
 
     /// <summary>
-    /// Restarts the helper serving a scope. Ask is called at most once, when sends are still in flight after
-    /// <see cref="Patience"/>; true goes on regardless, false cancels, and its token is cancelled when the sends settled
-    /// while it was being asked. Step says what it is doing, from whichever thread is doing it.
-    /// </summary>
-    public async Task<HelperRestartResult> RunAsync(string scope, IHelperRestartTarget target,
-        Func<CancellationToken, Task<bool>> ask, Action<HelperRestartStep>? step = null)
-    {
-        lock (running)
-            if (!running.Add(scope)) return Finish(target, new("refused", "already_restarting", 0));
-        var began = time.GetTimestamp();
-        try
-        {
-            if (Safe(target.Refusal) is { } refused) return Finish(target, new("refused", refused, 0));
-            var force = false;
-            for (var busy = 0; ; busy++)
-            {
-                if (target.MutationsInFlight > 0)
-                {
-                    var answer = await SettleAsync(target, ask, step, began);
-                    if (answer == Answer.Cancelled) return Finish(target, new("cancelled", null, Waited(began)));
-                    force = answer == Answer.Forced;
-                    // Anything could have changed while it waited: a sign-in begun, a helper that stopped and is already
-                    // reconnecting by itself.
-                    if (Safe(target.Refusal) is { } later) return Finish(target, new("refused", later, Waited(began)));
-                }
-                var waited = Waited(began);
-                step?.Invoke(HelperRestartStep.Restarting);
-                string? code;
-                try { code = await target.RestartAsync(force); }
-                catch (Exception failure) { code = failure is OperationCanceledException ? "cancelled" : failure.GetType().Name; }
-                if (code == Busy && !force && busy < BusyLimit)
-                {
-                    // Busy with no send in flight is something else holding the helper, such as a connect starting: said as the
-                    // refusal it is, or tried again after a pause, never in a loop that spends every retry at once.
-                    if (target.MutationsInFlight == 0)
-                    {
-                        if (Safe(target.Refusal) is { } holding) return Finish(target, new("refused", holding, Waited(began)));
-                        await Task.Delay(Poll, time);
-                    }
-                    continue;
-                }
-                return Finish(target, new(code is null ? "reconnected" : "failed", code, waited, force));
-            }
-        }
-        finally { lock (running) running.Remove(scope); }
-    }
-
-    /// <summary>
-    /// The restart for a caller that cannot be asked in the middle of it and knows things at the moment of the stop that this server cannot
-    /// (a client of the server, <see cref="IHelperRestarter"/>), in two kinds of call. Settle waits for the sends on the helper and stops
+    /// The restart, for a caller that cannot be asked in the middle of it and knows things at the moment of the stop that this server cannot
+    /// (a client of the server, <see cref="IHelperRestarter"/>; the client's side is <see cref="HelperRestartStages"/>), in two kinds of call. Settle waits for the sends on the helper and stops
     /// nothing: <c>settled</c> once none is in flight, or <c>asking</c> past <see cref="Patience"/>, with the mark of what is. The stop
     /// call never waits, so the caller can hold its own controls for exactly that long and state again whether it is signing in: it stops
     /// the helper when nothing is in flight, and answers <c>waiting</c> when a send has begun since the settle. Its force is the person's
@@ -171,41 +123,6 @@ internal sealed class HelperRestarts(TimeProvider time, Action<string> log)
             }
         }
         finally { lock (running) running.Remove(scope); }
-    }
-
-    private enum Answer { Settled, Forced, Cancelled }
-
-    private async Task<Answer> SettleAsync(IHelperRestartTarget target, Func<CancellationToken, Task<bool>> ask,
-        Action<HelperRestartStep>? step, long began)
-    {
-        step?.Invoke(HelperRestartStep.Waiting);
-        while (target.MutationsInFlight > 0)
-        {
-            if (time.GetElapsedTime(began) >= Patience) return await AskAsync(target, ask, step);
-            await Task.Delay(Poll, time);
-        }
-        return Answer.Settled;
-    }
-
-    // Asked once. The question stands until it is answered or the sends settle, which answers it for the person.
-    private async Task<Answer> AskAsync(IHelperRestartTarget target, Func<CancellationToken, Task<bool>> ask, Action<HelperRestartStep>? step)
-    {
-        step?.Invoke(HelperRestartStep.Asking);
-        using var retract = new CancellationTokenSource();
-        Task<bool> question;
-        try { question = ask(retract.Token); }
-        catch (Exception) { return Answer.Cancelled; }
-        while (!question.IsCompleted)
-        {
-            if (target.MutationsInFlight == 0)
-            {
-                retract.Cancel();
-                return Answer.Settled;
-            }
-            await Task.WhenAny(question, Task.Delay(Poll, time));
-        }
-        try { return await question ? Answer.Forced : Answer.Cancelled; }
-        catch (Exception) { return Answer.Cancelled; }
     }
 
     private long Waited(long began) => (long)time.GetElapsedTime(began).TotalMilliseconds;

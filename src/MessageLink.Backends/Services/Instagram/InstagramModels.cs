@@ -464,19 +464,21 @@ internal sealed class InstagramGlimpses
 internal sealed class InstagramHeldPages
 {
     private const int Limit = 64;
-    private sealed record Page(object Connection, ChatMessage[] Messages, bool HasMore, long Newest, string? NewestId, long Read);
+    private sealed record Page(object Connection, ChatMessage[] Messages, bool HasMore, long Newest, string? NewestId, long Read, long Started);
     private readonly object gate = new();
     private readonly Dictionary<string, Page> pages = new(StringComparer.Ordinal);
     private long reads;
 
-    public void Record(object connection, string chatId, IReadOnlyList<ChatMessage> newest, bool hasMore)
+    /// <param name="started">When the read began, in InstagramNewestReads' order: a read that began before the page held now finished after it, and is older.</param>
+    public void Record(object connection, string chatId, IReadOnlyList<ChatMessage> newest, bool hasMore, long started)
     {
         var messages = newest.OrderBy(message => message.Timestamp).ThenBy(message => message.SortKey, StringComparer.Ordinal)
             .ThenBy(message => message.Id, StringComparer.Ordinal).ToArray();
         var last = messages.LastOrDefault();
         lock (gate)
         {
-            pages[chatId] = new(connection, messages, hasMore, last?.Timestamp.ToUnixTimeMilliseconds() ?? 0, last?.Id, ++reads);
+            if (pages.TryGetValue(chatId, out var kept) && ReferenceEquals(kept.Connection, connection) && kept.Started > started) return;
+            pages[chatId] = new(connection, messages, hasMore, last?.Timestamp.ToUnixTimeMilliseconds() ?? 0, last?.Id, ++reads, started);
             if (pages.Count > Limit) pages.Remove(pages.MinBy(pair => pair.Value.Read).Key);
         }
     }

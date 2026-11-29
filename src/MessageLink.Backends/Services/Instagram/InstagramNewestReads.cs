@@ -20,23 +20,25 @@ internal sealed class InstagramNewestReads(Func<DateTimeOffset>? clock = null)
     private readonly Func<DateTimeOffset> now = clock ?? (() => DateTimeOffset.UtcNow);
     private readonly object gate = new();
 
-    private sealed class Flight(object connection, long since)
+    private sealed class Flight(object connection, long since, long started)
     {
         public object Connection { get; } = connection;
         // The announcement count when the read began: anything announced for its conversation after this makes the read too old to share or hold.
         public long Since { get; } = since;
+        // Which read began later, for whoever keeps a page from it (InstagramHeldPages): reads can finish in either order.
+        public long Started { get; } = started;
         public TaskCompletionSource<InstagramMessagePage> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public CancellationTokenSource Cancel { get; } = new();
         public int Waiting;
     }
 
-    private sealed record Held(object Connection, InstagramMessagePage Page, DateTimeOffset At, long Order);
+    private sealed record Held(object Connection, InstagramMessagePage Page, DateTimeOffset At, long Order, long Started);
 
     private readonly Dictionary<string, Flight> flights = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Held> held = new(StringComparer.Ordinal);
     // The announcement count at each conversation's last announcement. Bounded: one that falls out leaves its count as the floor every older read is judged by.
     private readonly Dictionary<string, long> announced = new(StringComparer.Ordinal);
-    private long announcements, forgotten, order;
+    private long announcements, forgotten, order, started;
 
     /// <summary>
     /// Something about the conversation was announced (a poll found it moved, an arrival, this app's own send or change in it): the next newest-page read of it
@@ -66,7 +68,8 @@ internal sealed class InstagramNewestReads(Func<DateTimeOffset>? clock = null)
     /// The conversation's newest page as <paramref name="connection"/> holds it: from <paramref name="read"/>, from a read of it already under way, or from the
     /// last one. A read is ended only when everyone waiting on it stopped waiting; one that fails fails everyone waiting on it, and nothing is held from it.
     /// </summary>
-    public async Task<(InstagramMessagePage Page, InstagramNewestAnswer Answer)> ReadAsync(object connection, string chatId,
+    /// <remarks><c>Started</c> orders the reads of one conversation by when they began, the later one higher.</remarks>
+    public async Task<(InstagramMessagePage Page, InstagramNewestAnswer Answer, long Started)> ReadAsync(object connection, string chatId,
         Func<CancellationToken, Task<InstagramMessagePage>> read, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -76,10 +79,10 @@ internal sealed class InstagramNewestReads(Func<DateTimeOffset>? clock = null)
         {
             var at = now();
             if (held.TryGetValue(chatId, out var kept) && ReferenceEquals(kept.Connection, connection) && at >= kept.At && at - kept.At < Reuse)
-                return (kept.Page, InstagramNewestAnswer.Held);
+                return (kept.Page, InstagramNewestAnswer.Held, kept.Started);
             if (!flights.TryGetValue(chatId, out flight!) || !ReferenceEquals(flight.Connection, connection) || LastAnnounced(chatId) > flight.Since)
             {
-                flight = new Flight(connection, announcements);
+                flight = new Flight(connection, announcements, ++started);
                 flights[chatId] = flight;
                 asks = true;
             }
@@ -88,7 +91,7 @@ internal sealed class InstagramNewestReads(Func<DateTimeOffset>? clock = null)
         if (asks) _ = RunAsync(chatId, flight, read);
         try
         {
-            return (await flight.Result.Task.WaitAsync(cancellationToken).ConfigureAwait(false), asks ? InstagramNewestAnswer.Asked : InstagramNewestAnswer.Shared);
+            return (await flight.Result.Task.WaitAsync(cancellationToken).ConfigureAwait(false), asks ? InstagramNewestAnswer.Asked : InstagramNewestAnswer.Shared, flight.Started);
         }
         finally
         {
@@ -117,7 +120,7 @@ internal sealed class InstagramNewestReads(Func<DateTimeOffset>? clock = null)
                 if (flights.TryGetValue(chatId, out var current) && ReferenceEquals(current, flight)) flights.Remove(chatId);
                 if (LastAnnounced(chatId) <= flight.Since)
                 {
-                    held[chatId] = new(flight.Connection, page, now(), ++order);
+                    held[chatId] = new(flight.Connection, page, now(), ++order, flight.Started);
                     if (held.Count > Limit) held.Remove(held.MinBy(pair => pair.Value.Order).Key);
                 }
             }

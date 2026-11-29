@@ -16,8 +16,9 @@ internal sealed partial class MessengerBackend : ITypingService
     private readonly OutgoingTyping typingStops = new(TypingIdle);
     private MessageLink.GoogleMessages.Spike.HelperConnection? typingHelper; // whose starts typingStops holds
 
-    public bool CanReceive => helper is not null;
-    public bool CanSend => helper is not null;
+    // Connected, not merely a helper: Adopt puts one in place before its login, which typing has nothing to go out on.
+    public bool CanReceive => IsConnected;
+    public bool CanSend => IsConnected;
 
     // Called from OnHelperEvent for "typing" events.
     private void ReceiveTyping(JsonElement data)
@@ -68,7 +69,7 @@ internal sealed partial class MessengerBackend : ITypingService
     // into every burst however long it lasted.
     public async Task SetTypingAsync(string chatId, bool isTyping, CancellationToken cancellationToken = default)
     {
-        if (helper is not { } started || !Models.Owns(chatId)) return;
+        if (helper is not { } started || !IsConnected || !Models.Owns(chatId)) return;
         var timer = false;
         lock (typingLock)
         {

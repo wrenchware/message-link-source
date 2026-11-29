@@ -539,8 +539,11 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
         return value ?? throw new BackendException(BackendFailure.InvalidResponse, UnreadableSentence);
     }
 
+    // Every read comes through here. A mutation called as one would read a lost connection as a plain failure, which the outbox
+    // takes as "not sent" and may send again; it goes through MutateAsync, and is refused here before anything leaves.
     private async Task<TResult?> CallNullableAsync<TResult>(string method, JsonElement parameters, CancellationToken cancellationToken, Link? on = null)
     {
+        if (ProtocolMethods.IsMutation(method)) throw new InvalidOperationException($"{method} is a mutation: call it with MutateAsync.");
         var response = await RoundTripAsync(method, parameters, cancellationToken, on: on).ConfigureAwait(false);
         if (response.Error is { } error) throw Translate(error, cancellationToken);
         try { return response.ResultAs<TResult>(); }

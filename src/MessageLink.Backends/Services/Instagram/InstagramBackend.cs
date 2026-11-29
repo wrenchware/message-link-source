@@ -540,9 +540,9 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         }
         // The newest page is a GetThread on the real account each time: reads of it at the same moment share one, and one asked again a moment later
         // with nothing announced for the conversation since is answered with it (InstagramNewestReads). An older page is always read.
-        var (page, answer) = olderThan is null
+        var (page, answer, begun) = olderThan is null
             ? await newestReads.ReadAsync(started, chatId, AskAsync, cancellationToken)
-            : (await AskAsync(cancellationToken), InstagramNewestAnswer.Asked);
+            : (await AskAsync(cancellationToken), InstagramNewestAnswer.Asked, 0L);
         if (answer != InstagramNewestAnswer.Asked) Interlocked.Increment(ref threadsReused);
         // The newest page brings the freshest read positions. Whoever asked for it is about to draw it, so the page is
         // not announced as a change as well; asking again for it would be a second read of Instagram for nothing.
@@ -553,7 +553,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         // handed back raw where another provider's page could be mistaken for it.
         var mapped = page.Messages.Select(message => known.WithReaders(known.Map(message), positions)).ToArray();
         Remember(mapped);
-        if (olderThan is null && answer != InstagramNewestAnswer.Held) heldPages.Record(started, chatId, mapped, page.HasMore);
+        if (olderThan is null && answer != InstagramNewestAnswer.Held) heldPages.Record(started, chatId, mapped, page.HasMore, begun);
         // One line per request Instagram saw; the answers shared or reused are counted in the ledger (threadsReused=).
         if (answer == InstagramNewestAnswer.Asked)
             InstagramLog.Write(InstagramLog.History(native, mapped.Length, olderThan is not null, positions?.Count ?? 0,

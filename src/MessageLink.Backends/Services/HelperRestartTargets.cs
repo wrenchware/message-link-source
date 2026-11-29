@@ -6,22 +6,13 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services;
 
-// What the host itself is doing to an account that a restart must not race: a sign-in it runs (Messenger's or
-// Instagram's Connect, adding a Voice account). Google's invisible refresh is the keeper's, so it needs no server.
-internal interface IRestartGuard
-{
-    // service: google_messages, messenger, instagram or gvoice, the names the restart log uses.
-    bool SigningIn(string service);
-    // Held while a restart runs, so the server's own Connect and Sign out for that service do nothing meanwhile.
-    IDisposable Hold(string service);
-}
-
-// Each service's own restore path behind one shape, for Connection health's Restart in any host. A sign-in the host is
-// running refuses it the same way the backend's own state does.
+// Each service's own restore path behind one shape, for Connection health's Restart. A sign-in the caller says it is running
+// (Messenger's or Instagram's Connect, adding a Voice account) refuses it the same way the backend's own state does; Google's
+// invisible refresh is the keeper's, asked here.
 internal static class HelperRestartTargets
 {
     public static IHelperRestartTarget? For(string scope, GoogleMessagesBackend? google, GoogleSignInKeeper keeper,
-        MessengerBackend messenger, InstagramBackend instagram, GoogleVoiceAccounts voice, IRestartGuard guard)
+        MessengerBackend messenger, InstagramBackend instagram, GoogleVoiceAccounts voice, bool signingIn)
     {
         switch (scope)
         {
@@ -30,21 +21,15 @@ internal static class HelperRestartTargets
                 return new HelperRestartTarget("google_messages", () => keeper.Recovering ? "signing_in" : google.RestartRefusal(),
                     () => google.MutationsInFlight, () => google.MutationMark, google.RestartAsync);
             case "messenger:":
-                return new HelperRestartTarget("messenger", () => guard.SigningIn("messenger") ? "signing_in" : messenger.RestartRefusal(),
-                    () => messenger.MutationsInFlight, () => messenger.MutationMark, async (force, through) =>
-                    {
-                        using (guard.Hold("messenger")) return await messenger.RestartAsync(force, through);
-                    });
+                return new HelperRestartTarget("messenger", () => signingIn ? "signing_in" : messenger.RestartRefusal(),
+                    () => messenger.MutationsInFlight, () => messenger.MutationMark, messenger.RestartAsync);
             case "instagram:":
-                return new HelperRestartTarget("instagram", () => guard.SigningIn("instagram") ? "signing_in" : instagram.RestartRefusal(),
-                    () => instagram.MutationsInFlight, () => instagram.MutationMark, async (force, through) =>
-                    {
-                        using (guard.Hold("instagram")) return await instagram.RestartAsync(force, through);
-                    });
+                return new HelperRestartTarget("instagram", () => signingIn ? "signing_in" : instagram.RestartRefusal(),
+                    () => instagram.MutationsInFlight, () => instagram.MutationMark, instagram.RestartAsync);
         }
         if (!scope.StartsWith("gvoice:", StringComparison.Ordinal) || scope.Length <= "gvoice:".Length + 1) return null;
         var key = scope["gvoice:".Length..^1];
-        return new HelperRestartTarget("gvoice", () => guard.SigningIn("gvoice") ? "signing_in" : voice.RestartRefusal(key),
+        return new HelperRestartTarget("gvoice", () => signingIn ? "signing_in" : voice.RestartRefusal(key),
             () => voice.MutationsInFlight(key), () => voice.MutationMark(key), (force, through) => voice.RestartAsync(key, force, through));
     }
 }
@@ -73,23 +58,11 @@ internal sealed class ServerHelperRestarter(GoogleMessagesBackend? google, Googl
             var account = accounts.ByKey(key);
             if (scope != ProviderAccounts.Scope(account)) return new("refused", "unknown_scope", 0);
             var native = account.Slot.Ids.Native(scope);
-            target = HelperRestartTargets.For(native, account.Google ?? google, account.Keeper ?? keeper, account.Messenger ?? messenger, account.Instagram ?? instagram, voice, new ClientGuard(signingIn));
+            target = HelperRestartTargets.For(native, account.Google ?? google, account.Keeper ?? keeper, account.Messenger ?? messenger, account.Instagram ?? instagram, voice, signingIn);
         }
-        else target = scope.Length > MaxScopeLength ? null : HelperRestartTargets.For(scope, google, keeper, messenger, instagram, voice, new ClientGuard(signingIn));
+        else target = scope.Length > MaxScopeLength ? null : HelperRestartTargets.For(scope, google, keeper, messenger, instagram, voice, signingIn);
         // A scope no helper serves, or Google's backend missing from a server that was composed without it: said as the refusals the window already words.
         if (target is null) return new("refused", HelperRestartScope.Service(scope) is null ? "unknown_scope" : "not_started", 0);
         return await restarts.RunAsync(scope, target, settle, force, token).ConfigureAwait(false);
-    }
-
-    private sealed class ClientGuard(bool signingIn) : IRestartGuard
-    {
-        public bool SigningIn(string service) => signingIn;
-        public IDisposable Hold(string service) => NoHold.Instance;
-
-        private sealed class NoHold : IDisposable
-        {
-            public static readonly NoHold Instance = new();
-            public void Dispose() { }
-        }
     }
 }

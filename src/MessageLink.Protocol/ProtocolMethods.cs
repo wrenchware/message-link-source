@@ -179,6 +179,11 @@ public static partial class ProtocolMethods
     public static IReadOnlyList<string> All { get; } = Catalog.Select(entry => entry.Name).ToArray();
 
     private static readonly Dictionary<string, int> BySince = Catalog.ToDictionary(entry => entry.Name, entry => entry.Since, StringComparer.Ordinal);
+
+    /// <summary>Whether the catalogue has <paramref name="method"/> as a mutation.</summary>
+    public static bool IsMutation(string method) => Mutations.Contains(method);
+
+    private static readonly HashSet<string> Mutations = Catalog.Where(entry => entry.Mutation).Select(entry => entry.Name).ToHashSet(StringComparer.Ordinal);
 }
 
 // Params records, one JSON object each. A method with no params record takes none and the request may omit "params".
