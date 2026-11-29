@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Http;
 using MessageLink.Server.Backup;
@@ -9,23 +8,12 @@ namespace MessageLink.Server.Network;
 // Choosing where backups go (owner's design, 2026-11-22): the Backups card's Location line opens the Backup location screen, which shows what is in use and
 // offers a folder on this server or a network share, each picked from lists in one browser look (the path as links, the folders, a bar naming the exact folder
 // with Use this folder). Each place is its own address, so it works with no script and Back works as a person expects.
-// A file server's sign-in is typed once on Connect, or taken from the share in use, and then held here, in memory, for the browser that typed it, under a random
-// id for ten minutes from its last use: the lists' links carry the id, never the sign-in, and a refused one keeps only its server and username, to type the
-// password again. Nothing is logged but outcomes: the folders' names and the sign-in are the person's own.
+// A file server's sign-in is typed once on Connect, or taken from the share in use, and then held for the browser that typed it (HeldShareSignIns). Nothing is logged but outcomes: the folders' names and the sign-in are the person's own.
 internal sealed partial class ServerPage
 {
-    private static readonly TimeSpan ShareSignInLifetime = TimeSpan.FromMinutes(10);
-    // A few at once, each its own browser's or tab's, so connecting on the phone doesn't end a list open on the PC; past that the oldest goes.
-    private const int MostShareSignIns = 8;
-    // How often the sweep looks: a sign-in is gone within this of its ten minutes.
-    private static readonly TimeSpan ShareSweepEvery = TimeSpan.FromSeconds(10);
-    private readonly object shareGate = new();
-    // Refused: the file server refused it (or couldn't be reached to list), so its password is gone and it only fills in Connect again.
-    private sealed record HeldSignIn(string Id, string? Session, BackupDestination SignIn, DateTimeOffset At, bool Refused);
-    private readonly List<HeldSignIn> shareSignIns = [];
-    // Drops a sign-in ten minutes unused even if its browser never comes back, so a password isn't kept for as long as the server runs. Runs only while one is held.
-    // A request already past its lookup keeps the copy it took until it finishes; the service's one-at-a-time hold still paces what it can do with it.
-    private ITimer? shareSweep;
+    // The sign-ins typed on Connect, for the lists that follow (HeldShareSignIns).
+    private HeldShareSignIns? heldShares;
+    private HeldShareSignIns HeldShares => LazyInitializer.EnsureInitialized(ref heldShares, () => new HeldShareSignIns(time));
 
     // Only for the backup location's screens.
     internal const string BackupBrowseStyle =
@@ -169,7 +157,7 @@ internal sealed partial class ServerPage
         var fromSteps = call.Field("from") == "steps";
         var tried = call.Field("tried") is { Length: > 0 and <= 1024 } typed ? typed : null;
         var body = new StringBuilder();
-        if (TestWords(call.Field("tested"), service.UsesSmb) is { } test) body.Append(TestNotice(test.Ok, test.Words));
+        if (TestWords(call.Field("tested"), service.SavedShare is not null) is { } test) body.Append(TestNotice(test.Ok, test.Words));
         else if (ChoiceWords(call.Field("done")) is { } said) body.Append(Notice(said));
         else if (service.DestinationUnreadable) body.Append(Notice("The saved backup location couldn't be read. Choose it again."));
         if (service.Folder is { } folder)
@@ -182,14 +170,14 @@ internal sealed partial class ServerPage
                 .Append(share is null ? "Test the backup folder" : "Test the network share").Append("\">Test</button></form></div></div>");
         }
         body.Append("<div class=\"sh\"><h2>").Append(service.Folder is null ? "Choose a location" : "Choose a new location").Append("</h2></div><div class=\"choice\">")
-            .Append("<a href=\"").Append(Html(BrowseAt(service.UsesSmb ? null : service.Folder, fromSteps))).Append("\">").Append(Gl(DriveGlyph, large: true))
+            .Append("<a href=\"").Append(Html(BrowseAt(service.LocalFolder, fromSteps))).Append("\">").Append(Gl(DriveGlyph, large: true))
             .Append("<b>Folder on this server</b><small>A drive or folder this server can write to, including a mapped network drive.</small></a>")
             .Append("<a href=\"").Append(Html(ConnectAt(fromSteps))).Append("\">").Append(Gl(ServerGlyph, large: true))
             // Docker only where the server runs in a container: elsewhere it's a word the screen hasn't introduced.
             .Append("<b>Network share</b><small>A shared folder on a file server or NAS, with its own sign-in.").Append(InContainer ? " No Docker folder mapping needed." : "").Append("</small></a></div>")
             // A folder past the browser's limit, or a path copied from elsewhere.
             .Append("<details class=\"fold\"").Append(tried is null ? "" : " open").Append("><summary>Enter a path instead</summary>")
-            .Append(FolderForm(call.Token, tried ?? (service.UsesSmb ? null : service.Folder), fromSteps)).Append("</details>");
+            .Append(FolderForm(call.Token, tried ?? service.LocalFolder, fromSteps)).Append("</details>");
         if (fromSteps) body.Append("<p class=\"hint\"><a href=\"").Append(Html(BackTo(true))).Append("\">Cancel</a></p>");
         await PageAsync(call.Context, StatusCodes.Status200OK, "Backup location", body.ToString()).ConfigureAwait(false);
     }
@@ -325,86 +313,11 @@ internal sealed partial class ServerPage
 
     // ---- A folder on a file server ----
 
-    private Task<ShareListing> ListShareAsync(BackupDestination place, CancellationToken token) =>
-        (backups!.BrowseShare ?? backups.Service.BrowseSmbAsync)(place, token);
-
     // The share and the folder in it, as the browser's links name them, checked before anything signs in.
     private static BackupDestination? ShareAt(BackupDestination signIn, string share, string path)
     {
         var place = signIn with { Share = share.Trim(), Subfolder = path.Trim().Replace('/', '\\').Trim('\\') };
         return place.Share!.Length == 0 ? place with { Subfolder = "" } : BackupDestination.ValidSmb(place) ? place : null;
-    }
-
-    // The entry held under an id for this browser, while its lifetime lasts (under shareGate). Every entry is compared, in constant time.
-    private int HeldAt(string id, string? session)
-    {
-        SweepShares();
-        var at = -1;
-        var asked = Encoding.ASCII.GetBytes(id);
-        for (var i = 0; i < shareSignIns.Count; i++)
-        {
-            var entry = shareSignIns[i];
-            if (session is not null && entry.Session == session && asked.Length == entry.Id.Length && CryptographicOperations.FixedTimeEquals(asked, Encoding.ASCII.GetBytes(entry.Id)))
-                at = i;
-        }
-        return at;
-    }
-
-    // Forgets every sign-in past its lifetime (under shareGate), and stops the sweep when none is left.
-    private void SweepShares()
-    {
-        var now = time.GetUtcNow();
-        shareSignIns.RemoveAll(entry => now - entry.At > ShareSignInLifetime);
-        if (shareSignIns.Count == 0 && shareSweep is not null)
-        {
-            shareSweep.Dispose();
-            shareSweep = null;
-        }
-    }
-
-    // The sign-in held for the browser that typed it, and only while it is used: another browser with the id has nothing, nor has a refused one.
-    private BackupDestination? HeldShare(string id, string? session)
-    {
-        lock (shareGate)
-        {
-            if (HeldAt(id, session) is not (>= 0 and var at) || shareSignIns[at].Refused) return null;
-            shareSignIns[at] = shareSignIns[at] with { At = time.GetUtcNow() };
-            return shareSignIns[at].SignIn;
-        }
-    }
-
-    // What Connect fills in again after a refusal: the server, username and domain, never the password.
-    private BackupDestination? HeldPrefill(string id, string? session)
-    {
-        lock (shareGate) return HeldAt(id, session) is >= 0 and var at ? shareSignIns[at].SignIn with { Password = null } : null;
-    }
-
-    private string Hold(BackupDestination signIn, string? session)
-    {
-        var made = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
-        lock (shareGate)
-        {
-            SweepShares();
-            if (shareSignIns.Count >= MostShareSignIns) shareSignIns.RemoveAt(0);
-            shareSignIns.Add(new(made, session, signIn with { Share = "", Subfolder = "", Id = null }, time.GetUtcNow(), false));
-            shareSweep ??= time.CreateTimer(_ => { lock (shareGate) SweepShares(); }, null, ShareSweepEvery, ShareSweepEvery);
-        }
-        return made;
-    }
-
-    // The file server refused it: its password goes, its server and username stay to fill in Connect.
-    private void Refuse(string id)
-    {
-        lock (shareGate)
-        {
-            var at = shareSignIns.FindIndex(entry => entry.Id == id);
-            if (at >= 0) shareSignIns[at] = shareSignIns[at] with { SignIn = shareSignIns[at].SignIn with { Password = null }, Refused = true };
-        }
-    }
-
-    private void DropShare(string id)
-    {
-        lock (shareGate) shareSignIns.RemoveAll(entry => entry.Id == id);
     }
 
     // What a list of a share said, on the list itself.
@@ -426,7 +339,7 @@ internal sealed partial class ServerPage
         var fromSteps = call.Field("from") == "steps";
         if (!call.Post)
         {
-            var prefill = call.Field("id") is { Length: 32 } id ? HeldPrefill(id, call.Session) : null;
+            var prefill = call.Field("id") is { Length: 32 } id ? HeldShares.Prefill(id, call.Session) : null;
             await PageAsync(call.Context, StatusCodes.Status200OK, "Connect to a file server", ConnectBody(call.Token, fromSteps, prefill, ConnectWords(call.Field("done")))).ConfigureAwait(false);
             return;
         }
@@ -453,7 +366,7 @@ internal sealed partial class ServerPage
                 return;
             }
         }
-        var held = Hold(signIn, call.Session);
+        var held = HeldShares.Hold(signIn, call.Session);
         log($"server page backup browse connect outcome=held via={(call.Field("do") == "saved" ? "saved" : "typed")}");
         Redirect(call.Response, ShareLink(held, null, null, fromSteps));
     }
@@ -500,10 +413,10 @@ internal sealed partial class ServerPage
     {
         var fromSteps = call.Field("from") == "steps";
         var id = call.Field("id");
-        if (HeldShare(id, call.Session) is not { } signIn)
+        if (HeldShares.Use(id, call.Session) is not { } signIn)
         {
             // A refused sign-in fills in Connect again; one gone (ten minutes unused, another browser's) is typed afresh.
-            Redirect(call.Response, ConnectAt(fromSteps, "expired", HeldPrefill(id, call.Session) is null ? null : id));
+            Redirect(call.Response, ConnectAt(fromSteps, "expired", HeldShares.Prefill(id, call.Session) is null ? null : id));
             return;
         }
         if (call.Post)
@@ -527,13 +440,13 @@ internal sealed partial class ServerPage
                 ShareBody(call.Token, id, signIn with { Share = "", Subfolder = "" }, new("path", []), fromSteps, ShareWords("path"))).ConfigureAwait(false);
             return;
         }
-        var listing = await ListShareAsync(place, call.Context.RequestAborted).ConfigureAwait(false);
+        var listing = await backups!.Service.BrowseSmbAsync(place, call.Context.RequestAborted).ConfigureAwait(false);
         log($"server page backup browse share outcome={listing.Outcome}");
         // A refused sign-in, or a server that couldn't be reached, is fixed on Connect: it goes back there with the server and username kept. One held back by the
         // 30-second wait was never tried, so it stays held and this list says to try again.
         if (listing.Outcome == "auth" || place.Share!.Length == 0 && listing.Outcome == "unavailable")
         {
-            Refuse(id);
+            HeldShares.Refuse(id);
             Redirect(call.Response, ConnectAt(fromSteps, listing.Outcome, id));
             return;
         }
@@ -550,7 +463,7 @@ internal sealed partial class ServerPage
             return;
         }
         var name = call.Field("name").Trim();
-        var made = await (backups!.MakeShareFolder ?? backups.Service.MakeSmbFolderAsync)(place, name, call.Context.RequestAborted).ConfigureAwait(false);
+        var made = await backups!.Service.MakeSmbFolderAsync(place, name, call.Context.RequestAborted).ConfigureAwait(false);
         log($"server page backup browse share_folder outcome={made}");
         if (made is "made" or "exists")
         {
@@ -559,7 +472,7 @@ internal sealed partial class ServerPage
         }
         if (made == "auth")
         {
-            Refuse(id);
+            HeldShares.Refuse(id);
             Redirect(call.Response, ConnectAt(fromSteps, "auth", id));
             return;
         }
@@ -613,9 +526,9 @@ internal sealed partial class ServerPage
     {
         var fromSteps = form["from"].ToString() == "steps";
         var id = form["choice"].ToString();
-        if (HeldShare(id, session) is not { } signIn)
+        if (HeldShares.Use(id, session) is not { } signIn)
         {
-            Redirect(context.Response, ConnectAt(fromSteps, "expired", HeldPrefill(id, session) is null ? null : id));
+            Redirect(context.Response, ConnectAt(fromSteps, "expired", HeldShares.Prefill(id, session) is null ? null : id));
             return;
         }
         var share = form["share"].ToString();
@@ -624,12 +537,12 @@ internal sealed partial class ServerPage
         log($"server page backup destination outcome={result} via=browse");
         if (result is "chosen" or "chosen_settings")
         {
-            DropShare(id);
+            HeldShares.Drop(id);
             Redirect(context.Response, CardWith(fromSteps, result == "chosen" ? null : result));
         }
         else if (result == "auth")
         {
-            Refuse(id);
+            HeldShares.Refuse(id);
             Redirect(context.Response, ConnectAt(fromSteps, "auth", id));
         }
         else Redirect(context.Response, ShareLink(id, share, subfolder, fromSteps, done: result));

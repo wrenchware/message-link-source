@@ -41,6 +41,26 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
     /// <summary>A scheduled message as its row holds it, in System.Text.Json's default spelling, which every client reads it in (ScheduledServerLink): the support window holds the bytes.</summary>
     internal static byte[] RowValue(ScheduledSend item) => JsonSerializer.SerializeToUtf8Bytes(item);
 
+    /// <summary>Whether a shared row's key is one of the schedule's (its category; the whole-list row an in-process app keeps is one too, and is no message).</summary>
+    internal static bool IsRowKey(string key) => key.StartsWith(SharedCategories.Scheduled + ":", StringComparison.Ordinal);
+
+    /// <summary>
+    /// A scheduled message's row as a restore brings it back: held as not sent, never sent by the restored server by itself; null when the row is no message of
+    /// the schedule, or is held already. A message still to come is held too (owner, 2026-11-01): the backup cannot know it was cancelled since, which sent it
+    /// anyway, or sent early, which sent it twice. It has no reason of its own, as a client of an older version must know any word a row holds, so the clients word
+    /// no reason as this one (ScheduledSendRows.Describe).
+    /// </summary>
+    internal static byte[]? HeldByRestore(string key, byte[] value, DateTimeOffset now)
+    {
+        if (!IsRowKey(key)) return null;
+        ScheduledSend? item;
+        try { item = JsonSerializer.Deserialize<ScheduledSend>(value); }
+        catch (JsonException) { return null; }
+        if (item is not { Id.Length: > 0, ChatId.Length: > 0 } || item.State is not (ScheduledSendState.Sending or ScheduledSendState.Waiting)) return null;
+        var reason = item.State == ScheduledSendState.Sending || item.Due <= now ? ScheduledSendReason.Closed : ScheduledSendReason.None;
+        return RowValue(item with { State = ScheduledSendState.NotSent, Reason = reason, SendingAt = null });
+    }
+
     private readonly Rows rows;
     private readonly ScheduledSendEngine engine;
     private readonly IScheduledSendCustody custody;

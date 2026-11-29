@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using MessageLink.App.Services;
@@ -45,13 +44,27 @@ internal static class ServerBackupAccounts
             throw new BackupFileException(BackupFileFailure.Unreadable);
     }
 
-    internal static (List<BackupAccountPart>? Accounts, string? LeftOut) Write(ZipArchive zip, ServerBackupPaths paths,
-        IStateProtector protector, IReadOnlyDictionary<string, IServerBackupMessenger>? messenger,
-        Dictionary<string, int> counts, Dictionary<string, int> pages, CancellationToken token)
+    /// <summary>The added accounts' registry, each one's search archive and its Messenger pages, staged; the registry removed when the backup had none.</summary>
+    internal static async Task StageAsync(ServerBackupContents contents, RestoreStaging staging, ServerBackupPaths paths)
+    {
+        if (contents.Manifest.Accounts is not { } added)
+        {
+            staging.Delete(Registry(paths));
+            return;
+        }
+        await staging.PutSealedAsync(Registry(paths), JsonSerializer.SerializeToUtf8Bytes(added.Select(a => a.Account).ToArray())).ConfigureAwait(false);
+        foreach (var account in added)
+        {
+            ArchiveBackup.Stage(contents, staging, Path.Combine(Root(paths, account.Account.Key), "archive.db"), ServerBackupArchive.AccountPart(account.Account.Key), account.ArchiveKeys);
+            await MessengerBackup.StageAsync(staging, paths, account.Messenger, contents.ReadMessengerPages(account), account.Account.Key).ConfigureAwait(false);
+        }
+    }
+
+    internal static (List<BackupAccountPart>? Accounts, string? LeftOut) Write(BackupWriting writing, ServerBackupPaths paths, IReadOnlyDictionary<string, IServerBackupMessenger>? messenger)
     {
         if (!File.Exists(Registry(paths))) return (null, null);
-        byte[] Open(byte[] bytes) => protector.UnprotectAsync(bytes).GetAwaiter().GetResult();
-        var plain = Open(File.ReadAllBytes(Registry(paths)));
+        var token = writing.Token;
+        var plain = writing.Open(File.ReadAllBytes(Registry(paths)));
         ProviderAccounts.Registration[] registrations;
         try { registrations = JsonSerializer.Deserialize<ProviderAccounts.Registration[]>(plain) ?? throw new InvalidDataException("account_registry"); }
         finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(plain); }
@@ -64,13 +77,7 @@ internal static class ServerBackupAccounts
             token.ThrowIfCancellationRequested();
             var part = result[index];
             var slot = part.Account.Key;
-            var archivePart = ServerBackupArchive.AccountPart(slot);
-            var records = new PartWriter<ArchiveRawRecord>(zip, archivePart);
-            MessageArchive.ExportRaw(Path.Combine(Root(paths, slot), "archive.db"),
-                (profile, key) => part.ArchiveKeys.Add(new(profile, Open(key))), record => records.Add(record, record.Payload.Length), paths.Snapshots, token);
-            records.Flush();
-            counts[archivePart] = records.Count;
-            pages[archivePart] = records.Pages;
+            part.ArchiveKeys.AddRange(ArchiveBackup.Export(writing, Path.Combine(Root(paths, slot), "archive.db"), ServerBackupArchive.AccountPart(slot), paths.Snapshots, progress: null));
             if (part.Account.Service != "messenger" || part.Account.Removed) continue;
             if (messenger?.GetValueOrDefault(slot) is not { Connected: true } source)
             {
@@ -88,7 +95,7 @@ internal static class ServerBackupAccounts
                     var page = source.ExportPageAsync(cursor, token).GetAwaiter().GetResult();
                     if (page.Number != number || part.Account.Identity is { } bound && page.Account != bound[..32] || account is not null && account != page.Account) throw new InvalidDataException("messenger_sequence");
                     account = page.Account;
-                    ServerBackupArchive.Put(zip, ServerBackupArchive.AccountMessengerPage(slot, number++), Encoding.UTF8.GetBytes(page.Raw.GetRawText()));
+                    writing.Put(ServerBackupArchive.AccountMessengerPage(slot, number++), Encoding.UTF8.GetBytes(page.Raw.GetRawText()));
                     if (page.IsLast)
                     {
                         var exported = new Dictionary<string, int>();

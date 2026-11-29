@@ -26,12 +26,9 @@ internal sealed partial class ServerBackupService : IServerBackup
 {
     /// <summary>How long without a good backup, while backups are on, before the phones are told.</summary>
     public static readonly TimeSpan StaleAfter = TimeSpan.FromDays(2);
-    private static readonly TimeSpan TemporaryAge = TimeSpan.FromHours(1);
 
     private readonly ServerBackupPaths paths;
     private readonly IStateProtector protector;
-    // The local path or SMB display address; the schedule and page read it across threads.
-    private volatile string? folder;
     private readonly IServerBackupMessenger? messenger;
     private readonly string app;
     private readonly Action<string> log;
@@ -51,12 +48,13 @@ internal sealed partial class ServerBackupService : IServerBackup
     public ServerBackupService(ServerBackupPaths paths, IStateProtector protector, string? folder, IServerBackupMessenger? messenger, string app, Action<string> log,
         TimeProvider? time = null)
     {
-        this.paths = paths; this.protector = protector; this.folder = folder; this.messenger = messenger; this.app = app; this.log = log; this.time = time ?? TimeProvider.System;
+        this.paths = paths; this.protector = protector; this.messenger = messenger; this.app = app; this.log = log; this.time = time ?? TimeProvider.System;
+        signIns = new FileServerSignIns(this.time);
         // A server's backups are on unless its page turned them off: a mapped folder is the owner's request for them, and nothing runs before a password is set.
-        LoadDestination();
+        LoadDestination(folder);
         settings = (File.Exists(paths.BackupSettings) ? BackupSettings.TryLoad(paths.BackupSettings) ?? Unreadable(paths.BackupSettings, log) : new BackupSettings(Enabled: true))
-            with { Folder = this.folder };
-        if (destination is { Id: not null } && settings.DestinationId != destination.Id) settings = ForDestination(settings, destination.Id);
+            with { Folder = Folder };
+        if (location?.Saved.Id is { } id && settings.DestinationId != id) settings = ForDestination(settings, id);
         // The password and its change time are one protected file. Recover the time if a settings save was interrupted.
         if (HasPassword)
             try { if (ReadPasswordRecordAsync().GetAwaiter().GetResult().At is { } at) settings = settings with { PasswordSetAt = at }; }
@@ -92,7 +90,8 @@ internal sealed partial class ServerBackupService : IServerBackup
     public Func<CancellationToken, Task<string?>>? CurrentKey { get; set; }
     public Func<MoveBundle, CancellationToken, Task<(string Status, int Added, int Skipped, int Refused)>>? ImportBundle { get; set; }
 
-    public string? Folder => folder;
+    /// <summary>Where backups go, as the page names it: the local path or the share's address; null for none.</summary>
+    public string? Folder => location?.Display;
     public ServerBackupPaths Paths => paths;
 
     /// <summary>The folder kept in <paramref name="file"/>, or null when there is none (or it cannot be read).</summary>
@@ -164,7 +163,8 @@ internal sealed partial class ServerBackupService : IServerBackup
     {
         var current = Settings;
         var now = time.GetUtcNow();
-        var hasFolder = folder is not null;
+        var chosen = location;
+        var hasFolder = chosen is not null;
         var hasPassword = HasPassword;
         var state = busy ? ServerBackupStates.Running
             : !hasFolder ? ServerBackupStates.NoFolder
@@ -172,10 +172,7 @@ internal sealed partial class ServerBackupService : IServerBackup
             : !hasPassword ? ServerBackupStates.NoPassword
             : current.LastFailed ? ServerBackupStates.Failing
             : ServerBackupStates.On;
-        int kept = UsesSmb ? remoteKept : 0;
-        if (hasFolder && !UsesSmb && BackupFolder.IsInstallTag(current.Install))
-            try { kept = Directory.GetFiles(folder!).Count(file => BackupFolder.IsOwnBackupName(Path.GetFileName(file), current.Install!)); }
-            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { }
+        var kept = chosen is not null && BackupFolder.IsInstallTag(current.Install) ? chosen.Kept(current.Install!) : 0;
         // A problem a check found belongs to the file it read: once a newer backup is written, it is not the latest backup's, and the check is not shown until that one is
         // read back (an older format found, then Back up now, must not say the new backup is in it). A passing check stays, as the weekly one stands for the backups since.
         var superseded = current.LastVerifyResult is not (null or "ok") && current.LastVerifiedAt is { } checkedAt && current.LatestWrite is { } written && written > checkedAt;
@@ -191,7 +188,7 @@ internal sealed partial class ServerBackupService : IServerBackup
     public Task<ServerBackupStarted> RunAsync(CancellationToken cancellationToken = default)
     {
         if (AuthenticationBlocked) return Task.FromResult(new ServerBackupStarted(false, "auth"));
-        if (folder is null) return Task.FromResult(new ServerBackupStarted(false, ServerBackupFailures.NoFolder));
+        if (location is null) return Task.FromResult(new ServerBackupStarted(false, ServerBackupFailures.NoFolder));
         if (!HasPassword) return Task.FromResult(new ServerBackupStarted(false, ServerBackupFailures.NoPassword));
         // The slot is taken before the answer, so a second start while this one runs is told busy rather than Started for a backup that never runs.
         if (!running.Wait(0)) return Task.FromResult(new ServerBackupStarted(false, ServerBackupFailures.Busy));
@@ -279,9 +276,7 @@ internal sealed partial class ServerBackupService : IServerBackup
         try
         {
             await Task.Delay(FirstCheck, time, token).ConfigureAwait(false);
-            if (folder is not null && !UsesSmb && BackupFolder.IsInstallTag(Settings.Install))
-                try { if (BackupFolder.SweepTemporary(folder, Settings.Install!, TemporaryAge, time.GetUtcNow().UtcDateTime) is > 0 and var swept) log($"server backup swept temporary={swept}"); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            if (location is { } chosen && BackupFolder.IsInstallTag(Settings.Install) && chosen.SweepAtStart(Settings.Install!, time.GetUtcNow()) is > 0 and var swept) log($"server backup swept temporary={swept}");
             DateTimeOffset? verifyNotBefore = null;
             while (!token.IsCancellationRequested)
             {
@@ -334,7 +329,7 @@ internal sealed partial class ServerBackupService : IServerBackup
     private async Task TellIfStaleAsync(CancellationToken token)
     {
         var current = Settings;
-        if (!IsStale(current, time.GetUtcNow(), folder is not null, HasPassword) || StaleNotice is not { } notice) return;
+        if (!IsStale(current, time.GetUtcNow(), location is not null, HasPassword) || StaleNotice is not { } notice) return;
         // Once per stretch without a good backup: the mark names the last good one (or none), and a good one ends the stretch.
         var stretch = current.LastSuccess?.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none";
         var markPath = Path.Combine(paths.Backup, "stale.told");
@@ -366,14 +361,15 @@ internal sealed partial class ServerBackupService : IServerBackup
                 try
                 {
                     var current = Settings;
-                    if (folder is null || !BackupFolder.IsInstallTag(current.Install)) found = new("missing", null, 0, 0, 0);
+                    var at = location;
+                    if (at is null || !BackupFolder.IsInstallTag(current.Install)) found = new("missing", null, 0, 0, 0);
                     else if (!HasPassword) { skipped = "password"; return BackupCheckResult.Busy; }
                     else
                     {
                         string password;
                         try { password = await ReadPasswordAsync().ConfigureAwait(false); }
                         catch (BackupFailedException) { skipped = "password"; return BackupCheckResult.Busy; }
-                        found = await OnQuietThread(() => CheckDestination(current, password, token)).ConfigureAwait(false);
+                        found = await OnQuietThread(() => at.Check(current, password, token)).ConfigureAwait(false);
                     }
                     // Recorded while the slot is still held: a destination chosen after it lets go would otherwise be credited with the previous one's check. Still
                     // checking meanwhile, so a scheduled backup waits for it rather than skip.
@@ -418,13 +414,13 @@ internal sealed partial class ServerBackupService : IServerBackup
     // The backup itself, with the work slot already taken; it lets the slot go when it ends.
     private async Task<BackupRun> BackUpHoldingAsync(bool scheduled, CancellationToken token)
     {
-        busy = true;
-        Raise();
         var trigger = scheduled ? "schedule" : "manual";
         var watch = Stopwatch.StartNew();
         try
         {
-            var target = folder ?? throw new BackupFailedException("folder");
+            busy = true;
+            Raise();
+            var target = location ?? throw new BackupFailedException("folder");
             if (!HasPassword) throw new BackupFailedException("password");
             // The tag this server's backup names carry, made once, so its pruning never reaches another install's backups in the same folder.
             if (!BackupFolder.IsInstallTag(Settings.Install)) Update(current => current with { Install = BackupFolder.NewInstallTag() });
@@ -434,10 +430,11 @@ internal sealed partial class ServerBackupService : IServerBackup
             var includeMessenger = messenger is { Connected: true };
             var leftOut = includeMessenger ? null : messenger is { Saved: true } ? "not_connected" : "not_signed_in";
             var plan = new ServerBackupProgress(ServerBackupProgress.SizeOf(paths.History), ServerBackupProgress.SizeOf(paths.Archive), ServerBackupProgress.SizeOf(paths.Photos),
-                includeMessenger || messenger?.AdditionalAccounts is { Count: > 0 }, UsesSmb);
+                includeMessenger || messenger?.AdditionalAccounts is { Count: > 0 }, target.Copies);
             plan.Enter(ServerBackupSteps.Preparing);
             progress = plan;
-            var written = await OnQuietThread(() => WriteDestination(target, current, password, includeMessenger, leftOut, token)).ConfigureAwait(false);
+            var written = await OnQuietThread(() => target.Write(current.Install!, time.GetUtcNow(), folder => Archive(folder, current, password, includeMessenger, leftOut, token),
+                (manifest, name) => manifest.RetentionNames(current, name), progress, token)).ConfigureAwait(false);
             if (written.Manifest.IncompleteMessenger)
             {
                 Update(saved => saved with { LastCompleteName = saved.CompleteArchive, LastName = written.Name, MessengerLeftOut = written.Manifest.LeftOut,
@@ -464,7 +461,7 @@ internal sealed partial class ServerBackupService : IServerBackup
         }
         catch (Exception e)
         {
-            if (UsesSmb) RemoteFailed();
+            location?.Failed();
             var reason = e is BackupFailedException failed ? failed.Reason : e is BackupDestinationException remote ? remote.Code : "write";
             try { Update(current => current with { LastFailure = reason, LastFailureAt = time.GetUtcNow() }); }
             catch (Exception save) when (save is IOException or UnauthorizedAccessException)
@@ -488,20 +485,11 @@ internal sealed partial class ServerBackupService : IServerBackup
     private static BackupManifest Summary(ServerBackupManifest manifest) =>
         new(manifest.Format, manifest.Version, manifest.Created, manifest.App, manifest.Messenger, manifest.LeftOut, []);
 
-    private sealed record Written(ServerBackupManifest Manifest, string Name, long Bytes, PruneResult Pruned);
-
-    // On the quiet thread. Under a temporary name beside the final one, then moved into place, as a PC backup is; Messenger's history failing to read leaves it out
-    // rather than failing the rest.
-    private Written Write(string target, BackupSettings current, string password, bool includeMessenger, string? leftOut, CancellationToken token)
+    // On the quiet thread, into the folder the location gives (BackupLocation.Write): under a temporary name beside the final one, then moved into place, as a PC
+    // backup is; Messenger's history failing to read leaves it out rather than failing the rest.
+    private WrittenArchive Archive(string target, BackupSettings current, string password, bool includeMessenger, string? leftOut, CancellationToken token)
     {
         var install = current.Install!;
-        try
-        {
-            // Never made here: a folder that is not there is a mapping that went missing, and one made inside the container would vanish with it.
-            if (!Directory.Exists(target)) throw new DirectoryNotFoundException();
-            BackupFolder.SweepTemporary(target, install, TemporaryAge, time.GetUtcNow().UtcDateTime);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { throw new BackupFailedException(NewBackupFile.Classify(e, "folder"), e); }
         var part = new BackupSettingsPart(current.Enabled, install, current.MessengerKept);
         var exporting = false;
         try
@@ -514,13 +502,7 @@ internal sealed partial class ServerBackupService : IServerBackup
                 log($"server backup messenger left out reason={Code(e is BackupFailedException { InnerException: { } inner } ? inner : e)}");
                 written = Once(null, "failed");
             }
-            var name = Path.GetFileName(written.Path);
-            var pruned = new PruneResult([], 0);
-            // The newest backup of each Messenger account's history stays, however many newer ones lack it.
-            var kept = written.Manifest.RetentionNames(current, name);
-            try { pruned = BackupFolder.Prune(target, install, kept); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-            return new(written.Manifest, name, written.Bytes, pruned);
+            return new(written.Manifest, written.Path, written.Bytes);
         }
         catch (Exception e) when (e is not (BackupFailedException or OperationCanceledException)) { throw new BackupFailedException(NewBackupFile.Classify(e, "write"), e); }
         finally { EndExport(); }
@@ -597,7 +579,7 @@ internal sealed partial class ServerBackupService : IServerBackup
     {
         lock (gate)
         {
-            var next = change(settings) with { Folder = folder };
+            var next = change(settings) with { Folder = Folder };
             Directory.CreateDirectory(paths.Backup);
             (next with { Folder = null }).Save(paths.BackupSettings);
             settings = next;

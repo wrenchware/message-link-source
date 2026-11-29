@@ -38,7 +38,7 @@ internal sealed class BackupDestinationException(string code, bool fileRefused =
 
 // One connection per operation, no reconnect or mutation retry. The scheduler owns retry pacing. Only encrypted backup
 // files cross this connection; read-back before rename proves the complete ciphertext arrived, including its final tag.
-internal sealed class SmbBackupDestination : IDisposable
+internal sealed class SmbBackupDestination : IShareSession
 {
     private sealed class Client : SMB2Client
     {

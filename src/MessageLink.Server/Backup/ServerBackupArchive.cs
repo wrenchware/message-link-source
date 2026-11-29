@@ -114,26 +114,33 @@ internal static class ServerBackupArchive
     }
 }
 
-/// <summary>Writes one paged part: rows go into a page until it reaches <see cref="ServerBackupArchive.PageBytes"/>, then the page is one entry.</summary>
-internal sealed class PartWriter<T>(ZipArchive zip, string part)
+/// <summary>Writes one paged part: rows go into a page until it reaches <see cref="ServerBackupArchive.PageBytes"/>, then the page is one entry. <see cref="Complete"/>
+/// writes the last page and records the part's count and pages for the manifest.</summary>
+internal sealed class PartWriter<T>(BackupWriting writing, string part)
 {
     private readonly List<T> rows = [];
     private long bytes;
-    public int Pages { get; private set; }
-    public int Count { get; private set; }
+    private int pages, count;
 
     public void Add(T row, long size)
     {
         rows.Add(row);
         bytes += size + 64;
-        Count++;
+        count++;
         if (bytes >= ServerBackupArchive.PageBytes) Flush();
     }
 
-    public void Flush()
+    public void Complete()
+    {
+        Flush();
+        writing.Counts[part] = count;
+        writing.Pages[part] = pages;
+    }
+
+    private void Flush()
     {
         if (rows.Count == 0) return;
-        ServerBackupArchive.Put(zip, ServerBackupArchive.PageEntry(part, Pages++), JsonSerializer.SerializeToUtf8Bytes(rows, ServerBackupArchive.Json));
+        writing.PutJson(ServerBackupArchive.PageEntry(part, pages++), rows);
         rows.Clear();
         bytes = 0;
     }

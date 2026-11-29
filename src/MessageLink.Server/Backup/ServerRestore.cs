@@ -1,11 +1,7 @@
 using System.Diagnostics;
-using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using MessageLink.App.Services.Backup;
 using MessageLink.Core.Services;
-using MessageLink.Presentation.Services;
-using MessageLink.Storage;
 
 namespace MessageLink.Server.Backup;
 
@@ -57,11 +53,6 @@ internal static class ServerRestore
     private const string PlanFile = "plan.protected", CommitFile = "commit.json", OutcomeFile = "outcome.json", StagedFolder = "staged";
     public const string PendingFolder = "pending";
 
-    // Sealed: the staged file holds the target's bytes sealed with the server's key (a secret staged on the data volume, the certificate's key and the Firebase key), unsealed
-    // as it is put in place.
-    private sealed record Move(string From, string To, bool Store, bool Sealed = false);
-    private sealed record Commit(int Version, List<Move> Moves, List<string> Deletes, RestoreOutcome Outcome);
-
     /// <summary>The backup files in <paramref name="folder"/>, newest first; none when it cannot be read.</summary>
     public static IReadOnlyList<BackupListing> List(string? folder)
     {
@@ -103,7 +94,7 @@ internal static class ServerRestore
                 using var contents = ServerBackupContents.Open(reader);
                 contents.Verify(cancellationToken);
                 var identity = contents.ReadIdentity();
-                var scheduled = contents.ReadPart<PlainRow>(ServerBackupArchive.Parts.Shared).Count(row => row.Key.StartsWith(Protocol.SharedCategories.Scheduled + ":", StringComparison.Ordinal));
+                var scheduled = SharedBackup.Scheduled(contents);
                 var manifest = contents.Manifest;
                 return new("server", manifest.Created, manifest.App, identity.Devices, manifest.Count(ServerBackupArchive.Parts.HistoryChats),
                     manifest.Count(ServerBackupArchive.Parts.HistoryMessages), manifest.MessengerPageCount, scheduled, manifest.Count(ServerBackupArchive.Parts.Photos), manifest.LeftOut);
@@ -183,8 +174,8 @@ internal static class ServerRestore
         var commitPath = Path.Combine(paths.Restore, CommitFile);
         if (File.Exists(commitPath))
         {
-            Commit? left = null;
-            try { left = JsonSerializer.Deserialize<Commit>(await File.ReadAllBytesAsync(commitPath, cancellationToken).ConfigureAwait(false)); }
+            RestoreCommit? left = null;
+            try { left = JsonSerializer.Deserialize<RestoreCommit>(await File.ReadAllBytesAsync(commitPath, cancellationToken).ConfigureAwait(false)); }
             catch (JsonException) { }
             if (left is not null)
             {
@@ -218,7 +209,7 @@ internal static class ServerRestore
         if (signedIn() || ServerBackupAccounts.HasSessions(paths)) return Ended(paths, planPath, new(RestoreOutcomes.InUse, null, time.GetUtcNow()), log);
         var file = plan.PreparedFile is { } prepared ? PathOf(Path.Combine(paths.Restore, "downloads"), prepared) : PathOf(folder, plan.File);
         if (file is null) return Ended(paths, planPath, new(RestoreOutcomes.Missing, null, time.GetUtcNow()), log);
-        Commit built;
+        RestoreCommit built;
         try
         {
             built = OnlyStaged(await BuildAsync(paths, protector, file, plan, staged, time, restorePagePassword, cancellationToken).ConfigureAwait(false));
@@ -254,9 +245,9 @@ internal static class ServerRestore
     // Only what was written is listed. A store the backup held nothing for is never made (state.db with no rows), and its move, listed with no staged file, read
     // on a replay as a move already made (review, 2026-11-18): such a store is emptied instead, as the backup's was. Any other file missing is a staging that
     // failed, before anything moved.
-    private static Commit OnlyStaged(Commit commit)
+    private static RestoreCommit OnlyStaged(RestoreCommit commit)
     {
-        var moves = new List<Move>();
+        var moves = new List<RestoreMove>();
         var deletes = new List<string>(commit.Deletes);
         foreach (var move in commit.Moves)
             if (File.Exists(move.From)) moves.Add(move);
@@ -374,216 +365,58 @@ internal static class ServerRestore
         try { if (Directory.Exists(staged)) Directory.Delete(staged, recursive: true); } catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { }
     }
 
-    // Every new file in the staged folder, sealed with this server's protector; nothing outside it is touched. Returns the moves that put them in place.
-    private static async Task<Commit> BuildAsync(ServerBackupPaths paths, IStateProtector protector, string file, RestorePlan plan, string staged, TimeProvider time,
+    // Every new file in the staged folder, sealed with this server's protector, each store through its own part (ServerBackupParts.cs); nothing outside it is
+    // touched. Returns the moves that put them in place.
+    private static async Task<RestoreCommit> BuildAsync(ServerBackupPaths paths, IStateProtector protector, string file, RestorePlan plan, string staged, TimeProvider time,
         bool restorePagePassword, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(staged);
-        var moves = new List<Move>();
-        var deletes = new List<string>();
-        string Stage(string final, bool store = false, bool sealedFile = false)
-        {
-            var at = Path.Combine(staged, moves.Count.ToString("D3", System.Globalization.CultureInfo.InvariantCulture) + "-" + Path.GetFileName(final));
-            moves.Add(new(at, final, store, sealedFile));
-            return at;
-        }
-        byte[] Seal(byte[] plain) => protector.ProtectAsync(plain).GetAwaiter().GetResult();
-        var now = time.GetUtcNow();
-
+        var staging = new RestoreStaging(protector, staged, time.GetUtcNow());
         using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
         using var reader = BackupFile.Open(stream, plan.Password);
         var format = ServerBackupContents.FormatOf(reader);
-        if (format == BackupArchive.Format) return await BuildFromPcAsync(paths, protector, reader, staged, moves, deletes, now, cancellationToken).ConfigureAwait(false);
+        if (format == BackupArchive.Format) return await BuildFromPcAsync(paths, reader, staging, cancellationToken).ConfigureAwait(false);
         if (format != ServerBackupArchive.Format) throw new BackupFileException(RetiredBackupFormats.Is(format) ? BackupFileFailure.Retired : BackupFileFailure.Unreadable);
         using var contents = ServerBackupContents.Open(reader);
         contents.Verify(cancellationToken);
         var identity = contents.ReadIdentity();
 
-        // The certificate and its key: every device that pinned it reconnects by itself.
-        if (identity.Certificate is { Length: > 0 } certificate && identity.CertificateKey is { Length: > 0 } key)
-        {
-            // The key first, as the certificate's own writer does.
-            // Unsealed into its place, except where the host keeps it sealed (a Windows server, TlsKeySealed): there the staged, sealed bytes are the file.
-            await WritePrivateAsync(Stage(paths.TlsKey, sealedFile: !paths.TlsKeySealed), Seal(Encoding.UTF8.GetBytes(key))).ConfigureAwait(false);
-            await WritePrivateAsync(Stage(paths.TlsCertificate), Encoding.UTF8.GetBytes(certificate)).ConfigureAwait(false);
-        }
-
-        // The devices, less those the person chose to forget, numbered past whatever this server's keys folder last recorded so the list is never taken for a rollback.
-        var forget = plan.Forget.ToHashSet(StringComparer.Ordinal);
-        var kept = identity.Devices.Where(device => !forget.Contains(device.Id) && !forget.Contains("*")).ToList();
-        var recorded = 0L;
-        try { if (File.Exists(paths.DevicesGeneration)) _ = long.TryParse(File.ReadAllText(paths.DevicesGeneration).Trim(), out recorded); }
-        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { }
-        var generation = Math.Max(recorded, identity.DevicesGeneration) + 1;
-        var list = new JsonObject
-        {
-            ["generation"] = generation,
-            ["devices"] = JsonSerializer.SerializeToNode(kept, ServerBackupArchive.Json),
-        };
-        await WritePrivateAsync(Stage(paths.Devices), Seal(Encoding.UTF8.GetBytes(list.ToJsonString()))).ConfigureAwait(false);
-        await WritePrivateAsync(Stage(paths.DevicesGeneration), Encoding.ASCII.GetBytes(generation.ToString(System.Globalization.CultureInfo.InvariantCulture))).ConfigureAwait(false);
-        // Each phone's push address: the network host lets go of a forgotten device's at its start.
-        if (identity.Push is { } push) await WritePrivateAsync(Stage(paths.Push), Seal(Encoding.UTF8.GetBytes(push.GetRawText()))).ConfigureAwait(false);
-        else deletes.Add(paths.Push);
-        if (identity.FirebaseSettings is { } settingsFile && identity.FirebaseAccount is { } accountFile)
-        {
-            await WritePrivateAsync(Stage(Path.Combine(paths.PushProject, ServerBackupPaths.FirebaseSettings)), Encoding.UTF8.GetBytes(settingsFile)).ConfigureAwait(false);
-            await WritePrivateAsync(Stage(Path.Combine(paths.PushProject, ServerBackupPaths.FirebaseAccount), sealedFile: true), Seal(Encoding.UTF8.GetBytes(accountFile))).ConfigureAwait(false);
-        }
-        if (identity.JoinPaused) await WritePrivateAsync(Stage(paths.JoinPause), "paused"u8.ToArray()).ConfigureAwait(false);
-        else deletes.Add(paths.JoinPause);
-        // The key the shared state is filed under travels with its rows: without it every row would be orphaned by the next key served.
-        if (identity.SpaceKey is { Length: > 0 } spaceKey)
-            await WritePrivateAsync(Stage(paths.Space), Seal(JsonSerializer.SerializeToUtf8Bytes(new { Version = 1, LocalKey = spaceKey }))).ConfigureAwait(false);
-        else deletes.Add(paths.Space);
-        // The page's password as the old server's first run chose it (a hash), staged sealed as the other secrets are. Not when this server's password is in its
-        // environment, which wins anyway; and a backup without one leaves this server's as it is, so nobody is locked out of the page.
-        if (restorePagePassword && identity.PagePassword is { Length: > 0 } pagePassword)
-            await WritePrivateAsync(Stage(paths.PagePassword, sealedFile: true), Seal(Encoding.UTF8.GetBytes(pagePassword))).ConfigureAwait(false);
-
-        // state.db: the allowlisted rows, into a new file.
-        var stateFile = Stage(paths.State, store: true);
-        var state = new SqlitePrivateStateStore(stateFile, protector);
-        var rows = 0;
-        foreach (var row in contents.ReadPart<PlainRow>(ServerBackupArchive.Parts.State))
-            if (LocalStateBackup.Categories.ContainsKey(row.Key.Split(':')[0]) && await state.AddAsync(row.Key, row.Value, cancellationToken).ConfigureAwait(false)) rows++;
-
-        // The shared state, under a new epoch, every scheduled send held for the person.
-        var held = 0;
-        var sharedRows = new List<SharedStateStore.SealedRow>();
-        var sizes = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var row in contents.ReadPart<PlainRow>(ServerBackupArchive.Parts.Shared))
-        {
-            if (ServerBackupExport.SharedLeftOut.Any(prefix => row.Key.StartsWith(prefix, StringComparison.Ordinal))) continue;
-            var value = row.Value;
-            if (row.Key.StartsWith(Protocol.SharedCategories.Scheduled + ":", StringComparison.Ordinal) && HoldScheduled(value, now) is { } heldValue) { value = heldValue; held++; }
-            sharedRows.Add(new(row.Key, Seal(value), row.Since));
-            sizes[row.Key] = value.Length;
-            rows++;
-        }
-        var retired = contents.ReadPart<RetiredRow>(ServerBackupArchive.Parts.Retired).Select(row => (row.Id, row.At)).ToList();
-        SharedStateStore.CreateRestored(Stage(paths.Shared, store: true), sharedRows, row => sizes[row.Key], retired, now);
-
-        // The whole history: its rows as they were, its key sealed with this server's, under a new epoch.
-        var messages = 0;
-        if (contents.ReadHistory() is { } history)
-        {
-            using var import = HistoryDatabase.ImportRaw(Stage(paths.History, store: true), Seal(history.Key));
-            foreach (var chat in contents.ReadPart<HistoryRawChat>(ServerBackupArchive.Parts.HistoryChats)) import.Chat(chat);
-            foreach (var message in contents.ReadPart<HistoryRawMessage>(ServerBackupArchive.Parts.HistoryMessages)) { import.Message(message); messages++; }
-            foreach (var row in contents.ReadPart<HistoryRawRow>(ServerBackupArchive.Parts.HistoryRows)) import.Row(row);
-            import.Complete(history.Seq);
-        }
-        else deletes.Add(paths.History);
-
-        // The search archive and the saved photos.
-        using (var archive = MessageArchive.ImportRaw(Stage(paths.Archive, store: true)))
-        {
-            foreach (var profile in contents.ReadArchiveKeys()) archive.Profile(profile.Profile, Seal(profile.Key));
-            foreach (var record in contents.ReadPart<ArchiveRawRecord>(ServerBackupArchive.Parts.Archive)) archive.Record(record);
-            archive.Complete();
-        }
-        using (var photos = SavedPhotoStore.ImportRaw(Stage(paths.Photos, store: true)))
-        {
-            foreach (var photo in contents.ReadPart<BackupPhoto>(ServerBackupArchive.Parts.Photos)) photos.Photo(photo.Key, Seal(photo.Bytes), photo.Bytes.Length, photo.Kept);
-            foreach (var reference in contents.ReadPart<BackupPhotoRef>(ServerBackupArchive.Parts.PhotoRefs)) photos.Reference(reference.Ref, reference.Photo, Seal(Encoding.UTF8.GetBytes(reference.Owner)));
-            photos.Complete();
-        }
-
+        var kept = await IdentityBackup.StageAsync(identity, staging, paths, plan, restorePagePassword).ConfigureAwait(false);
+        await StateBackup.StageAsync(contents, staging, paths.State, cancellationToken).ConfigureAwait(false);
+        SharedBackup.Stage(contents, staging, paths.Shared);
+        HistoryBackup.Stage(contents, staging, paths.History);
+        ArchiveBackup.Stage(contents, staging, paths.Archive, ServerBackupArchive.Parts.Archive, contents.ReadArchiveKeys());
+        PhotosBackup.Stage(contents, staging, paths.Photos);
         // Messenger's history waits for Messenger to be signed in again.
-        var pages = await StageMessengerAsync(paths, protector, contents.Manifest.Messenger, contents.ReadMessengerPages(), (final, store) => Stage(final, store)).ConfigureAwait(false);
-
-        if (contents.Manifest.Accounts is { } addedAccounts)
-        {
-            await WritePrivateAsync(Stage(ServerBackupAccounts.Registry(paths)), Seal(JsonSerializer.SerializeToUtf8Bytes(addedAccounts.Select(a => a.Account).ToArray())));
-            foreach (var added in addedAccounts)
-            {
-                using var archive = MessageArchive.ImportRaw(Stage(Path.Combine(ServerBackupAccounts.Root(paths, added.Account.Key), "archive.db"), store: true));
-                foreach (var profile in added.ArchiveKeys) archive.Profile(profile.Profile, Seal(profile.Key));
-                foreach (var record in contents.ReadPart<ArchiveRawRecord>(ServerBackupArchive.AccountPart(added.Account.Key))) archive.Record(record);
-                archive.Complete();
-                pages += await StageMessengerAsync(paths, protector, added.Messenger, contents.ReadMessengerPages(added), (final, store) => Stage(final, store), added.Account.Key);
-            }
-        }
-
-        else deletes.Add(ServerBackupAccounts.Registry(paths));
-
-        // The backup's own settings, and the password just used, so the restored server goes on backing up under the tag it had.
-        if (identity.Backup is { } backup)
-        {
-            var settings = new BackupSettings(Enabled: backup.Enabled, Install: BackupFolder.IsInstallTag(backup.Install) ? backup.Install : null, MessengerKept: backup.MessengerKept,
-                PasswordSetAt: now);
-            await WriteWholeAsync(Stage(paths.BackupSettings), JsonSerializer.SerializeToUtf8Bytes(settings)).ConfigureAwait(false);
-        }
-        var password = Encoding.UTF8.GetBytes(plan.Password);
-        try { await WritePrivateAsync(Stage(paths.BackupPassword), Seal(password)).ConfigureAwait(false); }
-        finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(password); }
+        await MessengerBackup.StageAsync(staging, paths, contents.Manifest.Messenger, contents.ReadMessengerPages()).ConfigureAwait(false);
+        await ServerBackupAccounts.StageAsync(contents, staging, paths).ConfigureAwait(false);
 
         // Read by the network server: an unknown token from now on may be a device that joined after this backup.
-        var mark = Stage(paths.Restored);
-        await RestoredMark.WriteAsync(mark, protector, now, contents.Manifest.Created).ConfigureAwait(false);
+        await RestoredMark.WriteAsync(staging.Stage(paths.Restored), protector, staging.Now, contents.Manifest.Created).ConfigureAwait(false);
         // Whatever an earlier restore left waiting belongs to the server that was; this one's own is staged above.
-        deletes.Add(Path.Combine(paths.Restore, PendingFolder));
-        return new Commit(1, moves, deletes, new(RestoreOutcomes.Restored, "server", now, kept.Count, identity.Devices.Count - kept.Count, held, rows, messages, pages));
+        staging.Delete(Path.Combine(paths.Restore, PendingFolder));
+        return staging.Commit(new(RestoreOutcomes.Restored, "server", staging.Now, kept, identity.Devices.Count - kept, staging.Held, staging.Rows, staging.Messages, staging.MessengerPages));
     }
 
     // A PC's backup: no identity. Its Messenger pages and its choices wait for the accounts they belong to.
-    private static async Task<Commit> BuildFromPcAsync(ServerBackupPaths paths, IStateProtector protector, Stream reader, string staged, List<Move> moves, List<string> deletes,
-        DateTimeOffset now, CancellationToken cancellationToken)
+    private static async Task<RestoreCommit> BuildFromPcAsync(ServerBackupPaths paths, Stream reader, RestoreStaging staging, CancellationToken cancellationToken)
     {
-        string Stage(string final, bool store = false)
-        {
-            var at = Path.Combine(staged, moves.Count.ToString("D3", System.Globalization.CultureInfo.InvariantCulture) + "-" + Path.GetFileName(final));
-            moves.Add(new(at, final, store));
-            return at;
-        }
         using var contents = BackupContents.Open(reader);
         var local = contents.ReadLocal();
-        var pages = await StageMessengerAsync(paths, protector, contents.Manifest.Messenger, contents.ReadPages(), Stage).ConfigureAwait(false);
+        await MessengerBackup.StageAsync(staging, paths, contents.Manifest.Messenger, contents.ReadPages()).ConfigureAwait(false);
         var plain = JsonSerializer.SerializeToUtf8Bytes(local, BackupArchive.Json);
-        try { await WritePrivateAsync(Stage(PendingImports.PcLocalPath(paths)), await protector.ProtectAsync(plain).ConfigureAwait(false)).ConfigureAwait(false); }
+        try { await staging.PutSealedAsync(PendingImports.PcLocalPath(paths), plain).ConfigureAwait(false); }
         finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(plain); }
         cancellationToken.ThrowIfCancellationRequested();
         var count = local.State.Length + local.ChatPreferences.Length + local.ContactNames.Length;
-        return new Commit(1, moves, deletes, new(RestoreOutcomes.Restored, "pc", now, MessengerPages: pages, PcRows: count));
-    }
-
-    // Each page sealed into its own file, with the account it belongs to: taken in once Messenger is signed in again (PendingImports).
-    private static async Task<int> StageMessengerAsync(ServerBackupPaths paths, IStateProtector protector, BackupMessengerSummary? summary, IEnumerable<JsonElement> pages,
-        Func<string, bool, string> stage, string? slot = null)
-    {
-        if (summary is null) return 0;
-        var number = 0;
-        foreach (var page in pages)
-        {
-            var plain = Encoding.UTF8.GetBytes(page.GetRawText());
-            await WritePrivateAsync(stage(PendingImports.MessengerPagePath(paths, number++, slot), false), await protector.ProtectAsync(plain).ConfigureAwait(false)).ConfigureAwait(false);
-        }
-        await WritePrivateAsync(stage(PendingImports.MessengerAccountPath(paths, slot), false),
-            JsonSerializer.SerializeToUtf8Bytes(new PendingImports.MessengerPending(summary.Account, number))).ConfigureAwait(false);
-        return number;
-    }
-
-    /// <summary>
-    /// A scheduled message's row, held as not sent, never sent by the restored server by itself; null when it is held already or is not a message of the schedule. A message
-    /// still to come is held too (owner, 2026-11-01): the backup cannot know it was cancelled since, which sent it anyway, or sent early, which sent it twice. It has no reason
-    /// of its own, as a client of an older version must know any word a row holds, so the clients word no reason as this one (ScheduledSendRows.Describe).
-    /// </summary>
-    internal static byte[]? HoldScheduled(byte[] value, DateTimeOffset now)
-    {
-        ScheduledSend? item;
-        try { item = JsonSerializer.Deserialize<ScheduledSend>(value); }
-        catch (JsonException) { return null; }
-        if (item is not { Id.Length: > 0, ChatId.Length: > 0 } || item.State is not (ScheduledSendState.Sending or ScheduledSendState.Waiting)) return null;
-        var reason = item.State == ScheduledSendState.Sending || item.Due <= now ? ScheduledSendReason.Closed : ScheduledSendReason.None;
-        return JsonSerializer.SerializeToUtf8Bytes(item with { State = ScheduledSendState.NotSent, Reason = reason, SendingAt = null });
+        return staging.Commit(new(RestoreOutcomes.Restored, "pc", staging.Now, MessengerPages: staging.MessengerPages, PcRows: count));
     }
 
     // The deletes first, then the commit list again without them (so a resumed finish never deletes what a move has since put there), then the moves, each made once: a
     // file already moved (its staged copy gone, the target there) is done. A store's old log goes only once the new store is in place, and again on a resumed finish: nothing
     // opens a store between the two (the server refuses to open while the list is there), so a log beside a moved store is always the old one's. A failure here is thrown,
     // never swept or called "nothing was changed": the list stays, and the next start finishes it.
-    private static void Finish(ServerBackupPaths paths, IStateProtector protector, Commit commit)
+    private static void Finish(ServerBackupPaths paths, IStateProtector protector, RestoreCommit commit)
     {
         // Every move listed was staged (OnlyStaged), so one with neither its staged file nor its target has lost the file: the list stays, and the server does not
         // open on it.

@@ -14,15 +14,7 @@ namespace MessageLink.Server.Network;
 /// before anything opens (<see cref="ServerRestore.ApplyPendingAsync"/>). <paramref name="Restart"/> answers false when the server cannot start itself again.
 /// </summary>
 internal sealed record ServerPageBackups(ServerBackupService Service, Func<CancellationToken, Task<int>> SignedIn,
-    Func<CancellationToken, Task<(int SignedOut, int Left, bool Failed)>> SignOutAll, Func<string, bool> Restart)
-{
-    /// <summary>Lists a file server's shares or a share's folders for Browse; null is the service's own (<see cref="ServerBackupService.BrowseSmbAsync"/>). The checks
-    /// put a made-up file server here.</summary>
-    public Func<BackupDestination, CancellationToken, Task<ShareListing>>? BrowseShare { get; init; }
-
-    /// <summary>Makes a folder on a share for Browse's New folder; null is the service's own (<see cref="ServerBackupService.MakeSmbFolderAsync"/>).</summary>
-    public Func<BackupDestination, string?, CancellationToken, Task<string>>? MakeShareFolder { get; init; }
-}
+    Func<CancellationToken, Task<(int SignedOut, int Left, bool Failed)>> SignOutAll, Func<string, bool> Restart);
 
 // The Backups card, the restore from a backup with its review of the devices, and Reset server. Every step that changes something asks for the page's password again,
 // as a pairing code does; a restore and a reset ask for more (a confirmation that the old server is off, the word RESET typed). The backup's password is never put in
@@ -83,7 +75,7 @@ internal sealed partial class ServerPage
         var service = backups!.Service;
         var href = LocationAt(fromSteps);
         return service.Folder is { } folder
-            ? Go("Location", folder, service.UsesSmb ? "Network share" : "Folder on this server", href, "Change the backup location", underClass: "mono")
+            ? Go("Location", folder, service.SavedShare is null ? "Folder on this server" : "Network share", href, "Change the backup location", underClass: "mono")
             : Go("Location", null, "Not set", href, "Choose a backup location", warn: true, kind: "need");
     }
 
