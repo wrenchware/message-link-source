@@ -340,7 +340,7 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
         if (!preferences.Enabled || known is { IsArchived: true } or { IsSpam: true }) return null;
         var profile = await NotificationIdentity.ProfileAsync(tokens, token);
         if (profile is null || profile != clicked.Profile) return null;
-        var network = ServiceScopes.Name(clicked.ChatId);
+        if (ServiceScopes.Name(clicked.ChatId) is not { } network) return null;
         var serviceKey = network == "Google Voice" && ServiceScopes.Scope(clicked.ChatId) is { } scope
             ? NotificationOptions.VoiceKey(scope.TrimEnd(':')) : network;
         if (!preferences.Options.IsOn(serviceKey)) return null;

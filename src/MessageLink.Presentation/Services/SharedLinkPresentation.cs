@@ -162,7 +162,7 @@ public static class SharedLinkPresentation
     // when that is the message's own, otherwise whichever conversation the merged conversations know by that id, which
     // covers a merged conversation's members whether or not its history is on screen. Named with its account when more
     // than one account of that service is known, as a merged conversation's route is. The id's prefix is the last resort.
-    public static string ServiceFor(string chatId, ChatSummary? known, MergedConversations? merges)
+    public static string? ServiceFor(string chatId, ChatSummary? known, MergedConversations? merges)
     {
         var source = SourceService(chatId, known) is not null ? known : merges?.Source(chatId);
         var own = SourceService(chatId, source);
@@ -170,12 +170,12 @@ public static class SharedLinkPresentation
     }
 
     // Which service a shared item came through. The source conversation says so outright where it can be reached; the
-    // conversation id's prefix is the fallback, which cannot tell two accounts apart and calls anything it does not
-    // recognise Google Messages.
-    public static string Service(string chatId, string? source) =>
+    // conversation id's prefix is the fallback, which cannot tell two accounts apart and names nothing it does not
+    // recognise.
+    public static string? Service(string chatId, string? source) =>
         !string.IsNullOrWhiteSpace(source) ? source.Trim() : ServiceScopes.Name(chatId);
 
-    public static string Detail(DateTimeOffset at, string service) => $"{at.ToLocalTime():g} · {service}";
+    public static string Detail(DateTimeOffset at, string? service) => service is null ? $"{at.ToLocalTime():g}" : $"{at.ToLocalTime():g} · {service}";
 
     // What the Links tab's square draws for its preview's tile. A picture that is only not there yet (still loading, its
     // provider connecting, its message not handed out yet) leaves the square empty: drawn with the link symbol, it was a

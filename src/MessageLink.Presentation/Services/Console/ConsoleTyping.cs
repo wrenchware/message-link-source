@@ -77,13 +77,16 @@ public sealed class ConsoleTyping(TimeProvider? clock = null, Func<string, bool>
         {
             0 => null,
             // Hermes says what it is doing ("Using terminal: date -u") in place of typing; without that, it is working, not typing.
-            1 when typists[0].Status is { } status => typists[0].Name + ": " + status + " · " + ServiceScopes.Name(typists[0].Chat),
-            1 when HermesIds.Owns(typists[0].Chat) => typists[0].Name + " is working… · " + ServiceScopes.Name(typists[0].Chat),
-            1 => typists[0].Name + " is typing… · " + ServiceScopes.Name(typists[0].Chat),
+            1 when typists[0].Status is { } status => typists[0].Name + ": " + status + Of(typists[0].Chat),
+            1 when HermesIds.Owns(typists[0].Chat) => typists[0].Name + " is working…" + Of(typists[0].Chat),
+            1 => typists[0].Name + " is typing…" + Of(typists[0].Chat),
             2 => typists[0].Name + " and " + typists[1].Name + " are typing…",
             _ => typists.Count.ToString(CultureInfo.CurrentCulture) + " people are typing…"
         };
     }
+
+    // " · Messenger"; nothing for a conversation of no service this build knows.
+    private static string Of(string chatId) => ServiceScopes.Name(chatId) is { } service ? " · " + service : "";
 
     private static string Display(TypingParticipant person) => string.IsNullOrWhiteSpace(person.DisplayName) ? "Someone" : person.DisplayName.Trim();
 }

@@ -78,6 +78,10 @@ public sealed partial class MergedConversations
     public event EventHandler? Changed;
     public static bool IsMerged(string? id) => id?.StartsWith("merged:", StringComparison.Ordinal) == true;
     public static bool IsCall(ChatSummary chat) => chat.IsCallHistory || chat.Network == "Google Voice" && chat.Preview?.CallKind is not null;
+    // What a merged conversation's route counts as the person writing, in the window and in mlink alike (owner, 2026-11-29): not the user's own, a
+    // deletion, a hidden or a system line, whether it is a loaded message or a member's list preview.
+    public static bool IsIncoming(ChatMessage? message) =>
+        message is { IsOutgoing: false, IsDeleted: false, IsHidden: false } && message.Type != "system";
     // Never a Hermes thread (the owner's privacy line, 2026-11-14): a merge would show another conversation's words beside its prompts and let one
     // composer write to both.
     public static bool CanMerge(ChatSummary chat) => !IsMerged(chat.Id) && chat.MemberChatIds.Count == 0 && !HermesThreads.Is(chat) &&
@@ -281,8 +285,7 @@ public sealed partial class MergedConversations
     public Task ObserveIncomingMessagesAsync(string id, IReadOnlyList<ChatMessage> messages)
     {
         var routes = Members(id).Where(c => !IsCall(c) && !c.IsReadOnly).Select(c => c.Id).ToHashSet();
-        var newest = messages.Where(m => routes.Contains(m.ChatId) && !m.IsOutgoing && !m.IsDeleted && !m.IsHidden &&
-            m.Type != "system" && m.CallKind is null && m.EditedAt is null).MaxBy(m => m.Timestamp);
+        var newest = messages.Where(m => routes.Contains(m.ChatId) && IsIncoming(m) && m.CallKind is null && m.EditedAt is null).MaxBy(m => m.Timestamp);
         if (newest is null || Find(id)?.SendingRoute is not { } choice || newest.Timestamp <= choice.ChosenAt) return Task.CompletedTask;
         return SetAsync(id, group => group.SendingRoute is { } current && newest.Timestamp > current.ChosenAt
             ? group with { SendingRoute = null } : group);

@@ -305,7 +305,7 @@ The emoji button beside Send opens a picker with three tabs.
 ### Send later {#send-later}
 
 - Right-click **Send**, or press <kbd>Ctrl+Shift+Enter</kbd>, and choose: **Send in 1 hour**, **Send this evening, 8:00 PM** (before 7 PM), **Send tomorrow morning, 8:00 AM**, or **Choose a time…** for a date and time in five-minute steps.
-- The message appears at the end of the conversation. Its footer says **Scheduled for 8:00 PM**, with **Send now**, **Edit** (back into the box, unsent) and **Cancel** links. Right-click it for the same, plus Copy.
+- The message appears at the end of the conversation. Its footer says **Scheduled for 8:00 PM**, with **Send now**, **Edit** (back into the box, unsent) and **Cancel** links. Right-click it for the same, plus Copy. When one of them can't be done, for example because the message is already sending, a notice above the box says why.
 - Send later takes text and replies, not photos, and isn't offered while you edit a message. Up to 200 messages can be scheduled.
 - With a Message Link Server, the server sends it at its time, even with Message Link closed everywhere. Without one, **Message Link has to be running** at the time. If it was closed, the message goes when Message Link next starts, but only within about ten minutes of its time; after that it stays in the conversation, clearly **Not sent — Message Link was closed at …**, for you to send or cancel. Nothing goes without you knowing. A scheduled message only ever sends from the account it was scheduled on.
 

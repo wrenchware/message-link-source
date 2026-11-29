@@ -132,7 +132,7 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
             return sender is IProviderConnectionState connections && connections.NeedsSignInOnly(google)
                 ? "Google Messages needs its sign-in renewed. Sign in again on your Message Link Server's page."
                 : "Google Messages needs pairing again. Sign in again on your Message Link Server's page.";
-        return string.Join(", ", all.Select(ServiceScopes.Name).Distinct()) + " is unavailable. Your other services are still working; Settings → Connections shows more.";
+        return string.Join(", ", all.Select(scope => ServiceScopes.Name(scope) ?? "A service").Distinct()) + " is unavailable. Your other services are still working; Settings → Connections shows more.";
     }
     private static bool IsGoogleMessages(string scope) => ServiceScopes.Name(scope) == "Google Messages";
     private void ReportLive()

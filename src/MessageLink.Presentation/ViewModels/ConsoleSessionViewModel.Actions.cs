@@ -192,7 +192,7 @@ public sealed partial class ConsoleSessionViewModel
         return null;
     }
 
-    private static string Service(ChatSummary chat) => chat.Network.Length > 0 ? chat.Network : ServiceScopes.Name(chat.Id);
+    private static string Service(ChatSummary chat) => chat.Network.Length > 0 ? chat.Network : ServiceScopes.Name(chat.Id) ?? "Its service";
 
     // "Alex's message" / "your message", for what a command did.
     private static string Whose(MessageRef item) =>

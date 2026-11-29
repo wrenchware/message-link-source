@@ -552,7 +552,7 @@ public sealed class ActivityStream(IMessagePeek peek, IAccessTokenStore tokens, 
         // A sign-in that only needs renewing (Google Messages) is told apart from a pairing to make again.
         var detail = kind == ActivityKind.SignInNeeded && change.SignInOnly ? ActivityEntry.SignInOnly : null;
         output.Add(new Append(new ActivityEntry(Interlocked.Increment(ref sequence), kind, at, null, null,
-            change.Scope is { } named ? ServiceScopes.Name(named) : "", null, null, false, null, false, null, detail, false, false, false, ActivitySource.State)));
+            ServiceScopes.Name(change.Scope) ?? "", null, null, false, null, false, null, detail, false, false, false, ActivitySource.State)));
     }
 
     private DateTimeOffset Since(string chatId) =>
@@ -575,7 +575,7 @@ public sealed class ActivityStream(IMessagePeek peek, IAccessTokenStore tokens, 
 
     private ActivityEntry Entry(ActivityKind kind, DateTimeOffset at, string chatId, Place place, ChatSummary? chat, string? sender,
         bool outgoing, ChatMessage? message, string? detail, bool backfill, ActivitySource source) =>
-        new(Interlocked.Increment(ref sequence), kind, at, chatId, place.DisplayId, chat?.Network ?? ServiceScopes.Name(chatId), chat?.AccountId,
+        new(Interlocked.Increment(ref sequence), kind, at, chatId, place.DisplayId, chat?.Network ?? ServiceScopes.Name(chatId) ?? "", chat?.AccountId,
             place.Title ?? chat?.Title, chat?.Type == "group", sender, outgoing, message, detail, backfill,
             place.Muted ?? chat?.IsMuted ?? false, place.Archived ?? chat?.IsArchived ?? false, source);
 

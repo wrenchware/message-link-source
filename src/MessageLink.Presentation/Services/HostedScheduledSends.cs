@@ -409,7 +409,7 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
         }
         catch (ScheduledOutcomeUnknownException)
         {
-            throw new IOException($"Can't {verb} yet: the server hasn't said whether it has this message. Try again in a moment.");
+            throw new ScheduledAnswerLostException($"Can't {verb} yet: the server hasn't said whether it has this message. Try again in a moment.");
         }
         // The server answered in words that it will not make it: it does not have it.
         catch (InvalidOperationException)
@@ -446,7 +446,7 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
         if (!TryStand(id, out var stand)) return false;
         ScheduledCommandResult result;
         try { result = await DiscardStandInAsync(stand, item.ChatId, "cancel", edit: false).ConfigureAwait(false); }
-        catch (IOException) { throw new IOException("Can't cancel yet: the server hasn't said whether it has this message. Try again in a moment."); }
+        catch (IOException) { throw new ScheduledAnswerLostException("Can't cancel yet: the server hasn't said whether it has this message. Try again in a moment."); }
         switch (result.Status)
         {
             // The message the server made is gone, or it was never made and never will be: cancelled.

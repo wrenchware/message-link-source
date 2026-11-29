@@ -80,10 +80,10 @@ public sealed partial class ConversationViewModel
         var group = merges.Find(ActiveChatId!);
         // Where the person last wrote from, among every route (a pin or a manual choice does not change it): the loaded
         // page's newest incoming message, else the newest conversation whose own last message is theirs.
-        var lastIncoming = current?.Messages.Where(m => !m.IsOutgoing && !m.IsDeleted && !m.IsHidden && m.Type != "system" &&
+        var lastIncoming = current?.Messages.Where(m => MergedConversations.IsIncoming(m) &&
                 choices.Any(c => c.Id == m.ChatId)).OrderByDescending(m => m.Timestamp).ThenByDescending(m => m.SortKey, StringComparer.Ordinal)
                 .FirstOrDefault()?.ChatId
-            ?? choices.Where(c => c.Preview is { IsOutgoing: false }).OrderByDescending(c => c.LastActivity).FirstOrDefault()?.Id;
+            ?? choices.Where(c => MergedConversations.IsIncoming(c.Preview)).OrderByDescending(c => c.LastActivity).FirstOrDefault()?.Id;
         // The house order (Google Messages, Messenger, Google Voice, Instagram), so a service is always in the same place.
         var labels = choices.OrderBy(chat => ConversationMember.ServiceOrder(chat.Network))
             .Select(chat => new ConversationMember(chat.Id, merges.ServiceLabel(chat), chat.Network, merges.ServiceRouteLabel(chat),
@@ -110,13 +110,13 @@ public sealed partial class ConversationViewModel
         if (pinned is not null) AnnouncePinWaiting(pinned);
         if (group?.SendingRoute is { } manual && usable.Any(c => c.Id == manual.ChatId))
         { SetSendChat(manual.ChatId); return; }
-        var latest = current?.Messages.Where(m => !m.IsOutgoing && !m.IsDeleted && !m.IsHidden && m.Type != "system" &&
+        var latest = current?.Messages.Where(m => MergedConversations.IsIncoming(m) &&
             usable.Any(c => c.Id == m.ChatId)).OrderByDescending(m => m.Timestamp).ThenByDescending(m => m.SortKey, StringComparer.Ordinal).FirstOrDefault();
         var target = latest?.ChatId;
         // Look beyond an all-outgoing newest page before picking a default; not while a pin waits, when the route must
         // leave the stopped service now rather than after a read.
         if (target is null && current?.Cursor is not null && pinned is null) return;
-        target ??= usable.Where(c => c.Preview is { IsOutgoing: false }).OrderByDescending(c => c.LastActivity).FirstOrDefault()?.Id
+        target ??= usable.Where(c => MergedConversations.IsIncoming(c.Preview)).OrderByDescending(c => c.LastActivity).FirstOrDefault()?.Id
             ?? usable.OrderByDescending(c => c.LastActivity).FirstOrDefault()?.Id;
         SetSendChat(target);
     }
@@ -138,7 +138,7 @@ public sealed partial class ConversationViewModel
                 var page = await reader.GetMessagesAsync(snapshot.Chat.Id, cursor, timeout.Token);
                 if (version != generation || manual is null && sendChatId is not null ||
                     manual is not null && merges!.Find(snapshot.Chat.Id)?.SendingRoute is { } changedChoice && changedChoice != manual) return;
-                var latest = page.Items.Where(m => !m.IsOutgoing && !m.IsDeleted && !m.IsHidden && m.Type != "system" &&
+                var latest = page.Items.Where(m => MergedConversations.IsIncoming(m) &&
                     (manual is null || m.EditedAt is null && m.CallKind is null) &&
                     Members.Any(c => c.Id == m.ChatId)).OrderByDescending(m => m.Timestamp).ThenByDescending(m => m.SortKey, StringComparer.Ordinal).FirstOrDefault();
                 if (latest is not null)

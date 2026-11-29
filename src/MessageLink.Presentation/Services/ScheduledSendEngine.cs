@@ -2,6 +2,9 @@ using MessageLink.Core.Backend;
 
 namespace MessageLink.Presentation.Services;
 
+/// <summary>The schedule's store could not keep a change, so it was not made; its words are the engine's own, written for a person.</summary>
+public sealed class ScheduledStoreException(string message) : IOException(message);
+
 /// <summary>
 /// Send later's policy: when a scheduled message goes, waits or is held, and that it goes at most once. Everything it
 /// acts on is a port (ScheduledSendPorts.cs), so the in-process app (ScheduledSends) and a host firing for its clients
@@ -192,7 +195,7 @@ public sealed class ScheduledSendEngine : IDisposable
         {
             items.Remove(item);
             try { await SaveAsync(); } catch (Exception) { /* The store failed already; it holds what it held before. */ }
-            throw new IOException("Couldn't schedule this message: Message Link couldn't save it on this PC.");
+            throw new ScheduledStoreException("Couldn't schedule this message: Message Link couldn't save it on this PC.");
         }
         Log("scheduled", item, $"in_min={(long)Math.Ceiling((due - now).TotalMinutes)}{(replyToId is null ? "" : " reply=1")}");
         Changed?.Invoke(this, chatId);
@@ -240,7 +243,7 @@ public sealed class ScheduledSendEngine : IDisposable
                 try { await SaveAsync(); } catch (Exception) { /* The store is still failing. */ }
             }
             Log("cancel_failed", item, detail);
-            throw new IOException("Couldn't cancel this scheduled message: Message Link couldn't save the change on this PC.");
+            throw new ScheduledStoreException("Couldn't cancel this scheduled message: Message Link couldn't save the change on this PC.");
         }
         Log(step, item, detail);
         Changed?.Invoke(this, item.ChatId);

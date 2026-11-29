@@ -3,6 +3,9 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Presentation.Services;
 
+/// <summary>The outbox would not hold a send (too many pending, or that id already taken): thrown before anything of it was placed or announced.</summary>
+public sealed class OutboxRefusedException(string message) : InvalidOperationException(message);
+
 // Held (appended) is Undo send's wait: on this PC only, nothing has reached the provider yet.
 public enum OutgoingState { Sending, Pending, Rejected, Unknown, Held }
 public sealed record OutgoingMessage(string LocalId, string ChatId, string Text, DateTimeOffset CreatedAt,
@@ -122,7 +125,7 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
     {
         long at;
         if (outcome == "unconfirmed" ? !started.TryGetValue(item.LocalId, out at) : !started.Remove(item.LocalId, out at)) return;
-        var service = ServiceScopes.Name(item.ChatId).ToLowerInvariant().Replace(' ', '_');
+        var service = ServiceScopes.Name(item.ChatId)?.ToLowerInvariant().Replace(' ', '_') ?? "none";
         Timed?.Invoke(this, $"send outcome={outcome} ms={(long)System.Diagnostics.Stopwatch.GetElapsedTime(at).TotalMilliseconds}" +
             $"{(via is null ? "" : " via=" + via)} service={service}");
     }
@@ -208,7 +211,11 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
         return item.LocalId;
     }
 
-    public async Task SendOperationAsync(string chatId, string text, Func<CancellationToken, Task<SendReceipt>> submit, bool canRestoreText = false,
+    /// <summary>
+    /// One send through <paramref name="submit"/>, followed as every send is. Returns the send as the operation left it (refused, uncertain, pending or still
+    /// sending), or null once nothing of it is held: confirmed, undone, or cleared by an account change. Throws <see cref="OutboxRefusedException"/> when the outbox refused to hold it, before anything of it was placed.
+    /// </summary>
+    public async Task<OutgoingMessage?> SendOperationAsync(string chatId, string text, Func<CancellationToken, Task<SendReceipt>> submit, bool canRestoreText = false,
         string? replyToId = null, bool waitForConfirmation = true, IReadOnlyList<MessageAttachment>? attachments = null, object? holdFor = null,
         // Send later hands over the id its scheduled row already has, so the row the conversation shows stays the same row
         // as it starts sending, and a send it began before a crash is known by the same id (ScheduledSends).
@@ -232,19 +239,19 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
                     // WhenAny, so a wait that was ended (Undo, quitting, signing out) returns here rather than throwing.
                     await Task.WhenAny(Task.Delay(hold, waiting.Token));
                 // Undone (by Undo or by quitting), or the outbox is ending: nothing reaches the provider.
-                if (holding.Undo.IsCancellationRequested || version != generation || lifetime.IsCancellationRequested || !messages.ContainsKey(item.LocalId)) return;
+                if (holding.Undo.IsCancellationRequested || version != generation || lifetime.IsCancellationRequested || !messages.ContainsKey(item.LocalId)) return Left(item.LocalId, version);
                 if (holdEnding is not null)
                 {
                     bool ended;
                     try { ended = await holdEnding().WaitAsync(HoldEndingLimit); }
                     catch (Exception) { ended = false; }
                     // Undo or quitting may have come while that was written.
-                    if (holding.Undo.IsCancellationRequested || version != generation || lifetime.IsCancellationRequested || !messages.ContainsKey(item.LocalId)) return;
+                    if (holding.Undo.IsCancellationRequested || version != generation || lifetime.IsCancellationRequested || !messages.ContainsKey(item.LocalId)) return Left(item.LocalId, version);
                     if (!ended)
                     {
                         messages[item.LocalId] = item with { State = OutgoingState.Rejected, Explanation = "The message wasn't sent. Message Link couldn't update its saved draft." };
                         Notify(chatId, item.LocalId);
-                        return;
+                        return Left(item.LocalId, version);
                     }
                 }
                 item = item with { State = OutgoingState.Sending };
@@ -252,10 +259,13 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
                 await RunAsync(item, version, submit, waitForConfirmation, retryable: retryable);
             }
             finally { holds.Remove(item.LocalId); holding.Undo.Dispose(); }
-            return;
+            return Left(item.LocalId, version);
         }
         await RunAsync(item, version, submit, waitForConfirmation, retryable: retryable);
+        return Left(item.LocalId, version);
     }
+    // Of this generation only: after an account change the id may name a send made since (Send later reuses its own).
+    private OutgoingMessage? Left(string localId, int version) => version == generation ? messages.GetValueOrDefault(localId) : null;
 
     /// <summary>
     /// Sends chosen photos one at a time, for a provider with no album operation, with every photo drawn the moment Send
@@ -271,7 +281,7 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
         Func<int, Func<CancellationToken, Task<SendReceipt>>>? resendOf = null)
     {
         if (attachments.Count == 0) throw new ArgumentException("Nothing to send.", nameof(attachments));
-        if (messages.Count + attachments.Count > 100) throw new InvalidOperationException("Review pending sends before sending more messages.");
+        if (messages.Count + attachments.Count > 100) throw new OutboxRefusedException("Review pending sends before sending more messages.");
         var version = generation;
         // Added together and announced once, so the conversation draws every photo in one pass.
         var items = attachments.Select(attachment => Place(chatId, text, canRestoreText: false, replyToId: null, [attachment])).ToArray();
@@ -429,10 +439,10 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
     private OutgoingMessage Add(string chatId, string text, bool canRestoreText, string? replyToId, IReadOnlyList<MessageAttachment>? attachments,
         OutgoingState state = OutgoingState.Sending, string? localId = null)
     {
-        if (messages.Count >= 100) throw new InvalidOperationException("Review pending sends before sending more messages.");
+        if (messages.Count >= 100) throw new OutboxRefusedException("Review pending sends before sending more messages.");
         // One send per id, ever: a second hand-over of the same one is refused before anything is submitted.
         if (localId is not null && (!localId.StartsWith("local:", StringComparison.Ordinal) || messages.ContainsKey(localId)))
-            throw new InvalidOperationException("This message is already being sent.");
+            throw new OutboxRefusedException("This message is already being sent.");
         var item = Place(chatId, text, canRestoreText, replyToId, attachments, state, localId);
         Notify(chatId, item.LocalId);
         return item;

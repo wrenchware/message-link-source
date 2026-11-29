@@ -218,7 +218,7 @@ internal sealed class ScheduledServerLink : IScheduledSendServerLink, IServerUns
         {
             if (await SettledAsync(clientOpId, cancellationToken).ConfigureAwait(false) is { } settled) return settled;
             log?.Invoke("scheduled command outcome=unknown");
-            throw createdId is null ? new IOException(UnknownSentence) : new ScheduledOutcomeUnknownException(UnknownSentence, clientOpId, createdId);
+            throw createdId is null ? new ScheduledAnswerLostException(UnknownSentence) : new ScheduledOutcomeUnknownException(UnknownSentence, clientOpId, createdId);
         }
         // Not connected (or the connection ended before the request was handed over): certainly nothing was done, and nothing is queued.
         catch (BackendException failure) when (failure.Failure == BackendFailure.Unavailable)
@@ -259,7 +259,7 @@ internal sealed class ScheduledServerLink : IScheduledSendServerLink, IServerUns
             // The server's sentence is authored to be shown (the engine's own); a word this build does not know says nothing certain.
             case ScheduledStatuses.Refused:
                 throw new InvalidOperationException(answer.Message is { Length: > 0 and <= 300 } message ? message : "The server could not do that.");
-            default: throw new IOException(UnknownSentence);
+            default: throw new ScheduledAnswerLostException(UnknownSentence);
         }
     }
 

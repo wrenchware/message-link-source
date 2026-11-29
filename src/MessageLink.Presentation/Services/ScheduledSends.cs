@@ -27,6 +27,9 @@ public sealed record ScheduledSend(string Id, string ChatId, string Text, DateTi
     // then not written at all, so a row there is exactly the bytes it always was.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Attempt = 0);
 
+/// <summary>What a scheduled row offers: Send now, Edit and Cancel.</summary>
+public enum ScheduledRowAction { SendNow, Edit, Cancel }
+
 /// <summary>What <see cref="ScheduledSends"/> asks of each of its two schedules, the PC's and the server's. No caller sees either.</summary>
 internal interface IScheduledSchedule
 {
@@ -447,6 +450,32 @@ public sealed class ScheduledSends : IDisposable
             _ => Task.FromException<ScheduledSend>(new InvalidOperationException(NotConnectedSentence)),
         });
     }
+
+    /// <summary>
+    /// What a row says when its Send now, Cancel or Edit did nothing (false, or nothing taken back): the message is already sending, changed on another device
+    /// meanwhile, or gone (owner, 2026-11-29).
+    /// </summary>
+    public static string NotDoneSentence(ScheduledRowAction action) => action switch
+    {
+        ScheduledRowAction.SendNow => "Couldn't send the scheduled message now. It may already be sending, or it changed on another device.",
+        ScheduledRowAction.Edit => "Couldn't edit the scheduled message. It may already be sending, or it changed on another device.",
+        _ => "Couldn't cancel the scheduled message. It may already be sending, or it changed on another device.",
+    };
+
+    /// <summary>
+    /// What a row says when its Send now, Cancel or Edit threw: the module's own sentence where the failure carries one (a refusal in words, an
+    /// <see cref="InvalidOperationException"/> itself: not connected, refused; <see cref="ScheduledOfflineException"/>; a lost answer,
+    /// <see cref="ScheduledAnswerLostException"/>; or the engine's own store failure, <see cref="ScheduledStoreException"/>), otherwise a fixed one, since
+    /// anything else (a store's own exception, a disposed object) has words not written for a person.
+    /// </summary>
+    public static string FailedSentence(ScheduledRowAction action, Exception failure) =>
+        (failure.GetType() == typeof(InvalidOperationException) || failure is ScheduledOfflineException or ScheduledAnswerLostException or ScheduledStoreException) &&
+        failure.Message is { Length: > 0 } words ? words : action switch
+    {
+        ScheduledRowAction.SendNow => "Couldn't send the scheduled message now. Try again.",
+        ScheduledRowAction.Edit => "Couldn't edit the scheduled message. Try again.",
+        _ => "Couldn't cancel the scheduled message. Try again.",
+    };
 
     /// <summary>Removes a message that has not started sending, in the schedule that holds it. False once it has, or when it is not here.</summary>
     public async Task<bool> CancelAsync(string id)

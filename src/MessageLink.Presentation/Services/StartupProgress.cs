@@ -90,7 +90,8 @@ public sealed class StartupProgress
     {
         var pending = new List<StartupPending>();
         foreach (var service in services.Values.OrderBy(service => Rank(service.Scope)).ThenBy(service => service.Scope, StringComparer.Ordinal))
-            if (PhaseOf(service) is { } phase) pending.Add(new(phase, ServiceScopes.Name(service.Scope)));
+            // A scope no service owns is nothing this build can name or show.
+            if (PhaseOf(service) is { } phase && ServiceScopes.Name(service.Scope) is { } name) pending.Add(new(phase, name));
         return [.. pending.OrderBy(item => item.Phase)];
     }
 

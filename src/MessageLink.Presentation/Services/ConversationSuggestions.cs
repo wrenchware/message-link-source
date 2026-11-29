@@ -66,7 +66,20 @@ public sealed class ConversationActivityLog
 public static class ConversationSuggestions
 {
     public const int Count = 3;
+    public const int MaxPinned = 9;
     public const int MaxEvents = 2000;
+
+    /// <summary>
+    /// What the jump list shows of these: Windows promises <paramref name="slots"/> entries (Settings → Personalization →
+    /// Start, usually 10); the suggestions keep their <see cref="Count"/> of them and the pinned conversations have the
+    /// rest, up to <see cref="MaxPinned"/>. Entries the user removed from the list are not added back.
+    /// </summary>
+    public static (T[] Pinned, T[] Suggested) Fit<T>(IEnumerable<T> pinned, IEnumerable<T> suggested, uint slots, Func<T, bool> removed)
+    {
+        var showSuggested = suggested.Where(item => !removed(item)).Take((int)Math.Min(slots, (uint)Count)).ToArray();
+        var showPinned = pinned.Where(item => !removed(item)).Take((int)Math.Min(Math.Max(0, (long)slots - showSuggested.Length), MaxPinned)).ToArray();
+        return (showPinned, showSuggested);
+    }
     public static readonly TimeSpan Window = TimeSpan.FromDays(42);
     public const double HalfLifeDays = 7;
     public const double OpenWeight = 0.25;

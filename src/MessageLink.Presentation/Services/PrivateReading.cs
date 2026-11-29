@@ -1,3 +1,5 @@
+using MessageLink.Core.Services;
+
 namespace MessageLink.Presentation.Services;
 
 /// <summary>The four services private reading is chosen for, one switch each.</summary>
@@ -37,15 +39,16 @@ public sealed class PrivateReading
     public static IReadOnlyList<ReadService> All { get; } = [ReadService.GoogleMessages, ReadService.Messenger, ReadService.Instagram, ReadService.GoogleVoice];
 
     /// <summary>
-    /// The service a conversation id belongs to, by the prefixes every backend qualifies its ids with. Anything else is
-    /// held to Google Messages' choice: the server refuses such an id (ConversationOwners), so a read of it reaches no
-    /// service either way, and the gate still decides before the refusal, as it did.
+    /// The service a conversation id belongs to, by the prefixes every backend qualifies its ids with (ServiceTags). None
+    /// for anything else: Hermes, which keeps its read state on its server and tells no service, and an id no service
+    /// owns, which the server refuses (ConversationOwners), so there is nothing to hold back.
     /// </summary>
-    public static ReadService Of(string chatId) =>
-        chatId.StartsWith("gvoice:", StringComparison.Ordinal) ? ReadService.GoogleVoice
-        : chatId.StartsWith("instagram:", StringComparison.Ordinal) ? ReadService.Instagram
-        : chatId.StartsWith("messenger:", StringComparison.Ordinal) ? ReadService.Messenger
-        : ReadService.GoogleMessages;
+    public static ReadService? Of(string chatId) =>
+        ServiceTags.GoogleMessages.Owns(chatId) ? ReadService.GoogleMessages
+        : ServiceTags.Messenger.Owns(chatId) ? ReadService.Messenger
+        : ServiceTags.Instagram.Owns(chatId) ? ReadService.Instagram
+        : ServiceTags.GoogleVoice.Owns(chatId) ? ReadService.GoogleVoice
+        : null;
 
     /// <summary>The word the log and the saved preference use for a service.</summary>
     public static string Word(ReadService service) => service switch
@@ -68,9 +71,7 @@ public sealed class PrivateReading
     };
 
     public bool IsOn(ReadService service) { lock (gate) return on.Contains(service); }
-    // Hermes keeps its read state on its server and tells no service, so there is nothing to hold back; Of files an id it does not know
-    // under Google Messages, and Google's switch must not gate a Hermes thread.
-    public bool IsOn(string chatId) => !MessageLink.Core.Services.HermesIds.Owns(chatId) && IsOn(Of(chatId));
+    public bool IsOn(string chatId) => Of(chatId) is { } service && IsOn(service);
     public bool AnyOn { get { lock (gate) return on.Count > 0; } }
 
     public void Set(ReadService service, bool value)

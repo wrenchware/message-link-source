@@ -158,7 +158,7 @@ public sealed class ConsoleSender : IDisposable
     private async Task<ConsoleSendResult> SubmitAsync(ConsoleRecipient to, string text, string? replyToId, CancellationToken cancellationToken)
     {
         var service = to.Network.Length > 0 ? to.Network : ServiceScopes.Name(to.SourceChatId);
-        if (MergedConversations.IsMerged(to.SourceChatId)) return new ConsoleSendResult.Refused($"Not sent: {to.Title} has no conversation to send through.");
+        if (service is null || MergedConversations.IsMerged(to.SourceChatId)) return new ConsoleSendResult.Refused($"Not sent: {to.Title} has no conversation to send through.");
         SendPermission permission;
         try { permission = await sender.GetSendPermissionAsync(to.SourceChatId, cancellationToken); }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }

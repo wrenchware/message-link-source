@@ -18,10 +18,16 @@ public enum ScheduledCommandStatus { Done, Conflict, AlreadySending, Retired }
 public sealed record ScheduledCommandResult(ScheduledCommandStatus Status, HostedScheduledRow? Item = null);
 
 /// <summary>
+/// A command handed to the server whose answer was lost, with nothing in its journal to say what became of it: it may or may not have been done. Its words are
+/// written for a person, as a refusal's are.
+/// </summary>
+public class ScheduledAnswerLostException(string message) : IOException(message);
+
+/// <summary>
 /// A create whose request was handed to the server and whose answer was lost, with nothing in the server's journal to say what became of it. <see cref="ItemId"/> is the id
 /// the message has if the server made it (derived from <see cref="OperationId"/>), so a client can draw a stand-in under it and ask again under the same operation id.
 /// </summary>
-public sealed class ScheduledOutcomeUnknownException(string message, string operationId, string itemId) : IOException(message)
+public sealed class ScheduledOutcomeUnknownException(string message, string operationId, string itemId) : ScheduledAnswerLostException(message)
 {
     public string OperationId { get; } = operationId;
     public string ItemId { get; } = itemId;

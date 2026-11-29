@@ -170,8 +170,14 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
     private ScheduledAnswer Refused(string what, Exception failure)
     {
         log($"{what} refused reason={(failure is IOException ? "store" : failure is ArgumentException ? "invalid" : "state")}");
-        return new ScheduledAnswer(ScheduledStatuses.Refused, Message: failure.Message);
+        return new ScheduledAnswer(ScheduledStatuses.Refused, Message: Shown(failure));
     }
+
+    // Only words written for a person cross to the client: the engine's refusals (an ArgumentException or InvalidOperationException of its own) and a store
+    // it could not save to (ScheduledStoreException). Any other failure's text (a path, a lock, a disposed object) stays here; the client says a refusal
+    // without words as "The server could not do that."
+    internal static string? Shown(Exception failure) =>
+        failure.GetType() == typeof(ArgumentException) || failure.GetType() == typeof(InvalidOperationException) || failure is ScheduledStoreException ? failure.Message : null;
 
     private ScheduledAnswer NotNow(string reason)
     {
@@ -252,7 +258,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
             catch (Exception failure) when (failure is InvalidOperationException or IOException)
             {
                 log("scheduled command outcome=refused reason=store");
-                return new ScheduledAnswer(ScheduledStatuses.Refused, Message: failure.Message);
+                return new ScheduledAnswer(ScheduledStatuses.Refused, Message: Shown(failure));
             }
         }), cancellationToken);
 
@@ -301,7 +307,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
             catch (IOException failure)
             {
                 log("scheduled command outcome=refused reason=store");
-                return new ScheduledAnswer(ScheduledStatuses.Refused, Message: failure.Message);
+                return new ScheduledAnswer(ScheduledStatuses.Refused, Message: Shown(failure));
             }
         }), cancellationToken);
 

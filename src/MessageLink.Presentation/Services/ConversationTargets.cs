@@ -370,16 +370,12 @@ public sealed class ConversationTargets : IDisposable
         // A list preview settles it only when it is provably the person's newest incoming message: no other member has a
         // line of the user's own (or anything else) newer than it, behind which an incoming one could sit. Otherwise it
         // asks, rather than guess away from where the merged conversation's own composer would send.
-        if (writable.Where(m => Incoming(m.Preview)).OrderByDescending(m => m.Preview!.Timestamp)
+        if (writable.Where(m => MergedConversations.IsIncoming(m.Preview)).OrderByDescending(m => m.Preview!.Timestamp)
                 .ThenBy(m => m.Id, StringComparer.Ordinal).FirstOrDefault() is { } latest &&
-            !writable.Any(m => !Incoming(m.Preview) && (m.Preview?.Timestamp ?? m.LastActivity ?? DateTimeOffset.MinValue) > latest.Preview!.Timestamp))
+            !writable.Any(m => !MergedConversations.IsIncoming(m.Preview) && (m.Preview?.Timestamp ?? m.LastActivity ?? DateTimeOffset.MinValue) > latest.Preview!.Timestamp))
             return new RouteResult.To(latest);
         return writable.Length == 1 ? new RouteResult.To(writable[0]) : new RouteResult.NeedsService(services);
     }
-
-    // What the merged composer counts as the person writing: not the user's own, a deletion, a hidden or a system line.
-    private static bool Incoming(ChatMessage? message) =>
-        message is { IsOutgoing: false, IsDeleted: false, IsHidden: false } && message.Type != "system";
 
     /// <summary>
     /// The service a word names: google, sms or rcs; messenger or fb; instagram or ig; voice; hermes; or voice:label for one

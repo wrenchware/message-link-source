@@ -69,8 +69,8 @@ public sealed class PrivateReadingGate : IReadStateWriter, ITypingService
     /// </summary>
     public static bool Refuses(PrivateReading? reading, string chatId, string kind)
     {
-        if (reading is null || admitted.Value || !reading.IsOn(chatId)) return false;
-        reading.Refused(kind, PrivateReading.Of(chatId));
+        if (reading is null || admitted.Value || PrivateReading.Of(chatId) is not { } service || !reading.IsOn(service)) return false;
+        reading.Refused(kind, service);
         return true;
     }
 

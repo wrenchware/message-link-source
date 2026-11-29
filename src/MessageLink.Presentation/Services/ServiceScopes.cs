@@ -8,9 +8,9 @@ namespace MessageLink.Presentation.Services;
 /// </summary>
 public static class ServiceScopes
 {
-    /// <summary>The service's name for a scope or a conversation id. Anything unrecognised is named Google Messages, as
-    /// it always was here, although the server refuses such an id rather than handing it to Google.</summary>
-    public static string Name(string scopeOrChatId) => (ServiceTags.Of(scopeOrChatId) ?? ServiceTags.GoogleMessages).Name;
+    /// <summary>The service's name for a scope or a conversation id; null when it names no service (the server refuses
+    /// such an id, and a newer server's service this build doesn't know is no service here either), as on Android.</summary>
+    public static string? Name(string? scopeOrChatId) => ServiceTags.Of(scopeOrChatId)?.Name;
 
     /// <summary>The connection scope a conversation id (or a scope) belongs to; null when it names no known service.</summary>
     public static string? Scope(string? id)

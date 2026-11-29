@@ -515,7 +515,7 @@ public sealed partial class ConsoleSessionViewModel : ObservableObject, IDisposa
         var source = held.Line.SourceChatId!;
         var display = held.Line.DisplayChatId ?? source;
         var target = targets.Entries().FirstOrDefault(e => e.DisplayId == display);
-        var network = held.Line.Network ?? ServiceScopes.Name(source);
+        var network = held.Line.Network ?? ServiceScopes.Name(source) ?? "";
         return new ConsoleRecipient(source, display, target?.Title ?? held.Title ?? "Someone", held.RouteLabel ?? network, network,
             held.AccountId ?? "", target);
     }
@@ -1296,7 +1296,7 @@ public sealed partial class ConsoleSessionViewModel : ObservableObject, IDisposa
             if (group?.Archived ?? chat?.IsArchived ?? false) return false;
             var muted = mutedHere.TryGetValue(display, out var here) ? here : group is not null ? MergedConversations.MutedAt(group, clock.GetUtcNow()) : chat?.IsMuted ?? false;
             if (muted && !showMuted) return false;
-            var network = chat?.Network ?? ServiceScopes.Name(chatId);
+            var network = chat?.Network ?? ServiceScopes.Name(chatId) ?? "";
             if (serviceFilter.Count > 0 && !serviceFilter.Any(f => ServiceMatches(f, network, formatter.RouteLabel(chatId, network, chat?.AccountId))))
                 return false;
             if (personFilter is { } person && person.DisplayId != display && !person.Members.Contains(chatId)) return false;
