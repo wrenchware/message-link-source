@@ -150,231 +150,9 @@ func openMessageStore(ctx context.Context, path string) (*messageStore, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS encrypted_message (
-		id TEXT PRIMARY KEY,
-		thread INTEGER NOT NULL,
-		sender INTEGER NOT NULL,
-		body TEXT NOT NULL,
-		at INTEGER NOT NULL
-	)`); err != nil {
+	if err := ensureKeptSchema(ctx, db); err != nil {
 		_ = db.Close()
 		return nil, err
-	}
-	// Which message this one quoted, for builds whose table predates replies. Nothing to do when it is already there.
-	_, _ = db.ExecContext(ctx, `ALTER TABLE encrypted_message ADD COLUMN reply TEXT NOT NULL DEFAULT ''`)
-	var hasAIUpdatedAt int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('encrypted_message') WHERE name = 'ai_updated_at'`).Scan(&hasAIUpdatedAt); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	if hasAIUpdatedAt == 0 {
-		if _, err := db.ExecContext(ctx, `ALTER TABLE encrypted_message ADD COLUMN ai_updated_at INTEGER NOT NULL DEFAULT 0`); err != nil {
-			_ = db.Close()
-			return nil, err
-		}
-	}
-	var hasEditedAt int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('encrypted_message') WHERE name = 'edited_at'`).Scan(&hasEditedAt); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	if hasEditedAt == 0 {
-		if _, err := db.ExecContext(ctx, `ALTER TABLE encrypted_message ADD COLUMN edited_at INTEGER NOT NULL DEFAULT 0`); err != nil {
-			_ = db.Close()
-			return nil, err
-		}
-	}
-	var hasCardText int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('encrypted_message') WHERE name = 'card_text'`).Scan(&hasCardText); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	if hasCardText == 0 {
-		if _, err := db.ExecContext(ctx, `ALTER TABLE encrypted_message ADD COLUMN card_text TEXT NOT NULL DEFAULT ''`); err != nil {
-			_ = db.Close()
-			return nil, err
-		}
-	}
-	var hasNotice int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('encrypted_message') WHERE name = 'notice'`).Scan(&hasNotice); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	if hasNotice == 0 {
-		if _, err := db.ExecContext(ctx, `ALTER TABLE encrypted_message ADD COLUMN notice INTEGER NOT NULL DEFAULT 0`); err != nil {
-			_ = db.Close()
-			return nil, err
-		}
-	}
-	// How many edits Facebook said an ordinary message's words carry, beside edited_at: with only the mark, a history
-	// row from between two edits named one and put the older words back after a restart.
-	var hasEdits int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('encrypted_message') WHERE name = 'edits'`).Scan(&hasEdits); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	if hasEdits == 0 {
-		if _, err := db.ExecContext(ctx, `ALTER TABLE encrypted_message ADD COLUMN edits INTEGER NOT NULL DEFAULT 0`); err != nil {
-			_ = db.Close()
-			return nil, err
-		}
-	}
-	// The same archive also holds ordinary history. Its IDs cannot be sent as encrypted stanza IDs.
-	var hasChannel int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('encrypted_message') WHERE name = 'encrypted'`).Scan(&hasChannel); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	if hasChannel == 0 {
-		// Old rows lost provenance. Our encrypted IDs are decimal epoch IDs; unknown legacy formats remain
-		// archived but are not acknowledged on the encrypted connection until received with known provenance.
-		tx, err := db.BeginTx(ctx, nil)
-		if err == nil {
-			_, err = tx.ExecContext(ctx, `ALTER TABLE encrypted_message ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;
-				UPDATE encrypted_message SET encrypted = 1 WHERE id != '' AND id NOT GLOB '*[^0-9]*'`)
-			if err == nil {
-				err = tx.Commit()
-			}
-			_ = tx.Rollback()
-		}
-		if err != nil {
-			_ = db.Close()
-			return nil, err
-		}
-	}
-	// The files those messages carry. Not the file itself — the directions to it, which is all that arrives and all
-	// that is needed to fetch it again later.
-	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS encrypted_media (
-		id TEXT PRIMARY KEY,
-		message TEXT NOT NULL,
-		thread INTEGER NOT NULL,
-		name TEXT NOT NULL,
-		mime TEXT NOT NULL,
-		size INTEGER NOT NULL,
-		width INTEGER NOT NULL,
-		height INTEGER NOT NULL,
-		video INTEGER NOT NULL,
-		animated INTEGER NOT NULL,
-		kind TEXT NOT NULL,
-		transport BLOB NOT NULL,
-		at INTEGER NOT NULL,
-		link TEXT NOT NULL DEFAULT ''
-	)`); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	// Where a shared reel or post leads, for stores made before they were carried. Nothing to do when it is there.
-	_, _ = db.ExecContext(ctx, `ALTER TABLE encrypted_media ADD COLUMN link TEXT NOT NULL DEFAULT ''`)
-	// Keep the share's received schema too. An encrypted message is delivered only once, and retaining only the
-	// fields this build understands would make a later decoder fix unable to recover its thumbnail or destination.
-	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS encrypted_share (
-		message TEXT PRIMARY KEY,
-		payload BLOB NOT NULL
-	)`); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	// The attachments on ordinary messages. Keeping a message's text but not its pictures was the fault behind a day
-	// of missing photos: a photo with no caption has neither, so it was filtered out of its conversation as an empty
-	// row and disappeared. The url is kept with it, but urls expire — so it is a starting point, not a guarantee, and
-	// a fetch that fails on one sends the conversation back to Facebook for a fresh one.
-	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS message_attachment (
-		id TEXT PRIMARY KEY,
-		message TEXT NOT NULL,
-		thread INTEGER NOT NULL,
-		name TEXT NOT NULL,
-		mime TEXT NOT NULL,
-		size INTEGER NOT NULL,
-		width INTEGER NOT NULL,
-		height INTEGER NOT NULL,
-		video INTEGER NOT NULL,
-		animated INTEGER NOT NULL,
-		source TEXT NOT NULL,
-		preview TEXT NOT NULL,
-		playable TEXT NOT NULL,
-		previewSource TEXT NOT NULL,
-		link TEXT NOT NULL DEFAULT '',
-		description TEXT NOT NULL DEFAULT '',
-		actionTitle TEXT NOT NULL DEFAULT ''
-	)`); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	// Existing ordinary attachments predate shared links. Check before adding the column so a real migration
-	// failure is returned, rather than silently turning every attachment read/write into a failed query.
-	var hasAttachmentLink int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('message_attachment') WHERE name = 'link'`).Scan(&hasAttachmentLink); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	if hasAttachmentLink == 0 {
-		if _, err := db.ExecContext(ctx, `ALTER TABLE message_attachment ADD COLUMN link TEXT NOT NULL DEFAULT ''`); err != nil {
-			_ = db.Close()
-			return nil, err
-		}
-	}
-	// And the linked page's description, for stores made before previews carried one.
-	var hasDescription int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('message_attachment') WHERE name = 'description'`).Scan(&hasDescription); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	if hasDescription == 0 {
-		if _, err := db.ExecContext(ctx, `ALTER TABLE message_attachment ADD COLUMN description TEXT NOT NULL DEFAULT ''`); err != nil {
-			_ = db.Close()
-			return nil, err
-		}
-	}
-	// And the words on a shared card's button, for stores made before cards carried them.
-	var hasActionTitle int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('message_attachment') WHERE name = 'actionTitle'`).Scan(&hasActionTitle); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	if hasActionTitle == 0 {
-		if _, err := db.ExecContext(ctx, `ALTER TABLE message_attachment ADD COLUMN actionTitle TEXT NOT NULL DEFAULT ''`); err != nil {
-			_ = db.Close()
-			return nil, err
-		}
-	}
-	// Reactions, which travel on the encrypted connection as messages of their own. Facebook delivers those once, so
-	// a reaction not written down is gone at the next start even though its message is still there.
-	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS encrypted_reaction (
-		message TEXT NOT NULL,
-		actor INTEGER NOT NULL,
-		thread INTEGER NOT NULL,
-		emoji TEXT NOT NULL,
-		PRIMARY KEY (message, actor)
-	)`); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	// Messages taken back, on this account's devices or by whoever sent them. Without this the stored copy puts them
-	// back at the next start and a message deleted days ago reappears.
-	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS deleted_message (
-		id TEXT PRIMARY KEY,
-		thread INTEGER NOT NULL,
-		at INTEGER NOT NULL
-	)`); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	for _, statement := range []string{
-		`CREATE TABLE IF NOT EXISTS thread_identity (thread INTEGER PRIMARY KEY, identity BLOB NOT NULL)`,
-		`CREATE TABLE IF NOT EXISTS thread_mapping (jid INTEGER PRIMARY KEY, thread INTEGER NOT NULL)`,
-		`CREATE TABLE IF NOT EXISTS thread_contact (id INTEGER PRIMARY KEY, name TEXT NOT NULL, picture TEXT NOT NULL)`,
-		receiptWatermarkTable, receiptWaitingTable,
-		// What a deleted conversation's purge, a taken-back message's forget and a backup import's deletions look
-		// rows up by. Without them each was a scan of the whole table, run under the store lock.
-		`CREATE INDEX IF NOT EXISTS message_thread_at ON encrypted_message(thread, at)`,
-		`CREATE INDEX IF NOT EXISTS media_thread_at ON encrypted_media(thread, at)`,
-		`CREATE INDEX IF NOT EXISTS media_message ON encrypted_media(message)`,
-		`CREATE INDEX IF NOT EXISTS attachment_message ON message_attachment(message)`,
-	} {
-		if _, err := db.ExecContext(ctx, statement); err != nil {
-			_ = db.Close()
-			return nil, err
-		}
 	}
 	if err := oweFirstRebuild(ctx, db); err != nil {
 		_ = db.Close()
@@ -390,21 +168,11 @@ func openMessageStore(ctx context.Context, path string) (*messageStore, error) {
 
 // Rewrite every legacy sensitive cell in one transaction. IDs and numeric relationship keys remain queryable, while
 // message text, contact data, URLs, attachment directions and received schemas are opaque outside this Windows user.
+// Which cells those are, and whether an empty one is sealed, is each column's seal in keptschema.go: an empty cell of a
+// text column holds nothing to protect and reads back as "" unopened, so it is left as it is. Sealing those is what
+// made nearly every start VACUUM the whole store: each message kept last session had an empty card_text, which carries
+// no prefix and so looked like legacy plaintext.
 func (m *messageStore) protectExisting(ctx context.Context) (err error) {
-	specs := map[string][]string{
-		"encrypted_message":  {"body", "reply", "card_text"},
-		"encrypted_media":    {"name", "mime", "kind", "transport", "link"},
-		"encrypted_share":    {"payload"},
-		"message_attachment": {"name", "mime", "source", "preview", "playable", "previewSource", "link", "description", "actionTitle"},
-		"encrypted_reaction": {"emoji"},
-		"thread_identity":    {"identity"},
-		"thread_contact":     {"name", "picture"},
-	}
-	// Read back with unprotectLocal, which refuses an empty cell, so an empty one there is sealed as before. Every other
-	// column is read with unprotectString, which answers "" for an empty cell without DPAPI, so an empty cell holds
-	// nothing to protect. Sealing those is what made nearly every start VACUUM the whole store: each message kept last
-	// session had an empty card_text, which carries no prefix and so looked like legacy plaintext.
-	sealsEmpty := map[string]bool{"encrypted_media.transport": true, "encrypted_share.payload": true, "thread_identity.identity": true}
 	started := time.Now()
 	sealedCells, emptyCells, foreignCells := 0, 0, 0
 	tx, err := m.db.BeginTx(ctx, nil)
@@ -427,9 +195,12 @@ func (m *messageStore) protectExisting(ctx context.Context) (err error) {
 			logf("kept store protect sealed=%d empty=%d vacuum=%s ms=%d foreign=%d", sealedCells, emptyCells, vacuum, time.Since(started).Milliseconds(), foreignCells)
 		}
 	}()
-	for table, columns := range specs {
-		for _, column := range columns {
-			rows, err := tx.QueryContext(ctx, `SELECT rowid, typeof(`+column+`), `+column+` FROM `+table)
+	for _, table := range keptTables {
+		for _, column := range table.columns {
+			if column.seal == cellPlain {
+				continue
+			}
+			rows, err := tx.QueryContext(ctx, `SELECT rowid, typeof(`+column.name+`), `+column.name+` FROM `+table.name)
 			if err != nil {
 				return err
 			}
@@ -458,7 +229,7 @@ func (m *messageStore) protectExisting(ctx context.Context) (err error) {
 				case form != sealPlain:
 					refuseSeal(form)
 					foreignCells++
-				case len(item.data) == 0 && !sealsEmpty[table+"."+column]:
+				case len(item.data) == 0 && column.seal != cellBytes:
 					emptyCells++
 				default:
 					pending = append(pending, item)
@@ -474,7 +245,7 @@ func (m *messageStore) protectExisting(ctx context.Context) (err error) {
 				if e != nil {
 					return e
 				}
-				if _, e := tx.ExecContext(ctx, `UPDATE `+table+` SET `+column+`=? WHERE rowid=?`, sealed, item.row); e != nil {
+				if _, e := tx.ExecContext(ctx, `UPDATE `+table.name+` SET `+column.name+`=? WHERE rowid=?`, sealed, item.row); e != nil {
 					return e
 				}
 				sealedCells++
@@ -578,7 +349,7 @@ func (m *messageStore) rememberAttachmentsOn(ctx context.Context, on execer, thr
 		return
 	}
 	for _, item := range items {
-		sealed, err := protectStrings(item.name, item.mime, item.source, item.preview, item.playable, previews[item.preview], item.link, item.description, item.actionTitle)
+		sealed, err := attachmentTexts.seal(item.name, item.mime, item.source, item.preview, item.playable, previews[item.preview], item.link, item.description, item.actionTitle)
 		if err != nil {
 			logf("an attachment could not be protected")
 			return
@@ -612,16 +383,8 @@ func (m *messageStore) restoreAttachments(ctx context.Context, into *store) {
 			&item.video, &item.animated, &values[2], &values[3], &values[4], &values[5], &values[6], &values[7], &values[8]) != nil {
 			continue
 		}
-		plain := make([]string, len(values))
-		valid := true
-		for index := range values {
-			plain[index], err = unprotectString(values[index])
-			if err != nil {
-				valid = false
-				break
-			}
-		}
-		if !valid {
+		plain, err := attachmentTexts.open(values[:]...)
+		if err != nil {
 			continue
 		}
 		item.name, item.mime, item.source, item.preview, item.playable, item.link, item.description, item.actionTitle = plain[0], plain[1], plain[2], plain[3], plain[4], plain[6], plain[7], plain[8]
@@ -680,7 +443,7 @@ func (m *messageStore) rememberReaction(ctx context.Context, thread int64, messa
 	if emoji == "" {
 		_, err = m.db.ExecContext(ctx, `DELETE FROM encrypted_reaction WHERE message = ? AND actor = ?`, messageID, actor)
 	} else {
-		sealed, protectErr := protectString(emoji)
+		sealed, protectErr := reactionEmoji.seal(emoji)
 		if protectErr != nil {
 			logf("a reaction could not be protected")
 			return
@@ -699,8 +462,8 @@ func (m *messageStore) rememberMedia(ctx context.Context, thread int64, messageI
 	if m == nil || item == nil || held == nil {
 		return
 	}
-	sealed, protectErr := protectStrings(item.name, item.mime, held.kind, item.link)
-	transport, transportErr := protectLocal(held.transport)
+	sealed, protectErr := mediaTexts.seal(item.name, item.mime, held.kind, item.link)
+	transport, transportErr := mediaTransport.seal(held.transport)
 	if protectErr != nil || transportErr != nil {
 		logf("e2ee attachment could not be protected")
 		return
@@ -733,7 +496,7 @@ func (m *messageStore) rememberAIOn(ctx context.Context, on execer, thread int64
 	}
 	row := *current
 	from.mu.Unlock()
-	sealed, protectErr := protectStrings(row.text, row.replyTo)
+	sealed, protectErr := messageTexts[:2].seal(row.text, row.replyTo)
 	if protectErr != nil {
 		logf("meta ai accepted message could not be protected")
 		return
@@ -760,7 +523,7 @@ func (m *messageStore) rememberOrdinaryAIOn(ctx context.Context, on execer, thre
 	}
 	row := *current
 	from.mu.Unlock()
-	sealed, protectErr := protectStrings(row.text, row.replyTo, row.cardText)
+	sealed, protectErr := messageTexts.seal(row.text, row.replyTo, row.cardText)
 	if protectErr != nil {
 		logf("meta ai card text could not be protected")
 		return
@@ -817,7 +580,7 @@ func (m *messageStore) rememberEdit(ctx context.Context, id, text string, at int
 	if m == nil || id == "" {
 		return
 	}
-	sealed, protectErr := protectString(text)
+	sealed, protectErr := messageBody.seal(text)
 	if protectErr != nil {
 		logf("an edit could not be protected")
 		return
@@ -835,7 +598,7 @@ func (m *messageStore) rememberCheckedOn(ctx context.Context, on execer, thread 
 		return errors.New("no store")
 	}
 	encrypted := len(channel) == 0 || channel[0]
-	sealed, err := protectStrings(body, replyTo)
+	sealed, err := messageTexts[:2].seal(body, replyTo)
 	if err != nil {
 		return err
 	}
@@ -876,12 +639,11 @@ func (m *messageStore) restore(ctx context.Context, into *store) int {
 		if rows.Scan(&thread, &id, &sender, &protectedBody, &protectedReply, &at, &encrypted, &aiUpdatedAt, &editedAt, &edits, &protectedCard, &notice) != nil {
 			continue
 		}
-		body, bodyErr := unprotectString(protectedBody)
-		replyTo, replyErr := unprotectString(protectedReply)
-		cardText, cardErr := unprotectString(protectedCard)
-		if bodyErr != nil || replyErr != nil || cardErr != nil {
+		plain, err := messageTexts.open(protectedBody, protectedReply, protectedCard)
+		if err != nil {
 			continue
 		}
+		body, replyTo, cardText := plain[0], plain[1], plain[2]
 		into.addEncrypted(thread, id, sender, body, replyTo, at, encrypted)
 		if aiUpdatedAt > 0 || editedAt > 0 || cardText != "" || notice {
 			into.mu.Lock()
@@ -920,7 +682,7 @@ func (m *messageStore) restoreReactions(ctx context.Context, into *store) {
 		if rows.Scan(&messageID, &actor, &protectedEmoji) != nil {
 			continue
 		}
-		emoji, err := unprotectString(protectedEmoji)
+		emoji, err := reactionEmoji.open(protectedEmoji)
 		if err != nil {
 			continue
 		}
@@ -962,22 +724,13 @@ func (m *messageStore) restoreMedia(ctx context.Context, into *store) {
 			&item.video, &item.animated, &protectedKind, &protectedTransport, &at, &protectedLink) != nil {
 			continue
 		}
-		var err error
-		if item.name, err = unprotectString(protectedName); err != nil {
+		plain, textErr := mediaTexts.open(protectedName, protectedMime, protectedKind, protectedLink)
+		transport, transportErr := mediaTransport.open(protectedTransport)
+		if textErr != nil || transportErr != nil {
 			continue
 		}
-		if item.mime, err = unprotectString(protectedMime); err != nil {
-			continue
-		}
-		if held.kind, err = unprotectString(protectedKind); err != nil {
-			continue
-		}
-		if held.transport, err = unprotectLocal(protectedTransport); err != nil {
-			continue
-		}
-		if item.link, err = unprotectString(protectedLink); err != nil {
-			continue
-		}
+		held.transport = transport
+		item.name, item.mime, held.kind, item.link = plain[0], plain[1], plain[2], plain[3]
 		copied := item
 		into.attachSecure(thread, messageID, at, &copied, &held)
 	}
@@ -1199,14 +952,14 @@ func (m *messageStore) absorbOne(ctx context.Context, thread int64, id string, s
 	switch err := m.db.QueryRowContext(ctx, `SELECT body, reply, card_text FROM encrypted_message WHERE id = ?`, id).
 		Scan(&keptBody, &keptReply, &keptCard); {
 	case err == nil:
-		if keptCellsOpen(keptBody, keptReply, keptCard) {
+		if keptCellsOpen(messageTexts, keptBody, keptReply, keptCard) {
 			return absorbHeld, nil
 		}
 		return absorbUnreadable, nil
 	case !errors.Is(err, sql.ErrNoRows):
 		return 0, err
 	}
-	sealed, err := protectStrings(body, "")
+	sealed, err := messageTexts[:2].seal(body, "")
 	if err != nil {
 		return 0, err
 	}
@@ -1231,19 +984,14 @@ func (m *messageStore) absorbOne(ctx context.Context, thread int64, id string, s
 
 // Whether restore could open every cell of a kept row. A form this build refuses is judged by its prefix alone, so the
 // check does not count as a second refusal of what restore already refused and logged.
-func keptCellsOpen(cells ...[]byte) bool {
+func keptCellsOpen(columns sealedTexts, cells ...[]byte) bool {
 	for _, cell := range cells {
-		if len(cell) == 0 {
-			continue
-		}
-		if sealForm(cell) != sealOwn {
-			return false
-		}
-		if _, err := unprotectString(cell); err != nil {
+		if len(cell) > 0 && sealForm(cell) != sealOwn {
 			return false
 		}
 	}
-	return true
+	_, err := columns.open(cells...)
+	return err == nil
 }
 
 // One reaction, written down alongside the message it belongs to. Reactions on the encrypted connection arrive once

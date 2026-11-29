@@ -298,11 +298,11 @@ func (m *messageStore) rememberLinkPreview(ctx context.Context, key int64, id, o
 		AND NOT EXISTS(SELECT 1 FROM deleted_message WHERE id=?)`, id, key, id).Scan(&protectedBody); err != nil {
 		return
 	}
-	body, err := unprotectString(protectedBody)
+	body, err := messageBody.open(protectedBody)
 	if err != nil || body != originalText {
 		return
 	}
-	sealed, err := protectStrings(item.name, item.mime, item.source, "", "", "", item.link, item.description)
+	sealed, err := attachmentTexts[:8].seal(item.name, item.mime, item.source, "", "", "", item.link, item.description)
 	if err != nil {
 		logf("link preview could not be protected")
 		return

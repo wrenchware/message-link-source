@@ -171,13 +171,13 @@ func (m *messageStore) rememberCardOn(ctx context.Context, on execer, thread int
 	if kept == "" && !carded {
 		return
 	}
-	sealed, err := protectStrings(kept)
+	sealed, err := messageCard.seal(kept)
 	if err != nil {
 		logf("card text could not be protected")
 		return
 	}
 	if _, err := on.ExecContext(ctx, `UPDATE encrypted_message SET card_text = ? WHERE id = ? AND thread = ? AND encrypted = 0`,
-		sealed[0], id, thread); err != nil {
+		sealed, id, thread); err != nil {
 		logf("card text could not be kept")
 	}
 }

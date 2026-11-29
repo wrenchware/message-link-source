@@ -303,7 +303,7 @@ func (m *messageStore) saveIdentityChecked(ctx context.Context, s *store) (writt
 		if held, ok := m.savedThreads[key]; ok && held == digest {
 			continue
 		}
-		if data, e = protectLocal(data); e != nil {
+		if data, e = threadIdentity.seal(data); e != nil {
 			return
 		}
 		if !write(`INSERT INTO thread_identity (thread, identity) VALUES (?, ?)
@@ -320,7 +320,7 @@ func (m *messageStore) saveIdentityChecked(ctx context.Context, s *store) (writt
 		if held, ok := m.savedContacts[id]; ok && held == digest {
 			continue
 		}
-		sealed, e := protectStrings(name, s.pictures[id])
+		sealed, e := sealedTexts{contactName, contactPicture}.seal(name, s.pictures[id])
 		if e != nil {
 			err = e
 			return
@@ -346,7 +346,7 @@ func (m *messageStore) saveIdentityChecked(ctx context.Context, s *store) (writt
 			if held, ok := m.savedContacts[id]; ok && held == digest {
 				continue
 			}
-			sealed, e := protectStrings("", picture)
+			sealed, e := sealedTexts{contactName, contactPicture}.seal("", picture)
 			if e != nil {
 				err = e
 				return
@@ -468,7 +468,7 @@ func (m *messageStore) restoreIdentity(ctx context.Context, s *store) {
 		if rows.Scan(&key, &data) != nil {
 			continue
 		}
-		plain, openErr := unprotectLocal(data)
+		plain, openErr := threadIdentity.open(data)
 		if openErr != nil || json.Unmarshal(plain, &t) != nil || t.Key == 0 {
 			continue
 		}
@@ -498,8 +498,8 @@ func (m *messageStore) restoreIdentity(ctx context.Context, s *store) {
 		var id int64
 		var protectedName, protectedPicture []byte
 		if rows.Scan(&id, &protectedName, &protectedPicture) == nil {
-			name, nameErr := unprotectString(protectedName)
-			picture, pictureErr := unprotectString(protectedPicture)
+			name, nameErr := contactName.open(protectedName)
+			picture, pictureErr := contactPicture.open(protectedPicture)
 			if nameErr != nil || pictureErr != nil {
 				// The field that opened is kept; the other stays on disk as it is, since saveIdentity writes neither an
 				// empty name nor an empty picture over a row. Not seeded, so the opened field is written back once.

@@ -81,17 +81,6 @@ func unprotectLocal(value []byte) ([]byte, error) {
 }
 
 func protectString(value string) ([]byte, error) { return protectLocal([]byte(value)) }
-func protectStrings(values ...string) ([][]byte, error) {
-	result := make([][]byte, len(values))
-	for index, value := range values {
-		sealed, err := protectString(value)
-		if err != nil {
-			return nil, err
-		}
-		result[index] = sealed
-	}
-	return result, nil
-}
 
 // Every cell unprotectString has opened with DPAPI, and how many of those held a sealed "". Counted so a restore can
 // say what share of its time went on unsealing nothing, before anyone decides to stop sealing empty fields.

@@ -18,7 +18,7 @@ func (m *messageStore) rememberShare(ctx context.Context, messageID string, cont
 		logf("e2ee share could not be encoded for keeping")
 		return
 	}
-	payload, err = protectLocal(payload)
+	payload, err = sharePayload.seal(payload)
 	if err != nil {
 		logf("e2ee share could not be protected for keeping")
 		return
@@ -52,10 +52,9 @@ func (m *messageStore) restoreShares(ctx context.Context, into *store) {
 			logf("e2ee kept share could not be read")
 			continue
 		}
-		body, bodyErr := unprotectString(protectedBody)
-		replyTo, replyErr := unprotectString(protectedReply)
-		payload, payloadErr := unprotectLocal(payload)
-		if bodyErr != nil || replyErr != nil || payloadErr != nil {
+		plain, textErr := messageTexts[:2].open(protectedBody, protectedReply)
+		payload, payloadErr := sharePayload.open(payload)
+		if textErr != nil || payloadErr != nil {
 			logf("e2ee kept share could not be unprotected")
 			continue
 		}
@@ -66,9 +65,9 @@ func (m *messageStore) restoreShares(ctx context.Context, into *store) {
 		}
 		items, text := encryptedShare(&content, messageID)
 		if text == "" {
-			text = body
+			text = plain[0]
 		}
-		into.addEncrypted(thread, messageID, sender, text, replyTo, at)
+		into.addEncrypted(thread, messageID, sender, text, plain[1], at)
 		for _, media := range items {
 			if media.item != nil {
 				into.attachSecure(thread, messageID, at, media.item, media.held)

@@ -796,8 +796,8 @@ func (e *backupExport) batch(ctx context.Context, section int, after int64) ([]b
 			if err := rows.Scan(&unit.rowid, &id, &name, &picture); err != nil {
 				return nil, false, err
 			}
-			plainName, nameErr := unprotectString(name)
-			plainPicture, pictureErr := unprotectString(picture)
+			plainName, nameErr := contactName.open(name)
+			plainPicture, pictureErr := contactPicture.open(picture)
 			if nameErr == nil && pictureErr == nil {
 				unit.encode(backupContact{ID: id, Name: plainName, Picture: plainPicture}, backupTally{Contacts: 1})
 			}
@@ -807,7 +807,7 @@ func (e *backupExport) batch(ctx context.Context, section int, after int64) ([]b
 				return nil, false, err
 			}
 			var saved savedThread
-			if plain, err := unprotectLocal(sealed); err == nil && json.Unmarshal(plain, &saved) == nil && saved.Key != 0 {
+			if plain, err := threadIdentity.open(sealed); err == nil && json.Unmarshal(plain, &saved) == nil && saved.Key != 0 {
 				unit.encode(threadForBackup(saved), backupTally{Threads: 1})
 			}
 		case sectionMappings:
@@ -871,11 +871,9 @@ func (e *backupExport) messageBatch(ctx context.Context, after int64) ([]backupU
 			rows.Close()
 			return nil, false, err
 		}
-		var bodyErr, replyErr, cardErr error
-		h.message.Body, bodyErr = unprotectString(body)
-		h.message.Reply, replyErr = unprotectString(reply)
-		h.message.CardText, cardErr = unprotectString(card)
-		h.readable = bodyErr == nil && replyErr == nil && cardErr == nil
+		if plain, err := messageTexts.open(body, reply, card); err == nil {
+			h.message.Body, h.message.Reply, h.message.CardText, h.readable = plain[0], plain[1], plain[2], true
+		}
 		batch = append(batch, h)
 	}
 	if err := rows.Err(); err != nil {
@@ -938,16 +936,14 @@ func (e *backupExport) messageParts(ctx context.Context, after, last int64) (map
 			rows.Close()
 			return nil, nil, err
 		}
-		var errs [5]error
-		item.Name, errs[0] = unprotectString(name)
-		item.Mime, errs[1] = unprotectString(mime)
-		item.Kind, errs[2] = unprotectString(kind)
-		item.Transport, errs[3] = unprotectLocal(transport)
-		item.Link, errs[4] = unprotectString(link)
-		if errors.Join(errs[:]...) != nil {
+		plain, textErr := mediaTexts.open(name, mime, kind, link)
+		var transportErr error
+		item.Transport, transportErr = mediaTransport.open(transport)
+		if textErr != nil || transportErr != nil {
 			unreadable[owner]++
 			continue
 		}
+		item.Name, item.Mime, item.Kind, item.Link = plain[0], plain[1], plain[2], plain[3]
 		of(owner).Media = append(of(owner).Media, item)
 	}
 	if err := closeRows(rows); err != nil {
@@ -964,7 +960,7 @@ func (e *backupExport) messageParts(ctx context.Context, after, last int64) (map
 			rows.Close()
 			return nil, nil, err
 		}
-		payload, err := unprotectLocal(sealed)
+		payload, err := sharePayload.open(sealed)
 		if err != nil {
 			unreadable[owner]++
 			continue
@@ -989,16 +985,8 @@ func (e *backupExport) messageParts(ctx context.Context, after, last int64) (map
 			rows.Close()
 			return nil, nil, err
 		}
-		var plain [9]string
-		readable := true
-		for index := range sealed {
-			var err error
-			if plain[index], err = unprotectString(sealed[index]); err != nil {
-				readable = false
-				break
-			}
-		}
-		if !readable {
+		plain, err := attachmentTexts.open(sealed[:]...)
+		if err != nil {
 			unreadable[owner]++
 			continue
 		}
@@ -1022,7 +1010,7 @@ func (e *backupExport) messageParts(ctx context.Context, after, last int64) (map
 			rows.Close()
 			return nil, nil, err
 		}
-		if reaction.Emoji, err = unprotectString(sealed); err != nil {
+		if reaction.Emoji, err = reactionEmoji.open(sealed); err != nil {
 			unreadable[owner]++
 			continue
 		}
@@ -1332,7 +1320,7 @@ func planImport(ctx context.Context, db *sql.DB, messages []backupMessage) ([]*i
 			plan.state = planExisting
 		default:
 			plan.state = planInsert
-			if plan.sealed, err = protectStrings(m.Body, m.Reply, m.CardText); err != nil {
+			if plan.sealed, err = messageTexts.seal(m.Body, m.Reply, m.CardText); err != nil {
 				return nil, err
 			}
 		}
@@ -1340,11 +1328,11 @@ func planImport(ctx context.Context, db *sql.DB, messages []backupMessage) ([]*i
 			if item.ID == "" || media[item.ID] {
 				continue
 			}
-			sealed, err := protectStrings(item.Name, item.Mime, item.Kind, item.Link)
+			sealed, err := mediaTexts.seal(item.Name, item.Mime, item.Kind, item.Link)
 			if err != nil {
 				return nil, err
 			}
-			transport, err := protectLocal(item.Transport)
+			transport, err := mediaTransport.seal(item.Transport)
 			if err != nil {
 				return nil, err
 			}
@@ -1354,14 +1342,14 @@ func planImport(ctx context.Context, db *sql.DB, messages []backupMessage) ([]*i
 			if item.ID == "" || attachments[item.ID] {
 				continue
 			}
-			sealed, err := protectStrings(item.Name, item.Mime, item.Source, item.Preview, item.Playable, item.PreviewSource, item.Link, item.Description, item.ActionTitle)
+			sealed, err := attachmentTexts.seal(item.Name, item.Mime, item.Source, item.Preview, item.Playable, item.PreviewSource, item.Link, item.Description, item.ActionTitle)
 			if err != nil {
 				return nil, err
 			}
 			plan.attachments[item.ID] = sealed
 		}
 		if len(m.Share) > 0 && !shares[m.ID] {
-			if plan.share, err = protectLocal(m.Share); err != nil {
+			if plan.share, err = sharePayload.seal(m.Share); err != nil {
 				return nil, err
 			}
 		}
@@ -1371,7 +1359,7 @@ func planImport(ctx context.Context, db *sql.DB, messages []backupMessage) ([]*i
 				if reaction.Actor == 0 || reaction.Emoji == "" {
 					continue
 				}
-				sealed, err := protectString(reaction.Emoji)
+				sealed, err := reactionEmoji.seal(reaction.Emoji)
 				if err != nil {
 					return nil, err
 				}

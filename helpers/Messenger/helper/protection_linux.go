@@ -97,17 +97,6 @@ func openSealed(data, associated []byte) ([]byte, error) {
 }
 
 func protectString(value string) ([]byte, error) { return protectLocal([]byte(value)) }
-func protectStrings(values ...string) ([][]byte, error) {
-	result := make([][]byte, len(values))
-	for index, value := range values {
-		sealed, err := protectString(value)
-		if err != nil {
-			return nil, err
-		}
-		result[index] = sealed
-	}
-	return result, nil
-}
 
 // Same counters as the Windows file: a restore reports what share of its unsealing was of sealed "".
 var unsealedCells, unsealedEmpty atomic.Int64
