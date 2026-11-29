@@ -155,7 +155,7 @@ public sealed partial class ConsoleSessionViewModel : IConsoleAppHost
     {
         var env = host.Environment;
         var status = host.SystemStatus;
-        var chats = targets.Entries();
+        var chats = targets.Everything();
         var title = env is null ? "you@messages" : env.User + "@" + env.Machine;
         var info = new List<(string Key, ConsoleSpan Value)>
         {
@@ -171,7 +171,7 @@ public sealed partial class ConsoleSessionViewModel : IConsoleAppHost
             info.Add(("UI", new ConsoleSpan("Terminal" + (env.AppSdk.Length > 0 ? " · " + env.AppSdk : ""))));
         }
         info.Add(("Services", new ConsoleSpan($"{status.Processes.Count(p => p.State == "connected")} of {status.Processes.Count(p => p.State != "unconfigured")} connected")));
-        info.Add(("Chats", new ConsoleSpan($"{chats.Count} · {chats.Count(c => c.Members.Any(m => m.UnreadCount > 0 || m.IsMarkedUnread))} unread")));
+        info.Add(("Chats", new ConsoleSpan($"{chats.Count} · {chats.Count(c => c.Unread())} unread")));
         info.Add(("Shell", new ConsoleSpan("messages console · " + Aliases.Count + " aliases")));
         info.Add(("Theme", new ConsoleSpan(Theme)));
         // The picture only where it fits beside the facts; a narrow window gets the facts alone.

@@ -29,14 +29,14 @@ public sealed partial class ConsoleSessionViewModel
     {
         get
         {
-            var chats = targets.Entries();
-            var unread = chats.Count(c => c.Members.Any(m => m.UnreadCount > 0 || m.IsMarkedUnread));
+            var chats = targets.Everything();
+            var unread = chats.Count(c => c.Unread());
             return $"{chats.Count.ToString(CultureInfo.CurrentCulture)} chats · {unread.ToString(CultureInfo.CurrentCulture)} unread · {host.SystemStatus.PendingSends.ToString(CultureInfo.CurrentCulture)} pending sends";
         }
     }
 
-    /// <summary>Conversations with something unread, for the status line.</summary>
-    public int UnreadChats => targets.Entries().Count(c => c.Members.Any(m => m.UnreadCount > 0 || m.IsMarkedUnread));
+    /// <summary>Conversations with something unread, spam included, for the status line.</summary>
+    public int UnreadChats => targets.Everything().Count(c => c.Unread());
 
     /// <summary>Tab's choices while it cycles, and which is in the line now; empty when Tab is not cycling.</summary>
     public IReadOnlyList<string> CompletionChoices { get { lock (gate) return completion?.Choices ?? []; } }
@@ -125,14 +125,14 @@ public sealed partial class ConsoleSessionViewModel
         Out(new ConsoleSpan("Message Link " + status.Version, ConsoleTone.Strong), new ConsoleSpan(" · " + WelcomeStatus, ConsoleTone.Dim));
         if (status.Processes.Count > 0)
         {
-            var chats = targets.Entries();
+            var chats = targets.Everything();
             var table = new ConsoleTable(new("SERVICE", 15), new("STATE", 15), new("HELPER", 0), new("EVENT", 5, Right: true),
                 new("SENT", 5, Right: true), new("CHATS", 5, Right: true), new("UNREAD", 6, Right: true));
             foreach (var process in status.Processes)
             {
                 var network = process.Network.Length > 0 ? process.Network : TopApp.NetworkOf(process.Name);
                 var mine = chats.Where(c => c.Networks.Contains(network)).ToArray();
-                var unread = mine.Count(c => c.Members.Any(m => m.Network == network && (m.UnreadCount > 0 || m.IsMarkedUnread)));
+                var unread = mine.Count(c => c.Unread(network));
                 var helper = process.Running ? "up " + (process.Uptime is { } up ? ConsoleCells.Uptime(up) : "?") : "stopped";
                 if (process.Restarts > 0) helper += $" · {process.Restarts.ToString(CultureInfo.InvariantCulture)} restart" + (process.Restarts == 1 ? "" : "s");
                 if (!process.Running && process.LastExit is { } exit) helper += " · exit " + exit.ToString(CultureInfo.InvariantCulture);
@@ -163,7 +163,7 @@ public sealed partial class ConsoleSessionViewModel
         var rows = (word == "spam" ? targets.Spam() : targets.Entries()).Where(c => word switch
         {
             "" or "all" or "*" => !c.Members.All(m => m.IsArchived),
-            "unread" => c.Members.Any(m => m.UnreadCount > 0 || m.IsMarkedUnread),
+            "unread" => c.Unread(),
             "pinned" => c.Members.Any(m => m.IsPinned),
             "muted" => MutedNow(c),
             "archive" or "archived" => c.Members.Any(m => m.IsArchived),

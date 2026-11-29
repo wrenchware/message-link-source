@@ -123,7 +123,7 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
                 // A timed mute that has run out notifies again, as a single conversation's does (see LocalPreferenceChatReader).
                 chat = chat with { IsMuted = merges.IsMuted(group.Id, DateTimeOffset.UtcNow), MutedUntil = merges.MutedUntil(group.Id), IsArchived = group.Archived, Title = group.Title, SnoozedUntil = group.SnoozedUntil };
         }
-        if (chat.IsMuted || chat.IsArchived || chat.IsSpam || (preferences.RequireUnreadSnapshot && chat.UnreadCount == 0) || chat.MemberChatIds.Count != 0) return;
+        if (ShownUnread.Of(chat).Silenced || (preferences.RequireUnreadSnapshot && chat.UnreadCount == 0) || chat.MemberChatIds.Count != 0) return;
         // Snoozed: the conversation stays quiet until its moment, when one reminder covers whatever is unread then.
         if (chat.SnoozedUntil is { } snoozed && snoozed > DateTimeOffset.UtcNow)
         { RecordDelivery($"not shown (snoozed until {snoozed.ToLocalTime():t})"); return; }

@@ -11,7 +11,14 @@ namespace MessageLink.Presentation.Services;
 /// <param name="CanWrite">Whether a text can go anywhere from here. Read-only rows and Voice call records with no
 /// text conversation cannot be written to, whatever they are called.</param>
 public sealed record ChatTarget(string DisplayId, string Title, string Label, bool IsGroup, IReadOnlyList<ChatSummary> Members,
-    IReadOnlyList<string> Networks, DateTimeOffset? LastActivity, bool CanWrite);
+    IReadOnlyList<string> Networks, DateTimeOffset? LastActivity, bool CanWrite)
+{
+    /// <summary>
+    /// Counted unread (<see cref="ShownUnread"/>, spam included: mlink counts everything), through any member or only <paramref name="network"/>'s. The
+    /// members are the rows as the list shows them, so a private read on any device is read here too.
+    /// </summary>
+    public bool Unread(string? network = null) => Members.Any(m => (network is null || m.Network == network) && ShownUnread.CountsShown(m, countsSpam: true));
+}
 
 public abstract record TargetMatch
 {
@@ -99,6 +106,15 @@ public sealed class ConversationTargets : IDisposable
     public IReadOnlyList<ChatTarget> Spam() =>
         [.. loaded().Where(row => row.IsSpam && row.MergedIntoChatId is null && !MergedConversations.IsMerged(row.Id) && !string.IsNullOrWhiteSpace(row.Title))
             .Select(row => Target(row, [row], row.Title.Trim(), row.Title.Trim()))];
+
+    /// <summary>Every conversation, spam included: what mlink's counts count (owner, 2026-11-29). A spam conversation merged into a person is that person's
+    /// member already, so it is counted there once.</summary>
+    public IReadOnlyList<ChatTarget> Everything()
+    {
+        var entries = Entries();
+        var members = entries.SelectMany(entry => entry.Members).Select(member => member.Id).ToHashSet(StringComparer.Ordinal);
+        return [.. entries, .. Spam().Where(spam => !members.Contains(spam.DisplayId))];
+    }
 
     private Entry[] Built()
     {

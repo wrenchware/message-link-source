@@ -129,7 +129,6 @@ public sealed class NotificationRepeatService : IDisposable
     {
         var chat = await chats.GetChatAsync(chatId, token);
         if (chat.Id != chatId) throw new InvalidOperationException("Conversation changed during notification lookup.");
-        if (readHere is not null) chat = readHere.Apply(chat);
         if (merges is not null)
         {
             await merges.EnsureLoadedAsync();
@@ -138,8 +137,9 @@ public sealed class NotificationRepeatService : IDisposable
         }
         return chat;
     }
-    private static bool Eligible(ChatSummary chat, DateTimeOffset now) =>
-        chat.UnreadCount > 0 && !chat.IsMuted && !chat.IsArchived && !chat.IsSpam && !(chat.SnoozedUntil > now);
+    // Read privately (on any device) counts as read here too: the service still says unread, so it would otherwise repeat for ever.
+    private bool Eligible(ChatSummary chat, DateTimeOffset now) =>
+        ShownUnread.Of(chat, readHere?.Through(chat.Id)).MayNotify && !(chat.SnoozedUntil > now);
     private async Task<bool> AccountCurrentAsync(NotificationRecord record, CancellationToken token) =>
         record.Profile == await NotificationIdentity.ProfileAsync(tokens, token) &&
         (accountScopes is null || record.SourceScope is not null && record.SourceScope == await accountScopes.ForChatAsync(record.ChatId, token));

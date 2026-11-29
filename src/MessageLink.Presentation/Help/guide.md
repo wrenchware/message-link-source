@@ -188,7 +188,7 @@ Press <kbd>Ctrl+/</kbd> any time for the list inside the app. Shortcuts don't ru
 Two dropdowns sit above the list.
 
 - **View**: **Messages**, **Unread** (<kbd>Ctrl+U</kbd>), **Archive**, **Spam** and **Drafts**; then your labels, once you have one: **All labels**, a tick for each label (choose several and a chat with any of them shows) and **Manage labels…**; then **Saved**, which opens your [saved messages](#saved-messages). With more than eight labels they fold into a **Labels** submenu. While a label is chosen the dropdown names it after its color dot, for example "Work", "Unread · Work" or "2 labels".
-- **Services**: **All services**, then each service, or each account when you have several of one (Voice numbers are listed separately). Tick several at once. Unread counts sit on the right; they leave out muted, archived and spam conversations. With Google Voice connected there's also **Type**: All types, Messages, Calls or Voicemails (only **Calls** lists calls you answered or made). **Clear filters** appears while a filter is on, and **Show service badges** (<kbd>Ctrl+Shift+I</kbd>) is here too.
+- **Services**: **All services**, then each service, or each account when you have several of one (Voice numbers are listed separately). Tick several at once. Unread counts sit on the right; they include muted and archived conversations and leave out spam. With Google Voice connected there's also **Type**: All types, Messages, Calls or Voicemails (only **Calls** lists calls you answered or made). **Clear filters** appears while a filter is on, and **Show service badges** (<kbd>Ctrl+Shift+I</kbd>) is here too.
 
 A dropdown that's filtering says so, for example "Services (2)", in your accent color. Filters look only at conversations already loaded: **Load more conversations** at the bottom of the list fetches older ones. When a filter hides everything, the list offers **Clear filters** and **Load more conversations**.
 
@@ -240,7 +240,7 @@ Pins, mutes, labels, reminders, unread marks and the names and photos you give c
 
 - Mute for 1 hour, 8 hours, 1 week, or until you unmute. A muted chat shows a bell; hover it to see when the mute ends.
 - A timed mute ends by itself, even across sleep, and the conversation notifies again.
-- Muted conversations don't count towards unread badges.
+- Muted conversations still count as unread; they just don't notify.
 
 ### Remind me later {#remind-me-later}
 
@@ -626,7 +626,7 @@ To tell them after all: **Send read receipt** in the conversation menu, **Mark r
 
 ### The taskbar {#taskbar}
 
-- A badge shows how many conversations are unread (1 to 9, then 9+). Unread counts leave out muted, archived and spam conversations.
+- A badge shows how many conversations are unread (1 to 9, then 9+). Unread counts include muted and archived conversations and leave out spam.
 - Right-click the taskbar button for the jump list:
   - **Pinned**: up to nine pinned conversations, alphabetically (seven when the suggestions need the room).
   - **Suggested**: three more conversations you're likely to want now. They're the ones you message most, counting the last few days most and the time of day you usually write to them; conversations you open count a little too. Until Message Link has a few days of that to go on, your most recent conversations fill in. What you send and open is recorded on this PC only, encrypted, and never with a message's words.
@@ -760,7 +760,7 @@ These take over the terminal's screen until you press <kbd>q</kbd> or <kbd>Esc</
 
 ### Everything else {#console-other}
 
-- `/status`: service health, unread and sends. `/diag`: a checklist of the server and its services. `/whoami`, `/uptime`.
+- `/status`: service health, unread and sends. The console's unread counts take in every conversation, muted, archived and spam included. `/diag`: a checklist of the server and its services. `/whoami`, `/uptime`.
 - `/mirror`: how the server's copies of your conversations compared with each service at its last check (it checks every half hour and reads again whatever differs). `/mirror now` starts a check. It only reads: nothing is sent or marked read.
 - `/clear` (or <kbd>Ctrl+L</kbd>) clears the scroll; nothing is deleted.
 - `/help` lists commands, `/help talk` (or manage, look, apps, system, fun) lists one group with what each does, `/help command` (or `command --help`) shows its manual page, and `/help word` searches them. `/guide [topic]` shows this guide.

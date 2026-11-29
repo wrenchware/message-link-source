@@ -38,14 +38,12 @@ public sealed class ChatsApp : ConsoleApp
     public override void Tick() => Reload();
     protected override void FilterChanged() { selected = 0; top = 0; Reload(); }
 
-    private static bool Unread(ChatTarget chat) => chat.Members.Any(m => m.UnreadCount > 0 || m.IsMarkedUnread);
-
-    private void Reload()
+        private void Reload()
     {
         var keep = Selected?.DisplayId;
         rows = [.. Shell.Targets.Entries().Where(chat => Views[view] switch
             {
-                "unread" => Unread(chat),
+                "unread" => chat.Unread(),
                 "pinned" => chat.Members.Any(m => m.IsPinned),
                 "muted" => Shell.IsMuted(chat),
                 "archived" => chat.Members.Any(m => m.IsArchived),
@@ -91,7 +89,7 @@ public sealed class ChatsApp : ConsoleApp
             case 'i' when Selected is { } chat: _ = Shell.RunAsync("/thread info " + Reference(chat)); return true;
             case 's' when Selected is { } chat: _ = Shell.RunAsync("/thread stats " + Reference(chat)); return true;
             case 'R' or 'r' when Selected is { } chat:
-                if (!Unread(chat)) { Message = $"Nothing unread in {chat.Title}."; return true; }
+                if (!chat.Members.Any(m => m.UnreadCount > 0 || m.IsMarkedUnread)) { Message = $"Nothing unread in {chat.Title}."; return true; }
                 confirmRead = chat;
                 Message = $"Mark {chat.Title} read on {string.Join(" and ", chat.Networks.Select(ConsoleLineFormatter.Tag).Where(t => t.Length > 0))}? It tells them. y/n";
                 return true;

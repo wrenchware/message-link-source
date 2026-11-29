@@ -1,3 +1,4 @@
+using MessageLink.Presentation.Services;
 using MessageLink.Core.Messaging;
 
 namespace MessageLink.Presentation.ViewModels;
@@ -16,18 +17,9 @@ public sealed partial class ChatListViewModel
 
     // Provider unread state can trail a successful read marker. Keep the local row responsive through the exact
     // activity boundary that was visible; any newer activity falls outside this override and becomes unread at once.
-    private ChatSummary Present(ChatSummary chat)
-    {
-        // Read here while private reading kept the service from being told: the service still says unread, this PC does not.
-        if (readHere is not null) chat = readHere.Apply(chat);
-        // Marked unread by the user counts as one unread conversation everywhere (row, Unread view, taskbar and tray) until
-        // it is read here, whatever the provider or the latest preview says.
-        if (chat.IsMarkedUnread) return chat.UnreadCount > 0 ? chat : chat with { UnreadCount = 1 };
-        if (chat.Preview?.IsOutgoing == true) return chat.UnreadCount == 0 ? chat : chat with { UnreadCount = 0 };
-        if (!localReads.TryGetValue(chat.Id, out var read) || chat.LastActivity is null || read.Boundary is null ||
-            chat.LastActivity > read.Boundary) return chat;
-        return chat.UnreadCount == 0 ? chat : chat with { UnreadCount = 0 };
-    }
+    // Read here while private reading kept the service from being told: the service still says unread, this PC does not.
+    private ChatSummary Present(ChatSummary chat) =>
+        ShownUnread.Present(chat, readHere?.Through(chat.Id), localReads.TryGetValue(chat.Id, out var read) ? read.Boundary : null);
     // A row says it is updating only once the update has been running long enough to be worth saying — see
     // ProgressIndicator. Nearly all of this work is a few hundred milliseconds of reading one conversation's summary
     // back after a receipt, and a swirl that appears and disappears inside a second reads as a fault in that row

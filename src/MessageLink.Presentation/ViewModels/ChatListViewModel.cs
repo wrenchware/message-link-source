@@ -94,7 +94,7 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     }
 
     public event EventHandler? UnreadChatsChanged;
-    // Unread conversations that aren't muted or archived, in every view (taskbar and tray badge).
+    // Unread conversations in every view, muted and archived ones included and spam left out (taskbar and tray badge; ShownUnread).
     public int UnreadChatCount { get; private set; }
     /// <summary>
     /// The conversations <see cref="UnreadChatCount"/> counts, newest first, at most <see cref="UnreadChatsShown"/> of
@@ -102,9 +102,8 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     /// </summary>
     public IReadOnlyList<ChatSummary> UnreadChats { get; private set; } = [];
     public const int UnreadChatsShown = 10;
-    // The last rebuild's presented rows and merge parents, for UnreadCountFor: the Services menu asks as it opens.
+    // The last rebuild's presented rows, for UnreadCountFor: the Services menu asks as it opens.
     private ChatSummary[] lastPresented = [];
-    private HashSet<string> lastParentIds = [];
     public ObservableCollection<ChatFilter> Filters { get; } = [new("All services")];
     private IReadOnlyList<ChatFilter> selectedFilters = Array.Empty<ChatFilter>();
     public IReadOnlyList<ChatFilter> SelectedFilters => selectedFilters;
@@ -221,8 +220,7 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     // Google Voice keeps every call as a thread of its own, and a business that called twice was two rows of "Voice call"
     // (2026-10-27). A call answered, made or not picked up leaves nothing to do, so it has no row, unread or badge of its
     // own: Calls lists it with the rest. A missed call and a voicemail keep theirs. The phone's list follows the same rule.
-    public static bool IsQuietCall(ChatSummary chat) => chat.IsCallHistory && chat.Preview?.CallKind is "incoming" or "outgoing" or "unanswered";
-    private bool Listed(ChatSummary chat) => Kind == ChatKind.Calls || !IsQuietCall(chat);
+    private bool Listed(ChatSummary chat) => Kind == ChatKind.Calls || !ShownUnread.IsQuietCall(chat);
     public void SetAccounts(IEnumerable<ChatAccount> accounts)
     {
         var prior = selectedFilters;
@@ -517,8 +515,9 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     }
     private void UpdateUnread(ChatSummary[] presented, HashSet<string> parentIds)
     {
-        lastPresented = presented; lastParentIds = parentIds;
-        var unread = presented.Where(c => c.UnreadCount > 0 && !c.IsMuted && !c.IsArchived && !c.IsSpam && !IsQuietCall(c) && (c.MergedIntoChatId is null || !parentIds.Contains(c.MergedIntoChatId))).ToArray();
+        lastPresented = presented;
+        // A merged conversation's members count through its row, unless that row is not paged in yet.
+        var unread = presented.Where(c => ShownUnread.CountsShown(c) && (c.MergedIntoChatId is null || !parentIds.Contains(c.MergedIntoChatId))).ToArray();
         var shown = unread.OrderByDescending(c => c.LastActivity).ThenBy(c => c.Id, StringComparer.Ordinal).Take(UnreadChatsShown).ToArray();
         // A conversation replacing another in the list with the count unchanged is still a change to what the tray shows.
         var same = unread.Length == UnreadChatCount && shown.Length == UnreadChats.Count && shown.Select(c => c.Id).SequenceEqual(UnreadChats.Select(c => c.Id), StringComparer.Ordinal);
@@ -529,31 +528,26 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     }
 
     /// <summary>
-    /// How many conversations from one service (or one account) are waiting to be read, by the test
-    /// <see cref="UnreadChatCount"/> uses, for the Services menu. A merged conversation's members count under their own
-    /// service, as the filtered list shows them, and are muted or archived when their merged row is. A filter naming no
-    /// service or account is the whole inbox, and gives <see cref="UnreadChatCount"/> itself.
+    /// How many conversations from one service (or one account) are waiting to be read, by the rule
+    /// <see cref="UnreadChatCount"/> uses (<see cref="ShownUnread"/>), for the Services menu. A merged conversation's members count under their own
+    /// service, as the filtered list shows them. A filter naming no service or account is the whole inbox, and gives <see cref="UnreadChatCount"/> itself.
     /// </summary>
     public int UnreadCountFor(ChatFilter filter)
     {
         if (filter.AccountId is null && filter.Network is null) return UnreadChatCount;
-        var parents = lastPresented.Where(c => lastParentIds.Contains(c.Id)).ToDictionary(c => c.Id, StringComparer.Ordinal);
         var count = 0;
         foreach (var chat in lastPresented)
         {
-            if (chat.MemberChatIds.Count > 0 || IsQuietCall(chat)) continue;
+            if (chat.MemberChatIds.Count > 0) continue;
             if (filter.AccountId is { } account && chat.AccountId != account) continue;
             if (filter.Network is { } network && !string.Equals(chat.Network, network, StringComparison.OrdinalIgnoreCase)) continue;
-            var parent = chat.MergedIntoChatId is { } parentId ? parents.GetValueOrDefault(parentId) : null;
-            // A member's mute is its merged row's, where mute is offered: the phone's mute on one member (Messenger) left the
-            // filtered count without it while the merged row still counted (2026-10-04).
-            if (chat.UnreadCount > 0 && !(parent?.IsMuted ?? chat.IsMuted) && !chat.IsArchived && !chat.IsSpam && parent is not { IsArchived: true }) count++;
+            if (ShownUnread.CountsShown(chat)) count++;
         }
         return count;
     }
     private void UpdatePinned(IReadOnlyList<ChatSummary> presented, HashSet<string> parentIds)
     {
-        InboxChats = presented.Where(c => !c.IsArchived && !c.IsSpam && !IsQuietCall(c) && (c.MergedIntoChatId is null || !parentIds.Contains(c.MergedIntoChatId))).ToArray();
+        InboxChats = presented.Where(c => !c.IsArchived && !c.IsSpam && !ShownUnread.IsQuietCall(c) && (c.MergedIntoChatId is null || !parentIds.Contains(c.MergedIntoChatId))).ToArray();
         PinnedChats = InboxChats.Where(c => c.IsPinned)
             .OrderBy(c => PinnedRank(c.Id)).ThenByDescending(c => c.LastActivity).ThenBy(c => c.Id, StringComparer.Ordinal).ToArray();
         var signature = string.Join("\n", PinnedChats.Select(c => c.Id + "\t" + c.Title));

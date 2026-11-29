@@ -118,7 +118,7 @@ public sealed class ReadHereMarks
         if (Through(chat.Id) is not { } through) return chat;
         // Only a service that says how far reading went has a watermark to move; the others place no "New messages".
         var readUpTo = chat.ReadUpTo is { } upTo && upTo < through ? through : chat.ReadUpTo;
-        var unread = chat.UnreadCount > 0 && chat.LastActivity is { } last && last <= through ? 0 : chat.UnreadCount;
+        var unread = ShownUnread.Covers(chat.LastActivity, through) ? 0 : chat.UnreadCount;
         return readUpTo == chat.ReadUpTo && unread == chat.UnreadCount ? chat : chat with { ReadUpTo = readUpTo, UnreadCount = unread };
     }
 

@@ -150,14 +150,14 @@ public sealed class TopApp(IConsoleAppHost shell, string page = "overview") : Co
 
     private IEnumerable<ConsoleRow> ServiceTable(int width, DateTimeOffset now)
     {
-        var chats = Shell.Targets.Entries();
+        var chats = Shell.Targets.Everything();
         var table = new ConsoleTable(new("SERVICE", 15), new("STATE", 13), new("PID", 6, Right: true), new("UPTIME", 9, Right: true),
             new("RST", 3, Right: true), new("MEM", 6, Right: true), new("CPU%", 5, Right: true), new("EVENT", 5, Right: true),
             new("SENT", 5, Right: true), new("UNREAD", 6, Right: true));
         foreach (var process in status.Processes)
         {
             var network = process.Network.Length > 0 ? process.Network : NetworkOf(process.Name);
-            var unread = chats.Count(chat => chat.Members.Any(m => m.Network == network && (m.UnreadCount > 0 || m.IsMarkedUnread)));
+            var unread = chats.Count(chat => chat.Unread(network));
             table.Add(ConsoleSpan.For(process.Name, BubbleColours.TagFamily(network, null)), State(process),
                 new(process.ProcessId?.ToString(CultureInfo.InvariantCulture) ?? "—", ConsoleTone.Dim),
                 new(process.Uptime is { } up ? ConsoleCells.Uptime(up) : "—"),
