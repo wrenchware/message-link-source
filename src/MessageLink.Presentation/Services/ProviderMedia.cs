@@ -1,6 +1,6 @@
 using MessageLink.Core.Messaging;
 
-namespace MessageLink.App.Services;
+namespace MessageLink.Presentation.Services;
 
 // One place a provider says how its media is named and what can be done with it.
 //
@@ -9,7 +9,7 @@ namespace MessageLink.App.Services;
 // grey play button where a video's still belonged, then avatars that downloaded again at every launch. Nothing fails
 // a build or a test when a fourth list appears, so the lists read from this table instead. A provider added here is
 // added everywhere; a provider missing from here is missing visibly, because the contract harness says so.
-internal sealed record ProviderMedia(
+public sealed record ProviderMedia(
     // What the app calls this provider in a diagnostic line. Never anything drawn.
     string Diagnostic,
     // How every media identifier from this provider begins.

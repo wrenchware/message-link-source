@@ -159,7 +159,7 @@ internal sealed class VideoStills(IVideoFrameExtractor extractor, MessageLink.St
 
     private void Tell(MessageAttachment video, string source, long milliseconds, long videoKilobytes, bool once)
     {
-        var provider = MessageLink.App.Services.ProviderMedia.DiagnosticFor(video.Id);
+        var provider = MessageLink.Presentation.Services.ProviderMedia.DiagnosticFor(video.Id);
         lock (gate)
         {
             // A decision made now is remembered too, so the cache hits that follow it are not told again.

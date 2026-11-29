@@ -23,13 +23,17 @@ public static class ProgressIndicator
     // within five seconds of starting. A recovery that begins inside it never shows its pill; the offline notice
     // still appears once the period has passed if the connection is still missing.
     public static readonly TimeSpan StartupQuiet = TimeSpan.FromSeconds(5);
-    private static readonly DateTime launched = LaunchTime();
-    public static TimeSpan SinceLaunch => DateTime.UtcNow - launched;
+    // The process start: the moment a module that reads the quiet through its own clock is given.
+    public static DateTimeOffset Launched { get; } = LaunchTime();
+    public static TimeSpan SinceLaunch => DateTimeOffset.UtcNow - Launched;
     // How much longer a notice waits so that it cannot appear inside the quiet period; zero once it has passed.
-    public static TimeSpan QuietRemaining(TimeSpan quiet) => quiet - SinceLaunch is var left && left > TimeSpan.Zero ? left : TimeSpan.Zero;
-    private static DateTime LaunchTime()
+    public static TimeSpan QuietRemaining(TimeSpan quiet) => QuietRemaining(quiet, TimeProvider.System, Launched);
+    // The same, read through a clock from a given launch moment, so a check can move time rather than wait.
+    public static TimeSpan QuietRemaining(TimeSpan quiet, TimeProvider clock, DateTimeOffset launched) =>
+        quiet - (clock.GetUtcNow() - launched) is var left && left > TimeSpan.Zero ? left : TimeSpan.Zero;
+    private static DateTimeOffset LaunchTime()
     {
-        try { return System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime(); }
-        catch (Exception) { return DateTime.UtcNow; }
+        try { return new DateTimeOffset(System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime(), TimeSpan.Zero); }
+        catch (Exception) { return DateTimeOffset.UtcNow; }
     }
 }

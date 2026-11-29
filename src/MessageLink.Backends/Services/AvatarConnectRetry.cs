@@ -1,3 +1,5 @@
+using MessageLink.Presentation.Services;
+
 namespace MessageLink.App.Services;
 
 // Avatars asked for before their service had connected. That answer is no answer about the picture, but a row took it as

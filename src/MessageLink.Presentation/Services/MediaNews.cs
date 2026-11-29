@@ -42,6 +42,7 @@ public static class MediaNews
             while (named.Count > Limit && order.TryDequeue(out var oldest)) named.Remove(oldest);
         }
         Arrived?.Invoke(chatId, ids);
+        Deliver(chatId, ids);
     }
 
     /// <summary>Whether any of these messages had been handed out by the time a read that took <paramref name="before"/>
@@ -70,5 +71,53 @@ public static class MediaNews
     /// <summary>How many messages are remembered as handed out; for the offline checks.</summary>
     public static int Count { get { lock (gate) return named.Count; } }
 
+    // Listeners held weakly, each with the context it listened from: a tile that is never drawn again is not kept alive by a
+    // list of tiles it once was in, and hears each arrival on its own (interface) thread.
+    private static readonly List<(WeakReference<IMediaNewsListener> Listener, SynchronizationContext? Context)> listeners = [];
+
+    /// <summary>Hears each arrival, posted to the context this is called from (inline when there is none). Holds the listener
+    /// weakly.</summary>
+    public static void Listen(IMediaNewsListener listener) => Listen(listener, SynchronizationContext.Current);
+
+    /// <summary>Hears each arrival, posted to <paramref name="context"/> (inline when null). Holds the listener weakly.</summary>
+    public static void Listen(IMediaNewsListener listener, SynchronizationContext? context)
+    {
+        lock (listeners)
+        {
+            listeners.RemoveAll(entry => !entry.Listener.TryGetTarget(out _));
+            listeners.Add((new(listener), context));
+        }
+    }
+
+    public static void Unlisten(IMediaNewsListener listener)
+    {
+        lock (listeners) listeners.RemoveAll(entry => !entry.Listener.TryGetTarget(out var held) || ReferenceEquals(held, listener));
+    }
+
+    /// <summary>How many listeners are still alive; for the offline checks.</summary>
+    public static int Listeners
+    {
+        get { lock (listeners) return listeners.Count(entry => entry.Listener.TryGetTarget(out _)); }
+    }
+
+    private static void Deliver(string chatId, IReadOnlyList<string>? ids)
+    {
+        List<(IMediaNewsListener Listener, SynchronizationContext? Context)> heard = [];
+        lock (listeners)
+        {
+            listeners.RemoveAll(entry => !entry.Listener.TryGetTarget(out _));
+            foreach (var entry in listeners) if (entry.Listener.TryGetTarget(out var listener)) heard.Add((listener, entry.Context));
+        }
+        foreach (var (listener, context) in heard)
+            if (context is null) listener.Heard(chatId, ids);
+            else context.Post(_ => listener.Heard(chatId, ids), null);
+    }
+
     private static string Key(string chat, string message) => chat + "\n" + message;
+}
+
+/// <summary>Something that hears when a conversation's messages are handed out (<see cref="MediaNews.Listen"/>).</summary>
+public interface IMediaNewsListener
+{
+    void Heard(string chatId, IReadOnlyList<string>? messageIds);
 }

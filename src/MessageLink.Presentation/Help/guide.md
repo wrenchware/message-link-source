@@ -286,7 +286,7 @@ Pins, mutes, labels, reminders, unread marks and the names and photos you give c
 - Your bubble's color follows the route too: RCS and SMS have different shades. You can change the colors in [Appearance](#settings-appearance).
 - Each service's length limit applies. A message that's too long grays the Send button.
 - Press <kbd>Enter</kbd> before a conversation has finished connecting and Message Link sends as soon as it can. Editing the text or switching conversation meanwhile cancels that. So does changing or canceling the reply: the message stays in the box until you press <kbd>Enter</kbd> again.
-- Google Messages conversations show a small amber status under the title while something is wrong with the phone link: "Reconnecting to phone…", "Phone unavailable", "Renewing Google sign-in…".
+- Google Messages conversations show a small amber status under the title while something is wrong with the phone link: "Reconnecting to phone…", "Phone unavailable", "Renewing Google sign-in…", "Google sign-in needs renewing" or "Not paired".
 
 ### Drafts {#drafts}
 

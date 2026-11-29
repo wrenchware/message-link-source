@@ -1,6 +1,7 @@
 using MessageLink.App.Services;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
+using MessageLink.Presentation.Services;
 
 namespace MessageLink.App.Services.Messenger;
 
