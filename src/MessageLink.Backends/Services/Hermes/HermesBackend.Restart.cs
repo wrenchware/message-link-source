@@ -36,12 +36,6 @@ internal sealed partial class HermesBackend
     // reference: a restart can build a handoff equal in text to the one the failed turn carried, and that turn settling must not free the new one.
     private readonly Dictionary<string, string> handoffsSent = new(StringComparer.Ordinal);
 
-    /// <summary>
-    /// A provider status that says the session's own history is what fails: the provider refused the request as sent (400), as too large (413) or as
-    /// unprocessable (422). Keys, limits and outages (401, 403, 429, 5xx) are not the session's fault, and a new one would fail the same.
-    /// </summary>
-    internal static bool SessionFault(string finish, int? status) => finish == "error" && status is 400 or 413 or 422;
-
     // Under the gate: what a turn carries, the pending handoff included unless another turn is already carrying that same one.
     private TurnReports Carry(HermesThread thread, string kind, string? text)
     {
@@ -74,8 +68,8 @@ internal sealed partial class HermesBackend
             if (m.Id == leaveOut || string.IsNullOrWhiteSpace(m.Text)) continue;
             string from;
             if (m.Origin == ReportOrigin) { if (m.ReportSeq > thread.ReportsAckedThrough) continue; from = "report"; }
-            else if (m.Kind is "message" or "scheduled" && m.Outgoing && m.State == "sent") from = "owner";
-            else if (m.Kind == "message" && !m.Outgoing && m.State is "done" or "interrupted") from = "hermes";
+            else if (m.Kind is "message" or "scheduled" && m.Outgoing && m.State == HermesMessageState.Sent) from = "owner";
+            else if (m.Kind == "message" && !m.Outgoing && m.State is HermesMessageState.Done or HermesMessageState.Interrupted) from = "hermes";
             else continue;
             if (Fit(m.Text, Math.Min(MaxHandoffMessageBytes, budget)) is not { } words) break;
             budget -= Encoding.UTF8.GetByteCount(words);
@@ -109,7 +103,7 @@ internal sealed partial class HermesBackend
             var messages = thread.Messages;
             if (marked)
             {
-                var note = new HermesStoredMessage(NewMessageId(profile), clock.GetUtcNow(), false, ConversationRestarted, Kind: "note", State: "done");
+                var note = new HermesStoredMessage(NewMessageId(profile), clock.GetUtcNow(), false, ConversationRestarted, Kind: "note", State: HermesMessageState.Done);
                 noteId = note.Id;
                 messages = [.. messages, note];
             }

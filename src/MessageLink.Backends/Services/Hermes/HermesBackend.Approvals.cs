@@ -45,7 +45,7 @@ internal sealed partial class HermesBackend
     {
         var now = clock.GetUtcNow();
         DateTimeOffset? expires = request.Wait is { } wait ? now + wait : null;
-        var message = new HermesStoredMessage(NewMessageId(profile), now, false, ApprovalText, Kind: "approval", State: "done",
+        var message = new HermesStoredMessage(NewMessageId(profile), now, false, ApprovalText, Kind: "approval", State: HermesMessageState.Done,
             Approval: new(request.Command, request.Description, AgentApprovalStates.Pending, expires, request.Advised, request.Cut));
         var entry = new Held(profile, chatId, message.Id, request, expires);
         held[message.Id] = entry;

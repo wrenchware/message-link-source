@@ -21,8 +21,7 @@ public sealed record HermesProfileSetting(string Name, string Key, string? Title
 public sealed record HermesStoredMessage(string Id, DateTimeOffset At, bool Outgoing, string? Text,
     // "message" (default), "note" (a line of ours: Hermes unreachable, a new conversation), "scheduled" (a repeat's prompt).
     string Kind = "message",
-    // Outgoing: "sent", "failed". Incoming: "streaming" while the reply is still filling in, "done", "interrupted".
-    string State = "sent",
+    HermesMessageState State = HermesMessageState.Sent,
     IReadOnlyList<HermesStoredImage>? Images = null,
     // A report (IAgentReports): "report", posted with the profile's report token outside a turn; null for everything else. The key and the digest of the
     // cleaned text are kept for reports only, so a retry within a day is recognised after a restart.
@@ -32,6 +31,40 @@ public sealed record HermesStoredMessage(string Id, DateTimeOffset At, bool Outg
     // Kind "approval": the command Hermes holds and how the request stands. What it takes to answer it (the run and request ids) is kept in memory only,
     // since Hermes stops waiting when the turn's stream ends; a request still pending at load is closed.
     MessageLink.Core.Messaging.AgentApproval? Approval = null);
+/// <summary>
+/// How a stored message stands. Outgoing: <see cref="Sent"/>, <see cref="Failed"/> (Hermes refused it), <see cref="Unknown"/> (it may have reached Hermes,
+/// and is never sent again by itself). Incoming, notes, approvals and reports: <see cref="Streaming"/> while a reply still fills in, <see cref="Done"/>,
+/// <see cref="Interrupted"/>. One type for both directions because a message keeps one state field on disk; the words there are its lowercase names.
+/// </summary>
+[JsonConverter(typeof(HermesMessageStateWords))]
+public enum HermesMessageState { Sent, Failed, Unknown, Streaming, Done, Interrupted }
+
+/// <summary>The words threads have always been saved with, so no file needs a migration. A word that is none of them fails the read like any damaged value.</summary>
+internal sealed class HermesMessageStateWords : JsonConverter<HermesMessageState>
+{
+    public override HermesMessageState Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.GetString() switch
+    {
+        "sent" => HermesMessageState.Sent,
+        "failed" => HermesMessageState.Failed,
+        "unknown" => HermesMessageState.Unknown,
+        "streaming" => HermesMessageState.Streaming,
+        "done" => HermesMessageState.Done,
+        "interrupted" => HermesMessageState.Interrupted,
+        _ => throw new JsonException("hermes message state"),
+    };
+
+    public override void Write(Utf8JsonWriter writer, HermesMessageState value, JsonSerializerOptions options) => writer.WriteStringValue(value switch
+    {
+        HermesMessageState.Sent => "sent",
+        HermesMessageState.Failed => "failed",
+        HermesMessageState.Unknown => "unknown",
+        HermesMessageState.Streaming => "streaming",
+        HermesMessageState.Done => "done",
+        HermesMessageState.Interrupted => "interrupted",
+        _ => throw new JsonException("hermes message state"),
+    });
+}
+
 public sealed record HermesStoredImage(string Id, string MimeType, long Size, double? Width = null, double? Height = null);
 
 /// <summary>The report tokens: a row a profile with reports on. Only a token's SHA-256 (hex) is kept, with its one-way log tag.</summary>

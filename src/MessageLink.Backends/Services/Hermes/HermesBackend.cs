@@ -244,7 +244,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
             // the save was refused, and the next turn ran on a session the saved thread never had.
             if (store.ThreadHeld(profile)) throw new IOException("hermes_store_unreadable");
             var thread = Thread(profile);
-            var note = new HermesStoredMessage(NewMessageId(profile), clock.GetUtcNow(), false, NewConversationNote, Kind: "note", State: "done");
+            var note = new HermesStoredMessage(NewMessageId(profile), clock.GetUtcNow(), false, NewConversationNote, Kind: "note", State: HermesMessageState.Done);
             noteId = note.Id;
             // A new conversation starts from nothing: every report so far counts as answered.
             var started = thread with
@@ -434,7 +434,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
             turn = Carry(thread, kind, string.IsNullOrEmpty(text) ? null : text);
         }
         finally { gate.Release(); }
-        var outgoing = new HermesStoredMessage(NewMessageId(profile), clock.GetUtcNow(), true, string.IsNullOrEmpty(text) ? null : text, kind, "sent",
+        var outgoing = new HermesStoredMessage(NewMessageId(profile), clock.GetUtcNow(), true, string.IsNullOrEmpty(text) ? null : text, kind, HermesMessageState.Sent,
             images.Count > 0 ? [.. images.Select(i => i.Image)] : null);
         var accepted = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
         // In the thread from the start, so the receipt resolves at once; taken out again if Hermes refuses before the send answers.
@@ -452,7 +452,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         {
             await RemoveAsync(profile, outgoing.Id).ConfigureAwait(false);
             realtime.TryWrite(new(RealtimeKind.MessageDeleted, chatId, [outgoing.Id], false, clock.GetUtcNow()));
-            throw new SendException(false, Sentence(refused.Failure));
+            throw new SendException(false, HermesTurn.Sentence(refused.Failure));
         }
         return new(chatId, outgoing.Id);
     }
@@ -488,7 +488,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
             log($"hermes turn failed error={failure.GetType().Name}");
             // Whatever broke may have come after Hermes took the turn: uncertain, never a refusal.
             accepted.TrySetResult(null);
-            try { await UncertainAsync(profile, chatId, outgoing).ConfigureAwait(false); } catch (Exception) { }
+            try { await ApplyAsync(profile, chatId, outgoing, turn, null, HermesTurn.Uncertain).ConfigureAwait(false); } catch (Exception) { }
         }
         finally
         {
@@ -506,25 +506,15 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         try
         {
             try { response = await client.OpenAsync(address, profile, key, sessionId, turn.Prompt, images, stop.Token).ConfigureAwait(false); }
-            catch (HermesException failure) when (failure.Failure == HermesFailure.Unknown)
-            {
-                // The request may have reached Hermes, and a turn can run tools: the message stays, said as uncertain, and is never sent again.
-                Saw(profile, failure.Failure, generation: generation);
-                log($"hermes send outcome=unknown kind={outgoing.Kind} profile={Tag(profile)} code={failure.Code}");
-                accepted.TrySetResult(null);
-                await UncertainAsync(profile, chatId, outgoing).ConfigureAwait(false);
-                return null;
-            }
             catch (HermesException failure)
             {
                 Saw(profile, failure.Failure, generation: generation);
-                log($"hermes send outcome=refused kind={outgoing.Kind} profile={Tag(profile)} failure={failure.Failure} code={failure.Code}");
-                // Refused before the send answered: the composer keeps the message as not sent, and the thread says why.
-                if (accepted.TrySetResult(failure)) { await NoteAsync(profile, chatId, Sentence(failure.Failure)).ConfigureAwait(false); return null; }
-                // Refused after the send already answered: the message stays, marked not sent.
-                await UpdateAsync(profile, outgoing with { State = "failed" }).ConfigureAwait(false);
-                realtime.TryWrite(new(RealtimeKind.MessageChanged, chatId, [outgoing.Id], false, clock.GetUtcNow()));
-                await NoteAsync(profile, chatId, Sentence(failure.Failure) + " Your message wasn't delivered.").ConfigureAwait(false);
+                var unknown = failure.Failure == HermesFailure.Unknown;
+                log(unknown ? $"hermes send outcome=unknown kind={outgoing.Kind} profile={Tag(profile)} code={failure.Code}"
+                    : $"hermes send outcome=refused kind={outgoing.Kind} profile={Tag(profile)} failure={failure.Failure} code={failure.Code}");
+                // A refusal the send hasn't answered yet goes back to it (SendAsync takes the message out); an unknown outcome is never a refusal.
+                var answered = !accepted.TrySetResult(unknown ? null : failure) || unknown;
+                await ApplyAsync(profile, chatId, outgoing, turn, null, HermesTurn.Refused(failure.Failure, answered)).ConfigureAwait(false);
                 return null;
             }
             Saw(profile, null, generation: generation);
@@ -562,174 +552,96 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         log($"hermes session_moved profile={Tag(profile)}");
     }
 
-    private async Task UncertainAsync(string profile, string chatId, HermesStoredMessage outgoing)
-    {
-        await UpdateAsync(profile, outgoing with { State = "unknown" }).ConfigureAwait(false);
-        realtime.TryWrite(new(RealtimeKind.MessageChanged, chatId, [outgoing.Id], false, clock.GetUtcNow()));
-        await NoteAsync(profile, chatId, "Hermes stopped answering. Your message may not have reached it.").ConfigureAwait(false);
-    }
-
-    // `turn`: the reports and the handoff this turn carried count as answered on the stream's first evidence that Hermes took it (more than one piece of
-    // text, tool progress or a finished reply). The send's own answer is no evidence: it comes after AcceptWait whether Hermes confirmed or not. A lone first
-    // piece of text waits for the end, since a Hermes without the failure line writes its failure message that way. A refusal in the stream, a failure
-    // before any such event or an uncertain end answers nothing, so the next message carries them again. Returns the new session and what to carry there
-    // when the turn is to be sent once more because Hermes couldn't continue this session (HermesBackend.Restart), else null.
+    // One turn's stream, folded by HermesTurn and applied here. Returns the new session and what to carry there when the turn is to be sent once more
+    // because Hermes couldn't continue this session (HermesBackend.Restart), else null.
     private async Task<(string SessionId, TurnReports Turn)?> StreamReplyAsync(string profile, string chatId, Uri address, string key, HttpResponseMessage response,
         long started, HermesStoredMessage outgoing, TurnReports turn, string sessionId, int generation, bool retrying)
     {
-        var kind = outgoing.Kind;
-        var carried = turn.Through is not null || turn.Handoff is not null;
-        async Task TookAsync()
-        {
-            if (!carried) return;
-            carried = false;
-            await AnsweredAsync(profile, turn).ConfigureAwait(false);
-        }
+        var fold = new HermesTurn(carried: turn.Through is not null || turn.Handoff is not null, retrying);
         HermesStoredMessage? reply = null;
-        var words = new System.Text.StringBuilder();
         var shownAt = 0L;
-        var chars = 0;
-        var deltas = 0;
-        string finish = "interrupted";
-        string? error = null;
-        int? status = null;
-        // Hermes showed it ran a tool or asked to: the turn may have changed something, so it is never sent again by itself.
-        var acted = false;
-        // After Hermes said the turn failed (HermesTurnFailing), text is its own failure message: held, and shown at the end only if the session stays.
-        var failing = false;
-        var failureText = new System.Text.StringBuilder();
         var approvals = new List<Held>();
         Typing(chatId, null, stopped: false);
         try
         {
             await foreach (var piece in HermesClient.ReadAsync(response, stop.Token).ConfigureAwait(false))
             {
-                switch (piece)
+                var step = fold.Take(piece);
+                if (step.Took) await AnsweredAsync(profile, turn).ConfigureAwait(false);
+                switch (step.Action)
                 {
-                    case HermesProgress progress:
-                        acted = true;
-                        await TookAsync().ConfigureAwait(false);
+                    case TurnAction.Progress:
                         // Hermes's tool line never replaces the wait for an answer: the tool it names is the one waiting.
-                        if (!approvals.Any(a => held.ContainsKey(a.MessageId))) Typing(chatId, progress.Status.Length > 0 ? progress.Status : null, stopped: false);
+                        if (!approvals.Any(a => held.ContainsKey(a.MessageId))) Typing(chatId, step.Text, stopped: false);
                         break;
-                    case HermesApprovalRequest request:
-                        acted = true;
-                        await TookAsync().ConfigureAwait(false);
-                        // What Hermes said before it asked stays above the request, whole; what it says after (the command's outcome) starts a reply below it.
-                        if (reply is not null)
+                    case TurnAction.Approval:
+                        if (step.Text is { } before)
                         {
-                            reply = reply with { Text = words.ToString().Trim(), State = "done" };
+                            reply = reply! with { Text = before, State = HermesMessageState.Done };
                             await UpdateAsync(profile, reply).ConfigureAwait(false);
                             realtime.TryWrite(new(RealtimeKind.MessageChanged, chatId, [reply.Id], false, clock.GetUtcNow()));
-                            chars += words.Length;
                             reply = null;
-                            words.Clear();
                         }
-                        approvals.Add(await HoldAsync(profile, chatId, request).ConfigureAwait(false));
+                        approvals.Add(await HoldAsync(profile, chatId, (HermesApprovalRequest)piece).ConfigureAwait(false));
                         break;
-                    case HermesTurnFailing:
-                        failing = true;
-                        break;
-                    case HermesDelta delta when failing:
-                        failureText.Append(delta.Text);
-                        break;
-                    case HermesDelta delta:
-                        if (++deltas > 1) await TookAsync().ConfigureAwait(false);
-                        words.Append(delta.Text);
+                    case TurnAction.ReplyStarted or TurnAction.ReplyGrew:
                         var now = clock.GetTimestamp();
-                        if (reply is null)
+                        if (step.Action == TurnAction.ReplyStarted || clock.GetElapsedTime(shownAt, now) >= FillEvery)
                         {
-                            reply = new(NewMessageId(profile), clock.GetUtcNow(), false, words.ToString().TrimStart(), State: "streaming");
-                            await UpdateAsync(profile, reply, save: false).ConfigureAwait(false);
-                            realtime.TryWrite(new(RealtimeKind.MessageChanged, chatId, [reply.Id], false, clock.GetUtcNow()));
-                            shownAt = now;
-                        }
-                        else if (clock.GetElapsedTime(shownAt, now) >= FillEvery)
-                        {
-                            reply = reply with { Text = words.ToString().TrimStart() };
+                            reply = reply is null ? new(NewMessageId(profile), clock.GetUtcNow(), false, fold.ReplySoFar, State: HermesMessageState.Streaming) : reply with { Text = fold.ReplySoFar };
                             await UpdateAsync(profile, reply, save: false).ConfigureAwait(false);
                             realtime.TryWrite(new(RealtimeKind.MessageChanged, chatId, [reply.Id], false, clock.GetUtcNow()));
                             shownAt = now;
                         }
                         Typing(chatId, null, stopped: true);
                         break;
-                    case HermesFinished end:
-                        finish = end.Reason; error = end.Error; status = end.ProviderStatus;
-                        break;
                 }
             }
         }
         finally { await TurnEndedAsync(approvals).ConfigureAwait(false); }
-        var fault = SessionFault(finish, status);
-        // Whether the turn ran a tool, or may have: the stream says so when Hermes sends tool progress, and Hermes's own record of the session says so
-        // either way. Without a certain no, it counts as having run one.
-        var ran = !fault || acted || approvals.Count > 0
-            || await client.LatestTurnRanToolsAsync(address, profile, key, sessionId, stop.Token).ConfigureAwait(false) != false;
-        var moved = fault
-            ? await RestartAsync(profile, chatId, sessionId, outgoing, status!.Value, generation, marked: !retrying, retry: !ran && !retrying).ConfigureAwait(false)
+        // Whether the turn ran a tool, or may have: the stream says so when Hermes sends tool progress, and Hermes's own record of the session says so either way.
+        var plan = fold.Restart(fold.AsksRecord ? await client.LatestTurnRanToolsAsync(address, profile, key, sessionId, stop.Token).ConfigureAwait(false) : null);
+        var moved = plan is { } restart
+            ? await RestartAsync(profile, chatId, sessionId, outgoing, fold.ProviderStatus!.Value, generation, restart.Marked, restart.Retry).ConfigureAwait(false)
             : null;
-        var restart = moved is not null;
-        // Hermes's failure message shows when the session stays; when it restarts, the thread's own lines say what happened instead.
-        if (!restart) words.Append(failureText);
-        else if (!failing && !ran && reply is not null && deltas == 1)
+        var outcome = fold.End(restarted: moved is not null);
+        // Logged once the reply is in the thread and before the prompt's state and the note, so a failed save of those still leaves the turn's line.
+        await ApplyAsync(profile, chatId, outgoing, turn, reply, outcome, replied: () => log($"hermes reply outcome={fold.Finish} kind={outgoing.Kind} profile={Tag(profile)} chars={fold.Chars} ms={(long)clock.GetElapsedTime(started).TotalMilliseconds}"
+            + (fold.Error is null ? "" : $" code={fold.Error}") + (fold.ProviderStatus is { } s ? $" status={s.ToString(System.Globalization.CultureInfo.InvariantCulture)}" : ""))).ConfigureAwait(false);
+        return outcome.Retry ? moved : null;
+    }
+
+    // Applies how a turn ended, in TurnOutcome's order. `reply`: the reply that streamed into the thread, if one did.
+    private async Task ApplyAsync(string profile, string chatId, HermesStoredMessage outgoing, TurnReports turn, HermesStoredMessage? reply, TurnOutcome outcome,
+        Action? replied = null)
+    {
+        if (outcome.DropReply && reply is not null)
         {
-            // Without the failure line (an older Hermes), the failure message streamed as a reply: it goes, as the restart replaces it.
             await RemoveAsync(profile, reply.Id).ConfigureAwait(false);
             realtime.TryWrite(new(RealtimeKind.MessageDeleted, chatId, [reply.Id], false, clock.GetUtcNow()));
             reply = null;
-            words.Clear();
         }
-        chars += words.Length;
-        // A reply that reached the model's output limit ("length") was taken but is not whole: kept, and the thread says it was cut off. A turn that ran
-        // a tool was taken too, however it ended.
-        var complete = finish == "stop";
-        if (finish is "stop" or "length" || (restart ? ran : deltas > 0)) await TookAsync().ConfigureAwait(false);
-        if (reply is not null || words.Length > 0)
+        if (outcome.Took) await AnsweredAsync(profile, turn).ConfigureAwait(false);
+        if (outcome.Reply is { } last)
         {
-            reply = (reply ?? new(NewMessageId(profile), clock.GetUtcNow(), false, null)) with { Text = words.ToString().Trim(), State = complete ? "done" : "interrupted" };
+            reply = (reply ?? new(NewMessageId(profile), clock.GetUtcNow(), false, null)) with { Text = last.Text, State = last.State };
             await UpdateAsync(profile, reply).ConfigureAwait(false);
             // Told as new only now, whole: a notification says the reply, not its first words.
             realtime.TryWrite(new(RealtimeKind.MessageChanged, chatId, [reply.Id], true, clock.GetUtcNow()));
             realtime.TryWrite(new(RealtimeKind.ChatChanged, null, [chatId], null, clock.GetUtcNow()));
         }
-        log($"hermes reply outcome={finish} kind={kind} profile={Tag(profile)} chars={chars} ms={(long)clock.GetElapsedTime(started).TotalMilliseconds}"
-            + (error is null ? "" : $" code={error}") + (status is { } s ? $" status={s.ToString(System.Globalization.CultureInfo.InvariantCulture)}" : ""));
-        if (restart)
+        replied?.Invoke();
+        if (outcome.Prompt is { } state)
         {
-            if (!ran && !retrying) return moved;
-            if (ran)
-                // Hermes took it and may have done part of it: the message stays sent, and the owner decides whether to send it again.
-                await NoteAsync(profile, chatId, SendAgain).ConfigureAwait(false);
-            else
-            {
-                // The same refusal in a new session, before any tool: the message itself is what Hermes can't take. It stays, marked not sent.
-                await UpdateAsync(profile, outgoing with { State = "failed" }).ConfigureAwait(false);
-                realtime.TryWrite(new(RealtimeKind.MessageChanged, chatId, [outgoing.Id], false, clock.GetUtcNow()));
-                await NoteAsync(profile, chatId, NotAnswered).ConfigureAwait(false);
-            }
-            return null;
-        }
-        if (finish == "error" && error == "admission_conflict")
-        {
-            // Hermes said in the stream that it did not take this turn: the prompt is marked not sent, as a refusal before the stream would be.
-            await UpdateAsync(profile, outgoing with { State = "failed" }).ConfigureAwait(false);
+            await UpdateAsync(profile, outgoing with { State = state }).ConfigureAwait(false);
             realtime.TryWrite(new(RealtimeKind.MessageChanged, chatId, [outgoing.Id], false, clock.GetUtcNow()));
         }
-        if (!complete)
-            await NoteAsync(profile, chatId, finish switch
-            {
-                "cancelled" => "Hermes stopped this reply.",
-                "length" => "Hermes's reply was cut off at the model's length limit.",
-                "error" when error == "admission_conflict" => "Hermes was busy with another message in this conversation. Send it again.",
-                "error" => "Hermes couldn't finish its reply.",
-                _ => reply is null ? "Hermes stopped answering before it replied." : "Hermes stopped before finishing its reply.",
-            }).ConfigureAwait(false);
-        return null;
+        if (outcome.Note is { } note) await NoteAsync(profile, chatId, note).ConfigureAwait(false);
     }
 
     private async Task NoteAsync(string profile, string chatId, string words)
     {
-        var note = new HermesStoredMessage(NewMessageId(profile), clock.GetUtcNow(), false, words, Kind: "note", State: "done");
+        var note = new HermesStoredMessage(NewMessageId(profile), clock.GetUtcNow(), false, words, Kind: "note", State: HermesMessageState.Done);
         await UpdateAsync(profile, note).ConfigureAwait(false);
         realtime.TryWrite(new(RealtimeKind.MessageChanged, chatId, [note.Id], false, clock.GetUtcNow()));
         realtime.TryWrite(new(RealtimeKind.ChatChanged, null, [chatId], null, clock.GetUtcNow()));
@@ -750,18 +662,6 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         }
         finally { gate.Release(); }
     }
-
-    private static string Sentence(HermesFailure failure) => failure switch
-    {
-        HermesFailure.KeyRejected => "Hermes rejected this profile's API key. Change it in Settings.",
-        HermesFailure.NoProfile => "Hermes doesn't have this profile at its address. Check it in Settings.",
-        HermesFailure.Busy => "Hermes is busy. Try again in a moment.",
-        HermesFailure.Conflict => "Hermes is still working on another message in this conversation. Try again when it has replied.",
-        HermesFailure.Refused => "Hermes couldn't accept that message.",
-        HermesFailure.ServerError => "Hermes ran into a problem. Try again later.",
-        HermesFailure.Unknown => "Hermes stopped answering. Your message may not have reached it.",
-        _ => "Hermes isn't reachable.",
-    };
 
     // ---- pictures ----
 
@@ -948,7 +848,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
             {
                 // A thread whose file couldn't be read looks empty here, and a greeting saved over it took everything it held.
                 if (generation != Volatile.Read(ref this.generation) || !Has(profile) || store.ThreadHeld(profile) || Thread(profile).Messages.Count > 0) return;
-                note = new(NewMessageId(profile), clock.GetUtcNow(), false, Greeting, Kind: "note", State: "done");
+                note = new(NewMessageId(profile), clock.GetUtcNow(), false, Greeting, Kind: "note", State: HermesMessageState.Done);
                 var greeted = Thread(profile) with { Messages = [note], ReadUpTo = note.At };
                 await store.SaveThreadAsync(greeted).ConfigureAwait(false);
                 threads[profile] = greeted;
@@ -995,7 +895,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         var thread = Thread(profile);
         var title = Title(profile);
         var last = thread.Messages.LastOrDefault();
-        var unread = thread.Messages.Count(m => !m.Outgoing && m.Kind is "message" or "approval" && m.State != "streaming" && (thread.ReadUpTo is null || m.At > thread.ReadUpTo));
+        var unread = thread.Messages.Count(m => !m.Outgoing && m.Kind is "message" or "approval" && m.State != HermesMessageState.Streaming && (thread.ReadUpTo is null || m.At > thread.ReadUpTo));
         var chatId = HermesIds.Chat(profile);
         return new(chatId, chatId + ":account", title, HermesIds.Network, "single", last?.At, unread, false, false, false, false, null,
             last is null ? null : Map(profile, last), [], null, null,
@@ -1010,7 +910,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
             image.MimeType == "image/gif", false, HermesIds.MediaPrefix + image.Id, HermesIds.MediaPrefix + image.Id, image.Width, image.Height)).ToArray();
         var type = message.Kind switch { "note" => "system", "scheduled" => "scheduled", "approval" => "approval", _ => attachments.Length > 0 ? "img" : null };
         // The shared words every client reads: SUCCESS is Sent, FAILED is Failed.
-        var sendState = !message.Outgoing ? null : message.State switch { "failed" => "FAILED", "unknown" => null, _ => "SUCCESS" };
+        var sendState = !message.Outgoing ? null : message.State switch { HermesMessageState.Failed => "FAILED", HermesMessageState.Unknown => null, _ => "SUCCESS" };
         return new(message.Id, chatId, message.Outgoing ? SelfId(profile) : AgentId(profile),
             message.Outgoing ? null : Title(profile),
             message.At, message.At.UtcTicks.ToString("D19"), message.Text, type, message.Outgoing, false, false, null, null, attachments, [],
@@ -1029,9 +929,9 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         try
         {
             foreach (var (profile, thread) in threads.ToArray())
-                if (thread.Messages.Any(m => m.State == "streaming"))
+                if (thread.Messages.Any(m => m.State == HermesMessageState.Streaming))
                 {
-                    threads[profile] = thread with { Messages = [.. thread.Messages.Select(m => m.State == "streaming" ? m with { State = "interrupted" } : m)] };
+                    threads[profile] = thread with { Messages = [.. thread.Messages.Select(m => m.State == HermesMessageState.Streaming ? m with { State = HermesMessageState.Interrupted } : m)] };
                     await store.SaveThreadAsync(threads[profile]).ConfigureAwait(false);
                 }
         }

@@ -78,7 +78,7 @@ internal sealed partial class HermesBackend : IAgentReports
                 // Kept in memory only once it is on disk: a failed save is a failed report (503), never one a retry would find as a duplicate.
                 var thread = Thread(profile);
                 var seq = thread.NextReportSeq + 1;
-                report = new(NewMessageId(profile), now, false, text, State: "done", Origin: ReportOrigin, ReportKey: key, ReportDigest: digest, ReportSeq: seq);
+                report = new(NewMessageId(profile), now, false, text, State: HermesMessageState.Done, Origin: ReportOrigin, ReportKey: key, ReportDigest: digest, ReportSeq: seq);
                 var next = thread with { Messages = [.. thread.Messages, report], NextReportSeq = seq };
                 await store.SaveThreadAsync(next).ConfigureAwait(false);
                 threads[profile] = next;
