@@ -1,9 +1,9 @@
-namespace MessageLink.App.Services;
+namespace MessageLink.Presentation.Services;
 
 // Short-lived, process-local photo bytes for optimistic outgoing bubbles. The upload and the preview share the same
 // byte array, so showing the photo does not create another full-resolution copy. A small LRU bound prevents abandoned
 // failed sends from retaining media for the rest of a long-running session.
-internal static class DraftMediaStore
+public static class DraftMediaStore
 {
     private const string Prefix = "draft-media:";
     private const int MaxItems = 40;

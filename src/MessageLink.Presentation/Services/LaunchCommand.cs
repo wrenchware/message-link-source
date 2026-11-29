@@ -46,41 +46,8 @@ public sealed record LaunchCommand(LaunchAction Action, string? ChatId = null, s
     // sign-in, and opens only the server's page window. Not a command either.
     public const string ManageServerArgument = "--manage-server";
 
-    public static bool IsManageServer(IEnumerable<string> arguments)
-        => arguments.Any(raw => raw is not null && raw.Trim('"') == ManageServerArgument);
-
-    // Exactly the argument, quoted or not; "--background=1" and "--backgroundx" are not it.
-    public static bool IsBackground(IEnumerable<string> arguments)
-        => arguments.Any(raw => raw is not null && raw.Trim('"') == BackgroundArgument);
-
-    // Which restored launch this is (RestoredArgument or RestoredFrontArgument), or null for any other.
-    public static string? Restored(IEnumerable<string> arguments)
-        => arguments.Select(raw => raw?.Trim('"')).FirstOrDefault(argument => argument is RestoredArgument or RestoredFrontArgument);
-    // A redirected launch's whole command line is this one argument, with or without the program's path at its head, split
-    // as Windows splits it. Splitting on spaces found " --quit " inside a shared file's name (Send to "a --quit b.txt")
-    // and quit instead of staging the file; the same went for --background, which dropped the file.
-    public static bool IsOnly(string? commandLine, string argument, string programFileName)
-    {
-        if (commandLine is null) return false;
-        var parts = ShareRequest.Split(commandLine).ToList();
-        // Up to and including the program's own path, which an unquoted path with a space in it splits in two.
-        var program = parts.FindIndex(part => IsProgram(part, programFileName));
-        if (program >= 0 && program < parts.Count - 1) parts.RemoveRange(0, program + 1);
-        return parts is [var only] && only == argument;
-    }
-
-    private static bool IsProgram(string argument, string programFileName)
-    {
-        try { return programFileName.Length > 0 && string.Equals(Path.GetFileName(argument), programFileName, StringComparison.OrdinalIgnoreCase); }
-        catch (ArgumentException) { return false; }
-    }
-
     public static string OpenChatArgument(string chatId)
         => IsChatId(chatId) ? OpenChatPrefix + chatId : throw new ArgumentException("Unsupported chat id.", nameof(chatId));
-
-    // Accepts a whole command line, with or without the executable path.
-    public static LaunchCommand? Parse(string? commandLine)
-        => commandLine is null ? null : Parse(commandLine.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     public static LaunchCommand? Parse(IEnumerable<string> arguments)
     {
