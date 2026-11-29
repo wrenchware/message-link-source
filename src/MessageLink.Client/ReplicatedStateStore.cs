@@ -9,7 +9,7 @@ using MessageLink.Presentation.Services;
 using MessageLink.Protocol;
 using MessageLink.Storage;
 
-namespace MessageLink.App.Services;
+namespace MessageLink.Client;
 
 /// <summary>
 /// The window's protected state when it is a client of a Messages Server (<c>local</c> and <c>remote</c>): a replica of the
@@ -35,7 +35,7 @@ namespace MessageLink.App.Services;
 /// <para><b>Versions.</b> The categories grow with the protocol version (version 3 added the chat preferences, names, snoozes and pinned order). A
 /// write of a category newer than the connection's version waits in the queue, unsent, for a server that keeps it (one sent now would be refused and give way
 /// to the server's row, or to none), and a snapshot drops only the rows of the categories its connection knows. The version the server last spoke is kept here
-/// (<see cref="ServerProtocolAsync"/>): the stores that were files draw from these rows only when it is 3 or more.</para>
+/// (<see cref="ServerView"/>): the stores that were files draw from these rows only when it is 3 or more.</para>
 /// <para><b>Compare-and-set rows</b> (<see cref="SharedConflictPolicy.CompareAndSet"/>: the merges and the labels, each one row). A write is queued
 /// with the rev the replica holds for the row (<c>if_rev</c>, 0 for none: create only), and with the tag of the newest change of its follower's it holds
 /// (<see cref="ISharedRows"/>). What holds the row in memory (MergedConversations, LabelStore) reads it and becomes its follower in one step under the
@@ -102,13 +102,13 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     private long seen;
     // This connection's server keeps no shared state (version 1, or a server without the store); false again on the next connection.
     private volatile bool hostLacks;
-    // The last server version heard (ServerProtocolAsync), as the replica keeps it; -1 until read.
+    // The last server version heard (ServerView.LastHeard), as the replica keeps it; -1 until read.
     private int hostProtocol = -1;
     // Connections made (OnConnected), and the last of them whose version is settled (SettleAsync).
     private int connections, settled;
     // The client's connection number (ProtocolClient.ConnectionNumber) of the connection OnConnected last heard of: a higher one is up and not heard of yet.
     private int connectionSeen;
-    // A connection has settled during this run: until one has, what the rows hold is last run's and the server may have changed since (ServerVersionNow).
+    // A connection has settled during this run: until one has, what the rows hold is last run's and the server may have changed since (ServerView.Settling).
     private int everSettled;
     // The meta table has the column a replica made at protocol 2 lacks, and the pending table those made before protocol 5 lack (Open, once per instance).
     private bool metaReady;
@@ -206,50 +206,54 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     }
 
     /// <summary>
-    /// Whether the server keeps the row's category now: the version of the connection when it is settled, otherwise the last one heard (0 before any, and 1 for a
+    /// Whether the server keeps the row's category now (<see cref="ServerView.Version"/>, read from memory: 0 before the last version heard is read, 1 for a
     /// server that keeps no shared state). Read without waiting, for a follower deciding whether to keep a change to make again.
     /// </summary>
     public bool Shares(string key, string profile) =>
         // A category with no fixed row shares every key under its prefix only for the drafts, the saved messages and the avatars; the others
         // are one row each, found by their key under the profile.
         SharedCategories.Match(key, profile) is { } category && (category.Row is not null || SharedCategories.SharesEveryKey(category))
-        && category.Since <= ServerVersionNow().Version;
+        && category.Since <= ServerNow.Version;
 
     public int SharedValueLimit => SharedLimits.ValueBytes;
 
-    /// <summary>
-    /// What this replica knows of its server's version without waiting: <c>Settling</c> while a connection is up whose first sync is not applied yet (its version
-    /// is not the one the rows held here belong to), and while no connection has settled during this run at all (the rows are last run's); otherwise the
-    /// connection's version once settled, or the last one heard when there is no connection (0 before any, 1 for a server that keeps no shared state).
-    /// </summary>
-    internal (bool Settling, int Version) ServerVersionNow()
+    /// <summary>What this replica knows of its server now, from memory: its last version heard is 0 until read from the replica's file (<see cref="ServerKnownAsync"/>).</summary>
+    internal ServerView ServerNow
     {
-        if (client.IsConnected && client.Version is { } connected)
+        get
         {
-            // A connection this replica has not been told of yet (OnConnected is a moment behind the client) is as unsettled as one it has: the last connection's
-            // word is not this one's.
-            if (client.ConnectionNumber != Volatile.Read(ref connectionSeen) || Volatile.Read(ref settled) != Volatile.Read(ref connections))
-                return (true, Math.Max(0, Volatile.Read(ref hostProtocol)));
-            return (false, hostLacks ? ProtocolVersion.Minimum : connected);
+            // In this order: OnConnected counts the connection before it marks it told, so a reader that sees it told sees it counted too, and a connection the
+            // replica has just been told of reads as unsettled either way.
+            var connected = client.IsConnected ? client.Version : null;
+            var told = client.ConnectionNumber == Volatile.Read(ref connectionSeen);
+            var settledAll = Volatile.Read(ref settled) == Volatile.Read(ref connections);
+            return new(Connected: connected, KeepsNone: hostLacks, Told: told, Settled: settledAll, EverSettled: Volatile.Read(ref everSettled) != 0,
+                LastHeard: Math.Max(0, Volatile.Read(ref hostProtocol)));
         }
-        // No connection: after one settled this run, the last version heard is this run's, and the rows are the server's as of then; before any has, they are last
-        // run's, which a server that has been changed since (another device's private reading turned on) may no longer hold.
-        return (Volatile.Read(ref everSettled) == 0, Math.Max(0, Volatile.Read(ref hostProtocol)));
     }
 
     /// <summary>
-    /// <see cref="ServerVersionNow"/> with the last version heard read from the replica's file when none has been this run (<c>ServerProtocolAsync</c> reads it too).
-    /// What a choice shared with the other devices (SharedPrivateReading) decides from: it must know whether the server keeps it and whether the rows are current.
+    /// <see cref="ServerNow"/> once the last version heard has been read from the replica's file (at most once a run), so a launch goes by where the last
+    /// connection did before it connects again.
     /// </summary>
-    internal async ValueTask<(bool Settling, int Version)> ServerViewAsync(CancellationToken cancellationToken = default)
+    internal async ValueTask<ServerView> ServerKnownAsync(CancellationToken cancellationToken = default)
     {
         await KnownServerProtocolAsync(cancellationToken).ConfigureAwait(false);
-        return ServerVersionNow();
+        return ServerNow;
     }
 
     /// <summary>
-    /// Raised, off the caller's thread, when what <see cref="ServerVersionNow"/> says may have changed: a connection began (settling again) or settled. A
-    /// listener recomputes from it; it carries nothing.
+    /// <see cref="ServerView.RowsVersion"/>, which the preference rows and the scheduled-send link go by: from the view now when it is the connection's, and from
+    /// the last version heard otherwise. Decided on the view now, before the last version heard is read, so a connection the replica is told of during that
+    /// read cannot turn the connection's version into the last one heard. Otherwise it is the value of that one read, so a connection settling just after it
+    /// cannot change the version a discard or a preference write was decided on.
+    /// </summary>
+    internal async ValueTask<int> RowsVersionAsync(CancellationToken cancellationToken = default) =>
+        ServerNow is { RowsByConnection: true } now ? now.RowsVersion : await KnownServerProtocolAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// The knowledge event: raised, off the caller's thread, when the server view may have changed: a connection began (settling again) or settled. A
+    /// listener reads the view again; it carries nothing.
     /// </summary>
     internal event EventHandler? ServerKnowledgeChanged;
 
@@ -520,21 +524,6 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         return values;
     }
 
-    /// <summary>
-    /// The protocol version of this replica's server: the connection's while there is one (the first version when it turned out to keep no shared state),
-    /// otherwise the last one heard, which the replica keeps so that a launch draws from the same place the last connection did before it connects again;
-    /// 0 before any server was heard. The stores that were files go by it (<see cref="ReplicaRows"/>): below <see cref="ProtocolVersion.SharedPreferences"/>
-    /// they stay on their files, exactly as before.
-    /// </summary>
-    internal async ValueTask<int> ServerProtocolAsync(CancellationToken cancellationToken = default)
-    {
-        // The connection's version counts only once it is settled: its first sync applied (or it keeps no shared state). Before that the replica may not
-        // hold the rows yet, and the last version heard is what the rows here belong to.
-        if (client.IsConnected && client.Version is { } version && Volatile.Read(ref settled) == Volatile.Read(ref connections))
-            return hostLacks ? ProtocolVersion.Minimum : version;
-        return await KnownServerProtocolAsync(cancellationToken).ConfigureAwait(false);
-    }
-
     private async ValueTask<int> KnownServerProtocolAsync(CancellationToken cancellationToken)
     {
         var known = Volatile.Read(ref hostProtocol);
@@ -545,12 +534,13 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     }
 
     /// <summary>
-    /// What <see cref="ServerProtocolAsync"/> says changed (a connection settled on another version than the last one heard): raised off the caller's thread,
-    /// so what reads by it (the snooze reminders, ReplicaChatSnoozes) reads again.
+    /// The version event: a connection settled on another version than the last one heard, so the server view's versions moved. Raised off the caller's thread,
+    /// so what reads by it (the preference rows, the snooze reminders, the scheduled sends, the list) reads again. They follow this alone: the knowledge event
+    /// would wake the local due engine at every connection.
     /// </summary>
-    public event EventHandler? ServerProtocolChanged;
+    public event EventHandler? ServerVersionChanged;
 
-    // The worker, once connection `number` is settled: its version is what ServerProtocolAsync answers from now, and what the replica keeps for the next launch.
+    // The worker, once connection `number` is settled: its version is what the server view answers from now, and what the replica keeps for the next launch.
     private async Task SettleAsync(int number, int version, CancellationToken token)
     {
         var before = await KnownServerProtocolAsync(token).ConfigureAwait(false);
@@ -559,7 +549,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         Volatile.Write(ref everSettled, 1);
         KnowledgeChanged();
         if (before != version)
-            try { ServerProtocolChanged?.Invoke(this, EventArgs.Empty); } catch (Exception) { /* a listener that fails must not stop the replica */ }
+            try { ServerVersionChanged?.Invoke(this, EventArgs.Empty); } catch (Exception) { /* a listener that fails must not stop the replica */ }
     }
 
     private async Task KeepHostProtocolAsync(int version, CancellationToken token)
@@ -717,7 +707,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
 
     private void OnConnected(object? sender, EventArgs e)
     {
-        // A new connection: its version counts only once settled (ServerProtocolAsync).
+        // A new connection: its version counts only once settled (ServerView).
         // The count first: a reader that sees the new connection number before connectionSeen has caught up sees an unsettled connection either way.
         Interlocked.Increment(ref connections);
         Volatile.Write(ref connectionSeen, client.ConnectionNumber);
@@ -1635,7 +1625,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                     // rows: what every read draws from (payload NULL: a delete the server has a rev for). pending: the writes on their way, each with its own
                     // operation id, `sent` once it may have reached the server, and for a compare-and-set row its condition (`if_rev`) and its follower's tag.
                     // overtaken: the newest rev passed over for a key while a write of it was pending, or a key to read back from the server. meta: the last
-                    // commit held whole, whether a snapshot is still being read, the profile then, and the version the server last spoke (ServerProtocolAsync).
+                    // commit held whole, whether a snapshot is still being read, the profile then, and the version the server last spoke (ServerView).
                     command.CommandText =
                         "CREATE TABLE IF NOT EXISTS rows (key TEXT PRIMARY KEY, payload BLOB, rev INTEGER NOT NULL, updated INTEGER NOT NULL);" +
                         "CREATE TABLE IF NOT EXISTS pending (seq INTEGER PRIMARY KEY AUTOINCREMENT, client_op_id TEXT NOT NULL, key TEXT NOT NULL, payload BLOB, sent INTEGER NOT NULL, if_rev INTEGER, tag INTEGER, epoch TEXT);" +

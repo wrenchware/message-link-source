@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
-using System.Text.Json;
 using MessageLink.App.Services;
+using MessageLink.Client;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
@@ -16,11 +16,13 @@ namespace MessageLink.Terminal.Session;
 internal sealed record TerminalHostParts(ServerLink Link, MlinkContext Context, Action<string> Copy,
     MessagingProxy Messaging, ChatListViewModel Chats, MergedConversations Merges, LabelStore Labels, ILocalChatPreferences ChatPreferences,
     IChatSnoozes Snoozes, SavedMessages Saved, MessageActionsViewModel Actions, Outbox Outbox, FeedBatcher Pump, ServerDiagnosticsReader Diagnostics,
-    IServerLogs Logs, IServerIdentity Identity, IAccessTokenStore Tokens, ReplicatedStateStore Replica, DateTimeOffset Launched);
+    IServerLogs Logs, IServerIdentity Identity, IAccessTokenStore Tokens, ScheduledServerLink Scheduled, Func<RepeatServerLink> Repeats,
+    DateTimeOffset Launched);
 
 /// <summary>
 /// What the chat console asks of the program around it, in a terminal over Message Link Server, with every member answered by the server: its status
-/// and helpers, its logs, its whole history as this terminal holds it, and its shared rows (mutes, pins, labels, snoozes, saved messages) through the replica, which sends each change on. Every action is one explicit command,
+/// and helpers, its logs, its whole history as this terminal holds it, and its shared rows (mutes, pins, labels, snoozes, saved messages) through the replica, which sends each change on, and its scheduled sends and repeats
+/// through the links the window reads them by. Every action is one explicit command,
 /// asked once and never retried; an answer that was lost is Unknown. Nothing here opens a window, raises a notification or reads a service by itself.
 /// </summary>
 internal sealed partial class TerminalHost : IConsoleHost
@@ -29,12 +31,15 @@ internal sealed partial class TerminalHost : IConsoleHost
     private ServerLink Link => parts.Link;
     private ServerStateCache State => parts.Link.State;
     private IReadOnlyList<ConsoleQueueItem> serverQueue = [];
-    private int scheduledHeld, unsettledHeld;
+    private int scheduledHeld, unsettledHeld, queueReads;
+
+    /// <summary>How many times the server's scheduled and unsettled sends were read for <see cref="Queue"/>: one change touching both is one read. For the checks.</summary>
+    public int QueueReads => Volatile.Read(ref queueReads);
 
     public TerminalHost(TerminalHostParts parts)
     {
         this.parts = parts;
-        parts.Replica.RemoteChanged += OnRemoteChanged;
+        parts.Scheduled.QueueChanged += OnQueueChanged;
         // The first read crosses the wire, so it starts now and /top, asked a moment later, has an answer (as the window's console host does).
         parts.Diagnostics.Latest();
     }
@@ -103,39 +108,28 @@ internal sealed partial class TerminalHost : IConsoleHost
         }
     }
 
-    // The server's scheduled sends and its record of sends that may not have gone are rows of the replica, which its own events keep: read again when they move.
-    private void OnRemoteChanged(object? sender, SharedRowsChange change)
-    {
-        if (change.Keys.Any(key => key.StartsWith(SharedCategories.Scheduled + ":", StringComparison.Ordinal) || key.StartsWith(SharedCategories.Refused + ":", StringComparison.Ordinal)))
-            _ = RefreshQueueAsync();
-    }
+    // The server's scheduled sends and its record of sends that may not have gone are rows of the replica, which its own events keep: read again when they move,
+    // once for a change that moves both.
+    private void OnQueueChanged(object? sender, EventArgs args) => _ = RefreshQueueAsync();
 
-    /// <summary>Reads the server's scheduled and unsettled sends from the replica into what <see cref="Queue"/> answers with.</summary>
+    /// <summary>Reads the server's scheduled and unsettled sends through the scheduled-send link into what <see cref="Queue"/> answers with.</summary>
     public async Task RefreshQueueAsync()
     {
         try
         {
-            if (await NotificationIdentity.ProfileAsync(parts.Tokens) is not { } profile) return;
+            // Both under the one profile signed in, as the window's link reads each: a row counts only under the key its own id gives it there. Counted as the
+            // reads begin under it.
+            if (await parts.Scheduled.ReadQueueAsync(() => Interlocked.Increment(ref queueReads)) is not { } read) return;
             var items = new List<ConsoleQueueItem>();
-            int scheduled = 0, unsettled = 0;
-            foreach (var (key, value, _) in await parts.Replica.ReadPrefixWithRevAsync(SharedCategories.Scheduled + ":"))
+            foreach (var row in read.Scheduled)
             {
-                ScheduledSend? item = null;
-                try { item = JsonSerializer.Deserialize<ScheduledSend>(value); } catch (JsonException) { }
-                // A row counts only under the key its own id gives it under this profile, as the window's link reads them.
-                if (item is not { Id.Length: > 0, ChatId.Length: > 0 } || key != SharedCategories.KeyOf(profile, SharedCategories.Scheduled, item.Id)) continue;
-                scheduled++;
+                var item = row.Item;
                 items.Add(new(item.State switch { ScheduledSendState.Waiting => "scheduled", ScheduledSendState.Sending => "sending", _ => "not sent" },
                     item.ChatId, item.Text, item.CreatedAt, item.Due));
             }
-            foreach (var (key, value, _) in await parts.Replica.ReadPrefixWithRevAsync(SharedCategories.Refused + ":"))
-            {
-                SharedUnsettledSend? send = null;
-                try { send = JsonSerializer.Deserialize<SharedUnsettledSend>(value); } catch (JsonException) { }
-                if (send is not { OperationId.Length: > 0, ChatId.Length: > 0 } || key != SharedCategories.KeyOf(profile, SharedCategories.Refused, send.OperationId)) continue;
-                unsettled++;
+            foreach (var send in read.Unsettled)
                 items.Add(new(send.State == UnsettledStates.Unknown ? "unknown" : "not sent", send.ChatId, send.Text ?? "", send.CreatedAt));
-            }
+            var (scheduled, unsettled) = (read.Scheduled.Count, read.Unsettled.Count);
             serverQueue = items;
             scheduledHeld = scheduled;
             unsettledHeld = unsettled;
@@ -290,5 +284,5 @@ internal sealed partial class TerminalHost : IConsoleHost
         if (!string.IsNullOrEmpty(text)) parts.Copy(text);
     }
 
-    public void Dispose() => parts.Replica.RemoteChanged -= OnRemoteChanged;
+    public void Dispose() => parts.Scheduled.QueueChanged -= OnQueueChanged;
 }

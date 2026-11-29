@@ -709,8 +709,12 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
         messages.Clear(); started.Clear(); resends.Clear(); refusedAs.Clear(); namedHere.Clear(); Changed?.Invoke(this, "");
         foreach (var localId in removed) ItemChanged?.Invoke(this, localId);
     }
+    // Once: a client composition disposes what it made, and the window's container then disposes what its factory returned again.
+    private bool disposed;
     public void Dispose()
     {
+        if (disposed) return;
+        disposed = true;
         if (listening && outcomes is not null) outcomes.Reconciled -= OperationReconciled;
         generation++; lifetime.Cancel(); lifetime.Dispose();
     }

@@ -5,14 +5,14 @@ using MessageLink.Presentation.Services;
 using MessageLink.Presentation.ViewModels;
 using MessageLink.Protocol;
 
-namespace MessageLink.App.Services;
+namespace MessageLink.Client;
 
 /// <summary>
 /// What another device changed reaching what this one shows, in a client of a Messages Server (<c>local</c> and <c>remote</c>)
 /// only: a pin, mute, marked unread, archive here, snooze or name (the rows of <see cref="ReplicaChatPreferences"/>, <see cref="ReplicaContactNames"/> and
 /// <see cref="ReplicaChatSnoozes"/>, once they hold the change), the pinned order, the merges and the labels (rows of the replica itself; protocol 5 for the
 /// last two, which also tells the list's notice when one of this device's changes was left out), and the move between this PC's files and the
-/// rows (<see cref="ReplicatedStateStore.ServerProtocolChanged"/>), which can change every row at once. The list and the open conversations' headers follow
+/// rows (<see cref="ReplicatedStateStore.ServerVersionChanged"/>), which can change every row at once. The list and the open conversations' headers follow
 /// with no reload; Windows' snooze reminders already follow through ObservedChatSnoozes.
 /// </summary>
 /// <remarks>
@@ -23,8 +23,8 @@ namespace MessageLink.App.Services;
 /// newer read and the burst gathered again, and a burst that met a load or an event batch under way is gathered again once the list is idle. Measured from
 /// the earliest arrival to the list applied, in fixed words and counts: <c>shared list applied rows= chats= [all=true] [stale=] ms=</c>. (<c>shared
 /// applied</c> is the replica's own line, the event to the replica.)</para>
-/// <para>Registered by <see cref="ClientPortRegistrations.AddLocal"/> alone. The in-process app and the loopback never make one, so nothing here subscribes
-/// or runs for them.</para>
+/// <para>Made by the client composition over a replica alone (<see cref="ComposedClient.Followers"/>), for the window and mlink: the sample, over its
+/// state.db, and the loopback never make one, so nothing here subscribes or runs for them.</para>
 /// </remarks>
 internal sealed class SharedListChanges : IDisposable
 {
@@ -56,9 +56,9 @@ internal sealed class SharedListChanges : IDisposable
     private Dictionary<string, string> digests = new(StringComparer.Ordinal);
 
     /// <summary>How long without another change before a burst is applied.</summary>
-    public TimeSpan Quiet { get; init; } = TimeSpan.FromMilliseconds(40);
+    public TimeSpan Quiet { get; set; } = TimeSpan.FromMilliseconds(40);
     /// <summary>The longest a burst waits for quiet, so a steady trickle is still drawn.</summary>
-    public TimeSpan Longest { get; init; } = TimeSpan.FromMilliseconds(400);
+    public TimeSpan Longest { get; set; } = TimeSpan.FromMilliseconds(400);
 
     public SharedListChanges(ReplicatedStateStore replica, ReplicaChatPreferences preferences, ReplicaContactNames names, ReplicaChatSnoozes snoozes,
         IAccessTokenStore tokens, Action<string>? log = null)
@@ -67,11 +67,11 @@ internal sealed class SharedListChanges : IDisposable
         categories = [preferences.Rows, names.Rows, snoozes.Rows];
         foreach (var rows in categories) rows.Changed += OnRows;
         replica.RemoteChanged += OnReplica;
-        replica.ServerProtocolChanged += OnSource;
+        replica.ServerVersionChanged += OnSource;
         replica.Told += OnTold;
     }
 
-    /// <summary>The reader whose copies of the conversations are applied again: the one under the merges that applies this PC's settings (App.xaml.cs).</summary>
+    /// <summary>The reader whose copies of the conversations are applied again: the one under the merges that applies this PC's settings (ComposedClient's reader).</summary>
     public void ReappliesWith(LocalPreferenceChatReader reader) => this.reader = reader;
 
     /// <summary>
@@ -326,7 +326,7 @@ internal sealed class SharedListChanges : IDisposable
         target = null;
         foreach (var rows in categories) rows.Changed -= OnRows;
         replica.RemoteChanged -= OnReplica;
-        replica.ServerProtocolChanged -= OnSource;
+        replica.ServerVersionChanged -= OnSource;
         replica.Told -= OnTold;
     }
 }

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using MessageLink.App.Services;
+using MessageLink.Client;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
 using MessageLink.Presentation.Services;
@@ -15,9 +16,10 @@ namespace MessageLink.Terminal.Session;
 /// activity stream, the outbox, and the host the session asks things of (<see cref="IConsoleHost"/>). Made on the <see cref="TerminalLoop"/>'s thread.
 /// </summary>
 /// <remarks>
-/// Composed as the window composes itself as a client of a server (ProtocolSeams.Over, ClientPortRegistrations.AddLocal, App.xaml.cs), without its Windows
-/// parts: no notifications, no conversation view, no composer of its own. It reads only when asked (/read, through the private-reading gate's explicit
-/// writer): seeing a line never marks anything read, and it never tells anyone it is typing.
+/// Composed by the client composition the window is composed by (<see cref="ClientComposition"/>), over the port set a server's proxies fill
+/// (<see cref="ClientPorts.Over"/>), without the window's parts: no notifications, no conversation view, no composer of its own, no drafts and no read-here
+/// marks. It reads only when asked (/read, through the private-reading gate's explicit writer): seeing a line never marks anything read, and it never tells
+/// anyone it is typing.
 /// </remarks>
 public sealed class MlinkSession : IAsyncDisposable
 {
@@ -36,7 +38,7 @@ public sealed class MlinkSession : IAsyncDisposable
     private readonly MlinkContext context;
     private readonly List<IDisposable> owned = [];
     private readonly CancellationTokenSource lifetime = new();
-    private ReplicatedStateStore replica = null!;
+    private ComposedClient? composed;
     private StateIdentity identity = null!;
     private MessagingProxy messaging = null!;
     private ChatListViewModel chats = null!;
@@ -85,56 +87,49 @@ public sealed class MlinkSession : IAsyncDisposable
         var client = link.Client;
         var state = link.State;
         // Everything this terminal keeps of one server is in a folder of its own, so two servers' rows never mix.
-        var serverFolder = Path.Combine(context.Folder, ReplicatedStateStore.FolderName, link.ServerId);
-        Directory.CreateDirectory(serverFolder);
+        var layout = ClientLayout.Terminal(context.Folder, link.ServerId);
+        Directory.CreateDirectory(Path.GetDirectoryName(layout.State)!);
 
-        // ---- The proxies (ProtocolSeams.Over) ----
+        // ---- The port set (ProtocolSeams.Over), and the client composed over it, as the window composes itself ----
         messaging = new MessagingProxy(client, state, log: log);
-        identity = new StateIdentity(state, new LastKnownIdentity(Path.Combine(serverFolder, "identity.protected"), context.Protector), log);
+        identity = new StateIdentity(state, new LastKnownIdentity(layout.Identity, context.Protector), log);
         owned.Add(identity);
-        var tokens = new IdentityAccessTokens(identity);
-        var typingProxy = new TypingProxy(client, state);
-        var searchProxy = new SearchProxy(client);
-        var kept = new KeptHistoryProxy(client);
-        var feed = new RealtimeFeedProxy(client, state) { RetryDelay = FeedRetryDelay };
-        var snoozeProxy = new SnoozeProxy(client);
-        var diagnostics = new ServerDiagnosticsReader(new ServerDiagnosticsProxy(client));
+        // A plain media proxy: the terminal drafts no pictures and makes no stills. Its feed waits as the checks say before it subscribes again.
+        var ports = ClientPorts.Over(client, state, messaging, new MediaProxy(client, state), identity)
+            with { Events = new RealtimeFeedProxy(client, state) { RetryDelay = FeedRetryDelay } };
+        // The one port with a lifetime of its own: its handler on the pushed state.
+        if (ports.CaughtUp is IDisposable caughtUp) owned.Add(caughtUp);
+        var tokens = ports.AccessTokens;
+        var diagnostics = new ServerDiagnosticsReader(ports.Diagnostics);
         var logs = new ServerLogsProxy(client);
+        // Its own folder per server, the identity beside the replica and nothing carried over; its loop is its interface thread; it never reads anything by
+        // itself, so every service is read privately; and its list neither reads ahead nor draws read-here marks, so it makes none and follows none. The files
+        // the rows fall back on with a server too old to keep them are this terminal's own: every server mlink can reach keeps the rows, so they stay empty.
+        var reading = new PrivateReading(PrivateReading.All);
+        composed = ClientComposition.Compose(ports, new ClientRows.Replica(client, new ScheduledProxy(client)), layout, new ClientHost
+        {
+            Protector = context.Protector,
+            Dispatcher = dispatcher,
+            Log = log,
+            Reading = () => reading,
+            List = new(ReadsAhead: false, DrawsReadHereMarks: false),
+        });
+        var chatPreferences = composed.ChatPreferences;
+        var snoozes = composed.Snoozes;
+        var merges = composed.Merges;
+        labels = composed.Labels;
+        saved = composed.SavedMessages;
 
-        // ---- The replica of the server's shared rows, and its companions (ClientPortRegistrations.AddLocal) ----
-        replica = new ReplicatedStateStore(Path.Combine(serverFolder, ReplicatedStateStore.FileName), context.Protector, client, tokens, log);
-        owned.Add(replica);
-        var privateState = new PrivateState(replica, tokens);
-        var source = new ReplicaPreferenceSource(replica, log);
-        // The files the rows fall back on with a server too old to keep them: this terminal's own, beside the replica, never the app's data folder. Every
-        // server mlink can reach keeps the rows, so they stay empty.
-        var chatPreferences = new ReplicaChatPreferences(source, new LocalChatPreferenceStore(Path.Combine(serverFolder, "ChatPreferences-v1")), log);
-        owned.Add(chatPreferences);
-        var names = new ReplicaContactNames(source, new LocalContactNameStore(Path.Combine(serverFolder, "ContactNames-v1"), context.Protector));
-        owned.Add(names);
-        var replicaSnoozes = new ReplicaChatSnoozes(source, snoozeProxy);
-        owned.Add(replicaSnoozes);
-        var snoozes = new ObservedChatSnoozes(replicaSnoozes);
-        var merges = new MergedConversations(privateState, GoogleVoiceIds.TextRouteForCall);
-        labels = new LabelStore(privateState, error => log($"mlink labels load failed error={error}"));
-        saved = new SavedMessages(replica);
-        owned.Add(saved);
-
-        // ---- The conversation list, read as the window reads it (App.xaml.cs's IChatReader) ----
-        var catalog = new LocalSearchCatalog();
-        // It keeps the copies it read, so another device's change to a row is applied to them again (SharedListChanges, below).
-        var sourceRows = new LocalPreferenceChatReader(messaging, chatPreferences, tokens, names, snoozes, remembersSources: true);
-        var reader = new LocalPreferenceChatReader(new MergedChatReader(new LocalSearchChatReader(sourceRows, catalog, tokens), merges), chatPreferences, tokens, names,
-            snoozes, mergedOnly: true);
-        chats = new ChatListViewModel(reader, privateState, merges, labels);
+        // ---- The conversation list, read as the window reads it (the composition's reader) ----
+        var reader = composed.Reader;
+        chats = new ChatListViewModel(reader, composed.PrivateState, merges, labels);
         chats.Allocated += (_, line) => log(line);
 
-        // ---- Another device's changes, and this terminal's reads, reaching the server's rows (ClientPortRegistrations.AddLocal, as the window does) ----
-        // A pin, mute, mark, snooze or name changed elsewhere, the pinned order, the merges and the labels: the list follows with no reload.
-        shared = new SharedListChanges(replica, chatPreferences, names, replicaSnoozes, tokens, log);
-        shared.ReappliesWith(sourceRows);
-        shared.Follows(merges, labels);
-        shared.Attach(dispatcher, chats);
+        // ---- Another device's changes, and this terminal's reads, reaching the server's rows (as the window's do) ----
+        // A pin, mute, mark, snooze or name changed elsewhere, the pinned order, the merges and the labels: the list follows with no reload. The reader
+        // wired what follows them as it was made.
+        shared = composed.Followers;
+        shared?.Attach(dispatcher, chats);
         this.merges = merges;
         mergesChanged = (_, _) => _ = dispatcher.InvokeAsync(() =>
         {
@@ -168,17 +163,17 @@ public sealed class MlinkSession : IAsyncDisposable
         // ---- The stream, the outbox and the feed (App.Activity.cs, SyncViewModel) ----
         var launched = LaunchedAt();
         stream = new ActivityStream(messaging, tokens, merges, cached: id => HeldHistory(id), launchedAt: launched);
-        outbox = new Outbox(messaging, outcomes: client, dispatcher: dispatcher);
+        outbox = composed.Outbox;
         outbox.Resolved += (_, message) => stream.ObserveSent(message);
         outbox.BatchResolved += (_, batch) => stream.ObserveSent(batch.Messages[^1]);
-        var gate = new PrivateReadingGate(messaging, typingProxy, new PrivateReading(PrivateReading.All));
+        var gate = new PrivateReadingGate(ports.ReadState, ports.Typing, reading);
         Typing = new WatchOnlyTyping(gate);
         var token = lifetime.Token;
         streamWorker = Task.Run(() => stream.RunAsync(action => dispatcher.InvokeAsync(() => { action(); return Task.CompletedTask; }), token));
         _ = Task.Run(() => WatchTypingAsync(gate, stream, log, token));
         // The window's batcher with no open conversations. Its first pass reads the list whole: what the server held before this terminal started is in no
         // event. Its lines carry mlink's prefix.
-        pump = new FeedBatcher(feed, chats, outbox, dispatcher, messaging, line => log("mlink " + line), resyncAtStart: true) { ResyncDelay = ResyncDelay };
+        pump = new FeedBatcher(ports.Events, chats, outbox, dispatcher, messaging, line => log("mlink " + line), resyncAtStart: true) { ResyncDelay = ResyncDelay };
         pump.BatchApplied += (_, batch) => stream.Offer(batch);
         pump.ListResynced += (_, resync) => log($"mlink resync reason={resync.Reason} chats={chats.AllLoadedChats.Count.ToString(CultureInfo.InvariantCulture)}");
         // Back after a loss: what changed meanwhile is read again whole, as the window does after a connection.
@@ -189,7 +184,7 @@ public sealed class MlinkSession : IAsyncDisposable
         state.StateChanged += stateChanged;
 
         // ---- Search, history, and what the console is built from ----
-        var search = new MergedSearchBackend(new UniversalSearchBackend(searchProxy, catalog, tokens, merges, kept), reader, merges);
+        var search = new MergedSearchBackend(new UniversalSearchBackend(ports.ArchiveSearch, composed.SearchCatalog, tokens, merges, ports.KeptHistory), reader, merges);
         targets = new ConversationTargets(() => chats.AllLoadedChats, merges, merges.VoiceTextRoute);
         var reads = new ExplicitRead(gate.Explicit, chats, merges, async chatId =>
         {
@@ -204,7 +199,7 @@ public sealed class MlinkSession : IAsyncDisposable
         var actions = new MessageActionsViewModel(messaging, tokens, composer, messaging);
         preferences = await ConsolePreferences.LoadAsync(context.Folder, context.Protector, log);
         host = new TerminalHost(new TerminalHostParts(link, context, copy, messaging, chats, merges, labels, chatPreferences, snoozes, saved, actions,
-            outbox, pump, diagnostics, logs, identity, tokens, replica, launched));
+            outbox, pump, diagnostics, logs, identity, tokens, composed.Scheduled!, () => composed.Repeats!, launched));
         Console = new ConsoleSessionViewModel(stream, targets, reads, sender, search, merges, host, preferences, null, log, history);
 
         // The console opens once the server's pushed state (accounts, helpers, identity) is here and the list has been read, so its first lines (/neofetch's
@@ -272,6 +267,9 @@ public sealed class MlinkSession : IAsyncDisposable
     /// <summary>What the console asks of this program: the server's status, logs and shared rows.</summary>
     public IConsoleHost Host => host;
 
+    /// <summary>How many times the server's scheduled and unsettled sends were read for /queue (<see cref="TerminalHost.QueueReads"/>). For the checks.</summary>
+    public int QueueReads => host.QueueReads;
+
     /// <summary>Every conversation the list holds now.</summary>
     public IReadOnlyList<ChatSummary> Conversations => chats?.AllLoadedChats ?? [];
 
@@ -314,7 +312,6 @@ public sealed class MlinkSession : IAsyncDisposable
             if (snoozeCleared is not null) chats.SnoozeCleared -= snoozeCleared;
             shared?.Detach(chats);
         }
-        shared?.Dispose();
         Console?.Dispose();
         sender?.Dispose();
         targets?.Dispose();
@@ -324,9 +321,10 @@ public sealed class MlinkSession : IAsyncDisposable
         if (loading is not null) await Task.WhenAny(loading, Task.Delay(TimeSpan.FromSeconds(2)));
         host?.Dispose();
         composer?.Dispose();
-        // Never resent: the outbox lets go of what it holds, and the connection's end settles nothing by asking again.
-        outbox?.Dispose();
         chats?.Dispose();
+        // What the composition made, each once, the last made first: the followers and the links, the saved messages, the outbox (never resent: it lets go of
+        // what it holds, and the connection's end settles nothing by asking again), the rows and the replica.
+        composed?.Dispose();
         for (var i = owned.Count - 1; i >= 0; i--)
         {
             try { owned[i].Dispose(); }

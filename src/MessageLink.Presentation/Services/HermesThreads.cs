@@ -131,13 +131,3 @@ public static class HermesThreads
     private static string OneLine(string text) => string.Join(' ', text.Split(new[] { '\r', '\n', '\t' },StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
     private static string Short(string text, int length) => text.Length <= length ? text : text[..(length - 1)].TrimEnd() + "…";
 }
-
-/// <summary>
-/// The server's repeats as a client reads them (<c>repeat:</c> rows of its replica, protocol 31). Registered only for a client of a server, the one
-/// kind of server that keeps them; elsewhere there is none and no repeat is offered.
-/// </summary>
-public interface IRepeatRows
-{
-    event EventHandler? RowsChanged;
-    Task<IReadOnlyList<RepeatingSend>> ReadAsync(CancellationToken cancellationToken = default);
-}

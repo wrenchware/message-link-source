@@ -103,7 +103,7 @@ RUN dotnet publish src/MessageLink.Server.Linux/MessageLink.Server.Linux.csproj 
 # mlink, Message Link in a terminal, for "docker exec -it messages-server mlink". Restored and published as the server is, from
 # its plain net10.0 build (its project also targets Windows' framework, for the PC installer, which is why it may restore Windows targeting here), and
 # laid into /out beside the server: a file both publishes make must be byte-identical or the build stops naming it, and only mlink's own files are
-# copied. One exception, as the PC installer has it: the server's ASP.NET Core runtime pack carries Microsoft's own build of
+# copied (its own program and the client library, MessageLink.Client, which the server does not use). One exception, as the PC installer has it: the server's ASP.NET Core runtime pack carries Microsoft's own build of
 # Microsoft.Extensions.DependencyInjection.Abstractions.dll, which mlink takes from NuGet. Both deps.json files must give it the same assembly and file
 # version, and the server's copy is kept.
 RUN set -eu; \
@@ -116,7 +116,7 @@ RUN set -eu; \
     find . -type f | sort | while read -r file; do \
       file=${file#./}; \
       if [ ! -e "/out/$file" ]; then \
-        case "$file" in mlink|mlink.*) cp -p "$file" "/out/$file" ;; *) echo "mlink build: $file is in mlink's publish but not the server's." >&2; exit 1 ;; esac; \
+        case "$file" in mlink|mlink.*|MessageLink.Client.*) cp -p "$file" "/out/$file" ;; *) echo "mlink build: $file is in mlink's publish but not the server's." >&2; exit 1 ;; esac; \
       elif ! cmp -s "$file" "/out/$file"; then \
         if [ "$file" = Microsoft.Extensions.DependencyInjection.Abstractions.dll ] && [ -n "$server_di" ] && [ "$server_di" = "$mlink_di" ]; then continue; fi; \
         echo "mlink build: $file differs from the server's copy." >&2; exit 1; \

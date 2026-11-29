@@ -41,6 +41,7 @@
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
     <ProjectReference Include="../MessageLink.Presentation/MessageLink.Presentation.csproj" />
     <ProjectReference Include="../MessageLink.Backends/MessageLink.Backends.csproj" />
+    <ProjectReference Include="../MessageLink.Client/MessageLink.Client.csproj" />
     <ProjectReference Include="../MessageLink.Protocol/MessageLink.Protocol.csproj" />
     <ProjectReference Include="../MessageLink.Server/MessageLink.Server.csproj" />
     <ProjectReference Include="../MessageLink.Windows/MessageLink.Windows.csproj" />

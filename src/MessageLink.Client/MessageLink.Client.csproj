@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The windowless client of a server that the window, mlink and the harness share: the replica of the server's shared rows, the stores over it,
+       the followers of another device's changes, the scheduled-send link and the repeat rows. Plain net10.0 with no Windows API. Of the backends it
+       uses only the three public types a client holds (this PC's chat-preference and contact-name files, the avatar reader), never their internals. -->
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="MessageLink" />
+    <InternalsVisibleTo Include="mlink" />
+    <InternalsVisibleTo Include="MessageLink.ContractTests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../MessageLink.Core/MessageLink.Core.csproj" />
+    <ProjectReference Include="../MessageLink.Presentation/MessageLink.Presentation.csproj" />
+    <ProjectReference Include="../MessageLink.Protocol/MessageLink.Protocol.csproj" />
+    <ProjectReference Include="../MessageLink.Storage/MessageLink.Storage.csproj" />
+    <ProjectReference Include="../MessageLink.Backends/MessageLink.Backends.csproj" />
+  </ItemGroup>
+</Project>

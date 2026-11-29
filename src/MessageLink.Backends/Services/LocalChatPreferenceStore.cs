@@ -15,12 +15,12 @@ public sealed class LocalChatPreferenceStore : ILocalChatPreferences
     private string PathFor(string profile, string id, ChatSetting setting) => Path.Combine(directory, NotificationIdentity.Hash(profile + "\n" + id) + "." + setting + ".json");
     // Still version 1: At and Until are added fields, so an older file reads as before and an older build reads a newer
     // file by ignoring them. A timed mute then reads there as a mute until turned off, which is the safe direction.
-    // Internal, with Writing, Local, Read, Decode and Combine: a client of a Messages Server keeps the same entries as rows of its replica
-    // (ReplicaChatPreferences), which must read and write exactly what a file holds.
-    internal sealed record Entry(int Version, bool Value, long? At = null, long? Until = null);
+    // Public, with Writing, Local, Read, Decode and Combine: a client of a server keeps the same entries as rows of its replica
+    // (ReplicaChatPreferences, in MessageLink.Client, which sees no internals here), which must read and write exactly what a file holds.
+    public sealed record Entry(int Version, bool Value, long? At = null, long? Until = null);
     // A permanent setting's file stays exactly {"Version":1,"Value":true}, as before.
-    internal static readonly JsonSerializerOptions Writing = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
-    internal static readonly ChatSetting[] Local = [ChatSetting.Pinned, ChatSetting.Muted, ChatSetting.MarkedUnread, ChatSetting.Archived];
+    public static readonly JsonSerializerOptions Writing = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+    public static readonly IReadOnlyList<ChatSetting> Local = [ChatSetting.Pinned, ChatSetting.Muted, ChatSetting.MarkedUnread, ChatSetting.Archived];
     public async Task<LocalChatPreferences> GetAsync(string profile, string chatId, CancellationToken cancellationToken = default)
     {
         var pinned = await ReadAsync(PathFor(profile, chatId, ChatSetting.Pinned), cancellationToken);
@@ -29,12 +29,12 @@ public sealed class LocalChatPreferenceStore : ILocalChatPreferences
         var archived = await ReadAsync(PathFor(profile, chatId, ChatSetting.Archived), cancellationToken);
         return Combine(pinned, muted, unread, archived);
     }
-    internal static LocalChatPreferences Combine(Read pinned, Read muted, Read unread, Read archived) =>
+    public static LocalChatPreferences Combine(Read pinned, Read muted, Read unread, Read archived) =>
         new(pinned.On, muted.On, unread.On, muted.On ? muted.Until : null,
             // An archive saved without its moment (none is written that way) counts from when its file was written.
             archived.On ? archived.At ?? archived.Written : null,
             ServiceMuteSetAside: muted.On ? null : muted.SetAside);
-    internal readonly record struct Read(bool On, DateTimeOffset? At = null, DateTimeOffset? Until = null, DateTimeOffset? Written = null,
+    public readonly record struct Read(bool On, DateTimeOffset? At = null, DateTimeOffset? Until = null, DateTimeOffset? Written = null,
         long? SetAside = null);
     // A file that cannot be read counts as the setting being off, as an unreadable snooze or name already does. It threw,
     // and one pin left full of zeros by a power cut failed every load of the conversation list and every notification
@@ -60,7 +60,7 @@ public sealed class LocalChatPreferenceStore : ILocalChatPreferences
     }
     // One entry as read; `written` is when it was written, for an archive saved without its moment (a file's own time; a row has none). Throws for an
     // entry this version cannot read, which the caller reads as off.
-    internal static Read Decode(Entry? entry, DateTimeOffset? written)
+    public static Read Decode(Entry? entry, DateTimeOffset? written)
     {
         if (entry?.Version != 1) throw new InvalidDataException("Unsupported chat preference version.");
         // Unmuted here over the service's own mute: Value false, and Until naming the service mute it set aside

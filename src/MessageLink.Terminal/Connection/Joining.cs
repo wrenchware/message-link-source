@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Security.Authentication;
 using MessageLink.App.Services;
+using MessageLink.Client;
 using MessageLink.Core.Backend;
 using MessageLink.Protocol;
 

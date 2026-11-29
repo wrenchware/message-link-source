@@ -1,11 +1,12 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using MessageLink.App.Services;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
 using MessageLink.Presentation.Services;
 using MessageLink.Protocol;
 
-namespace MessageLink.App.Services;
+namespace MessageLink.Client;
 
 /// <summary>
 /// Where the stores that were files draw from in a client of a Messages Server (<c>local</c> and <c>remote</c>): the rows
@@ -13,7 +14,7 @@ namespace MessageLink.App.Services;
 /// version keeps no such rows, and nothing kept there is lost). The in-process app and the loopback never make one: they keep their files.
 /// </summary>
 /// <remarks>
-/// Decided per call from <see cref="ReplicatedStateStore.ServerProtocolAsync"/>, which is the connection's version while there is one and the last version
+/// Decided per call from the server view (<see cref="ServerView.RowsVersion"/>), which is the connection's version once settled (or not yet told of) and the last version
 /// heard otherwise, so a launch draws from where the last connection did. The rows of a client that has never met such a server start empty: what this PC kept
 /// in its files moves with the migration, not here. A change of source is logged once: <c>shared preferences source=rows|files host_protocol=</c>.
 /// </remarks>
@@ -25,7 +26,7 @@ internal sealed class ReplicaPreferenceSource(ReplicatedStateStore replica, Acti
 
     public async ValueTask<bool> RowsAsync(CancellationToken cancellationToken = default)
     {
-        var version = await replica.ServerProtocolAsync(cancellationToken).ConfigureAwait(false);
+        var version = await replica.RowsVersionAsync(cancellationToken).ConfigureAwait(false);
         var rows = version >= ProtocolVersion.SharedPreferences;
         if (Interlocked.Exchange(ref last, rows ? 1 : 0) != (rows ? 1 : 0)) log?.Invoke($"shared preferences source={(rows ? "rows" : "files")} host_protocol={version}");
         return rows;
@@ -298,7 +299,7 @@ internal sealed class ReplicaChatSnoozes : IChatSnoozes, IChangingChatSnoozes, I
         // Another device's snooze, and the move between the server's store and the rows, reach the reminders (NotificationSnoozeService, through
         // ObservedChatSnoozes) as a snooze set here does: Windows keeps one only while some store says so.
         rows.Changed += (_, _) => OnChanged(this, EventArgs.Empty);
-        source.Replica.ServerProtocolChanged += OnChanged;
+        source.Replica.ServerVersionChanged += OnChanged;
     }
 
     /// <inheritdoc />
@@ -337,7 +338,7 @@ internal sealed class ReplicaChatSnoozes : IChatSnoozes, IChangingChatSnoozes, I
 
     public void Dispose()
     {
-        source.Replica.ServerProtocolChanged -= OnChanged;
+        source.Replica.ServerVersionChanged -= OnChanged;
         rows.Dispose();
     }
 }

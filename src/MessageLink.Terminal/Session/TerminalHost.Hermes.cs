@@ -1,4 +1,3 @@
-using System.Text.Json;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
@@ -8,7 +7,7 @@ using MessageLink.Protocol;
 namespace MessageLink.Terminal.Session;
 
 // Hermes over the server (protocol 31): New conversation and the server's repeats, each a journaled mutation asked once and never retried. The
-// repeats themselves are the server's own repeat: rows, which the replica holds; reading them asks the server nothing. Setting Hermes up is the
+// repeats themselves are the server's own repeat: rows, which the replica holds and the window's repeat rows read; reading them asks the server nothing. Setting Hermes up is the
 // server page's, not mlink's.
 internal sealed partial class TerminalHost
 {
@@ -53,17 +52,9 @@ internal sealed partial class TerminalHost
 
     public async Task<IReadOnlyList<RepeatingSend>> RepeatsAsync(string chatId)
     {
-        if (!KeepsRepeats || await NotificationIdentity.ProfileAsync(parts.Tokens) is not { } profile) return [];
-        var repeats = new List<RepeatingSend>();
-        foreach (var (key, value, _) in await parts.Replica.ReadPrefixWithRevAsync(SharedCategories.Repeat + ":"))
-        {
-            RepeatingSend? repeat = null;
-            try { repeat = JsonSerializer.Deserialize<RepeatingSend>(value); } catch (JsonException) { }
-            // A row counts only under the key its own id gives it under this profile, as the scheduled sends are read.
-            if (repeat is not { Id.Length: > 0 } || repeat.ChatId != chatId || key != SharedCategories.KeyOf(profile, SharedCategories.Repeat, repeat.Id)) continue;
-            repeats.Add(repeat);
-        }
-        return repeats;
+        if (!KeepsRepeats) return [];
+        // The window's repeat rows (the profile's valid repeats in Hermes conversations), made the first time a repeat is asked for; the console orders them.
+        return [.. (await parts.Repeats().ReadAsync()).Where(repeat => repeat.ChatId == chatId)];
     }
 
     public async Task<ConsoleRepeatResult> CreateRepeatAsync(string chatId, string text, int days, int minute)
