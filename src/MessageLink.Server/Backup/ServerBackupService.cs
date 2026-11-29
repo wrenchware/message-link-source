@@ -193,13 +193,14 @@ internal sealed partial class ServerBackupService : IServerBackup
         if (AuthenticationBlocked) return Task.FromResult(new ServerBackupStarted(false, "auth"));
         if (folder is null) return Task.FromResult(new ServerBackupStarted(false, ServerBackupFailures.NoFolder));
         if (!HasPassword) return Task.FromResult(new ServerBackupStarted(false, ServerBackupFailures.NoPassword));
-        if (busy || running.CurrentCount == 0) return Task.FromResult(new ServerBackupStarted(false, ServerBackupFailures.Busy));
+        // The slot is taken before the answer, so a second start while this one runs is told busy rather than Started for a backup that never runs.
+        if (!running.Wait(0)) return Task.FromResult(new ServerBackupStarted(false, ServerBackupFailures.Busy));
         // Answered at once; the backup's end is told by the status changing.
-        _ = Task.Run(() => BackUpAsync(scheduled: false, lifetime));
+        _ = Task.Run(() => BackUpHoldingAsync(scheduled: false, lifetime));
         return Task.FromResult(new ServerBackupStarted(true));
     }
 
-    /// <summary>A backup now, awaited (the page's Back up now and the harness).</summary>
+    /// <summary>A backup now, awaited (the harness; the page and the protocol start one with <see cref="RunAsync"/>).</summary>
     public Task<BackupRun> BackUpNowAsync() => BackUpAsync(scheduled: false, lifetime);
 
     /// <summary>Reads the newest backup back now, restoring nothing.</summary>
@@ -354,21 +355,36 @@ internal sealed partial class ServerBackupService : IServerBackup
         var trigger = scheduled ? "schedule" : "manual";
         var watch = Stopwatch.StartNew();
         string? skipped = null;
+        var unsaved = false;
         BackupCheckResult result;
         try
         {
             result = await BackupCheck.GatedAsync(running, async () =>
             {
+                BackupCheckResult found;
                 checking = true;
                 try
                 {
                     var current = Settings;
-                    if (folder is null || !BackupFolder.IsInstallTag(current.Install)) return new("missing", null, 0, 0, 0);
-                    if (!HasPassword) { skipped = "password"; return BackupCheckResult.Busy; }
-                    string password;
-                    try { password = await ReadPasswordAsync().ConfigureAwait(false); }
-                    catch (BackupFailedException) { skipped = "password"; return BackupCheckResult.Busy; }
-                    return await OnQuietThread(() => CheckDestination(current, password, token)).ConfigureAwait(false);
+                    if (folder is null || !BackupFolder.IsInstallTag(current.Install)) found = new("missing", null, 0, 0, 0);
+                    else if (!HasPassword) { skipped = "password"; return BackupCheckResult.Busy; }
+                    else
+                    {
+                        string password;
+                        try { password = await ReadPasswordAsync().ConfigureAwait(false); }
+                        catch (BackupFailedException) { skipped = "password"; return BackupCheckResult.Busy; }
+                        found = await OnQuietThread(() => CheckDestination(current, password, token)).ConfigureAwait(false);
+                    }
+                    // Recorded while the slot is still held: a destination chosen after it lets go would otherwise be credited with the previous one's check. Still
+                    // checking meanwhile, so a scheduled backup waits for it rather than skip.
+                    if (found.Result != "busy")
+                        try { Update(current => current.Verified(time.GetUtcNow(), found.Result)); }
+                        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                        {
+                            lock (gate) settings = settings with { LastFailure = "settings", LastFailureAt = time.GetUtcNow() };
+                            unsaved = true;
+                        }
+                    return found;
                 }
                 finally { checking = false; }
             }).ConfigureAwait(false);
@@ -383,15 +399,10 @@ internal sealed partial class ServerBackupService : IServerBackup
             log($"server backup verify skipped reason={skipped} trigger={trigger}");
             return skipped;
         }
-        if (result.Result != "busy")
+        if (unsaved)
         {
-            try { Update(current => current.Verified(time.GetUtcNow(), result.Result)); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                lock (gate) settings = settings with { LastFailure = "settings", LastFailureAt = time.GetUtcNow() };
-                log("server backup settings outcome=unsaved");
-                return "unsaved";
-            }
+            log("server backup settings outcome=unsaved");
+            return "unsaved";
         }
         log($"server backup verify result={result.Result} bytes={result.Bytes} ms={watch.ElapsedMilliseconds} trigger={trigger}");
         return result.Result;
@@ -401,6 +412,12 @@ internal sealed partial class ServerBackupService : IServerBackup
     {
         if (AuthenticationBlocked) return new(false, "auth", 0, null);
         if (!await running.WaitAsync(checking ? TimeSpan.FromMinutes(2) : TimeSpan.Zero, CancellationToken.None).ConfigureAwait(false)) return new(false, "busy", 0, null);
+        return await BackUpHoldingAsync(scheduled, token).ConfigureAwait(false);
+    }
+
+    // The backup itself, with the work slot already taken; it lets the slot go when it ends.
+    private async Task<BackupRun> BackUpHoldingAsync(bool scheduled, CancellationToken token)
+    {
         busy = true;
         Raise();
         var trigger = scheduled ? "schedule" : "manual";
@@ -436,7 +453,7 @@ internal sealed partial class ServerBackupService : IServerBackup
             var m = written.Manifest;
             log($"server backup written rows={m.Count(ServerBackupArchive.Parts.Shared) + m.Count(ServerBackupArchive.Parts.State)} " +
                 $"messages={m.Count(ServerBackupArchive.Parts.HistoryMessages)} photos={m.Count(ServerBackupArchive.Parts.Photos)} devices={m.Count("devices")} " +
-                $"pages={m.MessengerPageCount} messenger={m.LeftOut ?? "included"} bytes={written.Bytes} pruned={written.Pruned.Removed.Count} spared={written.Pruned.Spared} " +
+                $"pages={m.MessengerPageCount} messenger={m.LeftOut ?? "included"} bytes={written.Bytes} pruned={written.Pruned.Removed.Count} spared={written.Pruned.Spared} prune_failed={written.Pruned.Failed} " +
                 $"ms={watch.ElapsedMilliseconds} trigger={trigger}");
             return new(true, null, written.Bytes, null);
         }

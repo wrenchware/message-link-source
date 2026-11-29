@@ -112,7 +112,7 @@ internal sealed class SharedSpaceView<T> where T : class
             try
             {
                 await view.store.WriteOwnBatchAsync([(KeyOf(id), view.encode(value))], pin: true, cancellationToken: cancellationToken, filedUnder: profile,
-                    ifRevs: [ifRev]).ConfigureAwait(false);
+                    ifRevs: [ifRev], asClient: true).ConfigureAwait(false);
                 return true;
             }
             catch (SharedRowMovedException) { return false; }

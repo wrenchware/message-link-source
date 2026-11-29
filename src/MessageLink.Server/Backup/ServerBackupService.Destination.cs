@@ -321,18 +321,32 @@ internal sealed partial class ServerBackupService
             }
             if (name is null) throw new IOException();
             smb.Publish(Path.Combine(scratch, written.Name), name);
-            var kept = written.Manifest.RetentionNames(current, name);
-            var pruned = new List<string>();
-            var spared = 0;
-            foreach (var old in BackupFolder.OrderOwnNames(files.Select(f => f.Name).Append(name), current.Install!).Skip(BackupFolder.Keep))
-            {
-                if (kept.Contains(old)) { spared++; continue; }
-                try { smb.Delete(old); pruned.Add(old); } catch (IOException) { log("server backup retention outcome=failed"); break; }
-            }
-            remoteKept = files.Count(f => BackupFolder.IsOwnBackupName(f.Name, current.Install!)) + 1 - pruned.Count;
-            return written with { Name = name, Pruned = new(pruned, spared) };
+            var pruned = BackupFolder.Prune(files.Select(f => f.Name).Append(name), current.Install!, WhileAnswering(smb.Delete), written.Manifest.RetentionNames(current, name));
+            remoteKept = files.Count(f => BackupFolder.IsOwnBackupName(f.Name, current.Install!)) + 1 - pruned.Removed.Count;
+            return written with { Name = name, Pruned = pruned };
         }
         finally { RemoveScratch(scratch); }
+    }
+
+    /// <summary>
+    /// A share's delete for pruning (<see cref="BackupFolder.Prune(IEnumerable{string}, string, Action{string}, IEnumerable{string}?, int)"/>): a file the share
+    /// refuses or no longer has is passed over as a local one is, but once the share stops answering every name left is passed over without asking it again, so
+    /// a session that dropped after the publish costs one timeout and never fails the backup it already holds. The next backup prunes again.
+    /// </summary>
+    internal static Action<string> WhileAnswering(Action<string> delete)
+    {
+        var answering = true;
+        return name =>
+        {
+            if (!answering) throw new IOException("The share stopped answering.");
+            try { delete(name); }
+            catch (BackupDestinationException e) when (e.FileRefused) { throw; }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                answering = false;
+                throw new IOException("The share stopped answering.", e);
+            }
+        };
     }
 
     private BackupCheckResult CheckDestination(BackupSettings current, string password, CancellationToken token)

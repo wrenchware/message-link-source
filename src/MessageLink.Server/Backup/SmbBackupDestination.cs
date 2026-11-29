@@ -28,9 +28,12 @@ internal sealed record BackupDestination(string Kind, string? Local = null, stri
         text[^1] is not ('.' or ' ') && !text.Any(c => char.IsControl(c) || "\\/:*?\"<>|".Contains(c));
 }
 
-internal sealed class BackupDestinationException(string code) : IOException("The backup destination operation failed.")
+internal sealed class BackupDestinationException(string code, bool fileRefused = false) : IOException("The backup destination operation failed.")
 {
     public string Code { get; } = code;
+
+    /// <summary>The share answered, about the one file it was asked to change (<see cref="SmbBackupDestination.Refusal"/>); never shown, only acted on.</summary>
+    public bool FileRefused { get; } = fileRefused;
 }
 
 // One connection per operation, no reconnect or mutation retry. The scheduler owns retry pacing. Only encrypted backup
@@ -188,17 +191,24 @@ internal sealed class SmbBackupDestination : IDisposable
     {
         token.ThrowIfCancellationRequested();
         if (status == NTStatus.STATUS_SUCCESS) return;
-        throw new BackupDestinationException(status switch
-        {
-            NTStatus.STATUS_LOGON_FAILURE or NTStatus.STATUS_WRONG_PASSWORD or NTStatus.STATUS_ACCOUNT_DISABLED => "auth",
-            NTStatus.STATUS_ACCESS_DENIED => "denied",
-            NTStatus.STATUS_BAD_NETWORK_NAME => "share",
-            // A file where a folder was asked for is a folder that isn't there, not a server that didn't answer (which would hold the next sign-in).
-            NTStatus.STATUS_OBJECT_NAME_NOT_FOUND or NTStatus.STATUS_OBJECT_PATH_NOT_FOUND or NTStatus.STATUS_NOT_A_DIRECTORY => "missing",
-            NTStatus.STATUS_DISK_FULL => "space",
-            _ => "unavailable",
-        });
+        throw Refusal(status);
     }
+
+    /// <summary>
+    /// What a status other than success is thrown as. <see cref="BackupDestinationException.FileRefused"/> marks the share answering about the one file (refused,
+    /// not there, held open by another program, already being deleted), which pruning passes over rather than take as a share that stopped answering.
+    /// </summary>
+    internal static BackupDestinationException Refusal(NTStatus status) => new(status switch
+    {
+        NTStatus.STATUS_LOGON_FAILURE or NTStatus.STATUS_WRONG_PASSWORD or NTStatus.STATUS_ACCOUNT_DISABLED => "auth",
+        NTStatus.STATUS_ACCESS_DENIED => "denied",
+        NTStatus.STATUS_BAD_NETWORK_NAME => "share",
+        // A file where a folder was asked for is a folder that isn't there, not a server that didn't answer (which would hold the next sign-in).
+        NTStatus.STATUS_OBJECT_NAME_NOT_FOUND or NTStatus.STATUS_OBJECT_PATH_NOT_FOUND or NTStatus.STATUS_NOT_A_DIRECTORY => "missing",
+        NTStatus.STATUS_DISK_FULL => "space",
+        _ => "unavailable",
+    }, status is NTStatus.STATUS_ACCESS_DENIED or NTStatus.STATUS_OBJECT_NAME_NOT_FOUND or NTStatus.STATUS_OBJECT_PATH_NOT_FOUND
+        or NTStatus.STATUS_SHARING_VIOLATION or NTStatus.STATUS_DELETE_PENDING or NTStatus.STATUS_CANNOT_DELETE);
 
     private object Open(string name, AccessMask access, bool create = false, bool directory = false)
     {

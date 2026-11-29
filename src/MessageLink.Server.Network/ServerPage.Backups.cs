@@ -32,6 +32,9 @@ internal sealed partial class ServerPage
     private const int MaxBackupForm = 8 * 1024;
     private static readonly TimeSpan RestoreChoiceLifetime = TimeSpan.FromMinutes(10);
     private readonly object restoreGate = new();
+    private readonly SemaphoreSlim restoreStaging = new(1, 1);
+    // Set, under restoreStaging, once a staged restore asked the server to start again: it never clears, as this process is ending.
+    private bool restoreRestarting;
     private (string Id, string File, string Password, RestorePreview Preview, DateTimeOffset At, string PreparedFile)? restoreChoice;
 
     // A backup's forms, the restore's review of the devices with a box for each among them, are larger than a form of one button. GET of a form's own path goes home.
@@ -474,15 +477,45 @@ internal sealed partial class ServerPage
         var keep = form["keep"].Select(value => value ?? "").ToHashSet(StringComparer.Ordinal);
         var forget = form["forget_all"] == "yes" ? ["*"] : choice.Preview.Devices.Where(device => !keep.Contains(device.Id)).Select(device => device.Id).ToList();
         var service = backups.Service;
-        try { await service.StageRestoreAsync(new RestorePlan(1, choice.File, choice.Password, forget, time.GetUtcNow(), choice.PreparedFile)).ConfigureAwait(false); }
-        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        // One staging at a time (the plan is written through one temporary file, so two at once could leave one's plan under the other's answer), and the choice
+        // taken before it is staged: of two submissions of one choice, the one that finds it gone stages nothing and goes back to the start. The restart is asked for
+        // inside it too, and once one is underway nothing more is staged, so the plan the server starts again for is the one this answer names.
+        bool restarting;
+        await restoreStaging.WaitAsync(context.RequestAborted).ConfigureAwait(false);
+        try
         {
-            await PlainAsync(context, StatusCodes.Status500InternalServerError, "The server couldn't keep the restore. Nothing was changed; try again.").ConfigureAwait(false);
-            return;
+            if (restoreRestarting)
+            {
+                Redirect(context.Response, "/restore");
+                return;
+            }
+            lock (restoreGate)
+            {
+                if (restoreChoice?.Id != choice.Id)
+                {
+                    Redirect(context.Response, "/restore");
+                    return;
+                }
+                restoreChoice = null;
+            }
+            try { await service.StageRestoreAsync(new RestorePlan(1, choice.File, choice.Password, forget, time.GetUtcNow(), choice.PreparedFile)).ConfigureAwait(false); }
+            catch (Exception failure)
+            {
+                // Nothing was kept, whatever was thrown, so the choice waits again for the try the page offers, unless a newer one was read meanwhile.
+                lock (restoreGate)
+                {
+                    if (restoreChoice is null) restoreChoice = choice;
+                    else service.DiscardPrepared(choice.PreparedFile);
+                }
+                if (failure is not (IOException or UnauthorizedAccessException)) throw;
+                await PlainAsync(context, StatusCodes.Status500InternalServerError, "The server couldn't keep the restore. Nothing was changed; try again.").ConfigureAwait(false);
+                return;
+            }
+            log($"server page restore chosen kind={choice.Preview.Kind} forget={(forget is ["*"] ? "all" : forget.Count.ToString(CultureInfo.InvariantCulture))}");
+            restarting = backups.Restart("restore");
+            restoreRestarting = restarting;
         }
-        lock (restoreGate) restoreChoice = null;
-        log($"server page restore chosen kind={choice.Preview.Kind} forget={(forget is ["*"] ? "all" : forget.Count.ToString(CultureInfo.InvariantCulture))}");
-        var restarting = backups.Restart("restore");
+        finally { restoreStaging.Release(); }
         await PageAsync(context, StatusCodes.Status200OK, title, "<section>" + Para(restarting
             ? "Restoring. The server starts again on its own; reload this page in a minute. If your browser warns about the page, it's the server's own certificate coming back."
             : "The restore is ready. Start the server again to apply it: it restores before it opens anything.") + (restarting ? "" : PendingCancel(token)) + "</section>").ConfigureAwait(false);

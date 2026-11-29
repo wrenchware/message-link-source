@@ -559,8 +559,10 @@ public sealed class SharedStateStore : ISharedState
     /// <param name="retire">Ids that stop being usable for good with this commit (see <see cref="IsRetiredAsync"/>).</param>
     /// <param name="makes">Ids this commit makes a row for. If any is retired the commit keeps nothing and throws <see cref="RetiredIdException"/>; the look and the commit are one transaction,
     /// so nothing can retire an id between them.</param>
+    /// <param name="asClient">The server writing a client's row as a client's put would (the Marketplace label): private reading's defaults follow it as they follow a
+    /// put. The server's own rows (the schedule, its records) never gave them, and still do not.</param>
     internal async Task<long> WriteOwnBatchAsync(IReadOnlyList<(string Key, byte[]? Value)> writes, bool pin = false, IReadOnlyList<string>? retire = null, IReadOnlyList<string>? makes = null,
-        CancellationToken cancellationToken = default, string? filedUnder = null, IReadOnlyList<long?>? ifRevs = null)
+        CancellationToken cancellationToken = default, string? filedUnder = null, IReadOnlyList<long?>? ifRevs = null, bool asClient = false)
     {
         if (writes.Count is 0 or > SharedLimits.PageRows || writes.Select(write => write.Key).Distinct(StringComparer.Ordinal).Count() != writes.Count
             || ifRevs is not null && (ifRevs.Count != writes.Count || ifRevs.Any(rev => rev < 0)))
@@ -666,9 +668,7 @@ public sealed class SharedStateStore : ISharedState
                 rows.Add(new SharedRow(writes[i].Key, commit.Item2, inline ? JsonSerializer.Deserialize<JsonElement>(value!) : null, value is null, size) { Since = categories[i].Since });
             }
             try { Publish(new SharedChange(commit.Item1, commit.Item2, rows)); } catch (Exception) { /* as a put's: clients catch up with state.sync */ }
-            // A write held to a rev is the server writing a client's row as a client's put would (the Marketplace label): private reading's defaults follow it as they
-            // follow a put. The server's own rows (the schedule, its records) never gave them, and still do not.
-            if (ifRevs is not null && filing?.Profile is { } pinnedUnder && readingDefaults && !readingDefaultsLooked && spaced) await ReadingDefaultsAsync(pinnedUnder).ConfigureAwait(false);
+            if (asClient && filing?.Profile is { } pinnedUnder && readingDefaults && !readingDefaultsLooked && spaced) await ReadingDefaultsAsync(pinnedUnder).ConfigureAwait(false);
             return commit.Item2;
         }
         finally { gate.Release(); }

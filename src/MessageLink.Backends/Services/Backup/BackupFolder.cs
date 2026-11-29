@@ -11,8 +11,8 @@ internal sealed record SyncRoot(string Service, string Path)
     public string Suggested => System.IO.Path.Combine(Path, BackupFolder.SuggestedName);
 }
 
-/// <summary>What a prune did: the names it removed, and how many old backups it left because they are spared.</summary>
-internal sealed record PruneResult(IReadOnlyList<string> Removed, int Spared);
+/// <summary>What a prune did: the names it removed, how many old backups it left because they are spared, and how many it could not remove.</summary>
+internal sealed record PruneResult(IReadOnlyList<string> Removed, int Spared, int Failed = 0);
 
 /// <summary>
 /// The backup folder: how a backup is named, how the folder is kept to the newest few, and which synced folders to
@@ -65,18 +65,26 @@ internal static class BackupFolder
     /// Removes all but the newest <paramref name="keep"/> of this install's backups, and nothing else. A name in
     /// <paramref name="spare"/> is never removed: it holds history no newer backup has.
     /// </summary>
-    public static PruneResult Prune(string folder, string install, IEnumerable<string>? spare = null, int keep = Keep)
+    public static PruneResult Prune(string folder, string install, IEnumerable<string>? spare = null, int keep = Keep) =>
+        Prune(Directory.GetFiles(folder), install, File.Delete, spare, keep);
+
+    /// <summary>
+    /// The same pruning over a listing of names or paths (a share's), each removed by <paramref name="delete"/>. One that cannot be removed is passed over and
+    /// tried again after the next backup, and the older ones are still removed: a file held for good never stops the folder being kept to the newest few.
+    /// </summary>
+    public static PruneResult Prune(IEnumerable<string> files, string install, Action<string> delete, IEnumerable<string>? spare = null, int keep = Keep)
     {
         var spared = new HashSet<string>(spare ?? [], StringComparer.OrdinalIgnoreCase);
         var removed = new List<string>();
         var left = 0;
-        foreach (var path in Ours(folder, install).Skip(keep))
+        var failed = 0;
+        foreach (var path in OrderOwnNames(files, install).Skip(keep))
         {
             if (spared.Contains(Path.GetFileName(path))) { left++; continue; }
-            try { File.Delete(path); removed.Add(Path.GetFileName(path)); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* Tried again after the next backup. */ }
+            try { delete(path); removed.Add(Path.GetFileName(path)); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { failed++; }
         }
-        return new(removed, left);
+        return new(removed, left, failed);
     }
 
     /// <summary>
