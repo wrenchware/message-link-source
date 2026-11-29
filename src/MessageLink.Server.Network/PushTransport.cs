@@ -14,20 +14,29 @@ public enum PushOutcome { Sent, Gone, Failed }
 /// <summary>What became of one push, with Google's HTTP status when it answered (0 when nothing came back), for the health the server's page shows.</summary>
 public readonly record struct PushResult(PushOutcome Outcome, int Status = 0);
 
+/// <summary>Which of a phone's pending pushes Firebase lets a newer one of the same kind replace while the phone can't take them.</summary>
+public enum PushCollapse
+{
+    /// <summary>Each one kept: a notification, a read withdrawal.</summary>
+    None,
+    /// <summary>A catch-up hint: the newest replays every missed conversation, so only it is needed.</summary>
+    Sync,
+    /// <summary>The server's heartbeat (protocol 36): only the newest says anything, and none outlives the phone's deadline.</summary>
+    Heartbeat,
+}
+
 /// <summary>How a sealed push reaches a phone: Firebase on a server set up with the owner's project; the sample server writes them down instead.</summary>
 public interface IPushTransport
 {
     /// <summary>Sends <paramref name="sealedPush"/> (base64) to <paramref name="token"/>; <paramref name="urgent"/> for one that shows a notification (Firebase demotes an app whose urgent pushes show nothing).</summary>
     Task<PushOutcome> SendAsync(string token, string sealedPush, bool urgent, CancellationToken cancellationToken = default);
     /// <summary>
-    /// A replaceable catch-up hint: only the newest pending one is needed. Transports without a queue can send it normally. <paramref name="urgent"/> only for
-    /// the one wake a burst of the owner's own sends gets (PushNotifier.BurstSpacing), since an urgent push that shows nothing counts against the app.
+    /// <see cref="SendAsync"/> with Google's status where the transport has one, and <paramref name="collapse"/> where it has a queue (a transport without one
+    /// sends each). <paramref name="urgent"/> on a sync only for the one wake a burst of the owner's own sends gets (PushNotifier.BurstSpacing), since an urgent
+    /// push that shows nothing counts against the app.
     /// </summary>
-    Task<PushOutcome> SendSyncAsync(string token, string sealedPush, bool urgent = false, CancellationToken cancellationToken = default) =>
-        SendAsync(token, sealedPush, urgent, cancellationToken);
-    /// <summary><see cref="SendAsync"/> or, for a <paramref name="sync"/>, <see cref="SendSyncAsync"/>, with Google's status where the transport has one.</summary>
-    async Task<PushResult> SendWithStatusAsync(string token, string sealedPush, bool urgent, bool sync, CancellationToken cancellationToken = default) =>
-        new(await (sync ? SendSyncAsync(token, sealedPush, urgent, cancellationToken) : SendAsync(token, sealedPush, urgent, cancellationToken)).ConfigureAwait(false));
+    async Task<PushResult> SendWithStatusAsync(string token, string sealedPush, bool urgent, PushCollapse collapse, CancellationToken cancellationToken = default) =>
+        new(await SendAsync(token, sealedPush, urgent, cancellationToken).ConfigureAwait(false));
 }
 
 /// <summary>A server's pushes: what it offers phones, and how it sends to them.</summary>
@@ -227,26 +236,25 @@ public sealed class FirebaseTransport : IPushTransport, IDisposable
     }
 
     public async Task<PushOutcome> SendAsync(string token, string sealedPush, bool urgent, CancellationToken cancellationToken = default) =>
-        (await SendCoreAsync(token, sealedPush, urgent, sync: false, cancellationToken).ConfigureAwait(false)).Outcome;
+        (await SendCoreAsync(token, sealedPush, urgent, PushCollapse.None, cancellationToken).ConfigureAwait(false)).Outcome;
 
-    public async Task<PushOutcome> SendSyncAsync(string token, string sealedPush, bool urgent = false, CancellationToken cancellationToken = default) =>
-        (await SendCoreAsync(token, sealedPush, urgent, sync: true, cancellationToken).ConfigureAwait(false)).Outcome;
+    public Task<PushResult> SendWithStatusAsync(string token, string sealedPush, bool urgent, PushCollapse collapse, CancellationToken cancellationToken = default) =>
+        SendCoreAsync(token, sealedPush, urgent, collapse, cancellationToken);
 
-    public Task<PushResult> SendWithStatusAsync(string token, string sealedPush, bool urgent, bool sync, CancellationToken cancellationToken = default) =>
-        SendCoreAsync(token, sealedPush, urgent, sync, cancellationToken);
-
-    // One collapse key for sync only: the latest hint causes a replay of every missed conversation. Collapsing normal read withdrawals or incoming
-    // notifications too would lose the other chats' notification removals or words; a long PC send batch must not fill FCM's 100-message offline queue.
-    internal static JsonObject MessageBody(string token, string sealedPush, bool urgent, bool sync = false)
+    // A collapse key for sync and heartbeat only: the latest hint causes a replay of every missed conversation, and the latest heartbeat is the only one that
+    // says anything. Collapsing normal read withdrawals or incoming notifications too would lose the other chats' notification removals or words; a long PC
+    // send batch, or a day of heartbeats held in Doze, must not fill FCM's 100-message offline queue. A heartbeat older than the phone's three-hour deadline
+    // (#134) proves nothing, so Firebase drops it then.
+    internal static JsonObject MessageBody(string token, string sealedPush, bool urgent, PushCollapse collapse = PushCollapse.None)
     {
-        var android = new JsonObject { ["priority"] = urgent ? "HIGH" : "NORMAL", ["ttl"] = "86400s" };
-        if (sync) android["collapse_key"] = "messages-sync";
+        var android = new JsonObject { ["priority"] = urgent ? "HIGH" : "NORMAL", ["ttl"] = collapse == PushCollapse.Heartbeat ? "10800s" : "86400s" };
+        if (collapse != PushCollapse.None) android["collapse_key"] = collapse == PushCollapse.Sync ? "messages-sync" : "messages-heartbeat";
         return new JsonObject { ["message"] = new JsonObject {
             ["token"] = token, ["data"] = new JsonObject { ["p"] = sealedPush }, ["android"] = android,
         } };
     }
 
-    private async Task<PushResult> SendCoreAsync(string token, string sealedPush, bool urgent, bool sync, CancellationToken cancellationToken)
+    private async Task<PushResult> SendCoreAsync(string token, string sealedPush, bool urgent, PushCollapse collapse, CancellationToken cancellationToken)
     {
         string bearer;
         try { bearer = await AccessTokenAsync(cancellationToken).ConfigureAwait(false); }
@@ -255,7 +263,7 @@ public sealed class FirebaseTransport : IPushTransport, IDisposable
             log($"push token failed type={failure.GetType().Name}");
             return new(PushOutcome.Failed, failure is TokenRefusedException refused ? refused.Status : 0);
         }
-        var body = MessageBody(token, sealedPush, urgent, sync);
+        var body = MessageBody(token, sealedPush, urgent, collapse);
         using var request = new HttpRequestMessage(HttpMethod.Post, $"https://fcm.googleapis.com/v1/projects/{projectId}/messages:send")
         {
             Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),

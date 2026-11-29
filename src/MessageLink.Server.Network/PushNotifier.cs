@@ -100,7 +100,8 @@ internal sealed class DevicePush(Func<PushSetup?> setupNow, PushRegistry registr
         if (!WebPushEncryption.Accepts(key) || auth is not { Length: 16 } || string.IsNullOrWhiteSpace(registration.Token) || registration.Token.Length > 4096 ||
             setup.Offer.Apps?.Any(app => app.Package == registration.Package) != true) throw Invalid();
         // Refused for a device removed while it was registering: its connection is being closed.
-        if (!await registry.SetAsync(new PushRegistry.Registration(deviceId, registration.Token, registration.Package, key, auth, DateTimeOffset.UtcNow, registration.BackgroundSync)).ConfigureAwait(false))
+        if (!await registry.SetAsync(new PushRegistry.Registration(deviceId, registration.Token, registration.Package, key, auth, DateTimeOffset.UtcNow, registration.BackgroundSync,
+            registration.Heartbeat)).ConfigureAwait(false))
             throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.Forbidden, "This device is no longer paired."));
     }
 
@@ -165,7 +166,7 @@ internal sealed class PushNotifier : IAsyncDisposable
     // A burst of the owner's own sends, per device: when the last came, in which conversation, when the last urgent wake went, and whether one is waiting.
     private sealed class Burst { public DateTimeOffset LastSend, LastWake = DateTimeOffset.MinValue; public string Chat = ""; public bool Waiting; }
     private readonly Dictionary<string, Burst> bursts = new(StringComparer.Ordinal);
-    private readonly Task reading, sending;
+    private readonly Task reading, sending, beating;
     // Conversations a phone was told of and not yet told were read, by device. Only the log's reader touches it.
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> told = new(StringComparer.Ordinal);
     // Outgoing echoes can be announced again as their send settles. A receipt must not become a new phone wake for every status transition.
@@ -176,8 +177,10 @@ internal sealed class PushNotifier : IAsyncDisposable
     /// <param name="localKey">The key the clients file their shared rows under (the server's state's identity), read when a conversation is judged.</param>
     /// <param name="quietFor">Whether a device's message pushes go quiet now (<see cref="DevicePresence.AtAnotherDevice"/>); none are without it.</param>
     /// <param name="health">Where each push's outcome is told, for the page's card.</param>
+    /// <param name="heartbeat">How often a phone that asks for it is told the server is up (owner, 2026-11-29, #134: hourly, the phone's deadline three hours); the harness shortens it.</param>
     public PushNotifier(EventLog events, IChatReader chats, IMessageSender messages, PushRegistry registry, IPushTransport transport, Func<string, bool> inFront, Action<string> log,
-        ISharedState? shared = null, Func<string?>? localKey = null, Func<string, bool>? quietFor = null, PushHealth? health = null)
+        ISharedState? shared = null, Func<string?>? localKey = null, Func<string, bool>? quietFor = null, PushHealth? health = null,
+        TimeSpan? heartbeat = null)
     {
         this.events = events; this.chats = chats; this.messages = messages; this.registry = registry; this.transport = transport; this.inFront = inFront; this.log = log;
         this.quietFor = quietFor; this.health = health;
@@ -186,6 +189,7 @@ internal sealed class PushNotifier : IAsyncDisposable
         merges = new MergedConversations(new PrivateState(SharedRowReads.Rows(shared), key), GoogleVoiceIds.TextRouteForCall);
         reading = Task.Run(() => ReadAsync(stopping.Token));
         sending = Task.Run(() => SendAsync(stopping.Token));
+        beating = Task.Run(() => HeartbeatAsync(heartbeat ?? TimeSpan.FromHours(1), stopping.Token));
     }
 
     /// <summary>
@@ -419,6 +423,33 @@ internal sealed class PushNotifier : IAsyncDisposable
     }
 
     /// <summary>
+    /// Tells every paired phone that asked for it (<see cref="PushRegisterParams.Heartbeat"/>) that the server is up: kind <c>heartbeat</c>, naming nothing, at normal
+    /// priority, replacing any one Firebase still holds. Sent to a phone in front too: its connection may be frozen, and the phone moves its own deadline on either.
+    /// Returns how many were queued.
+    /// </summary>
+    internal int Heartbeat() =>
+        registry.All().Where(device => device.Heartbeat && registry.Paired(device.DeviceId))
+            .Count(device => Enqueue(new(device.DeviceId, new PushMessage(1, "heartbeat", ""), Urgent: false)));
+
+    // One as the pushes start, so a phone that said the server went quiet hears it is back without waiting the hour, then one each period.
+    private async Task HeartbeatAsync(TimeSpan every, CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            Heartbeat();
+            try { await Task.Delay(every, token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return; }
+        }
+    }
+
+    private static PushCollapse CollapseOf(string kind) => kind switch
+    {
+        "sync" => PushCollapse.Sync,
+        "heartbeat" => PushCollapse.Heartbeat,
+        _ => PushCollapse.None,
+    };
+
+    /// <summary>
     /// A scheduled message held as not sent (audit, 2026-11-01: it waited in its conversation, and nobody found out until the moment had gone): kind <c>scheduled</c>, naming only the
     /// conversation, so the phone words it and finds the name it keeps. A phone built before it shows nothing, as for <see cref="BackupStale"/>. Quiet for one whose owner is at a PC.
     /// </summary>
@@ -468,13 +499,15 @@ internal sealed class PushNotifier : IAsyncDisposable
     {
         // As it is registered now: one removed since this push was queued gets nothing, and one registered again gets it at its new address.
         if (registry.Get(next.DeviceId) is not { } device) return;
+        // A heartbeat queued before the phone registered again without asking for it.
+        if (next.Push.Kind == "heartbeat" && !device.Heartbeat) return;
         // Paired now, not only when it registered: a row can outlive its device (PushRegistry).
         if (!registry.Paired(device.DeviceId))
         {
             await registry.RemoveAsync(device.DeviceId, "device_unpaired", device.Token).ConfigureAwait(false);
             return;
         }
-        if (await DeliverAsync(next.Push, device, transport, registry, health, next.Urgent, sync: next.Push.Kind == "sync", token).ConfigureAwait(false) is not { } result)
+        if (await DeliverAsync(next.Push, device, transport, registry, health, next.Urgent, CollapseOf(next.Push.Kind), token).ConfigureAwait(false) is not { } result)
         {
             log($"push skipped kind={next.Push.Kind} reason=too_long");
             return;
@@ -490,10 +523,10 @@ internal sealed class PushNotifier : IAsyncDisposable
     /// push does not fit even cut down, and nothing went. Each caller writes its own log line from the result.
     /// </summary>
     internal static async Task<PushResult?> DeliverAsync(PushMessage push, PushRegistry.Registration device, IPushTransport transport, PushRegistry registry,
-        PushHealth? health, bool urgent, bool sync, CancellationToken cancellationToken = default)
+        PushHealth? health, bool urgent, PushCollapse collapse, CancellationToken cancellationToken = default)
     {
         if (Seal(push, device.PublicKey, device.Auth) is not { } sealedPush) return null;
-        var result = await transport.SendWithStatusAsync(device.Token, Convert.ToBase64String(sealedPush), urgent, sync, cancellationToken).ConfigureAwait(false);
+        var result = await transport.SendWithStatusAsync(device.Token, Convert.ToBase64String(sealedPush), urgent, collapse, cancellationToken).ConfigureAwait(false);
         health?.Report(device.DeviceId, result);
         if (result.Outcome == PushOutcome.Gone) await registry.RemoveAsync(device.DeviceId, "token_gone", device.Token).ConfigureAwait(false);
         return result;
@@ -554,6 +587,7 @@ internal sealed class PushNotifier : IAsyncDisposable
         outgoing.Writer.TryComplete();
         try { await reading.ConfigureAwait(false); } catch (OperationCanceledException) { }
         try { await sending.ConfigureAwait(false); } catch (OperationCanceledException) { }
+        try { await beating.ConfigureAwait(false); } catch (OperationCanceledException) { }
         stopping.Dispose();
     }
 

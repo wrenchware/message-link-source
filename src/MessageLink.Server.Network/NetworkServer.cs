@@ -352,7 +352,7 @@ internal sealed partial class NetworkServer : IAsyncDisposable
         try
         {
             if (transport.Current is null || registry.Get(deviceId) is not { } device || !registry.Paired(deviceId)) return false;
-            if (await PushNotifier.DeliverAsync(new PushMessage(1, "contacts", ""), device, transport, registry, health, urgent, sync: false).ConfigureAwait(false)
+            if (await PushNotifier.DeliverAsync(new PushMessage(1, "contacts", ""), device, transport, registry, health, urgent, PushCollapse.None).ConfigureAwait(false)
                 is not { } result) return false;
             log($"push sent kind=contacts outcome={result.Outcome.ToString().ToLowerInvariant()}{(urgent ? " urgent=yes" : "")}");
             return result.Outcome == PushOutcome.Sent;

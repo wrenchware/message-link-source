@@ -50,12 +50,9 @@ internal sealed class PushSwitch : IPushTransport
     public Task<PushOutcome> SendAsync(string token, string sealedPush, bool urgent, CancellationToken cancellationToken = default) =>
         Current?.Transport is { } transport ? transport.SendAsync(token, sealedPush, urgent, cancellationToken) : Task.FromResult(PushOutcome.Failed);
 
-    // Passed through as a sync, or Firebase never sees the collapse key and a long run of sends queues one hint each (found 2026-10-19).
-    public Task<PushOutcome> SendSyncAsync(string token, string sealedPush, bool urgent = false, CancellationToken cancellationToken = default) =>
-        Current?.Transport is { } transport ? transport.SendSyncAsync(token, sealedPush, urgent, cancellationToken) : Task.FromResult(PushOutcome.Failed);
-
-    public Task<PushResult> SendWithStatusAsync(string token, string sealedPush, bool urgent, bool sync, CancellationToken cancellationToken = default) =>
-        Current?.Transport is { } transport ? transport.SendWithStatusAsync(token, sealedPush, urgent, sync, cancellationToken) : Task.FromResult(new PushResult(PushOutcome.Failed));
+    // Passed through with its collapse, or Firebase never sees the collapse key and a long run of sends queues one hint each (found 2026-10-19).
+    public Task<PushResult> SendWithStatusAsync(string token, string sealedPush, bool urgent, PushCollapse collapse, CancellationToken cancellationToken = default) =>
+        Current?.Transport is { } transport ? transport.SendWithStatusAsync(token, sealedPush, urgent, collapse, cancellationToken) : Task.FromResult(new PushResult(PushOutcome.Failed));
 
     /// <summary>
     /// Takes the text of <c>google-services.json</c> and of a service account key: checks they are one project's with an app for Messages, asks Google whether it

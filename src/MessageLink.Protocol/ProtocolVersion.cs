@@ -137,10 +137,15 @@ namespace MessageLink.Protocol;
 /// "outbox" means only a client's sends on their way. The rows, their values and <c>outbox.dismiss</c> are unchanged, and the server's file is renamed once when it opens. A server hands
 /// a connection below 35 those rows under the older name (<see cref="SharedCategories.RefusedBefore"/>) and reads that name in the keys it sends, and a client of 35 of a server below 35
 /// reads the older name from it (<see cref="SharedCategories.FromWire(string, int)"/>), so nothing changes for either.</para>
+/// <para>36 (owner, 2026-11-29, #134) adds the heartbeat: a push of kind <c>heartbeat</c>, naming nothing, at normal priority, sent hourly and as the server's pushes
+/// start to each phone that registered with <see cref="PushRegisterParams.Heartbeat"/>, so a phone can tell a server gone quiet from one with nothing to say. Additive:
+/// no phone below 36 asks for it, and a phone of 36 keeps its deadline only on a server of 36, since an older one never sends it.</para>
 /// </remarks>
 public static class ProtocolVersion
 {
-    public const int Current = 35;
+    public const int Current = 36;
+    /// <summary>The first version that sends the hourly heartbeat push to a phone that asks for it (<see cref="PushRegisterParams.Heartbeat"/>).</summary>
+    public const int Heartbeat = 36;
     /// <summary>The first version that files the refused sends under <c>refused:</c> rather than <c>outbox:</c> (<see cref="SharedCategories.Refused"/>).</summary>
     public const int RefusedRows = 35;
     /// <summary>The first version that answers a sync from what the server holds alone (<see cref="HistorySyncParams.HeldOnly"/>).</summary>

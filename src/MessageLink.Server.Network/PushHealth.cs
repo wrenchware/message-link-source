@@ -88,7 +88,7 @@ internal sealed class PushHealth(TimeProvider time, Action<string> log)
         }
         // Waited on before it goes, so an answer quicker than Google's own is not missed.
         Keep(new(id, deviceId, name, at, PushTestState.Waiting));
-        var result = await PushNotifier.DeliverAsync(new PushMessage(1, "test", "", id), device, transport, registry, this, urgent: true, sync: false, cancellationToken)
+        var result = await PushNotifier.DeliverAsync(new PushMessage(1, "test", "", id), device, transport, registry, this, urgent: true, PushCollapse.None, cancellationToken)
             .ConfigureAwait(false) ?? new PushResult(PushOutcome.Failed);
         var state = result.Outcome switch
         {

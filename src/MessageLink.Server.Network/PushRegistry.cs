@@ -17,9 +17,9 @@ internal sealed class PushRegistry
 {
     public const string FileName = "push.json";
 
-    public sealed record Registration(string DeviceId, string Token, string Package, byte[] PublicKey, byte[] Auth, DateTimeOffset At, bool BackgroundSync = false);
+    public sealed record Registration(string DeviceId, string Token, string Package, byte[] PublicKey, byte[] Auth, DateTimeOffset At, bool BackgroundSync = false, bool Heartbeat = false);
     // A row with an empty token is a phone's report that the project has no app for its package, kept in the same list.
-    private sealed record Stored(string DeviceId, string Token, string Package, string PublicKey, string Auth, DateTimeOffset At, bool BackgroundSync = false);
+    private sealed record Stored(string DeviceId, string Token, string Package, string PublicKey, string Auth, DateTimeOffset At, bool BackgroundSync = false, bool Heartbeat = false);
 
     /// <summary>A phone's report that the Firebase project has no app for its <paramref name="Package"/>: shown on the page, never a push target.</summary>
     public sealed record MissingApp(string DeviceId, string Package, DateTimeOffset At);
@@ -57,7 +57,7 @@ internal sealed class PushRegistry
                 var opened = await protector.UnprotectAsync(await File.ReadAllBytesAsync(path).ConfigureAwait(false)).ConfigureAwait(false);
                 foreach (var stored in JsonSerializer.Deserialize<List<Stored>>(opened, Json) ?? [])
                     if (stored.Token.Length == 0) reports[stored.DeviceId] = new(stored.DeviceId, stored.Package, stored.At);
-                    else kept[stored.DeviceId] = new(stored.DeviceId, stored.Token, stored.Package, Convert.FromBase64String(stored.PublicKey), Convert.FromBase64String(stored.Auth), stored.At, stored.BackgroundSync);
+                    else kept[stored.DeviceId] = new(stored.DeviceId, stored.Token, stored.Package, Convert.FromBase64String(stored.PublicKey), Convert.FromBase64String(stored.Auth), stored.At, stored.BackgroundSync, stored.Heartbeat);
             }
             catch (Exception failure) when (failure is IOException or JsonException or FormatException or System.Security.Cryptography.CryptographicException or InvalidDataException)
             {
@@ -112,7 +112,8 @@ internal sealed class PushRegistry
             // Signed up: whatever it reported missing before is no longer so.
             var reported = missing.Remove(registration.DeviceId);
             if (!reported && moved == 0 && registrations.TryGetValue(registration.DeviceId, out var was) && was.Token == registration.Token && was.Package == registration.Package &&
-                was.PublicKey.AsSpan().SequenceEqual(registration.PublicKey) && was.Auth.AsSpan().SequenceEqual(registration.Auth) && was.BackgroundSync == registration.BackgroundSync) return true;
+                was.PublicKey.AsSpan().SequenceEqual(registration.PublicKey) && was.Auth.AsSpan().SequenceEqual(registration.Auth) && was.BackgroundSync == registration.BackgroundSync &&
+                was.Heartbeat == registration.Heartbeat) return true;
             registrations[registration.DeviceId] = registration;
         }
         if (moved > 0) log($"push registration removed why=token_moved count={moved}");
@@ -181,7 +182,7 @@ internal sealed class PushRegistry
         try
         {
             List<Stored> snapshot;
-            lock (gate) snapshot = [.. registrations.Values.Select(r => new Stored(r.DeviceId, r.Token, r.Package, Convert.ToBase64String(r.PublicKey), Convert.ToBase64String(r.Auth), r.At, r.BackgroundSync)),
+            lock (gate) snapshot = [.. registrations.Values.Select(r => new Stored(r.DeviceId, r.Token, r.Package, Convert.ToBase64String(r.PublicKey), Convert.ToBase64String(r.Auth), r.At, r.BackgroundSync, r.Heartbeat)),
                 .. missing.Values.Select(m => new Stored(m.DeviceId, "", m.Package, "", "", m.At))];
             var sealedBytes = await protector.ProtectAsync(JsonSerializer.SerializeToUtf8Bytes(snapshot, Json)).ConfigureAwait(false);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
