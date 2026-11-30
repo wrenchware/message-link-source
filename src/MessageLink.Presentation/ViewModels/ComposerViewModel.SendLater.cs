@@ -10,7 +10,7 @@ public sealed partial class ComposerViewModel
 
     // What the flyout needs: a conversation, words within its limit, and a schedule to keep them in. The send check is not
     // needed now; it is asked when the time comes.
-    public bool CanSchedule => !SchedulingHere && scheduledSends is not null && IsReady && editing is null && chatId is not null && !string.IsNullOrWhiteSpace(Text) && Text.Length <= maxLength;
+    public bool CanSchedule => !SchedulingHere && scheduledSends is not null && IsReady && editing is null && chatId is not null && !string.IsNullOrWhiteSpace(Text) && TextFits;
 
     // The words stay in the box until the schedule is kept, so a refusal has nothing to give back. Until then they are not
     // offered again: a second pick of a time made a second scheduled message (a client's create takes no name to match the

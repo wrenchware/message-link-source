@@ -442,7 +442,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         await ReadHeldThreadAsync(profile, cancellationToken).ConfigureAwait(false);
         var permission = Permission(chatId);
         if (!permission.Allowed) throw new SendException(false, permission.Reason);
-        if (text?.Length > MaxTextLength) throw new SendException(false, "That message is too long for Hermes.");
+        if (text is not null && !TextLimit.Fits(text, MaxTextLength)) throw new SendException(false, "That message is too long for Hermes.");
         var setting = settings.Profiles.First(p => p.Name == profile);
         var address = HermesClient.ParseBase(settings.Address) ?? throw new SendException(false, "Hermes isn't set up. Add its address in Settings.");
         string sessionId;

@@ -554,7 +554,14 @@ public sealed partial class NewChatViewModel(IContactBackend backend, IAccessTok
     public bool CanSendFirstMessage(ContactPerson? contact, string text) =>
         !IsBusy && !Closed && backend is IFirstMessageStarter starter && contact is not null
         && NeedsFirstMessage == contact && CanStart(contact)
-        && !string.IsNullOrWhiteSpace(text) && text.Length <= starter.MaxFirstMessageLength;
+        && !string.IsNullOrWhiteSpace(text) && TextLimit.Fits(text.Trim(), starter.MaxFirstMessageLength);
+    /// <summary>
+    /// Why the first message can't go yet, when it is longer than the service allows: counted in UTF-8 bytes and trimmed, as
+    /// it is sent, which the box's own cap in UTF-16 units doesn't hold to (#194). Null when it fits.
+    /// </summary>
+    public string? FirstMessageTooLong(ContactPerson? contact, string text) =>
+        contact is not null && backend is IFirstMessageStarter starter && !TextLimit.Fits(text.Trim(), starter.MaxFirstMessageLength)
+            ? $"That message is longer than {(NetworkOf(contact.AccountId) is { Length: > 0 } network ? network : "this service")} allows." : null;
     public void ClearFirstMessage() => NeedsFirstMessage = null;
 
     public async Task<ChatSummary?> StartAsync(ContactPerson contact, bool allowInvite)

@@ -112,8 +112,8 @@ internal sealed partial class InstagramBackend : IContactBackend, IDirectChatLoo
     {
         if (identity is not { } known || contact.AccountId != known.Account || contact.IsSelf || string.IsNullOrWhiteSpace(contact.Id))
             throw new SendException(false, "Choose an Instagram account to write to.");
-        if (string.IsNullOrWhiteSpace(text) || text.Length > MaxTextLength)
-            throw new SendException(false, "Write a message between 1 and " + MaxTextLength + " characters.");
+        if (string.IsNullOrWhiteSpace(text)) throw new SendException(false, "Write a message.");
+        if (!TextLimit.Fits(text, MaxTextLength)) throw new SendException(false, "That message is longer than Instagram allows.");
         if (helper is not { } started || !IsConnected) throw new SendException(false, "Sign in to Instagram in Settings first.");
         JsonElement result;
         try { result = await started.CallAsync("ui.startDirectWithText", new { personId = contact.Id, text }, cancellationToken); }

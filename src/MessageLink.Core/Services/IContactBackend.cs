@@ -63,6 +63,6 @@ public interface IFirstMessageStarter
     /// </summary>
     Task<ChatSummary> StartDirectWithMessageAsync(ContactPerson contact, string text, CancellationToken cancellationToken = default);
 
-    /// <summary>The longest first message this provider accepts.</summary>
+    /// <summary>The longest first message this provider accepts, in UTF-8 bytes (<see cref="TextLimit"/>).</summary>
     int MaxFirstMessageLength { get; }
 }

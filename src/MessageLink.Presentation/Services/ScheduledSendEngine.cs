@@ -529,7 +529,7 @@ public sealed class ScheduledSendEngine : IDisposable
         {
             using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             var permission = await conditions.GetSendPermissionAsync(item.ChatId, limit.Token);
-            if (permission.Allowed) return item.Text.Length <= Math.Min(permission.MaxTextLength ?? 65536, 65536) ? Readiness.Ready : Readiness.Refused;
+            if (permission.Allowed) return permission.TextFits(item.Text) ? Readiness.Ready : Readiness.Refused;
             return permission.Pending ? Readiness.Wait : Readiness.Refused;
         }
         catch (BackendException ex) when (ex.Waits) { return Readiness.Wait; }

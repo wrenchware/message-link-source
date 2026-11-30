@@ -166,8 +166,7 @@ public sealed class ConsoleSender : IDisposable
         if (!permission.Allowed && permission.Pending) return new ConsoleSendResult.Refused($"Not sent: {service} is still connecting. Nothing was queued.");
         if (!permission.Allowed)
             return new ConsoleSendResult.Refused("Not sent: " + (string.IsNullOrWhiteSpace(permission.Reason) ? $"{service} can't send to this conversation right now." : permission.Reason.Trim()));
-        var max = Math.Min(permission.MaxTextLength ?? 65536, 65536);
-        if (text.Length > max) return new ConsoleSendResult.Refused($"Not sent: that's longer than {service} allows ({max.ToString("N0", CultureInfo.CurrentCulture)} characters).");
+        if (!permission.TextFits(text)) return new ConsoleSendResult.Refused($"Not sent: that's longer than {service} allows.");
 
         string localId;
         var started = clock.GetTimestamp();

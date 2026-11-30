@@ -43,7 +43,7 @@ internal sealed partial class GoogleVoiceBackend : IConversationService, IMediaS
     Task<SendPermission> IMediaService.GetPermissionAsync(string chatId, CancellationToken cancellationToken) => GetSendPermissionAsync(chatId);
     Task<SendPermission> IMediaService.GetFilePermissionAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken) => GetPhotoPermissionAsync(chatId, file);
     Task<AttachmentCaptionSupport> IMediaService.GetCaptionSupportAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken)
-        => Task.FromResult(new AttachmentCaptionSupport(true, null));
+        => Task.FromResult(new AttachmentCaptionSupport(true, MaxTextLength));
     Task<SendReceipt> IMediaService.SendAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken, string? caption)
         => SendPhotoAsync(chatId, file, caption, cancellationToken);
 

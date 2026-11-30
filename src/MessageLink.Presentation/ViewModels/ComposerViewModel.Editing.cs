@@ -35,7 +35,7 @@ public sealed partial class ComposerViewModel
     // helper's budget). A new edit still waits for it, so one message never has two calls running.
     private EditSession? savingEdit;
     public bool IsSavingEdit => savingEdit is not null && ReferenceEquals(savingEdit, editing);
-    public bool CanSaveEdit => editing is { } session && !IsSavingEdit && IsReady && !string.IsNullOrWhiteSpace(Text) && MessageActionOptions.EditFitsWithin(Text, session.MaxLength);
+    public bool CanSaveEdit => editing is { } session && !IsSavingEdit && IsReady && !string.IsNullOrWhiteSpace(Text) && TextLimit.Fits(Text, session.MaxLength);
 
     /// <summary>
     /// Puts <paramref name="message"/>'s text in the box for editing, setting aside the box's draft. False when the composer
@@ -52,7 +52,7 @@ public sealed partial class ComposerViewModel
         }
         queuedSend = null;
         var original = MessageText.PlainText(message.Text ?? "");
-        editing = new(message, profile, Math.Min(maxLength, 65536), original, Text);
+        editing = new(message, profile, Math.Min(maxLength, TextLimit.Default), original, Text);
         SetBoxQuietly(savedEdit ?? original);
         NotifyEditing();
         return true;
@@ -70,7 +70,7 @@ public sealed partial class ComposerViewModel
         if (editing is not { } session || savingEdit is not null || !IsReady) return null;
         var text = Text;
         if (string.IsNullOrWhiteSpace(text)) { Status = EditEmpty; return null; }
-        if (!MessageActionOptions.EditFitsWithin(text, session.MaxLength)) { Status = $"This edit is longer than {ServiceScopes.Name(session.Message.ChatId) ?? "its service"} allows."; return null; }
+        if (!TextLimit.Fits(text, session.MaxLength)) { Status = $"This edit is longer than {ServiceScopes.Name(session.Message.ChatId) ?? "its service"} allows."; return null; }
         if (text == session.Original) { EndEdit(); return null; }
         savingEdit = session; NotifyEditing();
         MessageMutationOutcome outcome;

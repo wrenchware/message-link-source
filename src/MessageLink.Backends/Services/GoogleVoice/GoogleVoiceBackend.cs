@@ -241,9 +241,13 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
             null => new SendPermission(false, "Sign in to this Google Voice account in Settings to send messages."),
             _ when CallHistoryOnly(chatId) => new SendPermission(false, CallHistoryReason),
             { IsConnected: false } => new SendPermission(false, "Connecting to Google Voice…", Pending: true),
-            _ => new SendPermission(true, ""),
+            _ => new SendPermission(true, "", MaxTextLength),
         });
     }
+
+    // The helper's maxTextBytes (send.go), which it holds a text and a photo's caption to in UTF-8 bytes (TextLimit). Offered,
+    // so the composer refuses what the helper would; unoffered, it allowed 65,536.
+    internal const int MaxTextLength = 10000;
 
     // Sent once; an answer that leaves the outcome open is reported as unknown and never sent again (the helper stops
     // libgv's own retries for sends). The text is never logged.
@@ -251,6 +255,7 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
     {
         var (key, native) = GoogleVoiceModels.Parse(chatId) ?? throw new SendException(false, "Not a Google Voice conversation.");
         if (CallHistoryOnly(chatId)) throw new SendException(false, CallHistoryReason);
+        if (!TextLimit.Fits(text, MaxTextLength)) throw new SendException(false, "That's longer than Google Voice allows.");
         var account = accounts.Accounts.FirstOrDefault(candidate => candidate.Key == key && candidate.IsConnected)
             ?? throw new SendException(false, "Google Voice isn't connected. Check Google Voice in Settings.");
         GoogleVoiceLog.Write($"send account={GoogleVoiceLog.Tag(key)} length={text.Length}");
@@ -284,6 +289,7 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
         var (key, native) = GoogleVoiceModels.Parse(chatId) ?? throw new SendException(false, "Not a Google Voice conversation.");
         var permission = await GetPhotoPermissionAsync(chatId, file);
         if (!permission.Allowed) throw new SendException(false, permission.Reason);
+        if (caption is not null && !TextLimit.Fits(caption, MaxTextLength)) throw new SendException(false, "That caption is longer than Google Voice allows.");
         var account = accounts.Accounts.FirstOrDefault(candidate => candidate.Key == key && candidate.IsConnected)
             ?? throw new SendException(false, "Google Voice isn't connected. Check Google Voice in Settings.");
         byte[] bytes;

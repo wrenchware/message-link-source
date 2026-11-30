@@ -277,7 +277,6 @@ public sealed partial class ConsoleSessionViewModel
         var caps = source?.Capabilities;
         Hop(3, "chat", new ConsoleSpan(Tag(to.SourceChatId), ConsoleTone.Strong),
             new ConsoleSpan((source?.ExpectedTransport is { Length: > 0 } transport ? " · expects " + transport.ToUpperInvariant() : "") +
-                (caps?.MaxTextLength is { } max ? " · up to " + max.ToString("N0", CultureInfo.CurrentCulture) + " characters" : "") +
                 (source?.IsEncrypted == true ? " · end-to-end encrypted" : ""), ConsoleTone.Dim));
         var process = host.SystemStatus.Processes.FirstOrDefault(p => (p.Network.Length > 0 ? p.Network : TopApp.NetworkOf(p.Name)) == to.Network);
         if (process is not null)

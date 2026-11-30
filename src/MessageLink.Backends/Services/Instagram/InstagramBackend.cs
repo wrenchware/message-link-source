@@ -972,12 +972,14 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         return helper is not null || reconnectComing && !closing;
     }
 
-    // The helper's maxSendLength (send.go), which it holds a send, a first message and an edit to in UTF-8 bytes. The edit
-    // offer counts the same way (MessageActionOptions.EditFits); a send's limit is still held in characters (ROADMAP).
+    // The helper's maxSendLength (send.go), which it holds a send, a reply, a first message and an edit to in UTF-8 bytes,
+    // counted the same way here (TextLimit) so an over-long one is refused in words that say so, whichever client sent it.
     internal const int MaxTextLength = 8192;
+    private static SendException TooLong() => new(false, "That's longer than Instagram allows.");
 
     public async Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default)
     {
+        if (!TextLimit.Fits(text, MaxTextLength)) throw TooLong();
         if (identity is not { } known) throw NotConnected("send");
         if (helper is not { } started || !IsConnected) throw NotConnected("send");
         InstagramLog.Write(InstagramLog.Send(known.NativeChat(chatId), text.Length, false, MessageLink.Presentation.Services.TypingPings.Shared.SinceMilliseconds(chatId)));
@@ -1026,6 +1028,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
 
     public async Task<SendReceipt> ReplyAsync(string chatId, string messageId, string text, CancellationToken cancellationToken = default)
     {
+        if (!TextLimit.Fits(text, MaxTextLength)) throw TooLong();
         if (identity is not { } known) throw NotConnected("send");
         if (helper is not { } started || !IsConnected) throw NotConnected("send");
         InstagramLog.Write(InstagramLog.Send(known.NativeChat(chatId), text.Length, true, MessageLink.Presentation.Services.TypingPings.Shared.SinceMilliseconds(chatId)));

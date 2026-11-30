@@ -8,7 +8,12 @@ public sealed record SendPermission(bool Allowed, string Reason, int? MaxTextLen
     bool Pending = false,
     // Allowed, but something the user should know before sending, shown as the composer's notice instead of the keyboard
     // hint: Google Messages says so when the phone reports it is not the default SMS app. Appended, as Pending was.
-    string? Caution = null);
+    string? Caution = null)
+{
+    /// <summary>Whether <paramref name="text"/> is within this conversation's send length, in UTF-8 bytes (<see cref="TextLimit"/>), never more
+    /// than <see cref="TextLimit.Default"/>.</summary>
+    public bool TextFits(string text) => TextLimit.Fits(text, Math.Min(MaxTextLength ?? TextLimit.Default, TextLimit.Default));
+}
 public sealed record SendReceipt(string ChatId, string PendingMessageId,
     // Some providers submit a photo set as distinct messages. These are the ordered IDs
     // returned by that exact operation, never inferred from nearby history.

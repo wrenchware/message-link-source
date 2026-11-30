@@ -96,8 +96,7 @@ public sealed partial class ConsoleSessionViewModel
         static ConsoleSpan Can(string what, bool? can) => new(what + (can switch { true => " ✓  ", false => " ✗  ", _ => " ?  " }),
             can switch { true => ConsoleTone.Ok, false => ConsoleTone.Dim, _ => ConsoleTone.Dim });
         Out(InfoKey("can"), Can("reply", caps.Reply > 0), Can("edit", caps.Edit > 0), Can("react", caps.Reaction > 0), Can("unsend", caps.Delete > 0),
-            Can("receipts", caps.ReadReceipts), Can("typing", caps.TypingNotifications),
-            new ConsoleSpan(caps.MaxTextLength is { } max ? "up to " + max.ToString("N0", CultureInfo.CurrentCulture) + " chars" : "", ConsoleTone.Dim));
+            Can("receipts", caps.ReadReceipts), Can("typing", caps.TypingNotifications));
         if (target.Members.Count > 1)
             for (var i = 0; i < target.Members.Count; i++)
             {

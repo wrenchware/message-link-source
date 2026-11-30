@@ -42,7 +42,7 @@ internal sealed partial class GoogleMessagesBackend : INotificationActionHints
         => SendTextCoreAsync(chatId,text,null,cancellationToken);
     private async Task<SendReceipt> SendTextCoreAsync(string chatId, string text, string? replyTo, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(text) || text.Length > 65536) throw new SendException(false,"Enter a message within the text limit.");
+        if (string.IsNullOrWhiteSpace(text) || !TextLimit.Fits(text,TextLimit.Default)) throw new SendException(false,"Enter a message within the text limit.");
         await ThrowIfRenumberedAsync();
         // All validation and connection work happens before the one and only send attempt.
         var began = System.Diagnostics.Stopwatch.GetTimestamp();

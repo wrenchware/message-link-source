@@ -141,7 +141,7 @@ internal sealed partial class GoogleMediaBackend(GoogleMessagesBackend backend, 
     {
         await backend.ThrowIfRenumberedAsync();
         var permission=await GetFilePermissionAsync(chatId,file,cancellationToken);
-        if(!permission.Allowed || caption?.Length>65536) throw new SendException(false,permission.Allowed?"Caption is too long.":permission.Reason);
+        if(!permission.Allowed || caption is not null && !TextLimit.Fits(caption,TextLimit.Default)) throw new SendException(false,permission.Allowed?"Caption is too long.":permission.Reason);
         await transfers.WaitAsync(cancellationToken);
         var submitted=false;
         var began=System.Diagnostics.Stopwatch.GetTimestamp(); TimeSpan? staged=null; var outcome="failed before submitting";

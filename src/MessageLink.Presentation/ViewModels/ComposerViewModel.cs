@@ -35,7 +35,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
     public string? ChatId => chatId;
     private long generation;
     private bool allowed;
-    private int maxLength = 65536;
+    private int maxLength = TextLimit.Default;
     [ObservableProperty] private string text = "";
     [ObservableProperty] private string status = "Select a conversation to write a message.";
     // See INoticeSource: shown unless it is progress or success, which the conversation itself already reports.
@@ -128,7 +128,9 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         OnPropertyChanged(nameof(HasRejectedMessage));
         OnPropertyChanged(nameof(HasInterruptedSend)); OnPropertyChanged(nameof(InterruptedSendText)); OnPropertyChanged(nameof(InterruptedSendTitle));
     }
-    public string LengthHint => Text.Length > maxLength ? $"Message exceeds this conversation's {maxLength:N0} character limit." : "";
+    public string LengthHint => TextFits ? "" : $"This message is longer than {ServiceScopes.Name(chatId) ?? "this conversation"} allows.";
+    // In UTF-8 bytes, as the helpers count a send (TextLimit).
+    private bool TextFits => TextLimit.Fits(Text, maxLength);
     partial void OnTextChanged(string value)
     {
         // Measured in two disjoint parts so a keystroke that costs too much can be attributed: what the composer itself
@@ -153,7 +155,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
     // since sending would quote a message the user didn't press Enter on (#86).
     private (string ChatId, string Text, string? ReplyId, long QueuedAt, string WaitingFor)? queuedSend;
     public const string QueuedReplyChangedStatus = "The reply changed, so the message wasn't sent. Press Enter to send it.";
-    public bool CanSendOrQueue => !SchedulingHere && IsReady && editing is null && chatId is not null && !string.IsNullOrWhiteSpace(Text) && Text.Length <= maxLength;
+    public bool CanSendOrQueue => !SchedulingHere && IsReady && editing is null && chatId is not null && !string.IsNullOrWhiteSpace(Text) && TextFits;
     // Durations only, for Settings > Troubleshooting.
     public string SendDelaySummary { get; private set; } = "No sends from the composer measured yet this session.";
     public async Task SendOrQueueAsync()
@@ -184,7 +186,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         if (queuedSend is { } queued && queued.ReplyId != SelectedReplyId(queued.ChatId)) queuedReplyChanged = true;
     }
     partial void OnIsCheckingChanged(bool value) => SendCommand.NotifyCanExecuteChanged();
-    private bool CanSend() => !SchedulingHere && IsReady && editing is null && allowed && IsLive && !IsChecking && !string.IsNullOrWhiteSpace(Text) && Text.Length <= maxLength && WrittenAsSignedInAccount();
+    private bool CanSend() => !SchedulingHere && IsReady && editing is null && allowed && IsLive && !IsChecking && !string.IsNullOrWhiteSpace(Text) && TextFits && WrittenAsSignedInAccount();
     private bool CanRestore() => chatId is not null && editing is null && outbox.ForChat(chatId).Any(m => m.State == OutgoingState.Rejected && m.CanRestoreText);
 
     private bool reopening;
@@ -383,7 +385,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
             var permission = await sender.GetSendPermissionAsync(chatId, permissionRequest.Token);
             if (version != generation) return;
             refusedOutright = !permission.Allowed && !permission.Pending;
-            allowed = permission.Allowed; maxLength = Math.Min(permission.MaxTextLength ?? 65536, 65536);
+            allowed = permission.Allowed; maxLength = Math.Min(permission.MaxTextLength ?? TextLimit.Default, TextLimit.Default);
             OnPropertyChanged(nameof(LengthHint));
             // The keyboard hint is for screen readers and the tooltip. In the notice bar it was the same sentence on every
             // conversation, forever — and a reason the conversation cannot be written to is the opposite case.

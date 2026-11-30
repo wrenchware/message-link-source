@@ -113,12 +113,12 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
             if (!VoiceNoteRules.UseCaption(batch.Any(photo => photo.Seconds is not null), caption)) caption = new AttachmentCaptionSupport(false, null);
             var textPlan = AttachmentBatchRules.Text(files.Length, hasText, caption.Supported);
             separate = textPlan.SendSeparately;
-            if (hasText && caption.Supported && text.Length > (caption.MaxLength ?? 65536))
-            { view.Notice($"This network limits photo captions to {caption.MaxLength ?? 65536} characters. Shorten the text before sending."); return false; }
+            if (hasText && caption.Supported && !TextLimit.Fits(text, Math.Min(caption.MaxLength ?? TextLimit.Default, TextLimit.Default)))
+            { view.Notice($"This caption is longer than {ServiceScopes.Name(target) ?? "this conversation"} allows. Shorten the text before sending."); return false; }
             if (hasText && !caption.Supported)
             {
                 var textPermission = await textSender.GetSendPermissionAsync(target);
-                if (!textPermission.Allowed || text.Length > (textPermission.MaxTextLength ?? 65536))
+                if (!textPermission.Allowed || !textPermission.TextFits(text))
                 { view.Notice("This network cannot send this text with the photo or as a separate message. Edit the text before sending."); return false; }
             }
             view.Advise(hasText && !caption.Supported ? $"Sending {files.Length} attachment{(files.Length == 1 ? "" : "s")}, then your text..." : $"Sending {files.Length} attachment{(files.Length == 1 ? "" : "s")}...");

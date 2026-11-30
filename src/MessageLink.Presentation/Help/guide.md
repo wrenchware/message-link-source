@@ -1020,7 +1020,7 @@ Everything is in Message Link's own folder on your PC. Uninstalling Message Link
 
 | | Google Messages | Messenger | Google Voice | Instagram | Hermes |
 |---|---|---|---|---|---|
-| Text | Yes | Yes | Yes | Yes (up to 8,192 characters) | Yes |
+| Text | Yes | Yes | Yes | Yes | Yes |
 | Photos, GIFs, files | Yes; each photo is its own message | Yes, with albums | Photos only, up to 2 MB (larger ones are shrunk) | Photos; files and video up to 25 MB | Pictures only |
 | Voice messages | Send and play | Send and play | No | Play only | No |
 | Replies | RCS chats | Yes | No | Yes | No |
