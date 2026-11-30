@@ -567,7 +567,7 @@ public sealed class SharedStateStore : ISharedState
 
     /// <summary>
     /// The server's own write of rows in one commit, one rev and one <c>shared</c> event, with no operation id: every write of the server's own features
-    /// (<see cref="SharedSpaceView{T}"/>). The scheduled sends save a whole list, which is rows here; a snooze is one row, written whatever the space's key (a row
+    /// (<see cref="SharedSpaceView{T}"/>). The scheduled sends save each change as its messages' rows here; a snooze is one row, written whatever the space's key (a row
     /// keyed by conversation never decides the space, <see cref="SharedSpace"/>). A delete of a row that is not live is skipped, and a batch with nothing left
     /// to write commits no row (its <paramref name="retire"/> ids are still retired). Returns the commit's rev, or 0 when there was none. Each key must be a fixed-row-less shared key (<see cref="SharedCategories.Match"/>
     /// with no row), or a category's one row filed under <paramref name="filedUnder"/>. At most <see cref="SharedLimits.PageRows"/> rows, so one commit is

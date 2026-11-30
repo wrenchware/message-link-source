@@ -29,7 +29,7 @@ internal sealed record ScheduledFilePorts(MessageLink.Storage.ScheduledFileStore
 /// </summary>
 /// <remarks>
 /// <para><b>Rows.</b> Each message is a row of the shared state, <c>scheduled:&lt;H(profile, id)&gt;</c> (<see cref="SharedCategories.Scheduled"/>, host-owned), so every
-/// client's replica draws it and none can write it. The engine saves its whole list; <see cref="Rows"/> turns each save into the rows that changed, in one
+/// client's replica draws it and none can write it. The engine saves each change as the rows of the messages it changed (<see cref="Rows"/>), in one
 /// commit. A command is made against the rev of the row its client drew.</para>
 /// <para><b>At most once.</b> The engine commits the row <c>Sending</c> with <c>attempt: n</c> before it calls the outlet; the outlet then sends through the
 /// <see cref="OperationJournal"/> under the fixed id <c>sched:&lt;id&gt;:&lt;n&gt;</c>. A server that dies after the row was committed finds it <c>Sending</c> at its next
@@ -143,7 +143,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
             foreach (var (id, pending) in await store.HeldAsync().ConfigureAwait(true))
             {
                 if (creating.Contains(id)) continue;
-                // By the stored row, not the list: a cancel on its way takes a message out of the list before its save, and puts it back if the save fails.
+                // By the stored row, not the list: the list draws a cancel on its way, and an outlet's answer the store has not kept yet.
                 if (await rows.RevOfAsync(id).ConfigureAwait(true) > 0) { if (pending) confirmed.Add(id); }
                 else if (pending || await rows.IsRetiredAsync(id).ConfigureAwait(true)) gone.Add(id);
             }
@@ -536,9 +536,9 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
     // ---- The schedule's rows ----
 
     /// <summary>
-    /// The engine's store over the shared state: it reads and saves the whole list, and a save is turned into the rows that differ (a changed or new message is a
-    /// write, one that is gone a delete), in one commit, so the clients' replicas hear one change however many messages it touched. Only the rows that
-    /// belong to the server's profile are its: a row of another profile in the space is neither read nor deleted.
+    /// The engine's store over the shared state: each message is its row, and each change the engine makes is written as those rows (a message made or put is a write,
+    /// one removed a delete), in one commit, so the clients' replicas hear one change however many messages it touched. Only the rows that belong to the server's
+    /// profile are its: a row of another profile in the space is neither read nor deleted.
     /// </summary>
     /// <remarks>A message's files (protocol 37) follow its row: confirmed in the files' store once the commit that makes the row is kept, and removed once the commit that removes
     /// it is. A store that fails either leaves them for the next start to settle (SettleFilesAsync); the row is what counts.</remarks>
@@ -547,53 +547,26 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         // The whole-list row the in-process app keeps (scheduled:<H(profile, "all")>) is an array, not a message: not one of these.
         private readonly SharedSpaceView<ScheduledSend> scheduled =
             store.View<ScheduledSend>(SharedCategories.Scheduled, item => item is { Id.Length: > 0, ChatId.Length: > 0 } ? item.Id : null, RowValue);
-        // What the space held for the profile at the last read or save, by message id, and that profile: a save under another one compares with nothing
-        // and removes nothing, since a row of another profile is neither read nor deleted.
-        private Dictionary<string, byte[]> known = new(StringComparer.Ordinal);
-        private string? knownProfile;
 
         public async Task<string?> ProfileAsync() => (await scheduled.FiledAsync().ConfigureAwait(false))?.Profile;
 
-        public async Task<ScheduledSend[]?> ReadAsync(string profile)
-        {
-            var rows = await scheduled.Under(profile).RowsAsync().ConfigureAwait(false);
-            known = rows.ToDictionary(row => row.Id, row => row.Bytes, StringComparer.Ordinal);
-            knownProfile = profile;
-            return [.. rows.Select(row => row.Value)];
-        }
+        public async Task<ScheduledSend[]?> ReadAsync(string profile) => [.. (await scheduled.Under(profile).RowsAsync().ConfigureAwait(false)).Select(row => row.Value)];
 
-        public async Task WriteAsync(string profile, ScheduledSend[] items)
+        public async Task ApplyAsync(string profile, IReadOnlyList<ScheduledRowChange> changes)
         {
-            if (!string.Equals(profile, knownProfile, StringComparison.Ordinal)) (known, knownProfile) = (new(StringComparer.Ordinal), profile);
-            var wanted = new Dictionary<string, ScheduledSend>(StringComparer.Ordinal);
-            foreach (var item in items) wanted[item.Id] = item;
-            var writes = new List<(string Id, ScheduledSend? Value)>();
-            foreach (var (id, item) in wanted)
-                if (!known.TryGetValue(id, out var was) || !was.AsSpan().SequenceEqual(RowValue(item))) writes.Add((id, item));
-            // A message that leaves the list is retired in the same commit that removes its row: its id is never made again, whatever the journal remembers.
-            var retired = new List<string>();
-            foreach (var id in known.Keys)
-                if (!wanted.ContainsKey(id))
-                {
-                    writes.Add((id, null));
-                    retired.Add(id);
-                }
-
-            // One save is one commit, however many messages it touches: a save that stopped halfway would leave rows the engine's list does not match (a message held in
-            // memory and still waiting on disk, a deleted one still sending), and the clients would draw the half. The first row kept in a space pins its key.
-            if (writes.Count == 0) return;
-            // A message the schedule has that the space does not is being made: the same commit looks at the retired ids, so a message that went (cancelled, sent, interrupted) can never be
-            // made again by a create that checked a moment too early.
-            var made = items.Where(item => !known.ContainsKey(item.Id)).Select(item => item.Id).ToList();
-            try { await scheduled.Under(profile).WriteAsync(writes, pin: true, retire: retired, makes: made).ConfigureAwait(false); }
+            // A message that leaves the schedule is retired in the same commit that removes its row: its id is never made again, whatever the journal remembers.
+            var retired = changes.Where(change => change.After is null).Select(change => change.Id).ToList();
+            // A message being made: the same commit looks at the retired ids, so a message that went (cancelled, sent, interrupted) can never be made again by a create that
+            // checked a moment too early.
+            var made = changes.Where(change => change.Makes).Select(change => change.Id).ToList();
+            // One change is one commit, however many messages it touches: one that stopped halfway would leave rows the engine does not hold (a reset that removed half a
+            // conversation's messages), and the clients would draw the half. The first row kept in a space pins its key.
+            try { await scheduled.Under(profile).WriteAsync([.. changes.Select(change => (change.Id, change.After))], pin: true, retire: retired, makes: made).ConfigureAwait(false); }
             catch (RetiredIdException failure) { throw new ScheduledIdRetiredException(failure.Message, failure.Ids); }
-            foreach (var (id, item) in writes)
-                if (item is null) known.Remove(id);
-                else known[id] = RowValue(item);
             if (files is null) return;
             try
             {
-                await files.ConfirmAsync([.. items.Where(item => item.Files is not null && made.Contains(item.Id)).Select(item => item.Id)]).ConfigureAwait(false);
+                await files.ConfirmAsync([.. changes.Where(change => change.Makes && change.After?.Files is not null).Select(change => change.Id)]).ConfigureAwait(false);
                 await files.RemoveAsync(retired).ConfigureAwait(false);
             }
             catch (Exception failure) { log($"scheduled files follow failed error={failure.GetType().Name}"); }

@@ -612,13 +612,25 @@ public sealed class ScheduledSends : IDisposable
         public event EventHandler<string>? Changed { add => engine.Changed += value; remove => engine.Changed -= value; }
     }
 
-    // This PC's protected store: one list per profile under scheduled:all, removed when empty.
+    // This PC's protected store: one list per profile under scheduled:all, removed when empty. A change is laid over the list as this store last read or wrote it
+    // (the engine reads before it changes anything, and is its only writer), and the whole list is written.
     private sealed class Store(PrivateState state) : IScheduledSendStore
     {
+        private (string Profile, ScheduledSend[] Items)? kept;
         public Task<string?> ProfileAsync() => state.ProfileAsync();
-        public Task<ScheduledSend[]?> ReadAsync(string profile) => state.ReadAsync<ScheduledSend[]>(profile, Category, Key);
-        public Task WriteAsync(string profile, ScheduledSend[] items) =>
-            items.Length == 0 ? state.RemoveAsync(profile, Category, Key) : state.WriteAsync(profile, Category, Key, items);
+        public async Task<ScheduledSend[]?> ReadAsync(string profile)
+        {
+            var items = await state.ReadAsync<ScheduledSend[]>(profile, Category, Key);
+            kept = (profile, items ?? []);
+            return items;
+        }
+        public async Task ApplyAsync(string profile, IReadOnlyList<ScheduledRowChange> changes)
+        {
+            var was = kept is { } copy && copy.Profile == profile ? copy.Items : await state.ReadAsync<ScheduledSend[]>(profile, Category, Key) ?? [];
+            ScheduledSend[] items = [.. ScheduledRowChange.Apply(was, changes)];
+            await (items.Length == 0 ? state.RemoveAsync(profile, Category, Key) : state.WriteAsync(profile, Category, Key, items));
+            kept = (profile, items);
+        }
     }
 
     // The outbox every composer uses, under the scheduled message's own id, so its row stays the same row as it starts

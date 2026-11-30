@@ -5,14 +5,53 @@ namespace MessageLink.Presentation.Services;
 // What ScheduledSendEngine acts through. The in-process app gives it PrivateState, the one
 // Outbox and the backends' send check (ScheduledSends); a server that fires for its clients gives it its own.
 
-/// <summary>Where scheduled messages are kept: one list per profile, written whole.</summary>
+/// <summary>Where scheduled messages are kept: one list per profile, changed a message at a time.</summary>
 public interface IScheduledSendStore
 {
     /// <summary>The profile the list is kept under now; null while nothing may be kept (no account signed in).</summary>
     Task<string?> ProfileAsync();
     Task<ScheduledSend[]?> ReadAsync(string profile);
-    /// <summary>Keeps exactly these for the profile; an empty list removes it.</summary>
-    Task WriteAsync(string profile, ScheduledSend[] items);
+    /// <summary>
+    /// Keeps these changes for the profile in one commit, all or none, and throws when it kept none. Each names a different message. The engine calls it one call at a time,
+    /// and only after reading the profile's list.
+    /// </summary>
+    Task ApplyAsync(string profile, IReadOnlyList<ScheduledRowChange> changes);
+}
+
+/// <summary>
+/// One message's change as the store keeps it: made (new to the store), put as it is now, or removed. The engine sends only the messages a step changed, so a save never
+/// carries another step's change that is not settled yet, and a failed one leaves only its own message as it was.
+/// </summary>
+public sealed class ScheduledRowChange
+{
+    private ScheduledRowChange(string id, ScheduledSend? after, bool makes) { Id = id; After = after; Makes = makes; }
+
+    public string Id { get; }
+    /// <summary>The message as the change leaves it; null when it removes it.</summary>
+    public ScheduledSend? After { get; }
+    /// <summary>Whether it makes a message the store does not hold yet: a store that never makes an id twice looks at the id then (<see cref="ScheduledIdRetiredException"/>).</summary>
+    public bool Makes { get; }
+
+    public static ScheduledRowChange Make(ScheduledSend item) => new(item.Id, item, true);
+    public static ScheduledRowChange Put(ScheduledSend item) => new(item.Id, item, false);
+    public static ScheduledRowChange Remove(string id) => new(id, null, false);
+
+    /// <summary>The list with the changes laid over it in order: a message put keeps its place, a new one goes last.</summary>
+    public static List<ScheduledSend> Apply(IEnumerable<ScheduledSend> items, IEnumerable<ScheduledRowChange> changes)
+    {
+        var list = items.ToList();
+        foreach (var change in changes) Lay(list, change.Id, change.After);
+        return list;
+    }
+
+    /// <summary>Lays one message over the list: <paramref name="after"/> in its place (last when new), or out of it when null.</summary>
+    internal static void Lay(List<ScheduledSend> list, string id, ScheduledSend? after)
+    {
+        var index = list.FindIndex(item => item.Id == id);
+        if (after is null) { if (index >= 0) list.RemoveAt(index); }
+        else if (index >= 0) list[index] = after;
+        else list.Add(after);
+    }
 }
 
 /// <summary>
