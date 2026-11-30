@@ -1070,9 +1070,7 @@ Everywhere: Message Link doesn't place or answer calls, and can rename a group o
 - **Doesn't**: message requests (not shown at all: open Instagram to see or accept one, since replying accepts it), archiving on Instagram (archive hides it on this PC), deleting a conversation, taking a chat out of spam, going to a quoted message that isn't loaded yet (scroll up to load it), playing shared reels (they show a preview and a link), recording voice messages, or showing an encryption lock. Spam and requests are never marked read.
 - **Timing**: new messages take up to about 20 seconds, about a minute while Message Link is hidden or the PC is locked, and changes in older conversations up to ten minutes. Nothing that arrived while Message Link was closed is announced as a notification.
 
-### Hermes (beta) {#service-hermes}
-
-Beta. How it works may change between versions.
+### Hermes {#service-hermes}
 
 - **Needs** a Message Link Server that can reach Hermes Agent's API server. Each Hermes profile you chat with is an assistant; there's no sign-in.
 - **Connect Hermes**: the server's Hermes page has **Connect Hermes step by step**: install Hermes Agent, choose where it runs, add the assistant, or set it up manually. Its **Set up manually** step has the downloads: the Message Link plugin for Hermes and `ml-report`.

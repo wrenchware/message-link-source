@@ -98,15 +98,12 @@ internal sealed partial class ServerPage
             warn: HermesWarns(worst), id: "row-" + HermesSection));
     }
 
-
-    internal const string BetaLine = "Beta. How it works may change between versions.";
-
     // /manage/hermes: each assistant's state, the reply it is working on, and the way to change them. How soon the page looks again by itself: while a profile
     // is still being checked or a reply is open, so a finished one leaves the page (null: it doesn't).
     private async Task<int?> HermesCardAsync(StringBuilder body, string token, CancellationToken cancellationToken)
     {
         var state = Hermes!.State;
-        body.Append(Para(BetaLine)).Append("<section id=\"hermes\"><h2>Assistants</h2>");
+        body.Append("<section id=\"hermes\"><h2>Assistants</h2>");
         if (state.Agents.Count == 0)
         {
             body.Append("<div class=\"box\">").Append(Row("Set up Hermes", "Chat with your Hermes assistants in Message Link. Each assistant gets its own conversation.", "Not set up",
