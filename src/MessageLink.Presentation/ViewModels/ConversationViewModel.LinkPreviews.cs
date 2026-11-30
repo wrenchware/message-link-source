@@ -145,7 +145,7 @@ public sealed partial class ConversationViewModel
     // The sender as the conversation's own summary lists them: the open conversation's, or a merged member's as the list has it.
     private bool SenderIsContact(ChatMessage message)
     {
-        foreach (var chat in new[] { current?.Chat, merges?.Source(message.ChatId), selectedChat })
+        foreach (var chat in new[] { CurrentChat, merges?.Source(message.ChatId), openedFrom })
             if (chat is not null && chat.Id == message.ChatId && chat.Participants.FirstOrDefault(person => person.Id == message.SenderId) is { } sender)
                 return sender is { IsSelf: not true, IsContact: true };
         return false;
@@ -161,7 +161,7 @@ public sealed partial class ConversationViewModel
     // Spam by the list's summary as opened, the conversation's own, or (for a merged member) the list's row of it. Its
     // messages are left unrecorded, so once it is out of spam and opened again the previews come as for any other.
     private bool IsSpam(string chatId) =>
-        selectedChat is { IsSpam: true } || current?.Chat is { IsSpam: true } || merges?.Source(chatId) is { IsSpam: true };
+        openedFrom is { IsSpam: true } || CurrentChat is { IsSpam: true } || merges?.Source(chatId) is { IsSpam: true };
 
     private async Task LoadVisibleLinkPreviewsAsync(ILinkPreviewLoader loader, string chatId,
         IReadOnlyDictionary<string, (string? Text, string Links)> requested, long version, long requestRevision, CancellationToken token)

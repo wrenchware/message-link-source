@@ -12,16 +12,14 @@ public sealed partial class ConversationViewModel
     /// </summary>
     public bool ApplyShared(ReappliedChat row)
     {
-        if (CurrentChat is not { } chat || chat.Id != row.Chat.Id) return false;
+        if (!Details.Shared(row)) return false;
         if (current is { } held && held.Chat.Id == row.Chat.Id)
         {
-            var next = held with { Chat = ChatListViewModel.WithShared(held.Chat, row.Chat, row.Names) };
+            var next = held with { Chat = Details.Current! };
             // Only where the cache still holds this read, and without counting as a use of it.
             cache.Replace(held, next);
             current = next;
         }
-        if (selectedChat is { } selected && selected.Id == row.Chat.Id) selectedChat = ChatListViewModel.WithShared(selected, row.Chat, row.Names);
-        Title = CurrentChat!.Title;
         // What Details redraws its title and mute from.
         OnPropertyChanged(nameof(Accounts));
         return true;

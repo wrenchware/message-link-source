@@ -194,6 +194,8 @@ public sealed partial class ConversationViewModel
         // The sending choice is worked out again from the members that stay; a draft cannot keep a route that has left.
         if (sendChatId is not null && chatIds.Contains(sendChatId)) SetSendChat(null);
         current = WithoutMembers(current, chatIds);
+        // A change made here, with nothing older to lay over it.
+        current = Took(current, Details.BeginRead());
         cache.Put(current);
         Render(true, needsRecovery);
     }

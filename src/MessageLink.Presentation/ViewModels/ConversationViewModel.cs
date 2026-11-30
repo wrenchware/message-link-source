@@ -68,7 +68,12 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     private CancellationTokenSource? selection;
     private long generation;
     private HistorySnapshot? current;
-    private ChatSummary? selectedChat;
+    // Made on first use: a field initializer cannot hand it this view model's notification.
+    private OpenChatDetails? openDetails;
+    private OpenChatDetails Details => openDetails ??= new(() => OnPropertyChanged(nameof(Title)));
+    // The list's row this conversation was opened from, as it was then: only for whether its link cards load unasked
+    // (ConversationViewModel.LinkPreviews), which goes by the list as well as by the details read since. Not its details.
+    private ChatSummary? openedFrom;
     // What was unread when this conversation was opened, and when: "New messages" is placed from these (UnreadDivider).
     private IReadOnlyDictionary<string, UnreadDivider.Opened> unreadAtOpen = new Dictionary<string, UnreadDivider.Opened>();
     private DateTimeOffset openedAt;
@@ -102,7 +107,8 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     [ObservableProperty] private string? expectedTransport;
     [ObservableProperty] private bool isLoadingOlder;
     [ObservableProperty] private bool olderLoadFailed;
-    [ObservableProperty] private string title = "Your conversations";
+    /// <summary>The open conversation's name (<see cref="OpenChatDetails"/>).</summary>
+    public string Title => Details.Current?.Title ?? "Your conversations";
     [ObservableProperty] private string? avatarUrl;
     [ObservableProperty] private string? avatarChatId;
     [ObservableProperty] private string? avatarOverrideId;
@@ -147,7 +153,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
             UpdateSourceChoices();
             ActiveChatChanged?.Invoke(this, value); }
     }
-    public ChatSummary? CurrentChat => current?.Chat ?? selectedChat;
+    public ChatSummary? CurrentChat => Details.Current;
     public ObservableCollection<ConversationMember> Members { get; } = [];
     public ObservableCollection<MessageItemViewModel> Messages { get; } = [];
     public event EventHandler<bool>? HistoryChanged; // true = preserve the current reading anchor
@@ -214,7 +220,9 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
             if (version != generation) return;
             if (merges.DisplayId(chat.Id) is { } displayId && displayId != chat.Id) chat = merges.Summary(displayId);
         }
-        selectedChat = chat;
+        Details.Open(chat);
+        openedFrom = chat;
+        var opened = Details.BeginRead();
         openedAt = DateTimeOffset.UtcNow;
         // A conversation read here privately still has the service's older watermark; the line goes after what was read here.
         IEnumerable<ChatSummary> sources = merges is not null && MergedConversations.IsMerged(chat.Id) ? merges.Members(chat.Id) : [chat];
@@ -226,7 +234,6 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         // A service filter belongs to one visit to one merged conversation; opening anything, this one included, ends it.
         ResetSourceFilter(); ClearRouteNotice();
         Messages.Clear(); Members.Clear(); SelectedMember = null; HasMembers = false; HasMore = false; OlderLoadFailed = false;
-        Title = chat.Title;
         // A merged conversation names its services from the first frame. Its summary's "N conversations" belongs to the
         // list, and the header showed it until the first render replaced it.
         if (merges is not null && MergedConversations.IsMerged(chat.Id)) (Subtitle, SubtitleDetail) = MergedHeader(chat.Id);
@@ -252,7 +259,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
                     merges.Members(chat.Id).Any(m => m.Id == pin.ChatId && !MergedConversations.IsCall(m) && !m.IsReadOnly && !merges.NeedsSignIn(m)))
                     RefreshMergedRoutes();
                 UpdateSourceChoices();
-                await LoadInitialAsync(chat, false, version, token);
+                await LoadInitialAsync(chat, opened, false, version, token);
                 if (version == generation) { RefreshMergedRoutes(); await FindEarlierIncomingRouteAsync(version, token); }
             }
             else if (chat.MemberChatIds.Count > 0)
@@ -260,6 +267,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
                 // A merged parent has no send target until its member details choose one.
                 ActiveChatId = null;
                 var details = new List<ChatSummary>();
+                var read = Details.BeginRead();
                 foreach (var id in chat.MemberChatIds)
                 {
                     var member = Clean(id)?.Chat ?? await reader.GetChatAsync(id, token);
@@ -271,7 +279,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
                 var first = details.FirstOrDefault(d => d.Id == chat.DefaultMemberChatId) ?? details[0];
                 ActiveChatId = first.Id;
                 SelectedMember = Members.First(m => m.Id == first.Id);
-                await LoadInitialAsync(first, false, version, token);
+                await LoadInitialAsync(first, read, false, version, token);
             }
             else
             {
@@ -279,7 +287,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
                 // collapse for a frame while uncached history/draft I/O yielded, which looked like the whole bar blinked.
                 ActiveChatId = chat.Id;
                 ExpectedTransport = chat.ExpectedTransport;
-                await LoadInitialAsync(chat, false, version, token);
+                await LoadInitialAsync(chat, opened, false, version, token);
             }
         }
         catch (OperationCanceledException) { }
@@ -309,9 +317,10 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         ActiveChatId = member.Id; current = null; Messages.Clear(); OnPropertyChanged(nameof(ShowInitialLoading)); HasMore = false; Advisory("Loading history…");
         try
         {
+            var read = Details.BeginRead();
             var chat = Clean(member.Id)?.Chat ?? await reader.GetChatAsync(member.Id, token);
             if (version != generation) return;
-            await LoadInitialAsync(chat, false, version, token);
+            await LoadInitialAsync(chat, read, false, version, token);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { if (version == generation) ReportLoadError(ex, version); }
@@ -321,15 +330,16 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     [RelayCommand(CanExecute = nameof(CanRefresh))]
     private async Task RefreshAsync()
     {
-        if (selectedChat is null) return;
-        if (ActiveChatId is null) { await OpenAsync(selectedChat); return; }
+        if (CurrentChat is not { } chat) return;
+        if (ActiveChatId is null) { await OpenAsync(chat); return; }
         var (version, token) = BeginSelection();
         Advisory("Refreshing history…");
         try
         {
+            var read = Details.BeginRead();
             var detail = await reader.GetChatAsync(ActiveChatId, token);
             if (version != generation) return;
-            await LoadInitialAsync(detail, true, version, token);
+            await LoadInitialAsync(detail, read, true, version, token);
             if (version == generation) await FindEarlierIncomingRouteAsync(version, token);
         }
         catch (OperationCanceledException) { }
@@ -346,7 +356,8 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     private void TimedPage(string kind, long readTicks, long readDone, int rows, int pages = 1) =>
         Timed?.Invoke(this, $"history {kind} read_ms={(long)System.Diagnostics.Stopwatch.GetElapsedTime(0, readTicks).TotalMilliseconds} " +
             $"render_after_read_ms={(long)System.Diagnostics.Stopwatch.GetElapsedTime(readDone).TotalMilliseconds} rows={rows} pages={pages}");
-    private async Task LoadInitialAsync(ChatSummary chat, bool refresh, long version, CancellationToken token)
+    // stamp: when chat was read (OpenChatDetails.BeginRead).
+    private async Task LoadInitialAsync(ChatSummary chat, long stamp, bool refresh, long version, CancellationToken token)
     {
         IsShowingSavedHistory = false;
         cardsKept = 0;
@@ -356,8 +367,14 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         var kept = snapshot is { NeedsRead: true } ? snapshot : null;
         if (kept is not null) snapshot = null;
         // A list summary can have newer identity metadata than this conversation's warm history. Reusing its messages
-        // must not restore the old name/handle/number on a switch back. Merged identities come from live source rows.
-        if (snapshot is not null && !MergedConversations.IsMerged(chat.Id)) snapshot = snapshot with { Chat = chat };
+        // must not restore the old name/handle/number on a switch back (Opened).
+        if (snapshot is not null)
+        {
+            var shown = snapshot with { Chat = Opened(snapshot.Chat, chat) };
+            // The cache keeps what is shown, so a change taken while it is open (ApplyShared) reaches the cache too.
+            cache.Replace(snapshot, shown);
+            snapshot = shown;
+        }
         // A fresh read is drawn first and written to the protected store after. The write waits on the store's one gate —
         // shared with the list, drafts, labels and merges — then DPAPI and a SQLite transaction, and every cold open, member
         // switch and refresh used to wait for all of it before anything new reached the screen. It is still awaited here,
@@ -368,6 +385,8 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         var firstDrawn = "none";
         var heldRows = 0;
         long readStarted = 0, readDone = 0;
+        // When the details drawn last were read: chat's, or the fresh read's once it began.
+        var detailRead = stamp;
         if (snapshot is null)
         {
             HistorySnapshot? saved = refresh ? current : kept;
@@ -376,6 +395,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
                 if (kept is null) saved = await cache.ReadSavedAsync(chat.Id);
                 if (version != generation) return;
             }
+            if (!refresh) detailRead = Details.BeginRead();
             // Asked before the first drawing is put together, so adding what this PC holds to it costs the read nothing.
             readStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             var reading = ReadNewestAsync(chat, refresh, version, token);
@@ -391,7 +411,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
                 if (first is not null && version == generation) await PeekQuotesAsync(first.Messages, null, version, token);
                 if (version != generation) { Observe(reading); return; }
                 if (first is not null)
-                { current = MergedConversations.IsMerged(chat.Id) ? first : first with { Chat = chat };
+                { current = Took(first with { Chat = Opened(first.Chat, chat) }, stamp);
                     IsShowingSavedHistory = true; Render(false); if (drawable is not null && kept is null) Advisory("Cached history · checking for updates…"); }
                 firstDrawn = first is null ? "none" : drawable is null ? "archive" : kept is null ? "saved" : "kept";
             }
@@ -405,7 +425,9 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         await PeekQuotesAsync(snapshot.Messages, null, version, token);
         // Saved even when the user has moved on, as it always was.
         if (version != generation) { if (toSave is not null) await cache.SaveAsync(toSave); return; }
-        current = snapshot;
+        current = Took(snapshot, detailRead);
+        // A change laid over the read goes where the read went.
+        if (!ReferenceEquals(current, snapshot)) { cache.Replace(snapshot, current); if (toSave is not null) toSave = current; }
         var providerRefreshing = snapshot.IsRefreshing;
         needsRecovery = providerRefreshing;
         awaitingProviderRefresh = providerRefreshing;
@@ -425,6 +447,17 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         // zero after a saved copy means the read changed nothing the reveal had to wait for.
         Timed?.Invoke(this, $"history open read_ms={Ms(readStarted, readDone)} render_after_read_ms={Ms(readDone, rendered)} save_ms={Ms(rendered, System.Diagnostics.Stopwatch.GetTimestamp())} cards={cards} refresh={refresh} first={firstDrawn} held={heldRows} changed={changed.Updated}/{changed.Inserted}/{changed.Moved}/{changed.Removed}");
         static long Ms(long from, long to) => (long)System.Diagnostics.Stopwatch.GetElapsedTime(from, to).TotalMilliseconds;
+    }
+
+    // The details a copy drawn before its read shows: the list's, which can be newer than the copy's. A merge keeps its copy's, whose
+    // identities come from its members' rows, with the name and settings the list shows (ChatListViewModel.WithShared).
+    private static ChatSummary Opened(ChatSummary copy, ChatSummary listed) =>
+        MergedConversations.IsMerged(listed.Id) ? ChatListViewModel.WithShared(copy, listed) : listed;
+    // A copy whose details were read at stamp, carrying the open conversation's details as they now stand (OpenChatDetails.Took).
+    private HistorySnapshot Took(HistorySnapshot read, long stamp)
+    {
+        var chat = Details.Took(read.Chat, stamp);
+        return ReferenceEquals(chat, read.Chat) ? read : read with { Chat = chat };
     }
 
     private async Task<(ChatSummary Detail, Page<ChatMessage> Page)> ReadNewestAsync(ChatSummary chat, bool refresh, long version, CancellationToken token)
@@ -839,11 +872,11 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     // Leaves the conversation, keeping the history cache other windows share and this view's send confirmations.
     public void Deselect()
     {
-        generation++; CancelInitialFailureDelay(); selection?.Cancel(); current = null; window = null; selectedChat = null; ActiveChatId = null; IsShowingSavedHistory = false; needsRecovery = false; awaitingProviderRefresh = false;
+        generation++; CancelInitialFailureDelay(); selection?.Cancel(); current = null; window = null; Details.Close(); openedFrom = null; ActiveChatId = null; IsShowingSavedHistory = false; needsRecovery = false; awaitingProviderRefresh = false;
         mergedRecoveryExpired = false; mergedRecoveryWarning = null;
         ResetSourceFilter(); ClearRouteNotice();
         Messages.Clear(); Members.Clear(); SelectedMember = null; HasMembers = false; HasMore = false;
-        HasConversation = false; IsBusy = false; AvatarUrl = AvatarChatId = AvatarOverrideId = null; Title = "Your conversations"; Subtitle = "Choose a chat to read its history."; SubtitleDetail = null; SubtitleService = null; LinkedCount = 0; Status = "";
+        HasConversation = false; IsBusy = false; AvatarUrl = AvatarChatId = AvatarOverrideId = null; Subtitle = "Choose a chat to read its history."; SubtitleDetail = null; SubtitleService = null; LinkedCount = 0; Status = "";
         OnPropertyChanged(nameof(Accounts));
     }
     // There is deliberately no Clear: the history cache is shared with every other window's conversation, so leaving

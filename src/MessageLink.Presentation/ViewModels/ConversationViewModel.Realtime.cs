@@ -205,12 +205,13 @@ public sealed partial class ConversationViewModel
                     // A merged conversation waiting only on services that have not answered asks those alone until they do; the
                     // rest keep their rows, and their own events bring them up to date. Each recheck read every service again.
                     if (RecoveryWaiting(current) is { } waiting && !await AnswersAsync(waiting, retry.Token)) continue;
+                    var read = Details.BeginRead();
                     var detail = await reader.GetChatAsync(id, retry.Token);
                     var page = await reader.GetMessagesAsync(id, cancellationToken: retry.Token);
                     retry.Token.ThrowIfCancellationRequested();
                     if (version != generation || ActiveChatId != id || !needsRecovery) return;
-                    current = HistoryMerge.KeepOlder(current,
-                        WithCards(current, Merge(new(detail, [], null, true, new HashSet<string>()), page)), page.HasMore, cache.ServerCopy);
+                    current = Took(HistoryMerge.KeepOlder(current,
+                        WithCards(current, Merge(new(detail, [], null, true, new HashSet<string>()), page)), page.HasMore, cache.ServerCopy), read);
                     if (IsMerged && page.IsRefreshing)
                     {
                         UpdateMergedRecoveryState();
@@ -227,7 +228,7 @@ public sealed partial class ConversationViewModel
                     // Media controls whose load failed while the provider was unavailable try again. Decoded pictures and
                     // downloads in progress are left alone by the view.
                     mediaReloadVersion++;
-                    cache.Put(current); Title = detail.Title;
+                    cache.Put(current);
                     RenderLive();
                     await cache.SaveAsync(current);
                     return;
@@ -375,6 +376,7 @@ public sealed partial class ConversationViewModel
             else if (needsRecovery || awaitingProviderRefresh) named = null;
             var refreshStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             var refreshBegan = GC.GetAllocatedBytesForCurrentThread();
+            var read = Details.BeginRead();
             ChatSummary detail;
             using (MergedChatReader.RefreshOnly(named is { Count: > 0 } ? named : null)) detail = await reader.GetChatAsync(id, token);
             if (version != generation) return;
@@ -390,12 +392,12 @@ public sealed partial class ConversationViewModel
             (HistorySnapshot? Snapshot, string? Why) spliced = why is null ? await SpliceMembersAsync(prior!, named!, version, token) : (null, null);
             if (version != generation) return;
             if (why is null && spliced.Snapshot is null) why = spliced.Why;
-            if (spliced.Snapshot is { } splice) current = splice with { Chat = detail };
+            if (spliced.Snapshot is { } splice) current = Took(splice with { Chat = detail }, read);
             else
             {
                 var page = await reader.GetMessagesAsync(id, cancellationToken: token);
                 if (version != generation) return;
-                current = HistoryMerge.KeepOlder(prior, WithCards(prior, Merge(new(detail, [], null, true, new HashSet<string>()), page)), page.HasMore, cache.ServerCopy);
+                current = Took(HistoryMerge.KeepOlder(prior, WithCards(prior, Merge(new(detail, [], null, true, new HashSet<string>()), page)), page.HasMore, cache.ServerCopy), read);
             }
             var mergedBefore = current.Messages.ToDictionary(MessageIdentity.Key);
             var mergedRows = new Dictionary<string, ChatMessage>(mergedBefore);
@@ -406,7 +408,7 @@ public sealed partial class ConversationViewModel
             foreach (var message in current.Messages) confirmations.Remove(message.ChatId + "\n" + message.Id);
             UpdateMergedRecoveryState();
             var manualRoute = spliced.Snapshot is null ? null : merges!.Find(current.Chat.Id)?.SendingRoute;
-            cache.Put(current); Title = detail.Title; RenderLive();
+            cache.Put(current); RenderLive();
             Timed?.Invoke(this, $"history merged refresh members={(spliced.Snapshot is null ? current.Chat.MemberChatIds.Count : named!.Count)} " +
                 $"of={current.Chat.MemberChatIds.Count} path={(spliced.Snapshot is null ? "full" : "splice")}{(why is null ? "" : " why=" + why)} " +
                 $"rows={current.Messages.Count} ms={(long)System.Diagnostics.Stopwatch.GetElapsedTime(refreshStarted).TotalMilliseconds} " +
@@ -432,6 +434,7 @@ public sealed partial class ConversationViewModel
             var recovering = needsRecovery;
             var waitingQuietly = awaitingProviderRefresh && !needsRecovery;
             var priorConfirmations = confirmations.Keys.ToArray();
+            var read = Details.BeginRead();
             ChatSummary detail; Page<ChatMessage> page;
             try
             {
@@ -455,7 +458,7 @@ public sealed partial class ConversationViewModel
             }
             if (version != generation) return;
             // A reconnect resync keeps older history already loaded rather than shrinking to one page.
-            current = HistoryMerge.KeepOlder(current, WithCards(current, Merge(new(detail, [], null, true, new HashSet<string>()), page)), page.HasMore, cache.ServerCopy);
+            current = Took(HistoryMerge.KeepOlder(current, WithCards(current, Merge(new(detail, [], null, true, new HashSet<string>()), page)), page.HasMore, cache.ServerCopy), read);
             await PeekQuotesAsync(current.Messages, lookup as IMessagePeek, version, token);
             if (version != generation) return;
             awaitingProviderRefresh = page.IsRefreshing;
@@ -465,7 +468,7 @@ public sealed partial class ConversationViewModel
             // Media controls whose load failed while the provider was unavailable try again; the view leaves loaded
             // pictures and downloads in progress alone.
             if (recovering) mediaReloadVersion++;
-            cache.Put(current); Title = detail.Title; RenderLive(preserveRecovery: needsRecovery); await cache.SaveAsync(current);
+            cache.Put(current); RenderLive(preserveRecovery: needsRecovery); await cache.SaveAsync(current);
             if (needsRecovery)
                 BeginRecoveryWait("Could not finish updating this conversation. Try refreshing or check your connection.", version, CachedRecoveryGrace);
             return;
@@ -496,9 +499,10 @@ public sealed partial class ConversationViewModel
             // A provider still connecting keeps the details already shown; its readiness event reads them again.
             try
             {
+                var read = Details.BeginRead();
                 var detail = await reader.GetChatAsync(id, token);
                 if (version != generation) return;
-                current = current with { Chat = detail }; Title = detail.Title;
+                current = Took(current with { Chat = detail }, read);
                 touched = true;
             }
             catch (Exception ex) when (IsNotReady(ex)) { if (version != generation) return; }
@@ -574,9 +578,10 @@ public sealed partial class ConversationViewModel
         if (refreshDetails)
         {
             ChatSummary detail;
+            var read = Details.BeginRead();
             using (MergedChatReader.RefreshOnly(messageChats)) detail = await reader.GetChatAsync(current.Chat.Id, token);
             if (version != generation) return true;
-            current = current with { Chat = detail }; Title = detail.Title;
+            current = Took(current with { Chat = detail }, read);
         }
         cache.Put(current);
         if (refreshDetails || manualRoute != merges.Find(current.Chat.Id)?.SendingRoute) RenderLive();
