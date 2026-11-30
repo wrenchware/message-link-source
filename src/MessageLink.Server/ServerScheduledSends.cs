@@ -115,6 +115,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         engine.Held += Held;
         outlet.SaveProgress = engine.SaveProgressAsync;
         outlet.SameAccount = async item => !conditions.TracksAccounts || item.Scope is not { } expected || await conditions.AccountOfAsync(item.ChatId).ConfigureAwait(true) == expected;
+        outlet.OtherAccount = async item => conditions.TracksAccounts && item.Scope is { } expected && await conditions.AccountOfAsync(item.ChatId).ConfigureAwait(true) is { } now && now != expected;
     }
 
     /// <summary>
@@ -429,8 +430,15 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
     public Task<ScheduledAnswer> SendNowAsync(ScheduledCommandParams request, ScheduledClientLimits limits, CancellationToken cancellationToken = default) =>
         CommandAsync(request, Unless(limits, SendItNow, edit: false), cancellationToken);
 
-    private async Task<ScheduledAnswer> SendItNow(ScheduledSend item) =>
-        await engine.SendNowAsync(item.Id).ConfigureAwait(true) ? new ScheduledAnswer(ScheduledStatuses.Done, item.Id, await rows.RevOfAsync(item.Id).ConfigureAwait(true)) : Sending();
+    private async Task<ScheduledAnswer> SendItNow(ScheduledSend item)
+    {
+        if (!await engine.SendNowAsync(item.Id).ConfigureAwait(true)) return Sending();
+        // Sent now. Nothing after this may refuse it, or the person presses Send now again on a message that went; a rev that cannot be read now is 0, as a create's.
+        long rev;
+        try { rev = await rows.RevOfAsync(item.Id).ConfigureAwait(true); }
+        catch (Exception) { rev = 0; log("scheduled send_now rev unread"); }
+        return new ScheduledAnswer(ScheduledStatuses.Done, item.Id, rev);
+    }
 
     /// <summary>
     /// Removes the shared record of a send that may not have gone (<c>refused:</c>), for every client. It sends and asks nothing: the send is never made again whatever the
@@ -648,6 +656,8 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         public Func<ScheduledSend, Task<bool>>? SaveProgress { get; set; }
         /// <summary>Whether a message may still go from the account signed in now, asked before each piece after the first.</summary>
         public Func<ScheduledSend, Task<bool>>? SameAccount { get; set; }
+        /// <summary>Whether another account than the message's is signed in now, for certain (null while it can't be told), asked once each piece's progress is saved.</summary>
+        public Func<ScheduledSend, Task<bool>>? OtherAccount { get; set; }
 
         public Outlet(IMessageSender sender, IMessageActions actions, ScheduledFilePorts? files, OperationJournal journal, ServerUnsettledSends unsettled, TimeProvider clock,
             ServerSerialContext serial, Action<string> log)
@@ -811,6 +821,18 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
                 if (SaveProgress is { } save && !await save(Advance(reached[item.Id], piece)).ConfigureAwait(true))
                 {
                     log($"scheduled fire outcome=held reason=unsaved id={ScheduledSendEngine.Tag(item.Id)} piece={number}");
+                    Settle(item.Id, OutgoingState.Rejected);
+                    return;
+                }
+                // And once more after that save, the first piece too, for an account switched while it was written: refused only on another account seen for certain, as the
+                // progress already counts this piece as gone and the engine's correction (Left, what was reached) is one more save. No answer leaves the check above standing.
+                bool switched;
+                try { switched = OtherAccount is { } other && await other(item).ConfigureAwait(true); }
+                catch (Exception) { switched = false; }
+                if (switched)
+                {
+                    log($"scheduled fire outcome=refused reason=account id={ScheduledSendEngine.Tag(item.Id)} piece={number}");
+                    reached[item.Id] = reached[item.Id] with { Reason = ScheduledSendReason.Account };
                     Settle(item.Id, OutgoingState.Rejected);
                     return;
                 }
