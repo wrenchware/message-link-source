@@ -19,7 +19,10 @@ namespace MessageLink.Client;
 /// </remarks>
 internal sealed class ScheduledServerLink : IScheduledSendServerLink, IServerUnsettledLink, IDisposable
 {
-    private const string Prefix = SharedCategories.Scheduled + ":", UnsettledPrefix = SharedCategories.Refused + ":";
+    // A row counts only under the key its own id gives it under this profile: the in-process schedule's whole-list row, the in-process app's own record of
+    // unsettled sends (refused:<H(profile, "unsettled")>, a list) and another profile's rows are not this server's for this client.
+    private static readonly ReplicaCategory<ScheduledSend> Scheduled = ReplicaCategory<ScheduledSend>.Shared(SharedCategories.Scheduled, Read, item => item.Id);
+    private static readonly ReplicaCategory<SharedUnsettledSend> Unsettled = ReplicaCategory<SharedUnsettledSend>.Shared(SharedCategories.Refused, ReadUnsettled, send => send.OperationId);
     public const string OfflineSentence = "Message Link isn't connected to its server, so nothing can be scheduled or changed right now. Try again once it is.";
     public const string UnsupportedSentence = "This server can't send scheduled messages.";
     public const string UnknownSentence = "The connection to the server was lost before it answered. The message may or may not have been changed; check the conversation.";
@@ -50,8 +53,8 @@ internal sealed class ScheduledServerLink : IScheduledSendServerLink, IServerUns
 
     private void OnRemoteChanged(object? sender, SharedRowsChange change)
     {
-        var rows = change.Keys.Any(key => key.StartsWith(Prefix, StringComparison.Ordinal));
-        var unsettled = change.Keys.Any(key => key.StartsWith(UnsettledPrefix, StringComparison.Ordinal));
+        var rows = change.Keys.Any(Scheduled.Holds);
+        var unsettled = change.Keys.Any(Unsettled.Holds);
         if (rows) Raise(RowsChanged);
         if (unsettled) Raise(UnsettledChanged);
         if (rows || unsettled) Raise(QueueChanged);
@@ -79,18 +82,8 @@ internal sealed class ScheduledServerLink : IScheduledSendServerLink, IServerUns
         return (await ReadRowsAsync(profile, cancellationToken).ConfigureAwait(false), await ReadUnsettledAsync(profile, cancellationToken).ConfigureAwait(false));
     }
 
-    private async Task<IReadOnlyList<HostedScheduledRow>> ReadRowsAsync(string profile, CancellationToken cancellationToken)
-    {
-        var rows = new List<HostedScheduledRow>();
-        foreach (var (key, value, rev) in await replica.ReadPrefixWithRevAsync(Prefix, cancellationToken).ConfigureAwait(false))
-        {
-            // The in-process schedule's whole-list row and a row of another profile are not this server's messages for this client: a row counts only under the key its own
-            // id gives it under this profile.
-            if (Read(value) is { } item && string.Equals(key, SharedCategories.KeyOf(profile, SharedCategories.Scheduled, item.Id), StringComparison.Ordinal))
-                rows.Add(new HostedScheduledRow(item, rev));
-        }
-        return rows;
-    }
+    private async Task<IReadOnlyList<HostedScheduledRow>> ReadRowsAsync(string profile, CancellationToken cancellationToken) =>
+        [.. (await Scheduled.RowsAsync(replica, profile, cancellationToken).ConfigureAwait(false)).Select(row => new HostedScheduledRow(row.Value, row.Rev))];
 
     private static ScheduledSend? Read(byte[] value)
     {
@@ -109,15 +102,15 @@ internal sealed class ScheduledServerLink : IScheduledSendServerLink, IServerUns
     public async Task<IReadOnlyList<StandInRecord>> ReadStandInsAsync(CancellationToken cancellationToken = default)
     {
         if (await NotificationIdentity.ProfileAsync(tokens, cancellationToken).ConfigureAwait(false) is not { } profile) return [];
-        var found = new List<StandInRecord>();
-        foreach (var (key, value) in await replica.ReadPrefixAsync(StandInPrefix, cancellationToken).ConfigureAwait(false))
-        {
-            StandInRecord? record = null;
-            try { record = JsonSerializer.Deserialize<StandInRecord>(value); }
-            catch (JsonException) { }
-            if (record is { Item.Id.Length: > 0, OperationId.Length: > 0 } && string.Equals(key, StandInKey(profile, record.Item.Id), StringComparison.Ordinal)) found.Add(record);
-        }
-        return found;
+        return [.. (await StandIns.RowsAsync(replica, profile, cancellationToken).ConfigureAwait(false)).Select(row => row.Value)];
+    }
+
+    private static readonly ReplicaCategory<StandInRecord> StandIns = new(StandInPrefix, ReadStandIn, (profile, record) => StandInKey(profile, record.Item.Id));
+
+    private static StandInRecord? ReadStandIn(byte[] value)
+    {
+        try { return JsonSerializer.Deserialize<StandInRecord>(value) is { Item.Id.Length: > 0, OperationId.Length: > 0 } record ? record : null; }
+        catch (JsonException) { return null; }
     }
 
     public async Task KeepStandInAsync(StandInRecord record, CancellationToken cancellationToken = default)
@@ -137,19 +130,13 @@ internal sealed class ScheduledServerLink : IScheduledSendServerLink, IServerUns
     public async Task<IReadOnlyList<SharedUnsettledSend>> ReadUnsettledAsync(CancellationToken cancellationToken = default) =>
         await NotificationIdentity.ProfileAsync(tokens, cancellationToken).ConfigureAwait(false) is { } profile ? await ReadUnsettledAsync(profile, cancellationToken).ConfigureAwait(false) : [];
 
-    private async Task<IReadOnlyList<SharedUnsettledSend>> ReadUnsettledAsync(string profile, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<SharedUnsettledSend>> ReadUnsettledAsync(string profile, CancellationToken cancellationToken) =>
+        [.. (await Unsettled.RowsAsync(replica, profile, cancellationToken).ConfigureAwait(false)).Select(row => row.Value)];
+
+    private static SharedUnsettledSend? ReadUnsettled(byte[] value)
     {
-        var rows = new List<SharedUnsettledSend>();
-        foreach (var (key, value, _) in await replica.ReadPrefixWithRevAsync(UnsettledPrefix, cancellationToken).ConfigureAwait(false))
-        {
-            // Only a row under the key its own operation id gives it: the in-process app's own record (refused:<H(profile, "unsettled")>, a list) and another profile's are not the server's.
-            SharedUnsettledSend? send = null;
-            try { send = JsonSerializer.Deserialize<SharedUnsettledSend>(value); }
-            catch (JsonException) { }
-            if (send is { OperationId.Length: > 0, ChatId.Length: > 0 } && string.Equals(key, SharedCategories.KeyOf(profile, SharedCategories.Refused, send.OperationId), StringComparison.Ordinal))
-                rows.Add(send);
-        }
-        return rows;
+        try { return JsonSerializer.Deserialize<SharedUnsettledSend>(value) is { OperationId.Length: > 0, ChatId.Length: > 0 } send ? send : null; }
+        catch (JsonException) { return null; }
     }
 
     // Journaled by an operation id of its own, so a repeat is the first answer; it removes the shared record and asks no provider for anything.

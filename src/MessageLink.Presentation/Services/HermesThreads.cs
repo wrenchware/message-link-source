@@ -109,24 +109,20 @@ public static class HermesThreads
     public static int Days(IEnumerable<DayOfWeek> days) => days.Aggregate(0, (mask, day) => mask | 1 << (int)day);
 
     /// <summary>
-    /// The server's repeats among the client's replica rows: each a <see cref="RepeatingSend"/> in the default JSON shape, counted only under the
-    /// key its own id gives it (<paramref name="keyOf"/>, <c>SharedCategories.KeyOf(profile, "repeat", id)</c>), in a Hermes thread, with days and a
-    /// time that make sense. Anything else is not this profile's repeat and is left out. In time order.
+    /// A replica row's repeat: a <see cref="RepeatingSend"/> in the default JSON shape, in a Hermes thread, with days and a time that make sense; null for
+    /// anything else, which is not a repeat (the replica's category keeps only those under the key their own id gives them, <c>RepeatServerLink</c>).
     /// </summary>
-    public static IReadOnlyList<RepeatingSend> ReadRows(IEnumerable<(string Key, byte[] Value)> rows, Func<string, string> keyOf)
+    public static RepeatingSend? ReadRow(byte[] value)
     {
-        var found = new List<RepeatingSend>();
-        foreach (var (key, value) in rows)
-        {
-            RepeatingSend? repeat;
-            try { repeat = JsonSerializer.Deserialize<RepeatingSend>(value); }
-            catch (JsonException) { continue; }
-            if (repeat is { Id.Length: > 0, ChatId.Length: > 0, Text: not null } && HermesIds.Owns(repeat.ChatId) && repeat.Rule.Valid &&
-                string.Equals(key, keyOf(repeat.Id), StringComparison.Ordinal))
-                found.Add(repeat);
-        }
-        return [.. found.OrderBy(r => r.Minute).ThenBy(r => r.CreatedAt).ThenBy(r => r.Id, StringComparer.Ordinal)];
+        RepeatingSend? repeat;
+        try { repeat = JsonSerializer.Deserialize<RepeatingSend>(value); }
+        catch (JsonException) { return null; }
+        return repeat is { Id.Length: > 0, ChatId.Length: > 0, Text: not null } && HermesIds.Owns(repeat.ChatId) && repeat.Rule.Valid ? repeat : null;
     }
+
+    /// <summary>Repeats in the order they are listed: by the time of day, then when each was made.</summary>
+    public static IReadOnlyList<RepeatingSend> InTimeOrder(IEnumerable<RepeatingSend> repeats) =>
+        [.. repeats.OrderBy(r => r.Minute).ThenBy(r => r.CreatedAt).ThenBy(r => r.Id, StringComparer.Ordinal)];
 
     private static string OneLine(string text) => string.Join(' ', text.Split(new[] { '\r', '\n', '\t' },StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
     private static string Short(string text, int length) => text.Length <= length ? text : text[..(length - 1)].TrimEnd() + "…";

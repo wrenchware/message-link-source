@@ -131,6 +131,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     {
         this.path = path; this.protector = protector; this.client = client; this.tokens = tokens; this.log = log; this.carryFrom = carryFrom;
         this.remote = remote ?? new SharedStateProxy(client);
+        PrivateReading = new(this);
         client.Connected += OnConnected;
         client.SharedChanged += OnShared;
         client.FeedResynced += OnResynced;
@@ -260,24 +261,11 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     /// </summary>
     internal event EventHandler? ServerKnowledgeChanged;
 
-    /// <summary>The rows a watcher is told of the moment the replica takes them, before its transaction commits and before any await: a boolean row's value, none for a row that is gone.</summary>
-    internal sealed record RowWatch(HashSet<string> Keys, Action<string, bool?, long, string?> Told);
+    /// <summary>The private reading choice's rows as this replica keeps them: who is told the moment one is taken, and what the server said of one passed over.</summary>
+    public PrivateReadingRows PrivateReading { get; }
 
-    /// <summary>Who is told when a row of its keys is taken from the server (or goes with a snapshot). One watcher: the private reading choice (SharedPrivateReading).</summary>
-    internal volatile RowWatch? Watched;
-
-    // A boolean row's value as the private reading choice reads it: no row, a row that is not a boolean and one that cannot be read are all private.
-    private static bool IsPrivateValue(byte[]? plain)
-    {
-        try { return plain is null || (JsonSerializer.Deserialize<bool?>(plain) ?? true) != false; }
-        catch (JsonException) { return true; }
-    }
-
-    /// <summary>
-    /// Of these watched keys, those a write of this device's is (or was, until the server's row is read back) pending for, whose newest rev passed over said private or was a delete,
-    /// with that rev. The row the replica holds for such a key is this device's own words at an older rev; what the server said is this, and survives a restart.
-    /// </summary>
-    internal async Task<IReadOnlyDictionary<string, long>> PassedOverPrivateAsync(IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default)
+    /// <summary>A read of the replica's file under its gate, for a typed view that keeps rows of its own in it (<see cref="PrivateReadingRows"/>).</summary>
+    internal async Task<T> ReadUnderGateAsync<T>(Func<SqliteConnection, T> read, CancellationToken cancellationToken = default)
     {
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -285,23 +273,10 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             return await Task.Run(() =>
             {
                 using var connection = Open();
-                var found = new Dictionary<string, long>(StringComparer.Ordinal);
-                foreach (var key in keys)
-                    if (Scalar(connection, null, "SELECT rev FROM overtaken WHERE key = $key AND priv = 1", ("$key", key)) is long rev) found[key] = rev;
-                return (IReadOnlyDictionary<string, long>)found;
+                return read(connection);
             }, cancellationToken).ConfigureAwait(false);
         }
         finally { gate.Release(); }
-    }
-
-    // `epoch`: the space the rev belongs to (a snapshot's own, the replica's otherwise), so the watcher keeps a rev and its epoch as one condition.
-    private static void NoteWatched(RowWatch watching, string key, byte[]? plain, long rev, string? epoch)
-    {
-        bool? value;
-        try { value = plain is null ? null : JsonSerializer.Deserialize<bool?>(plain) ?? true; }
-        catch (JsonException) { value = true; }
-        try { watching.Told(key, value, rev, epoch); }
-        catch (Exception) { /* a watcher that fails must not stop the replica */ }
     }
 
     private void KnowledgeChanged()
@@ -694,7 +669,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         // After a write on its way: its answer's rev becomes this one's condition (SettleAsync); with none on its way, create only.
         if (ifRev == AfterPending && Scalar(connection, transaction, "SELECT 1 FROM pending WHERE key = $key AND sent = 1 LIMIT 1", ("$key", key)) is null) ifRev = 0;
         // A write conditional on a rev says the writer knew every row up to it: what was passed over at or before that rev is no longer news (a deliberate "not private").
-        if (ifRev is >= 0 and var knew) Execute(connection, transaction, "UPDATE overtaken SET priv = NULL WHERE key = $key AND rev <= $rev", ("$key", key), ("$rev", knew));
+        if (ifRev is >= 0 and var knew) PrivateReadingRows.Knew(connection, transaction, key, knew);
         Execute(connection, transaction, "DELETE FROM pending WHERE key = $key AND sent = 0", ("$key", key));
         // The space the condition's rev was read in. A caller that read the rev earlier names that epoch, and it is kept as it is even when the replica has moved to another
         // space since (a snapshot between the read and this write): the server then answers the write as lost, where re-tagging it with the replica's epoch would let a rev of the old
@@ -940,7 +915,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     {
         rows = rows.Where(row => SharedCategories.Match(row.Key, profile) is not null).ToList();
         // The private reading choice's rows under this profile, for which what the server said is kept while a write of this device's is pending.
-        var privateKeys = profile is null ? [] : SharedCategories.PrivateReadingWords.Select(word => SharedCategories.PrivateReadingKey(profile, word)).ToHashSet(StringComparer.Ordinal);
+        var privateKeys = PrivateReadingRows.KeysOf(profile);
         var plainValues = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         var sealedValues = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         foreach (var row in rows)
@@ -996,7 +971,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                         }
                         Execute(connection, transaction, "DELETE FROM rows WHERE key = $key", ("$key", key));
                         if (live) changed.Add(key);
-                        if (live && Watched is { } watchingReset && watchingReset.Keys.Contains(key)) NoteWatched(watchingReset, key, null, 0, epochNow);
+                        if (live && PrivateReading.Watched is { } watchingReset && watchingReset.Keys.Contains(key)) watchingReset.Tell(key, null, 0, epochNow);
                         if (Followed(key, profile)) followed[key] = null;
                     }
                     // Revs and overtaken writes from before the snapshot mean nothing now. A key with a write still pending is noted as overtaken at the
@@ -1022,18 +997,17 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                         // write to lose (a receipt can go out in the meantime), and a row not newer than the held one has nothing to tell.
                         // Kept for every private reading row whether or not a watcher is registered yet: a device that starts with its own "off" still pending sees the newer row
                         // in its first sync, before the choice has settled and registered (SharedPrivateReading looks only once the connection has), and the choice reads what
-                        // was kept on its first look (PassedOverPrivateAsync).
-                        var pendingWatch = Watched;
+                        // was kept on its first look (PrivateReadingRows.PassedOverPrivateAsync).
+                        var pendingWatch = PrivateReading.Watched;
                         var watchedRow = pendingWatch is not null && pendingWatch.Keys.Contains(row.Key);
                         if ((watchedRow || privateKeys.Contains(row.Key)) && !row.SizeOnly
                             && !(Scalar(connection, transaction, "SELECT rev FROM rows WHERE key = $key", ("$key", row.Key)) is long heldRev && heldRev >= row.Rev))
                         {
                             var plain = row.Deleted ? null : plainValues[row.Key];
-                            if (watchedRow) NoteWatched(pendingWatch!, row.Key, plain, row.Rev, epochNow);
+                            if (watchedRow) pendingWatch!.Tell(row.Key, plain, row.Rev, epochNow);
                             // And kept, with the rows: a connection that ends (or an app that restarts) before the write is answered must not lose what the server said, for the
                             // sync that follows starts after this rev and the replica's row is still this device's own words.
-                            Execute(connection, transaction, "UPDATE overtaken SET priv = $priv WHERE key = $key AND rev = $rev",
-                                ("$priv", IsPrivateValue(plain) ? 1 : 0), ("$key", row.Key), ("$rev", row.Rev));
+                            PrivateReadingRows.KeepPassedOver(connection, transaction, row.Key, plain, row.Rev);
                         }
                         continue;
                     }
@@ -1041,7 +1015,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                     if (held >= row.Rev || row.SizeOnly) continue;
                     // Told before anything is awaited and before the transaction commits, for the rows a watcher asked for (SharedPrivateReading): a move toward private must
                     // not wait for the event that follows, and one that then fails to commit only leaves the watcher private.
-                    if (Watched is { } watching && watching.Keys.Contains(row.Key)) NoteWatched(watching, row.Key, row.Deleted ? null : plainValues[row.Key], row.Rev, epochNow);
+                    if (PrivateReading.Watched is { } watching && watching.Keys.Contains(row.Key)) watching.Tell(row.Key, row.Deleted ? null : plainValues[row.Key], row.Rev, epochNow);
                     var payload = row.Deleted ? null : sealedValues[row.Key];
                     var had = Scalar(connection, transaction, "SELECT 1 FROM rows WHERE key = $key AND payload IS NOT NULL", ("$key", row.Key)) is not null;
                     // Another device's row over a compare-and-set row this device held before it was shared (no rev from the server, nothing queued; a
@@ -1676,7 +1650,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                 // it (it names its columns, so one more is nothing to it).
                 // Likewise a replica made before protocol 5 has no condition or tag on its queued writes (none of them is of a compare-and-set row).
                 // overtaken.priv: for a watched row (the private reading choice) passed over while a write was pending, whether the newest rev passed over said private (1) or not (0);
-                // see PassedOverPrivateAsync.
+                // see PrivateReadingRows.
                 // pending.epoch: the space a queued write's condition was read in (Pending); text, which an INTEGER column would turn into a number when it looks like one.
                 foreach (var (table, column, type) in new[] { ("meta", "host_protocol", "INTEGER"), ("pending", "if_rev", "INTEGER"), ("pending", "tag", "INTEGER"), ("meta", "peak_protocol", "INTEGER"),
                     ("overtaken", "priv", "INTEGER"), ("pending", "epoch", "TEXT") })
@@ -1775,7 +1749,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         }
     }
 
-    private static object? Scalar(SqliteConnection connection, SqliteTransaction? transaction, string sql, params (string Name, object Value)[] parameters)
+    internal static object? Scalar(SqliteConnection connection, SqliteTransaction? transaction, string sql, params (string Name, object Value)[] parameters)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -1796,7 +1770,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         return items;
     }
 
-    private static int Execute(SqliteConnection connection, SqliteTransaction transaction, string sql, params (string Name, object Value)[] parameters)
+    internal static int Execute(SqliteConnection connection, SqliteTransaction transaction, string sql, params (string Name, object Value)[] parameters)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;

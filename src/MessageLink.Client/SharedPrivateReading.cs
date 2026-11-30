@@ -226,11 +226,11 @@ internal sealed class SharedPrivateReading : IDisposable
             lock (sync) { ownKeys = [.. keys.Keys]; ownMap = keys; }
             // What the server said of a row this device has a write pending for, kept by the replica: this device's own words stand in the row it reads, at an older rev, and a
             // connection that ended (or a restart) since the server's newer private row arrived has forgotten it otherwise.
-            var passed = await replica.PassedOverPrivateAsync([.. keys.Keys]).ConfigureAwait(false);
+            var passed = await replica.PrivateReading.PassedOverPrivateAsync([.. keys.Keys]).ConfigureAwait(false);
             lock (sync)
                 foreach (var (key, service) in keys)
                     if (passed.TryGetValue(key, out var newest) && newest > states[service].Rev) newer[service] = Math.Max(newer.GetValueOrDefault(service), newest);
-            replica.Watched = new(new HashSet<string>(keys.Keys), Taken);
+            replica.PrivateReading.Follow(keys.Keys, Taken);
         }
         if (AfterRead is { } between) await between().ConfigureAwait(false);
         if (view.Version < ProtocolVersion.SharedReading)
@@ -448,6 +448,6 @@ internal sealed class SharedPrivateReading : IDisposable
         disposed = true;
         replica.RemoteChanged -= OnRemote;
         replica.ServerKnowledgeChanged -= OnKnowledge;
-        replica.Watched = null;
+        replica.PrivateReading.Unfollow();
     }
 }
