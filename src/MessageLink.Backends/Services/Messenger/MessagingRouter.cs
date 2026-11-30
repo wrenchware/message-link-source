@@ -100,8 +100,8 @@ internal sealed partial class MessagingRouter(ConversationOwners owners, Message
         var owner = Owner(chatId);
         var offer = await OfferedAsync(owner, chatId, messageId, offer => offer.CanEdit, EditRefusal, cancellationToken).ConfigureAwait(false);
         // The words mlink's /edit says, for a client that does not hold the edit to the offer's length itself.
-        if (offer is not null && text.Length > offer.MaxEditLength)
-            throw new SendException(false, $"That's longer than {owner.Tag.Name} allows ({offer.MaxEditLength.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)} characters).");
+        if (offer is not null && !offer.EditFits(text))
+            throw new SendException(false, $"That's longer than {owner.Tag.Name} allows.");
         await owner.EditAsync(chatId, messageId, originalText, text, cancellationToken).ConfigureAwait(false);
     }
 

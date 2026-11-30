@@ -883,11 +883,14 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             var edit = own && message.Attachments.Count == 0 && !string.IsNullOrEmpty(message.Text);
             // Taking a message back for everyone is for your own; hiding one from yourself works on anyone's, except
             // in an encrypted conversation, which offers no such thing at all.
-            return new(true, Reactions, mine, edit, !known.Encrypted, own, AnyReaction: true);
+            return new(true, Reactions, mine, edit, !known.Encrypted, own, EditLimit, AnyReaction: true);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception) { return new(false, [], []); }
     }
+
+    // The helper's editLimit (mutate.go), in UTF-8 bytes as it counts: an edit offered more was refused there.
+    internal const int EditLimit = 20000;
 
     // Read markers. Only a conversation this account can reply to is marked read, or an encrypted one whatever its
     // connection: with the encrypted connection away the helper still writes the thread watermark on the ordinary one,

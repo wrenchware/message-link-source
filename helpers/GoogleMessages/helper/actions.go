@@ -139,8 +139,8 @@ func (a *adapter) actionCall(ctx context.Context, r request) (any, string) {
 		return nil, "invalid_input"
 	}
 	// Marked read without looking the conversation up first, which only checked that it exists and cost a phone round
-	// trip. A conversation the phone does not have fails at MarkRead itself, as read_failed; the app logs that and keeps
-	// the conversation unread.
+	// trip. MarkRead returns once the relay has taken the request, without waiting for the phone's answer (upstream
+	// 5dee805), so read_failed means the post itself failed; the app logs that and keeps the conversation unread.
 	if r.Method == "ui.markRead" {
 		if p.MessageID == "" {
 			return nil, "invalid_input"

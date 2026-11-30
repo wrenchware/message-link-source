@@ -322,24 +322,6 @@ internal sealed class InstagramReadPositions
     public IReadOnlyDictionary<string, long>? For(string chat) => chats.TryGetValue(chat, out var positions) ? positions : null;
 
     public void Clear() => chats.Clear();
-
-    /// <summary>
-    /// Brings the remembered messages of one conversation up to date with its positions, and names those whose readers
-    /// changed. Only those are worth redrawing; the rest already say what they should.
-    /// </summary>
-    public static List<string> Redraw(Dictionary<string, ChatMessage> remembered, string chat, IReadOnlyDictionary<string, long>? positions,
-        InstagramIdentity identity)
-    {
-        var changed = new List<string>();
-        foreach (var message in remembered.Values.Where(message => message.ChatId == chat).ToArray())
-        {
-            var updated = identity.WithReaders(message, positions);
-            if (ReferenceEquals(updated, message)) continue;
-            remembered[message.Id] = updated;
-            changed.Add(message.Id);
-        }
-        return changed;
-    }
 }
 
 /// <summary>The newest message the poll has already considered in each conversation: its id and time.</summary>

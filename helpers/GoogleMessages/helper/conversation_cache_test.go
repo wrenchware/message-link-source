@@ -97,8 +97,9 @@ func TestMarkReadIsOneRequestToThePhone(t *testing.T) {
 	if got := relay.take(); len(got) != 1 || got[0] != gmproto.ActionType_MESSAGE_READ {
 		t.Fatalf("marking read asked the phone for %v", got)
 	}
-	// This phone never answers; one that does not know the conversation fails the same way.
-	if code != "read_failed" {
+	// This phone never answers. The marker is taken once the relay has it (upstream 5dee805), not after the phone's
+	// answer, which would end with the call's context here.
+	if code != "" {
 		t.Fatalf("an unanswered read marker came back %q", code)
 	}
 	params, _ = json.Marshal(map[string]string{"chatId": "chat"})
@@ -106,6 +107,22 @@ func TestMarkReadIsOneRequestToThePhone(t *testing.T) {
 		t.Fatalf("a read marker without a message reached the phone: %q", code)
 	}
 }
+
+// A relay that refuses the post is the one way a read marker fails now; the app keeps the conversation unread.
+func TestMarkReadTheRelayRefusesFails(t *testing.T) {
+	refusing := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusBadRequest, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("")), Request: req}, nil
+	})
+	a := relayAdapter(refusing)
+	params, _ := json.Marshal(map[string]string{"chatId": "chat", "messageId": "message"})
+	if _, code := a.actionCall(shortCall(t), request{Method: "ui.markRead", Params: params}); code != "read_failed" {
+		t.Fatalf("a refused read marker came back %q", code)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 // Typing pinged the phone for the conversation before each ping. A conversation the phone has described, here by the
 // event it sends when one changes, is taken as described; one it has not is asked for as before.

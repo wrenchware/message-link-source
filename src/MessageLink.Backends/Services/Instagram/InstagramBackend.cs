@@ -535,10 +535,13 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             return result.Deserialize<InstagramMessagePage>(Json) ?? new([], false, null);
         }
         // The newest page is a GetThread on the real account each time: reads of it at the same moment share one, and one asked again a moment later
-        // with nothing announced for the conversation since is answered with it (InstagramNewestReads). An older page is always read.
+        // with nothing announced for the conversation since is answered with it (InstagramNewestReads). An older page is always read,
+        // stamped as it begins in the same order, so the copies each brings are judged by which read began later (InstagramSeenMessages).
         var (page, answer, begun) = olderThan is null
             ? await newestReads.ReadAsync(started, chatId, AskAsync, cancellationToken)
-            : (await AskAsync(cancellationToken), InstagramNewestAnswer.Asked, 0L);
+            : await AskOlderAsync(newestReads.Stamp());
+        async Task<(InstagramMessagePage, InstagramNewestAnswer, long)> AskOlderAsync(long stamp) =>
+            (await AskAsync(cancellationToken), InstagramNewestAnswer.Asked, stamp);
         if (answer != InstagramNewestAnswer.Asked) Interlocked.Increment(ref threadsReused);
         // The newest page brings the freshest read positions. Whoever asked for it is about to draw it, so the page is
         // not announced as a change as well; asking again for it would be a second read of Instagram for nothing.
@@ -548,7 +551,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         // The cursor is Instagram's own and is opaque, so it is qualified the same way a conversation is rather than
         // handed back raw where another provider's page could be mistaken for it.
         var mapped = page.Messages.Select(message => known.WithReaders(known.Map(message), positions)).ToArray();
-        Remember(mapped);
+        lock (receiptGate) seen.Remember(mapped, begun);
         if (olderThan is null && answer != InstagramNewestAnswer.Held) heldPages.Record(started, chatId, mapped, page.HasMore, begun);
         // One line per request Instagram saw; the answers shared or reused are counted in the ledger (threadsReused=).
         if (answer == InstagramNewestAnswer.Asked)
@@ -720,7 +723,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         var complete = mapped.Where(item => item.Whole).Select(item => item.Message).ToArray();
         foreach (var (_, message) in mapped.Where(item => !item.Whole)) glimpses.Keep(message);
         // Never over a copy a conversation read supplied, which is the whole message rather than the list's view of it.
-        lock (receiptGate) Remember([.. complete.Where(message => !seen.ContainsKey(message.Id))]);
+        lock (receiptGate) seen.Arrived(complete);
         InstagramLog.Write($"instagram arrivals announced={arrived.Length} complete={complete.Length}");
         var now = DateTimeOffset.UtcNow;
         return ([.. arrived.Select(message => new RealtimeEvent(RealtimeKind.MessageChanged, known.Chat(message.ChatId),
@@ -969,6 +972,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         return helper is not null || reconnectComing && !closing;
     }
 
+    // The helper's maxSendLength (send.go), which it holds a send, a first message and an edit to in UTF-8 bytes. The edit
+    // offer counts the same way (MessageActionOptions.EditFits); a send's limit is still held in characters (ROADMAP).
     internal const int MaxTextLength = 8192;
 
     public async Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default)
@@ -1056,8 +1061,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         await MutateAsync(chatId, "ui.deleteMessage", InstagramRefusal.MessageChange.Unsend, chat => new { chatId = chat, messageId = Native(chatId, messageId) }, cancellationToken);
         // Instagram says nothing of an unsend but that the conversation moved, and that alone left the message drawn until the
         // conversation was opened again (2026-10-15). It is gone, so it is said so, as Messenger's helper does, and forgotten:
-        // a receipt or a lookup answered from memory would otherwise draw it back.
-        lock (receiptGate) seen.Remove(messageId);
+        // a receipt, a lookup answered from memory or a page read before the unsend would otherwise draw it back.
+        lock (receiptGate) seen.Forget(messageId, newestReads.Stamp());
         realtime.Writer.TryWrite(new(RealtimeKind.MessageDeleted, chatId, [messageId], false, DateTimeOffset.UtcNow));
     }
 
@@ -1086,7 +1091,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     {
         // Anything already read stays known, so acting on a message further up the conversation does not depend on it
         // still being on the newest page.
-        lock (receiptGate) if (seen.TryGetValue(messageId, out var remembered)) return remembered;
+        lock (receiptGate) if (seen.Find(messageId) is { } remembered) return remembered;
         // An arrival that is not text, asked about by the notifier or the unarchiver, costs no conversation read while
         // nothing has asked for that conversation's messages. Reading it here does not count as asking.
         var (copy, from) = glimpses.Answer(chatId, messageId);
@@ -1102,7 +1107,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     // not need the whole message. Never a request to Instagram, and no "arrival resolved" line.
     internal ChatMessage? PeekMessage(string messageId)
     {
-        lock (receiptGate) if (seen.TryGetValue(messageId, out var remembered)) return remembered;
+        lock (receiptGate) if (seen.Find(messageId) is { } remembered) return remembered;
         return glimpses.Peek(messageId);
     }
 
@@ -1112,28 +1117,11 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     // on a key press.
     internal bool AnswersFromMemory(string chatId, string messageId)
     {
-        lock (receiptGate) if (seen.TryGetValue(messageId, out var remembered)) return remembered.ChatId == chatId;
+        lock (receiptGate) if (seen.Find(messageId) is { } remembered) return remembered.ChatId == chatId;
         return glimpses.Answer(chatId, messageId).Copy is { } copy && copy.ChatId == chatId;
     }
 
-    // The messages this session has read, so one can be found again without paging back to it. Bounded: a long
-    // conversation must not become a second copy of itself in memory.
-    private readonly Dictionary<string, ChatMessage> seen = [];
-    private readonly Queue<string> seenOrder = new();
-    private const int SeenLimit = 2000;
-
-    private void Remember(IReadOnlyList<ChatMessage> messages)
-    {
-        lock (receiptGate)
-        {
-            foreach (var message in messages)
-            {
-                if (!seen.ContainsKey(message.Id)) seenOrder.Enqueue(message.Id);
-                seen[message.Id] = message;
-            }
-            while (seenOrder.Count > SeenLimit) seen.Remove(seenOrder.Dequeue());
-        }
-    }
+    private readonly InstagramSeenMessages seen = new();
 
     public Task<bool> CanMarkReadAsync(string chatId, CancellationToken cancellationToken = default) =>
         Task.FromResult(IsConnected && identity is { } known && known.Owns(chatId)
@@ -1163,7 +1151,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         }
         // Instagram wants the message's own time alongside its id, as upstream sends it.
         ChatMessage? remembered;
-        lock (receiptGate) seen.TryGetValue(messageId, out remembered);
+        lock (receiptGate) remembered = seen.Find(messageId);
         var (at, source) = InstagramMarkRead.Time(remembered, chat);
         if (at <= 0) throw Refused("Instagram can't mark this as read yet.");
         // A failed read is tried again on the next look at the conversation, and at most once every RetryAfterFailure for

@@ -73,6 +73,15 @@ internal sealed class InstagramNewestReads(Func<DateTimeOffset>? clock = null)
     }
 
     /// <summary>
+    /// A place in the order <c>Started</c> gives, later than every read begun so far, for what is not a shared newest read: an older page's read as it
+    /// begins, or an unsend once it is made (InstagramSeenMessages).
+    /// </summary>
+    public long Stamp()
+    {
+        lock (gate) return ++started;
+    }
+
+    /// <summary>
     /// The conversation's newest page as <paramref name="connection"/> holds it: from <paramref name="read"/>, from a read of it already under way, or from the
     /// last one. A read is ended only when everyone waiting on it stopped waiting; one that fails fails everyone waiting on it, and nothing is held from it.
     /// </summary>

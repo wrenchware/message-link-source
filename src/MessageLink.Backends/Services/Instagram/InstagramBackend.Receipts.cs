@@ -30,7 +30,7 @@ internal sealed partial class InstagramBackend
             {
                 if (!readPositions.Advance(chat, reads)) continue;
                 moved++;
-                var ids = InstagramReadPositions.Redraw(seen, known.Chat(chat), readPositions.For(chat), known);
+                var ids = seen.Redraw(known.Chat(chat), readPositions.For(chat), known);
                 redrawn += ids.Count;
                 if (announce && ids.Count > 0) (changes ??= []).Add(new(RealtimeKind.MessageChanged, known.Chat(chat), ids, false, DateTimeOffset.UtcNow, ReceiptOnly: true));
             }

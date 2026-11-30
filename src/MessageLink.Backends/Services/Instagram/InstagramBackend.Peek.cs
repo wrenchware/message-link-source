@@ -10,6 +10,6 @@ internal sealed partial class InstagramBackend
     // conversation's own read came back. Never a request to Instagram, and no log line.
     internal ChatMessage? PeekWholeMessage(string messageId)
     {
-        lock (receiptGate) return seen.TryGetValue(messageId, out var remembered) ? remembered : null;
+        lock (receiptGate) return seen.Find(messageId);
     }
 }

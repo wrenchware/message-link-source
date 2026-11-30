@@ -17,7 +17,7 @@ github.com/rs/zerolog/internal/json
 github.com/skip2/go-qrcode
 github.com/skip2/go-qrcode/bitset
 github.com/skip2/go-qrcode/reedsolomon
-# go.mau.fi/mautrix-gmessages v0.2611.1-0.20261126200815-6d8ba56a9462 => ../../../third_party/mautrix-gmessages
+# go.mau.fi/mautrix-gmessages v0.2611.1-0.20261129001336-5dee8050c9ec => ../../../third_party/mautrix-gmessages
 ## explicit; go 1.26.0
 go.mau.fi/mautrix-gmessages/pkg/libgm
 go.mau.fi/mautrix-gmessages/pkg/libgm/crypto

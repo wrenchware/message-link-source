@@ -289,7 +289,7 @@ public sealed partial class ConsoleSessionViewModel
             {
                 if (!item.Message.IsOutgoing) { Fail("Only your own messages can be edited."); return; }
                 if (!options.CanEdit) { Fail($"{service} can't edit this message."); return; }
-                if (rest.Length > options.MaxEditLength) { Fail($"That's longer than {service} allows ({options.MaxEditLength.ToString("N0", CultureInfo.CurrentCulture)} characters)."); return; }
+                if (!options.EditFits(rest)) { Fail($"That's longer than {service} allows."); return; }
                 Report("edit", provider, await Safely(() => host.EditAsync(menu, rest)),
                     $"Edited your message. Everyone in the conversation sees the new words.", "Not edited.");
                 return;
