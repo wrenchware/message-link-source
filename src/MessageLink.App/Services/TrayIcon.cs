@@ -6,6 +6,9 @@ namespace MessageLink.App.Services;
 // What one tray callback means (Decode).
 internal enum TrayEvent { None, Open, Menu }
 
+// What an add came to (TrayIcon.Add): put up as asked, put up by its uID because the shell refused its GUID, or refused.
+internal enum TrayAdd { Refused, Added, AddedWithoutGuid }
+
 // Notification-area icon: a click (or Enter/Space on the focused icon) opens Messages, and the context menu is built from
 // the window's current state each time it opens (MenuProvider). A hidden window on the UI thread receives its messages.
 // The icon switches to a red-dot variant while there are unread conversations. At sign-in the notification area may not
@@ -16,7 +19,7 @@ internal sealed class TrayIcon : IDisposable
     public const uint CallbackMessage = 0x8000 + 1;
     public const int RetryIntervalMs = 2000, MaxRetries = 15;
     private const uint MouseLeftUp = 0x0202, MouseRightUp = 0x0205, ContextMenuMessage = 0x007B, SelectEvent = 0x0400, KeySelectEvent = 0x0401;
-    private const uint AddIcon = 0, ModifyIcon = 1, DeleteIcon = 2, SetVersion = 4, MessageFlag = 1, IconFlag = 2, TipFlag = 4, ShowTipFlag = 0x80;
+    private const uint AddIcon = 0, ModifyIcon = 1, DeleteIcon = 2, SetVersion = 4, MessageFlag = 1, IconFlag = 2, TipFlag = 4, GuidFlag = 0x20, ShowTipFlag = 0x80;
     private const uint ReturnCommand = 0x0100, RightButton = 0x0002, StringItem = 0, GrayedItem = 0x0001, PopupItem = 0x0010, SeparatorItem = 0x0800;
     private const uint TimerMessage = 0x0113, CloseMessage = 0x0010, NullMessage = 0;
     private const uint Version4 = 4;
@@ -32,6 +35,9 @@ internal sealed class TrayIcon : IDisposable
     private bool wanted;
     private uint version;
     private int retries, attempts;
+    // The GUID the icon is identified by (NIF_GUID), or null for window + uID: from the start for a copy with its own data root, and from the add the shell
+    // refused it on (Add) for the rest of the run.
+    private Guid? identity;
     public event Action? Open;
     public event Action? Quit;
     // Raised when a chosen menu entry has a handler; without one, Open and Quit are raised for the two entries they name.
@@ -69,15 +75,31 @@ internal sealed class TrayIcon : IDisposable
 
     public static string AppWindowTitle => "Message Link" + AppPaths.InstanceSuffix;
 
-    /// <summary>The app's icon: <see cref="AppWindowClass"/>, shown at once, saying "Message Link".</summary>
-    public TrayIcon(string iconPath, string unreadIconPath) : this(iconPath, unreadIconPath, AppWindowClass, AppWindowTitle, TipText(0, false), show: true) { }
+    /// <summary>
+    /// The app's and the server's icons' fixed identities. Windows 11 remembers where a person put a window + uID icon per executable path, and each Store
+    /// version installs to a folder of its own, so every update was a new icon back in the overflow; a GUID icon keeps one entry, whose path follows the update
+    /// with the placement kept (measured on a test package's upgrades, 2026-11-29, #193). Never change them: a new value forgets every person's placement.
+    /// </summary>
+    public static readonly Guid AppIdentity = new("82340bbe-d7f8-4f64-8a75-3dea2c6b6f0d"), ServerIdentity = new("f3038c63-4d9a-4911-84a2-3b340500812f");
 
+    /// <summary>
+    /// The identity a copy adds its icon with: the GUID for the installed copy; none for a copy with its own data root (a development copy, a probe), which
+    /// must neither take the installed copy's icon (two processes cannot show one GUID) nor move its remembered entry to the copy's path.
+    /// </summary>
+    public static Guid? IdentityFor(Guid identity, bool isolated) => isolated ? null : identity;
+
+    /// <summary>The app's icon: <see cref="AppWindowClass"/>, shown at once, saying "Message Link".</summary>
+    public TrayIcon(string iconPath, string unreadIconPath)
+        : this(iconPath, unreadIconPath, AppWindowClass, AppWindowTitle, TipText(0, false), IdentityFor(AppIdentity, AppPaths.IsIsolated), show: true) { }
+
+    /// <param name="identity">The icon's GUID (<see cref="IdentityFor"/>), or null to identify it by window + uID.</param>
     /// <param name="show">False makes the window and its icon without adding it: <see cref="Show"/> adds it later.</param>
-    public TrayIcon(string iconPath, string? unreadIconPath, string className, string windowTitle, string tipText, bool show)
+    public TrayIcon(string iconPath, string? unreadIconPath, string className, string windowTitle, string tipText, Guid? identity, bool show)
     {
         procedure = WindowProc;
         tip = tipText;
         presenceTitle = windowTitle;
+        this.identity = identity;
         wanted = show;
         var instance = GetModuleHandleW(null);
         var windowClass = new WindowClass
@@ -188,11 +210,39 @@ internal sealed class TrayIcon : IDisposable
         };
     }
 
+    // One add. A GUID the shell refuses while the icon is thought gone may still be up: this icon after a removal the shell refused, or a crashed run's,
+    // which the shell keeps until the pointer passes over it. It is removed by its GUID and asked for once more, so it is never shown twice. Refused
+    // again, the uID follows at once: that one going up means the shell is ready and refused the GUID (a Windows build that keys a GUID to the path it was
+    // first added from, as Microsoft documents for unsigned binaries), and the icon keeps the uID. All refused is the shell not ready yet, and the next add
+    // asks with the GUID again. An icon thought shown is never removed or added by its uID: a refused GUID there is the icon still in place (a new taskbar
+    // announced over it).
+    internal static TrayAdd Add(bool withGuid, bool shown, Func<bool, bool> add, Action removeGuid)
+    {
+        if (add(withGuid)) return TrayAdd.Added;
+        if (!withGuid || shown) return TrayAdd.Refused;
+        removeGuid();
+        if (add(true)) return TrayAdd.Added;
+        return add(false) ? TrayAdd.AddedWithoutGuid : TrayAdd.Refused;
+    }
+
     private bool TryAdd()
     {
         attempts++;
-        var data = Data(MessageFlag | IconFlag | TipFlag | ShowTipFlag);
-        if (!Shell_NotifyIconW(AddIcon, ref data)) return false;
+        var result = Add(identity is not null, Added, withGuid =>
+        {
+            var data = Data(MessageFlag | IconFlag | TipFlag | ShowTipFlag, withGuid);
+            return Shell_NotifyIconW(AddIcon, ref data);
+        }, () =>
+        {
+            var data = Data(0, withGuid: true);
+            if (Shell_NotifyIconW(DeleteIcon, ref data)) AppLog.Write("tray icon guid cleared");
+        });
+        if (result == TrayAdd.Refused) return false;
+        if (result == TrayAdd.AddedWithoutGuid)
+        {
+            identity = null;
+            AppLog.Write("tray icon guid refused");
+        }
         // The version belongs to this add; a re-added icon starts at 0 again.
         var versioned = Data(0);
         versioned.TimeoutOrVersion = Version4;
@@ -243,14 +293,17 @@ internal sealed class TrayIcon : IDisposable
         StartRetrying();
     }
 
-    private NotifyIconData Data(uint flags) => new()
+    // Every call names the icon the same way: an icon added by its GUID is known to the shell by that alone.
+    private NotifyIconData Data(uint flags) => Data(flags, identity is not null);
+
+    private NotifyIconData Data(uint flags, bool withGuid) => new()
     {
         Size = (uint)Marshal.SizeOf<NotifyIconData>(), Window = window, Id = 1,
         // Version 4 hides the standard tooltip unless it is asked for.
-        Flags = (flags & TipFlag) != 0 && version >= Version4 ? flags | ShowTipFlag : flags,
+        Flags = ((flags & TipFlag) != 0 && version >= Version4 ? flags | ShowTipFlag : flags) | (withGuid ? GuidFlag : 0),
         CallbackMessage = CallbackMessage,
         Icon = unread && unreadIcon != IntPtr.Zero ? unreadIcon : normalIcon, Tip = tip, State = 0, StateMask = 0, Info = "",
-        TimeoutOrVersion = 0, InfoTitle = "", InfoFlags = 0, Item = Guid.Empty, BalloonIcon = IntPtr.Zero
+        TimeoutOrVersion = 0, InfoTitle = "", InfoFlags = 0, Item = withGuid ? identity!.Value : Guid.Empty, BalloonIcon = IntPtr.Zero
     };
 
     private IntPtr WindowProc(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam)

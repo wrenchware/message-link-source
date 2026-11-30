@@ -35,7 +35,7 @@ internal sealed class ServerTray : IDisposable
         try
         {
             icon = new TrayIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"), null, TrayIcon.ServerWindowClass, "Message Link Server tray" + AppPaths.InstanceSuffix,
-                TrayMenuModel.ServerTip(null), show: false)
+                TrayMenuModel.ServerTip(null), TrayIcon.IdentityFor(TrayIcon.ServerIdentity, AppPaths.IsIsolated), show: false)
             { Fallback = TrayMenuModel.ServerMenuFor(pageReady: false), MenuProvider = () => TrayMenuModel.ServerMenuFor(SafeReady()) };
             icon.Command += Chosen;
             icon.Open += () => OpenApp(null, "click");
