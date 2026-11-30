@@ -187,7 +187,7 @@ public sealed class MlinkSession : IAsyncDisposable
         // ---- Search, history, and what the console is built from ----
         var search = new MergedSearchBackend(new UniversalSearchBackend(ports.ArchiveSearch, composed.SearchCatalog, tokens, merges, ports.KeptHistory), reader, merges);
         // The rows as the list shows them, so a conversation read privately on another device is read here too; /read reads the service's own (ExplicitRead).
-        targets = new ConversationTargets(() => chats.AllShownChats, merges, merges.VoiceTextRoute);
+        targets = new ConversationTargets(() => chats.AllShownChats, merges, merges.VoiceTextRoute, chats.Present);
         var reads = new ExplicitRead(gate.Explicit, chats, merges, async chatId =>
         {
             if (await NotificationIdentity.ProfileAsync(tokens) is { } profile) await snoozes.SetAsync(profile, chatId, null);

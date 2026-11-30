@@ -67,8 +67,30 @@ public sealed class VisibleRead(ConversationViewModel history, ChatListViewModel
     /// <summary>How often a read held while nobody is at the PC looks for them coming back. Settable for the offline checks.</summary>
     public TimeSpan PresenceEvery { get; init; } = TimeSpan.FromSeconds(2);
 
+    /// <summary>How long an uncovered conversation must stay the one open before a read is considered. Settable for the offline checks.</summary>
+    public TimeSpan UncoverWait { get; init; } = TimeSpan.FromMilliseconds(300);
+
     /// <summary>Stops a read waiting or under way (the conversation is being left, or a search result opened).</summary>
-    public void Cancel() { current?.Cancel(); awaitingReturn?.Cancel(); }
+    public void Cancel() { current?.Cancel(); awaitingReturn?.Cancel(); uncovering?.Cancel(); }
+
+    // A cover is often closed on the way elsewhere: choosing another conversation closes New chat before that one opens. A read
+    // scheduled then shows Google's read at once and undoes Mark unread and a snooze (ChatListViewModel.ApplyPendingRead), for
+    // a conversation the person was leaving (review, 2026-11-29). So uncovering waits for the uncovering to settle, and only a
+    // conversation still the one open is considered, by the same rule as any viewing activity.
+    private CancellationTokenSource? uncovering;
+
+    /// <summary>Something that covered the conversation went (Settings, New chat, the media viewer, a dialog). Completes once the
+    /// read it may lead to has ended or was not made.</summary>
+    public async Task UncoveredAsync()
+    {
+        if (history.ActiveChatId is not { } chatId) return;
+        uncovering?.Cancel();
+        using var wait = new CancellationTokenSource(); uncovering = wait;
+        try { await Task.Delay(UncoverWait, clock, wait.Token); }
+        catch (OperationCanceledException) { return; }
+        finally { if (ReferenceEquals(uncovering, wait)) uncovering = null; }
+        if (history.ActiveChatId == chatId) await ScheduleAsync();
+    }
 
     // The conversation left open when Messages was brought forward for something else (a share from Explorer, whose
     // picker opens over it): on screen, but nobody chose to read it. Its reads wait until the user clicks, types or

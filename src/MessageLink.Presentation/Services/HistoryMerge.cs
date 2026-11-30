@@ -4,24 +4,18 @@ namespace MessageLink.Presentation.Services;
 
 public static class HistoryMerge
 {
-    /// <summary>
-    /// A conversation as this PC's copy of a server's whole history holds it, while that copy is known current (the app sets this when it is a server's
-    /// client; HistoryCopies.Snapshot): its messages oldest first, whether more lie before them, and the page position to read on from. Null otherwise.
-    /// </summary>
-    public static Func<string, ServerHistoryCopy?>? ServerCopy { get; set; }
-
     // Keeps history loaded earlier when a fresh newest page overlaps it, instead of shrinking the conversation
     // back to one page on every open or reconnect. The fresh page is authoritative for its own time window, so
     // messages deleted there disappear. Without overlap (a gap), or when the fresh page is the whole history,
     // the fresh page is used as is. Rows a copy took in while it was closed (HistorySnapshot.KeptAfter) do not count as
     // overlap: messages nothing named may be missing below them, and keeping the older rows would keep that gap for good.
-    public static HistorySnapshot KeepOlder(HistorySnapshot? saved, HistorySnapshot fresh, bool freshHasMore)
+    public static HistorySnapshot KeepOlder(HistorySnapshot? saved, HistorySnapshot fresh, bool freshHasMore, Func<string, ServerHistoryCopy?>? serverCopy = null)
     {
         if (saved is not null && saved.Chat.Id == fresh.Chat.Id && MergedConversations.IsMerged(fresh.Chat.Id) && fresh.UnavailableSources is { Count: > 0 } missing)
             return KeepUnavailable(saved, fresh, missing);
         // Following a server's whole history: one copy. The rows are the PC's copy of the server's, as far back as it holds,
         // never this screen's own older rows, which nothing corrects below the fresh window.
-        if (!MergedConversations.IsMerged(fresh.Chat.Id) && fresh.Messages.Count > 0 && ServerCopy?.Invoke(fresh.Chat.Id) is { Messages.Count: > 0 } whole)
+        if (!MergedConversations.IsMerged(fresh.Chat.Id) && fresh.Messages.Count > 0 && serverCopy?.Invoke(fresh.Chat.Id) is { Messages.Count: > 0 } whole)
         {
             var held = whole.Messages.Select(MessageIdentity.Key).ToHashSet();
             // Only a copy that reaches back as far as what is drawn: one shorter (a page after a restart, one started again) would cut the conversation
@@ -145,5 +139,6 @@ public static class HistoryMerge
     }
 }
 
-/// <summary>A conversation as this PC's copy of a server's whole history holds it (<see cref="HistoryMerge.ServerCopy"/>).</summary>
+/// <summary>A conversation as this PC's copy of a server's whole history holds it (<see cref="ConversationCache.ServerCopy"/>): its messages oldest first, whether
+/// more lie before them, and the page position to read on from.</summary>
 public sealed record ServerHistoryCopy(IReadOnlyList<ChatMessage> Messages, bool MoreOlder, string? Cursor);

@@ -2,9 +2,12 @@ using MessageLink.Core.Messaging;
 
 namespace MessageLink.Presentation.Services;
 
-// Bounded in-memory LRU with optional protected SQLite snapshots for startup display.
-public sealed class ConversationCache(PrivateState? state = null)
+/// <summary>Bounded in-memory LRU with optional protected SQLite snapshots for startup display.</summary>
+/// <param name="serverCopy">A conversation as this PC's copy of a server's whole history holds it, while that copy is known current (a server's client:
+/// HistoryCopies.Snapshot), which an opening draws from (HistoryMerge.KeepOlder). None otherwise.</param>
+public sealed class ConversationCache(PrivateState? state = null, Func<string, ServerHistoryCopy?>? serverCopy = null)
 {
+    public Func<string, ServerHistoryCopy?>? ServerCopy { get; } = serverCopy;
     // KeptAfter appended: a copy saved before it existed reads as one with every row from a read.
     private sealed record Saved(ChatSummary Chat, ChatMessage[] Messages, string? Cursor, bool HasMore, string[] Seen, bool AtLimit, bool Stalled,
         DateTimeOffset? KeptAfter = null);
@@ -107,17 +110,6 @@ public sealed class ConversationCache(PrivateState? state = null)
     {
         private Action? leave = leave;
         public void Dispose() => Interlocked.Exchange(ref leave, null)?.Invoke();
-    }
-
-    // Every window applies the same sync batch, and the conversations it names that nobody has open are kept current once,
-    // by the first window to ask: the rest found them already current, but only after looking every message up again and
-    // reading every saved copy again, while the next batch waited (2026-10-03 review).
-    private object? keptBatch;
-    public bool ClaimBatch(object batch)
-    {
-        if (ReferenceEquals(keptBatch, batch)) return false;
-        keptBatch = batch;
-        return true;
     }
 
     // The conversation each view has open, every window's: one open anywhere is kept current by its own view, so keeping

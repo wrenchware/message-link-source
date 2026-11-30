@@ -449,7 +449,7 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
         // conversations again and present them again, so a rebuild read every conversation three times over.
         // The loaded rows are the services' own, so they say which conversations read here the service has caught up with.
         readHere?.Settle(loaded);
-        var presented =SettleMutes((merges?.Project(loaded.Select(Present)) ?? loaded.Select(Present).ToArray()).ToArray());
+        var presented = SettleMutes((merges?.Project(loaded.Select(Present), Present) ?? loaded.Select(Present).ToArray()).ToArray());
         // Keep members visible if the parent has not yet been paged in, so no history becomes unreachable.
         var parentIds = presented.Where(c => c.MemberChatIds.Count > 0).Select(c => c.Id).ToHashSet();
         var filtered = HasAccountFilter || Kind != ChatKind.All || HasLabelFilter;

@@ -83,7 +83,8 @@ public sealed partial class ConversationViewModel
         var lastIncoming = current?.Messages.Where(m => MergedConversations.IsIncoming(m) &&
                 choices.Any(c => c.Id == m.ChatId)).OrderByDescending(m => m.Timestamp).ThenByDescending(m => m.SortKey, StringComparer.Ordinal)
                 .FirstOrDefault()?.ChatId
-            ?? choices.Where(c => MergedConversations.IsIncoming(c.Preview)).OrderByDescending(c => c.LastActivity).FirstOrDefault()?.Id;
+            ?? choices.Where(c => MergedConversations.IsIncoming(c.Preview)).OrderByDescending(c => c.Preview!.Timestamp).ThenBy(c => c.Id, StringComparer.Ordinal)
+                .FirstOrDefault()?.Id;
         // The house order (Google Messages, Messenger, Google Voice, Instagram), so a service is always in the same place.
         var labels = choices.OrderBy(chat => ConversationMember.ServiceOrder(chat.Network))
             .Select(chat => new ConversationMember(chat.Id, merges.ServiceLabel(chat), chat.Network, merges.ServiceRouteLabel(chat),
@@ -98,27 +99,15 @@ public sealed partial class ConversationViewModel
         HasMembers = true; // Even one available route needs to be explicit on a combined history.
         AnnouncePinEnded(group);
         if (sendChatId is not null && CanChangeAutomaticRoute?.Invoke() == false) return;
-        // "Always send with" outranks everything but a reply's own source (above). A pinned conversation that is not a
-        // route just now is passed over without being forgotten: a read-only one is not among the choices at all, and one
-        // whose service has stopped and waits on the user (MergedConversations.NeedsSignIn) is left out of the usual rule
-        // below until it is back. Only the user, its leaving the merge or its service signing out ends a pin.
-        var pinned = group?.PinnedRoute is { } pin ? choices.FirstOrDefault(c => c.Id == pin.ChatId) : null;
-        if (pinned is not null && !merges.NeedsSignIn(pinned)) { pinWaitingSaid = null; SetSendChat(pinned.Id); return; }
-        var usable = pinned is null ? choices : choices.Where(c => !merges.NeedsSignIn(c)).ToArray();
-        // Nowhere else to send from: the pin stays the route, and sending waits for its service as it always did.
-        if (pinned is not null && usable.Length == 0) { SetSendChat(pinned.Id); return; }
-        if (pinned is not null) AnnouncePinWaiting(pinned);
-        if (group?.SendingRoute is { } manual && usable.Any(c => c.Id == manual.ChatId))
-        { SetSendChat(manual.ChatId); return; }
-        var latest = current?.Messages.Where(m => MergedConversations.IsIncoming(m) &&
-            usable.Any(c => c.Id == m.ChatId)).OrderByDescending(m => m.Timestamp).ThenByDescending(m => m.SortKey, StringComparer.Ordinal).FirstOrDefault();
-        var target = latest?.ChatId;
-        // Look beyond an all-outgoing newest page before picking a default; not while a pin waits, when the route must
-        // leave the stopped service now rather than after a read.
-        if (target is null && current?.Cursor is not null && pinned is null) return;
-        target ??= usable.Where(c => MergedConversations.IsIncoming(c.Preview)).OrderByDescending(c => c.LastActivity).FirstOrDefault()?.Id
-            ?? usable.OrderByDescending(c => c.LastActivity).FirstOrDefault()?.Id;
-        SetSendChat(target);
+        // "Always send with" outranks everything but a reply's own source (above); the rest is mlink's rule too (MergedRoute).
+        var route = MergedRoute.Choose(group, choices, merges.NeedsSignIn, current?.Messages ?? []);
+        if (route is null) { SetSendChat(null); return; }
+        if (route.Basis == MergedRouteBasis.Pinned) pinWaitingSaid = null;
+        if (route.WaitingPin is { } waiting) AnnouncePinWaiting(waiting);
+        // Look beyond an all-outgoing newest page before taking a list preview's word; not while a pin waits, when the route
+        // must leave the stopped service now rather than after a read.
+        if (route.FromPreviews && current?.Cursor is not null && route.WaitingPin is null) return;
+        SetSendChat(route.Chat.Id);
     }
     private async Task FindEarlierIncomingRouteAsync(long version, CancellationToken token)
     {

@@ -351,7 +351,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         IsShowingSavedHistory = false;
         cardsKept = 0;
         var snapshot = refresh ? null : cache.Get(chat.Id);
-        // A merge kept up to date from its members' events while it was closed (RefreshKeptMergesAsync): drawn at once as a
+        // A merge kept up to date from its members' events while it was closed (KeptCopies): drawn at once as a
         // saved copy is, without saying it is cached since it is as current as the events, and then read as one is.
         var kept = snapshot is { NeedsRead: true } ? snapshot : null;
         if (kept is not null) snapshot = null;
@@ -398,7 +398,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
             var (detail, page) = await reading;
             if (version != generation) return;
             readDone = System.Diagnostics.Stopwatch.GetTimestamp();
-            snapshot = HistoryMerge.KeepOlder(saved, WithCards(saved, Merge(new(detail, [], null, true, new HashSet<string>()), page)), page.HasMore);
+            snapshot = HistoryMerge.KeepOlder(saved, WithCards(saved, Merge(new(detail, [], null, true, new HashSet<string>()), page)), page.HasMore, cache.ServerCopy);
             cache.Put(snapshot);
             toSave = snapshot;
         }

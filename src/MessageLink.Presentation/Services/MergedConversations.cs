@@ -177,6 +177,11 @@ public sealed partial class MergedConversations
         return count;
     }
     public IReadOnlyList<ChatSummary> Members(string id) => id is not null && Current().Members.TryGetValue(id, out var members) ? members : [];
+    // Every merge's members the given rows leave out, as the merges hold them (their copy from when they were last seen, or their saved one).
+    public IEnumerable<ChatSummary> MembersNotIn(IReadOnlySet<string> listed)
+    {
+        foreach (var (id, member) in Current().Sources) if (!listed.Contains(id)) yield return member;
+    }
     // The text conversation a Voice call row routes to: the one this PC already knows by that id, else the local destination.
     public ChatSummary? VoiceTextRoute(ChatSummary call) =>
         resolveVoiceText?.Invoke(call) is { } text ? known.GetValueOrDefault(text.Id) ?? text : null;
@@ -294,10 +299,10 @@ public sealed partial class MergedConversations
     public ChatSummary Summary(string id, IEnumerable<ChatSummary>? current = null) =>
         Summary(Find(id) ?? throw new InvalidOperationException("This merged conversation no longer exists."), current?.ToDictionary(c => c.Id), Members(id), Now());
     private ChatSummary Summary(MergedConversation group, IReadOnlyDictionary<string, ChatSummary>? overrides, IReadOnlyList<ChatSummary> known,
-        DateTimeOffset now)
+        DateTimeOffset now, Func<ChatSummary, ChatSummary>? present = null)
     {
         var id = group.Id;
-        var members = known.Select(m => overrides?.GetValueOrDefault(m.Id) ?? m).ToArray();
+        var members = known.Select(m => overrides?.GetValueOrDefault(m.Id) ?? present?.Invoke(m) ?? m).ToArray();
         var newest = members.OrderByDescending(m => m.LastActivity).ThenBy(m => m.Id, StringComparer.Ordinal).First();
         var first = members.FirstOrDefault(m => !IsCall(m)) ?? members[0];
         var through = ReadThrough(members, overrides);
@@ -307,7 +312,7 @@ public sealed partial class MergedConversations
         {
             Id = id, AccountId = "local", Title = group.Title, Network = "Merged", Type = "single",
             LastActivity = newest.LastActivity, Preview = newest.Preview,
-            UnreadCount = Math.Max(group.MarkedUnread ? 1 : 0, unread), IsMarkedUnread = group.MarkedUnread || members.Any(m => m.IsMarkedUnread),
+            UnreadCount = Math.Max(group.MarkedUnread ? 1 : 0, unread), IsMarkedUnread = group.MarkedUnread || members.Any(m => m.IsMarkedUnread && !ShownUnread.IsQuietCall(m)),
             IsArchived = group.Archived, IsPinned = group.Pinned, IsMuted = MutedAt(group, now), IsSpam = false,
             MemberChatIds = members.Select(m => m.Id).ToArray(), DefaultMemberChatId = first.Id, MergedIntoChatId = null,
             Capabilities = ChatCapabilities.Unknown, IsEncrypted = null, ExpectedTransport = null, IsReadOnly = false,
@@ -321,8 +326,12 @@ public sealed partial class MergedConversations
     // never on screen to be read, and it held the whole row bold under newer messages that were (Mom's, a missed call
     // from 2026-09-23, seen 2026-10-07). Texts are not judged this way: one on another service may be unseen content,
     // read on the phone's own app or not, and scrolling up to it reads it.
+    // Nor an answered call (ShownUnread.IsQuietCall), which leaves nothing to do and is never counted alone either.
     private static bool Counts(ChatSummary member, DateTimeOffset? readThrough) =>
-        member.UnreadCount > 0 && !member.IsSpam && !(member.IsCallHistory && member.LastActivity <= readThrough);
+        member.UnreadCount > 0 && !member.IsSpam && !ShownUnread.IsQuietCall(member) && !(member.IsCallHistory && member.LastActivity <= readThrough);
+    // A call record a read has put behind it (or spam), which Voice is told of below. Answered ones too, as before they were left out of Counts: only a
+    // read through them settles one, never their not counting.
+    private static bool PutBehind(ChatSummary call, DateTimeOffset? readThrough) => call.IsSpam || call.LastActivity <= readThrough;
     // The newest activity of a text member its service says has nothing unread (read, or answered from any device). Only
     // one the list has shown: a saved copy's unread is never counted (Saved), which says nothing about its being read.
     private DateTimeOffset? ReadThrough(IEnumerable<ChatSummary> members, IReadOnlyDictionary<string, ChatSummary>? current = null) =>
@@ -344,7 +353,10 @@ public sealed partial class MergedConversations
         CallRecordsSettled?.Invoke(this, fresh);
     }
 
-    public IReadOnlyList<ChatSummary> Project(IEnumerable<ChatSummary> input)
+    /// <summary>The rows with each merge's member rows marked as its and the merges' own rows added.</summary>
+    /// <param name="present">How the list shows a row (ShownUnread.Present), for the members <paramref name="input"/> does not hold: the copy kept of
+    /// one a refresh left off the page was shown as it was then, and a private read on another device meanwhile went on counting until it loaded again.</param>
+    public IReadOnlyList<ChatSummary> Project(IEnumerable<ChatSummary> input, Func<ChatSummary, ChatSummary>? present = null)
     {
         var rows = input.Where(c => !IsMerged(c.Id)).ToArray();
         Observe(rows);
@@ -366,11 +378,11 @@ public sealed partial class MergedConversations
         {
             var known = members[group.Id];
             if (!known.Any(m => m.IsCallHistory)) continue;
-            var present = known.Select(m => byId.GetValueOrDefault(m.Id) ?? m).ToArray();
-            var through = ReadThrough(present, byId);
+            var listed = known.Select(m => byId.GetValueOrDefault(m.Id) ?? m).ToArray();
+            var through = ReadThrough(listed, byId);
             // Only a call on this page is told: one a refresh left out has no row here to announce (it is told when a page holds it again).
-            foreach (var member in present)
-                if (member.IsCallHistory && member.UnreadCount > 0 && byId.ContainsKey(member.Id) && !Counts(member, through)) (settled ??= new(StringComparer.Ordinal)).Add(member.Id);
+            foreach (var member in listed)
+                if (member.IsCallHistory && member.UnreadCount > 0 && byId.ContainsKey(member.Id) && PutBehind(member, through)) (settled ??= new(StringComparer.Ordinal)).Add(member.Id);
         }
         // Voice is told only once the merges shown are saved: a merge still on its way is undone if its write fails, and Voice would keep the call read.
         // The rebuild that follows the save (the window's, after the change's task) tells it then. A save that failed meanwhile completes too, but the merge it
@@ -378,7 +390,7 @@ public sealed partial class MergedConversations
         if (settled is not null && lastSave.IsCompleted && ReferenceEquals(lastSave, row.LastSave) && version == row.Version) AnnounceSettled(settled.Select(id => byId[id]));
         return rows.Select(c => !membership.TryGetValue(c.Id, out var parent) ? c
                 : settled?.Contains(c.Id) == true ? c with { MergedIntoChatId = parent, UnreadCount = 0 } : c with { MergedIntoChatId = parent })
-            .Concat(snapshot.Select(g => Summary(g, byId, members[g.Id], now))).ToArray();
+            .Concat(snapshot.Select(g => Summary(g, byId, members[g.Id], now, present))).ToArray();
     }
 
     public async Task<string> MergeAsync(string title, IReadOnlyList<ChatSummary> members)

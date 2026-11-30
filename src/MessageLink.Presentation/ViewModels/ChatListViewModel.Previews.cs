@@ -18,7 +18,8 @@ public sealed partial class ChatListViewModel
     // Provider unread state can trail a successful read marker. Keep the local row responsive through the exact
     // activity boundary that was visible; any newer activity falls outside this override and becomes unread at once.
     // Read here while private reading kept the service from being told: the service still says unread, this PC does not.
-    private ChatSummary Present(ChatSummary chat) =>
+    /// <summary>A row as the list shows it (<see cref="ShownUnread.Present"/>): its read-here mark and any read in flight laid over it.</summary>
+    public ChatSummary Present(ChatSummary chat) =>
         ShownUnread.Present(chat, readHere?.Through(chat.Id), localReads.TryGetValue(chat.Id, out var read) ? read.Boundary : null);
     // A row says it is updating only once the update has been running long enough to be worth saying — see
     // ProgressIndicator. Nearly all of this work is a few hundred milliseconds of reading one conversation's summary

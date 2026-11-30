@@ -13,11 +13,17 @@ namespace MessageLink.Presentation.Services;
 public sealed record ChatTarget(string DisplayId, string Title, string Label, bool IsGroup, IReadOnlyList<ChatSummary> Members,
     IReadOnlyList<string> Networks, DateTimeOffset? LastActivity, bool CanWrite)
 {
+    /// <summary>A merged person's own row as the list shows it (MergedConversations.Summary): its members' unread by the merge's rule, and Mark unread.</summary>
+    public ChatSummary? MergedRow { get; init; }
+
     /// <summary>
     /// Counted unread (<see cref="ShownUnread"/>, spam included: mlink counts everything), through any member or only <paramref name="network"/>'s. The
-    /// members are the rows as the list shows them, so a private read on any device is read here too.
+    /// members are the rows as the list shows them, so a private read on any device is read here too. A merged person counts as its row does in the window
+    /// (a merge marked unread, a call record a read has put behind it), and through a spam member besides, which the window leaves out.
     /// </summary>
-    public bool Unread(string? network = null) => Members.Any(m => (network is null || m.Network == network) && ShownUnread.CountsShown(m, countsSpam: true));
+    public bool Unread(string? network = null) => network is null && MergedRow is { } merged
+        ? ShownUnread.CountsShown(merged, countsSpam: true) || Members.Any(m => m.IsSpam && ShownUnread.CountsShown(m, countsSpam: true))
+        : Members.Any(m => (network is null || m.Network == network) && ShownUnread.CountsShown(m, countsSpam: true));
 }
 
 public abstract record TargetMatch
@@ -65,9 +71,11 @@ public sealed class ConversationTargets : IDisposable
     private readonly Func<IReadOnlyList<ChatSummary>> loaded;
     private readonly MergedConversations merges;
     private readonly Func<ChatSummary, ChatSummary?>? voiceTextRoute;
+    private readonly Func<ChatSummary, ChatSummary>? present;
     private readonly object gate = new();
     private int mergesVersion;
     private ChatSummary[]? builtFrom;
+    private ChatSummary[] builtUnlisted = [];
     private int builtVersion = -1;
     private Entry[] built = [];
     private bool disposed;
@@ -76,12 +84,16 @@ public sealed class ConversationTargets : IDisposable
     // first NameKeys keys are its title and label; the rest are the people in it.
     private sealed record Entry(ChatTarget Target, ChatSummary Row, (string Name, string? Phone)[] Keys, int NameKeys);
 
+    /// <param name="loaded">The rows as the list shows them (ChatListViewModel.AllShownChats).</param>
+    /// <param name="present">How the list shows a row (ChatListViewModel.Present), for a merge's members <paramref name="loaded"/> leaves out: one a
+    /// refresh left off the page is shown from the copy kept of it, as the list would show that copy now.</param>
     public ConversationTargets(Func<IReadOnlyList<ChatSummary>> loaded, MergedConversations merges,
-        Func<ChatSummary, ChatSummary?>? voiceTextRoute = null)
+        Func<ChatSummary, ChatSummary?>? voiceTextRoute = null, Func<ChatSummary, ChatSummary>? present = null)
     {
         this.loaded = loaded;
         this.merges = merges;
         this.voiceTextRoute = voiceTextRoute;
+        this.present = present;
         merges.Changed += Merges_Changed;
     }
 
@@ -124,9 +136,11 @@ public sealed class ConversationTargets : IDisposable
         {
             // The list hands out a fresh copy each time it is asked, and a row it shows read here is a fresh record each
             // time too, so rows are compared by value: a record's lists are shared by its copies, so this stays cheap.
-            if (version == builtVersion && Same(source, builtFrom)) return built;
+            // A member off the page counts as the list would show it now: read privately on another device since, it is read here too.
+            var unlisted = Unlisted(source);
+            if (version == builtVersion && Same(source, builtFrom) && Same(unlisted, builtUnlisted)) return built;
             built = Build(source);
-            builtFrom = [.. source]; builtVersion = version;
+            builtFrom = [.. source]; builtUnlisted = unlisted; builtVersion = version;
             return built;
         }
     }
@@ -139,16 +153,21 @@ public sealed class ConversationTargets : IDisposable
         return true;
     }
 
+    private ChatSummary[] Unlisted(IReadOnlyList<ChatSummary> source) => present is null ? []
+        : [.. merges.MembersNotIn(source.Select(row => row.Id).ToHashSet(StringComparer.Ordinal)).Select(present)];
+
     private Entry[] Build(IReadOnlyList<ChatSummary> source)
     {
-        var rows = merges.Project(source);
+        var rows = merges.Project(source, present);
+        var listed = present is null ? null : source.Select(row => row.Id).ToHashSet(StringComparer.Ordinal);
         var drafts = new List<(ChatSummary Row, IReadOnlyList<ChatSummary> Members, string Title)>();
         foreach (var row in rows)
         {
             // Spam is kept out of every view but Spam; a merged-away row is its merged person; the new-chat draft is
             // not a conversation yet.
             if (row.IsSpam || row.MergedIntoChatId is not null || row.Id.StartsWith("draft:", StringComparison.Ordinal)) continue;
-            IReadOnlyList<ChatSummary> members = MergedConversations.IsMerged(row.Id) ? merges.Members(row.Id) : [row];
+            IReadOnlyList<ChatSummary> members = !MergedConversations.IsMerged(row.Id) ? [row]
+                : listed is null ? merges.Members(row.Id) : [.. merges.Members(row.Id).Select(m => listed.Contains(m.Id) ? m : present!(m))];
             if (members.Count == 0) continue;
             var title = !string.IsNullOrWhiteSpace(row.Title) ? row.Title.Trim()
                 : members.SelectMany(m => m.Participants).FirstOrDefault(p => p.IsSelf != true && !string.IsNullOrWhiteSpace(p.DisplayName))?.DisplayName.Trim();
@@ -178,7 +197,7 @@ public sealed class ConversationTargets : IDisposable
 
     private ChatTarget Target(ChatSummary row, IReadOnlyList<ChatSummary> members, string title, string label) =>
         new(row.Id, title, label, row.Type == "group", members, [.. members.Select(m => m.Network).Distinct(StringComparer.Ordinal)],
-            row.LastActivity, CanWrite(row, members));
+            row.LastActivity, CanWrite(row, members)) { MergedRow = MergedConversations.IsMerged(row.Id) ? row : null };
 
     private bool CanWrite(ChatSummary row, IReadOnlyList<ChatSummary> members)
     {
@@ -352,29 +371,12 @@ public sealed class ConversationTargets : IDisposable
             writable = chosen;
             services = ServiceLabels(chosen);
         }
-        // "Always send with" holds here as in the composer; a manual choice the next incoming message has not ended comes next.
-        // A pin whose service has stopped and waits on the user is passed over, with the rest of that service, until it is
-        // back (MergedConversations.NeedsSignIn); with nothing else to send from it stays the route.
-        if (merges.Find(target.DisplayId)?.PinnedRoute is { } pin && writable.FirstOrDefault(m => m.Id == pin.ChatId) is { } pinned)
-        {
-            if (!merges.NeedsSignIn(pinned)) return new RouteResult.To(pinned);
-            var others = writable.Where(m => !merges.NeedsSignIn(m)).ToArray();
-            if (others.Length == 0) return new RouteResult.To(pinned);
-            writable = others;
-            services = ServiceLabels(writable);
-        }
-        if (merges.Find(target.DisplayId)?.SendingRoute is { } manual && writable.FirstOrDefault(m => m.Id == manual.ChatId) is { } picked)
-            return new RouteResult.To(picked);
-        if (newestIncomingSeen(target.DisplayId) is { IsOutgoing: false } seen && writable.FirstOrDefault(m => m.Id == seen.ChatId) is { } answered)
-            return new RouteResult.To(answered);
-        // A list preview settles it only when it is provably the person's newest incoming message: no other member has a
-        // line of the user's own (or anything else) newer than it, behind which an incoming one could sit. Otherwise it
-        // asks, rather than guess away from where the merged conversation's own composer would send.
-        if (writable.Where(m => MergedConversations.IsIncoming(m.Preview)).OrderByDescending(m => m.Preview!.Timestamp)
-                .ThenBy(m => m.Id, StringComparer.Ordinal).FirstOrDefault() is { } latest &&
-            !writable.Any(m => !MergedConversations.IsIncoming(m.Preview) && (m.Preview?.Timestamp ?? m.LastActivity ?? DateTimeOffset.MinValue) > latest.Preview!.Timestamp))
-            return new RouteResult.To(latest);
-        return writable.Length == 1 ? new RouteResult.To(writable[0]) : new RouteResult.NeedsService(services);
+        // The composer's own rule (MergedRoute). Where it only guesses, this asks rather than send away from where the merged
+        // conversation's composer might: a pin whose service waits on the user leaves the members that can take a text now.
+        var route = MergedRoute.Choose(merges.Find(target.DisplayId), writable, merges.NeedsSignIn,
+            newestIncomingSeen(target.DisplayId) is { } seen ? [seen] : []);
+        if (route is { Proven: true }) return new RouteResult.To(route.Chat);
+        return new RouteResult.NeedsService(route?.WaitingPin is null ? services : ServiceLabels([.. writable.Where(m => !merges.NeedsSignIn(m))]));
     }
 
     /// <summary>

@@ -210,7 +210,7 @@ public sealed partial class ConversationViewModel
                     retry.Token.ThrowIfCancellationRequested();
                     if (version != generation || ActiveChatId != id || !needsRecovery) return;
                     current = HistoryMerge.KeepOlder(current,
-                        WithCards(current, Merge(new(detail, [], null, true, new HashSet<string>()), page)), page.HasMore);
+                        WithCards(current, Merge(new(detail, [], null, true, new HashSet<string>()), page)), page.HasMore, cache.ServerCopy);
                     if (IsMerged && page.IsRefreshing)
                     {
                         UpdateMergedRecoveryState();
@@ -256,6 +256,10 @@ public sealed partial class ConversationViewModel
             item => outbox?.CanRetry(item.LocalId) == true);
     }
 
+    /// <summary>
+    /// Brings the open conversation up to date with a batch. The copies of conversations open nowhere take the batch once, in <see cref="KeptCopies"/>,
+    /// before and after every window has applied it.
+    /// </summary>
     public async Task ApplyEventsAsync(IMessageSender lookup, IReadOnlyList<RealtimeEvent> events, bool full, CancellationToken token)
     {
         var version = generation;
@@ -264,27 +268,17 @@ public sealed partial class ConversationViewModel
         {
             await ApplyEventsCoreAsync(lookup, events, full, token);
             NoteDeleted(events);
-            // A resync's batch too: the one a connection starts can carry what the service delivers as it connects — the
-            // messages that came while the app was closed (Messenger's, 2026-10-02) — and the merges it names are brought up
-            // to date where they are kept. After the open conversation has been brought up to date, since looking a message
-            // up can ask the service and the open one waits for none of it.
-            if (full) await RefreshKeptMergesAsync(lookup, events, token);
         }
         finally { if (version == generation) IsBusy = false; }
-        // Conversations of their own, for every batch, once the open one is current and no longer busy: none of it is the
-        // open conversation's, and opening another meanwhile is safe (KeptHistory.KeepAsync asks again before it lands).
-        await RefreshKeptSinglesAsync(lookup, events, token);
     }
-    // A window whose open conversation's service is not connected is passed over by a batch (SyncViewModel), which left the
-    // conversations it keeps closed unmarked as well: one reopened from it drew its old copy as current (2026-10-04). They
-    // take the batch here, as ApplyEventsAsync gives it to them; the open conversation is left until its service is back.
-    public async Task KeepClosedCurrentAsync(IMessageSender lookup, IReadOnlyList<RealtimeEvent> events, bool full, CancellationToken token)
+    /// <summary>
+    /// A batch passing the open conversation by while its service is not connected (SyncViewModel): the copy it names is dropped, so the conversation is
+    /// read again when it next opens, and the open one is left until its service is back.
+    /// </summary>
+    public void PassedBy(IReadOnlyList<RealtimeEvent> events, bool full)
     {
-        InvalidateCache(events, full);
+        ForgetOpenCopy(events, full);
         ForgetQuotes(events);
-        if (!full) await RefreshKeptReceiptsAsync(lookup, events, token);
-        await RefreshKeptMergesAsync(lookup, events, token);
-        await RefreshKeptSinglesAsync(lookup, events, token);
     }
     // Counts only: whether a message its service said was deleted is still drawn in the open conversation. One still drawn
     // is this view's doing, not the service's (an Instagram unsend stayed drawn until the conversation was reopened, 2026-10-15).
@@ -296,161 +290,33 @@ public sealed partial class ConversationViewModel
         var drawn = Messages.Count(row => deleted.Contains(MessageIdentity.Key(row.Message)));
         Timed?.Invoke(this, $"history deleted named={deleted.Count} still_drawn={drawn} merged={(IsMerged ? "yes" : "no")}");
     }
-    // No inactive conversation may reuse history invalidated by an event or reconnect without reading it again. Chats an
-    // event doesn't name keep their in-memory history, so reopening them shows current history at once with no read; the
-    // ones it names, and every one after a resync, are kept marked to be read when they open, and drawn at once meanwhile.
-    private void InvalidateCache(IReadOnlyList<RealtimeEvent> events, bool full)
+    // The open conversation's copy goes when the batch names it, and is put back once the batch has brought it up to date, as
+    // before. A sweep (a resync, a connection) marks every copy, this one's too, to be read when it opens (KeptCopies.Invalidate).
+    private void ForgetOpenCopy(IReadOnlyList<RealtimeEvent> events, bool full)
     {
-        if (full || events.Any(e => e.Kind is not (RealtimeKind.ChatChanged or RealtimeKind.ChatDeleted or RealtimeKind.MessageChanged or RealtimeKind.MessageDeleted)
-            || e.ChatId is null && (e.Kind is RealtimeKind.MessageChanged or RealtimeKind.MessageDeleted || e.Ids is null)))
-        {
-            // A deletion that names no conversation could be any of them.
-            if (events.Any(e => e.Kind == RealtimeKind.ChatDeleted && e.ChatId is null && e.Ids is null)) { cache.Clear(); return; }
-            // A resync or a connection says only that something may have moved: every copy is kept, to be read when it opens
-            // (ConversationCache.MarkAllNeedRead), where all were dropped and each reopening fell back to an older saved copy.
-            // The open conversation's is read again by the batch; a conversation deleted in it still goes.
-            var marked = cache.MarkAllNeedRead();
-            foreach (var deleted in events.Where(e => e.Kind == RealtimeKind.ChatDeleted))
-                foreach (var id in (deleted.Ids ?? []).Concat(deleted.ChatId is null ? [] : new[] { deleted.ChatId }))
-                { cache.Remove(id); if (merges is not null && merges.DisplayId(id) is { } display && display != id) cache.Remove(display); }
-            // Counts only: how many copies a resync kept to be read on opening, where it used to drop every one.
-            if (marked > 0) Timed?.Invoke(this, $"history kept resync marked={marked} held={cache.SnapshotCount} full={full}");
-            return;
-        }
+        if (ActiveChatId is not { } open || KeptCopies.Sweeps(events, full)) return;
         foreach (var change in events)
         {
-            // The open conversation's history is put back once the batch has brought it up to date, as before; the rest
-            // are kept and brought up to date where they are (RefreshKeptReceiptsAsync).
-            if (IsKeptReceipt(change))
+            if (KeptCopies.IsReceipt(change))
             {
-                if (ActiveChatId is { } open && (change.ChatId == open || merges?.DisplayId(change.ChatId!) == open)) cache.Remove(open);
+                if (change.ChatId == open || merges?.DisplayId(change.ChatId!) == open) cache.Remove(open);
                 continue;
             }
-            // Only a chat event's ids are conversations. A message event's are its messages, and working out which merge
-            // each belonged to walked every merge's members per id to find none — megabytes for one backfill batch.
             foreach (var affected in (IsChatEvent(change) ? change.Ids ?? [] : []).Concat(change.ChatId is null ? [] : new[] { change.ChatId }))
             {
-                var display = merges?.DisplayId(affected) ?? affected;
-                // A conversation that is not open keeps its rows for a change, marked to be read again when it opens; the
-                // messages the change names are brought into it where it is (RefreshKeptMergesAsync for a merge,
-                // RefreshKeptSinglesAsync for one of its own). Dropped, it reopened on its older saved copy, about a second
-                // behind (2026-10-01). Deleted, it goes, and so does a merge a member left.
-                if (display != ActiveChatId && change.Kind != RealtimeKind.ChatDeleted && !MergedConversations.IsMerged(affected) && cache.Peek(display) is { } kept)
-                { if (!kept.NeedsRead) cache.Replace(kept, kept with { NeedsRead = true }); }
-                else cache.Remove(display);
+                if ((merges?.DisplayId(affected) ?? affected) != open) continue;
+                cache.Remove(open);
                 // A merge's member is drawn only as part of the merge; its own copy goes, as before.
-                if (display != affected) cache.Remove(affected);
+                if (affected != open) cache.Remove(affected);
             }
-        }
-    }
-    // A merged conversation that is not open takes the messages its members' events name, from each service's own copy,
-    // into the rows it keeps, so opening it again draws what is there now at once instead of its older saved copy. A row
-    // it cannot have leaves it to be read whole on opening, as before. Each window does this for the merges it keeps;
-    // a merge open in another window is brought up to date by that window and only lands here if it is still the one kept.
-    private async Task RefreshKeptMergesAsync(IMessageSender lookup, IReadOnlyList<RealtimeEvent> events, CancellationToken token)
-    {
-        if (merges is null) return;
-        foreach (var named in events.Where(e => e.Kind is RealtimeKind.MessageChanged or RealtimeKind.MessageDeleted && !e.ReceiptOnly &&
-            e.ChatId is not null && e.Ids is { Count: > 0 }).GroupBy(e => merges.DisplayId(e.ChatId!)))
-        {
-            var display = named.Key;
-            // Open here or in another window, it is that view's to keep current.
-            if (!MergedConversations.IsMerged(display) || display == ActiveChatId || cache.IsShowing(display)) continue;
-            var began = System.Diagnostics.Stopwatch.GetTimestamp();
-            // One keeper at a time for this conversation (ConversationCache.KeepingAsync): Instagram's catch-up writing the same
-            // saved copy meanwhile lost its rows to this write, or this one's to it.
-            using var turn = await cache.KeepingAsync(display, token);
-            var snapshot = cache.Peek(display);
-            var fromSaved = snapshot is null;
-            if (fromSaved)
-            {
-                // Not opened since launch, or made room for others: its saved copy is what opening would draw first, so that
-                // is the copy to bring up to date (2026-10-01: texts that came while it was closed appeared only after the
-                // read, 3.9 s, with a 749 px jump). One without the members it has now opens as it always did.
-                try { snapshot = await cache.ReadSavedAsync(display); }
-                catch (Exception ex) when (ex is not OperationCanceledException) { snapshot = null; }
-                if (snapshot is null || merges.AddedSince(display, snapshot.Chat.MemberChatIds) || display == ActiveChatId || cache.Peek(display) is not null) continue;
-            }
-            var rows = snapshot!.Messages.ToDictionary(MessageIdentity.Key);
-            int changed = 0, left = 0;
-            var added = false;
-            try
-            {
-                foreach (var change in named)
-                    foreach (var messageId in change.Ids!)
-                    {
-                        var key = MessageIdentity.Key(change.ChatId!, messageId);
-                        if (change.Kind == RealtimeKind.MessageDeleted) { if (rows.Remove(key)) changed++; continue; }
-                        if (await KeptCopyAsync(lookup, change.ChatId!, messageId, token) is not { } message) { left++; continue; }
-                        if (message.ChatId != change.ChatId || message.Id != messageId) throw new InvalidDataException("A different message came back.");
-                        // A reaction or an edit to a message older than everything kept would sit above a gap: left to the read.
-                        if (!rows.TryGetValue(key, out var before) && KeptHistory.BeforeHeld(snapshot, message)) { left++; continue; }
-                        added |= before is null;
-                        rows[key] = WithCard(before, message); changed++;
-                    }
-            }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception)
-            {
-                if (!fromSaved) cache.Remove(display);
-                Timed?.Invoke(this, $"history merged kept outcome=dropped from={(fromSaved ? "saved" : "memory")}");
-                continue;
-            }
-            // A new row says nothing of messages no event named before it (HistorySnapshot.KeptAfter).
-            var updated = snapshot with { Messages = OrderMerged(rows.Values), NeedsRead = true, KeptAfter = added ? KeptHistory.ReadThrough(snapshot) : snapshot.KeptAfter };
-            bool kept;
-            if (!fromSaved) kept = cache.Replace(snapshot, updated);
-            // Opened, or brought in by another window, while its messages were being looked up: that copy stands.
-            else if (kept = display != ActiveChatId && cache.Peek(display) is null) cache.Put(updated);
-            // Written back too, so the first opening after a restart starts from what had arrived before it.
-            if (kept) await cache.SaveAsync(updated, keepPlace: true);
-            Timed?.Invoke(this, $"history merged kept outcome={(kept ? "updated" : "superseded")} from={(fromSaved ? "saved" : "memory")} " +
-                $"changed={changed} left={left} rows={rows.Count} ms={(long)System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds}");
         }
     }
     private static bool IsChatEvent(RealtimeEvent change) => change.Kind is RealtimeKind.ChatChanged or RealtimeKind.ChatDeleted;
-    private static bool IsKeptReceipt(RealtimeEvent change) =>
-        change is { ReceiptOnly: true, Kind: RealtimeKind.MessageChanged, ChatId: not null, Ids: not null };
-
-    // Receipts change who has read rows a conversation already holds, not what it holds. A conversation kept here but
-    // not open takes the rows they name again from the service's own copy — Instagram answers from memory — instead of
-    // being dropped, since dropped, its next opening read the newest page again, which for Instagram is a request. A
-    // row the service cannot give drops the kept history as before, and one changed meanwhile, by another window or a
-    // later batch, is left as it is. The open conversation is brought up to date by the rest of the batch.
-    private async Task RefreshKeptReceiptsAsync(IMessageSender lookup, IReadOnlyList<RealtimeEvent> events, CancellationToken token)
-    {
-        foreach (var change in events.Where(IsKeptReceipt))
-        {
-            var chat = change.ChatId!;
-            foreach (var kept in new[] { chat, merges?.DisplayId(chat) ?? chat }.Distinct(StringComparer.Ordinal))
-            {
-                if (kept == ActiveChatId || cache.Peek(kept) is not { } snapshot) continue;
-                var rows = snapshot.Messages.ToArray();
-                var changed = false;
-                try
-                {
-                    foreach (var messageId in change.Ids!)
-                    {
-                        var index = Array.FindIndex(rows, m => m.ChatId == chat && m.Id == messageId);
-                        if (index < 0) continue;
-                        // Memory holding only part of it keeps the row as it was.
-                        if (await KeptCopyAsync(lookup, chat, messageId, token) is not { } message) continue;
-                        if (message.ChatId != chat || message.Id != messageId) throw new InvalidDataException("A different message came back.");
-                        rows[index] = WithCard(rows[index], message); changed = true;
-                    }
-                }
-                catch (OperationCanceledException) { throw; }
-                catch (Exception) { cache.Remove(kept); continue; }
-                if (changed) cache.Replace(snapshot, snapshot with { Messages = rows });
-            }
-        }
-    }
 
     private async Task ApplyEventsCoreAsync(IMessageSender lookup, IReadOnlyList<RealtimeEvent> events, bool full, CancellationToken token)
     {
-        InvalidateCache(events, full);
+        ForgetOpenCopy(events, full);
         ForgetQuotes(events);
-        if (!full) { await RefreshKeptReceiptsAsync(lookup, events, token); await RefreshKeptMergesAsync(lookup, events, token); }
         // A conversation drawing a deleted message only from its send confirmation has changed too, though no row of its
         // history went: the open one below redraws for these. It used to find nothing removed and leave the message drawn.
         var unconfirmed = new HashSet<string>(StringComparer.Ordinal);
@@ -529,7 +395,7 @@ public sealed partial class ConversationViewModel
             {
                 var page = await reader.GetMessagesAsync(id, cancellationToken: token);
                 if (version != generation) return;
-                current = HistoryMerge.KeepOlder(prior, WithCards(prior, Merge(new(detail, [], null, true, new HashSet<string>()), page)), page.HasMore);
+                current = HistoryMerge.KeepOlder(prior, WithCards(prior, Merge(new(detail, [], null, true, new HashSet<string>()), page)), page.HasMore, cache.ServerCopy);
             }
             var mergedBefore = current.Messages.ToDictionary(MessageIdentity.Key);
             var mergedRows = new Dictionary<string, ChatMessage>(mergedBefore);
@@ -558,7 +424,7 @@ public sealed partial class ConversationViewModel
             return;
         }
         // Deselect, not Clear: the history cache is shared with every window, and the send confirmations and photo
-        // batches are other conversations' too. InvalidateCache has already dropped this one's kept history.
+        // batches are other conversations' too. ForgetOpenCopy has already dropped this one's kept history.
         if (events.Any(e => e.Kind == RealtimeKind.ChatDeleted && (e.ChatId == id || e.Ids?.Contains(id) == true))) { Deselect(); ForgetSends(id); return; }
         var selectedChanged = events.Any(e => e.ChatId == id || e.Ids?.Contains(id) == true);
         if (full || current is null || (needsRecovery || awaitingProviderRefresh) && selectedChanged)
@@ -589,7 +455,7 @@ public sealed partial class ConversationViewModel
             }
             if (version != generation) return;
             // A reconnect resync keeps older history already loaded rather than shrinking to one page.
-            current = HistoryMerge.KeepOlder(current, WithCards(current, Merge(new(detail, [], null, true, new HashSet<string>()), page)), page.HasMore);
+            current = HistoryMerge.KeepOlder(current, WithCards(current, Merge(new(detail, [], null, true, new HashSet<string>()), page)), page.HasMore, cache.ServerCopy);
             await PeekQuotesAsync(current.Messages, lookup as IMessagePeek, version, token);
             if (version != generation) return;
             awaitingProviderRefresh = page.IsRefreshing;
