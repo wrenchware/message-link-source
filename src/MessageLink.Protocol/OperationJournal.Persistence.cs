@@ -7,8 +7,9 @@ namespace MessageLink.Protocol;
 // Keeping the journal across a server restart.
 //
 // The blob, before the store protects it:
-//   {"v":1,"entries":[{"id":..,"fp":..,"state":"running|done|failed","at":<unix ms>,"result":<json>,"error":{"code":..,
+//   {"v":1,"since":<unix ms>,"entries":[{"id":..,"fp":..,"state":"running|done|failed","at":<unix ms>,"result":<json>,"error":{"code":..,
 //     "transient":true,"outcomeUnknown":true,"done":true}}]}
+// `since` is RemembersFrom's own moment. A blob without it (written before it was kept) is trusted from its load only: entries may have been dropped for room before.
 // A failure keeps its code and never its sentence: some sentences name a contact ("You and <name> have no Instagram conversation
 // yet", review 2026-10-08). After a restart the code is answered with a fixed sentence.
 // `at` is when a running entry started and when a finished one finished; finished entries come first, oldest first. An entry never
@@ -43,10 +44,13 @@ public sealed partial class OperationJournal
     // A write that fails is logged and the operation goes on: the journal in memory still makes it happen at most once in this process.
     // Dispose writes what is left.
 
-    /// <summary>Writes the journal if anything changed since the last good write. Never throws.</summary>
-    public async Task FlushAsync()
+    /// <summary>
+    /// Writes the journal if anything changed since the last good write. Never throws. Returns the change the journal on disk holds now (every change up to it), which
+    /// counts everything when there is no store to write to.
+    /// </summary>
+    public async Task<long> FlushAsync()
     {
-        if (store is null) return;
+        if (store is null) return long.MaxValue;
         await writer.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -54,7 +58,7 @@ public sealed partial class OperationJournal
             long taken;
             lock (gate)
             {
-                if (flushed >= version) return;
+                if (flushed >= version) return flushed;
                 Prune(reserve: 0);
                 taken = version;
                 snapshot = Serialize();
@@ -68,6 +72,7 @@ public sealed partial class OperationJournal
         }
         catch (Exception) { log?.Invoke("journal write failed reason=snapshot"); }
         finally { writer.Release(); }
+        return flushed;
     }
 
     private void ScheduleFlush()
@@ -98,6 +103,7 @@ public sealed partial class OperationJournal
         {
             json.WriteStartObject();
             json.WriteNumber("v", FormatVersion);
+            json.WriteNumber("since", since.ToUnixTimeMilliseconds());
             json.WriteStartArray("entries");
             foreach (var entry in finished) Write(json, entry);
             foreach (var entry in entries.Values)
@@ -115,6 +121,7 @@ public sealed partial class OperationJournal
         json.WriteString("fp", entry.Fingerprint);
         json.WriteString("state", entry.State switch { OpState.Done => "done", OpState.Failed => "failed", _ => "running" });
         json.WriteNumber("at", (entry.State == OpState.Running ? entry.Started : entry.Finished).ToUnixTimeMilliseconds());
+        if (entry.Durable) json.WriteBoolean("durable", true);
         if (entry.SendChatId is { } chatId)
         {
             json.WriteString("sendChatId", chatId);
@@ -213,12 +220,16 @@ public sealed partial class OperationJournal
         if (plain is null)
         {
             log?.Invoke("journal loaded entries=0 interrupted=0");
+            // Its since is on disk before anything is started, so a stop before the first start's write still finds it.
+            lock (gate) version++;
+            Task.Run(FlushAsync).GetAwaiter().GetResult();
             return;
         }
 
         var restored = new List<Entry>();
         string? problem = null;
-        try { problem = Parse(plain, restored); }
+        DateTimeOffset? kept = null;
+        try { problem = Parse(plain, restored, out kept); }
         catch (Exception) { problem = "corrupt"; }
         if (problem is not null)
         {
@@ -230,6 +241,8 @@ public sealed partial class OperationJournal
         lock (gate)
         {
             var now = clock.GetUtcNow();
+            // Kept even when later than now: a clock set back since the blob was written must not trust it from before a drop it made.
+            if (kept is { } from) since = from;
             foreach (var entry in restored.Where(e => e.State != OpState.Running).OrderBy(e => e.Finished))
                 Adopt(entry);
             foreach (var entry in restored.Where(e => e.State == OpState.Running))
@@ -243,11 +256,11 @@ public sealed partial class OperationJournal
             before = entries.Count;
             Prune(reserve: 0);
             after = entries.Count;
-            if (interrupted > 0 || after != before) version++;
+            if (interrupted > 0 || after != before || kept is null) version++;
         }
         log?.Invoke($"journal loaded entries={after} interrupted={interrupted}");
-        // What was changed by loading is written now, so a second restart sees the same thing and not a fresh 24 hours.
-        if (interrupted > 0 || after != before) Task.Run(FlushAsync).GetAwaiter().GetResult();
+        // What was changed by loading is written now, so a second restart sees the same thing and not a fresh 24 hours; a blob that kept no since gets this load's.
+        if (interrupted > 0 || after != before || kept is null) Task.Run(FlushAsync).GetAwaiter().GetResult();
 
         void Adopt(Entry entry)
         {
@@ -258,12 +271,18 @@ public sealed partial class OperationJournal
     }
 
     // Returns the word for what is wrong with the blob, or null when it was read into `restored`.
-    private static string? Parse(byte[] plain, List<Entry> restored)
+    private static string? Parse(byte[] plain, List<Entry> restored, out DateTimeOffset? since)
     {
+        since = null;
         using var document = JsonDocument.Parse(plain);
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("v", out var v) || v.ValueKind != JsonValueKind.Number) return "corrupt";
         if (v.GetInt32() != FormatVersion) return "version";
+        if (root.TryGetProperty("since", out var from))
+        {
+            if (from.ValueKind != JsonValueKind.Number) return "corrupt";
+            since = DateTimeOffset.FromUnixTimeMilliseconds(from.GetInt64());
+        }
         if (!root.TryGetProperty("entries", out var list) || list.ValueKind != JsonValueKind.Array) return "corrupt";
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in list.EnumerateArray())
@@ -275,6 +294,7 @@ public sealed partial class OperationJournal
             if (!item.TryGetProperty("at", out var at) || at.ValueKind != JsonValueKind.Number) return "corrupt";
             var time = DateTimeOffset.FromUnixTimeMilliseconds(at.GetInt64());
             var entry = new Entry(idText, fp.GetString()!) { Started = time, Finished = time };
+            entry.Durable = item.TryGetProperty("durable", out var durable) && durable.ValueKind == JsonValueKind.True;
             if (item.TryGetProperty("sendChatId", out var chatId))
             {
                 if (chatId.ValueKind != JsonValueKind.String || chatId.GetString() is not { Length: > 0 } chat

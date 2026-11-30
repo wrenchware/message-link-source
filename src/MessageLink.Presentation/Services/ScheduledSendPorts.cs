@@ -55,8 +55,9 @@ public sealed class ScheduledRowChange
 }
 
 /// <summary>
-/// A store refused to make a message because its id has gone for good (a server keeps the ids of the messages it let go of, so that none is ever made twice). The store kept nothing, so
-/// there is nothing to put back; the engine hands this on as it is for its caller to answer.
+/// A store refused to make a message because its id has gone for good (a server keeps the ids of the messages it let go of, so that none is ever made twice), or because a row
+/// already holds it that the engine no longer draws (an outlet's answer it still owes the store). The store kept nothing, so there is nothing to put back; the engine hands this on
+/// as it is for its caller to answer, and refuses such an id itself before asking the store.
 /// </summary>
 public sealed class ScheduledIdRetiredException(string message, IReadOnlyCollection<string> ids) : IOException(message)
 {
@@ -90,7 +91,19 @@ public interface IScheduledSendOutlet
     /// as the send's end is told.
     /// </summary>
     ScheduledSend? Left(ScheduledSend item) => null;
+    /// <summary>
+    /// For a message an earlier run left sending: what of its attempt was certainly never asked of its service (an outlet with a journal of what it started can tell),
+    /// or null when that can't be told, and it is carried as a send that may not have gone. Asked only at a load, of a message this run never handed over.
+    /// </summary>
+    ScheduledUnasked? Unasked(ScheduledSend item) => null;
 }
+
+/// <summary>
+/// A message an earlier run left sending, with every piece of its attempt that was certainly never asked taken back (<see cref="ScheduledSend.SentFiles"/>,
+/// <see cref="ScheduledSend.TextSent"/>), and whether that is the whole attempt: then nothing of it reached the service. <paramref name="Refused"/>: what was taken back
+/// was asked and plainly refused, so it is held for the person, as the outlet's own answer would have held it, never sent again by itself.
+/// </summary>
+public sealed record ScheduledUnasked(ScheduledSend Message, bool NothingAsked, bool Refused = false);
 
 /// <summary>What is asked before a due message goes: its account, its service's connection and the service's send check.</summary>
 public interface IScheduledSendConditions

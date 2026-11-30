@@ -96,12 +96,12 @@ internal sealed class SharedSpaceView<T> where T : class
 
         /// <summary>
         /// Writes rows by id in one commit (a null value removes one). Returns the commit's rev, or 0 when nothing changed. <paramref name="pin"/>,
-        /// <paramref name="retire"/> and <paramref name="makes"/> are the store's (<see cref="SharedStateStore.WriteOwnBatchAsync"/>).
+        /// <paramref name="retire"/>, <paramref name="makes"/> and <paramref name="ifRevs"/> are the store's (<see cref="SharedStateStore.WriteOwnBatchAsync"/>).
         /// </summary>
         public Task<long> WriteAsync(IReadOnlyList<(string Id, T? Value)> writes, bool pin = false, IReadOnlyList<string>? retire = null,
-            IReadOnlyList<string>? makes = null, CancellationToken cancellationToken = default) =>
+            IReadOnlyList<string>? makes = null, CancellationToken cancellationToken = default, IReadOnlyList<long?>? ifRevs = null) =>
             view.store.WriteOwnBatchAsync([.. writes.Select(write => (KeyOf(write.Id), write.Value is { } value ? view.encode(value) : null))], pin, retire, makes,
-                cancellationToken, filedUnder: profile);
+                cancellationToken, filedUnder: profile, ifRevs: ifRevs);
 
         /// <summary>
         /// Writes one row only while it is at <paramref name="ifRev"/> (0: only while there is none), pinning the space's key as any first row does. False when

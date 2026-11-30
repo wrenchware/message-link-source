@@ -42,6 +42,8 @@ public sealed partial class OperationJournal : IDisposable
         public DateTimeOffset Started;
         public DateTimeOffset Finished;
         public string? SendChatId;
+        // Started with durableStart (a scheduled send's own attempt): only such an entry speaks for that attempt after a restart (LookupDurable).
+        public bool Durable;
         public LinkedListNode<Entry>? Node;
         public readonly TaskCompletionSource Ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
@@ -62,7 +64,29 @@ public sealed partial class OperationJournal : IDisposable
         clock = time ?? TimeProvider.System;
         this.log = log;
         this.store = store;
+        since = clock.GetUtcNow();
         if (store is not null) Load();
+    }
+
+    // Since when every operation started is still here, if it was ever started (RemembersFrom): the journal's first start, the load that found its blob unreadable or
+    // without one, or the last time an entry was dropped to make room. Kept in the blob, as a restart that forgot it would trust a journal that may have lost entries.
+    private DateTimeOffset since;
+
+    /// <summary>
+    /// The moment after which the journal holds every operation started, so that an id it does not know (<see cref="OpState.Unknown"/>) was certainly never started:
+    /// a finished entry is dropped only once it is <see cref="MaxAge"/> old or to make room, and a start is on disk before its call is made. Read before trusting an
+    /// absence after a restart (a scheduled send found sending, ServerScheduledSends).
+    /// </summary>
+    public DateTimeOffset RemembersFrom
+    {
+        get
+        {
+            lock (gate)
+            {
+                var aged = clock.GetUtcNow() - MaxAge;
+                return since > aged ? since : aged;
+            }
+        }
     }
 
     /// <summary>How long a finished operation is remembered.</summary>
@@ -87,11 +111,16 @@ public sealed partial class OperationJournal : IDisposable
     /// <see cref="OperationCanceledException"/> when this caller, waiting on someone else's running operation, is cancelled
     /// (the operation itself carries on).
     /// </summary>
+    /// <param name="durableStart">
+    /// The call is made only once its start is on disk: a start that could not be written ends the operation as <c>cancelled</c>, never made, instead of making it
+    /// with nothing on disk to say so. A caller that trusts an absence after a restart (<see cref="RemembersFrom"/>) asks for it.
+    /// </param>
     public async Task<byte[]> ExecuteAsync(string clientOpId, string fingerprint, Func<CancellationToken, Task<byte[]>> call, CancellationToken cancellationToken,
-        string? sendChatId = null)
+        string? sendChatId = null, bool durableStart = false)
     {
         Entry entry;
         bool owner;
+        long begun = 0;
         lock (gate)
         {
             // Looked up before room is made: making room first could drop this very id when the journal is full, and its repeat would
@@ -109,9 +138,9 @@ public sealed partial class OperationJournal : IDisposable
             }
             else
             {
-                entry = new Entry(clientOpId, fingerprint) { Started = clock.GetUtcNow(), SendChatId = UnsettledSendRecorder is null ? null : sendChatId };
+                entry = new Entry(clientOpId, fingerprint) { Started = clock.GetUtcNow(), SendChatId = UnsettledSendRecorder is null ? null : sendChatId, Durable = durableStart };
                 entries[clientOpId] = entry;
-                version++;
+                begun = ++version;
                 owner = true;
             }
         }
@@ -129,13 +158,18 @@ public sealed partial class OperationJournal : IDisposable
         byte[]? result = null;
         ProtocolError? error = null;
         // Known to be started on disk before anything is asked of the provider (see FlushAsync for why this one is synchronous).
-        if (!cancellationToken.IsCancellationRequested) await FlushAsync().ConfigureAwait(false);
+        var written = !cancellationToken.IsCancellationRequested && await FlushAsync().ConfigureAwait(false) >= begun;
         try
         {
             if (cancellationToken.IsCancellationRequested)
             {
                 // Cancelled before anything was asked of the provider: certain that nothing happened.
                 log?.Invoke("protocol journal outcome=cancelled-before-start");
+                error = new ProtocolError(ProtocolErrorCodes.Cancelled, "The request was canceled.");
+            }
+            else if (durableStart && !written)
+            {
+                log?.Invoke("protocol journal outcome=cancelled-before-start reason=unwritten");
                 error = new ProtocolError(ProtocolErrorCodes.Cancelled, "The request was canceled.");
             }
             else result = await call(cancellationToken).ConfigureAwait(false);
@@ -177,13 +211,17 @@ public sealed partial class OperationJournal : IDisposable
         : entry.Result ?? throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.Internal, ResultNotKeptSentence));
 
     /// <summary>What the journal knows of <paramref name="clientOpId"/>, without starting, repeating or waiting for anything.</summary>
-    public OpStatus Lookup(string clientOpId)
+    public OpStatus Lookup(string clientOpId) => Look(clientOpId, durableOnly: false);
+
+    private OpStatus Look(string clientOpId, bool durableOnly)
     {
         Entry? entry;
         lock (gate)
         {
             Prune(reserve: 0);
             if (!entries.TryGetValue(clientOpId, out entry)) return new OpStatus(OpState.Unknown);
+            // Judged with the entry it reads, under one hold: another request can't take the id between the two.
+            if (durableOnly && !entry.Durable) return new OpStatus(OpState.Running);
             if (entry.State == OpState.Running) return new OpStatus(OpState.Running);
         }
         if (entry.Error is { } error) return new OpStatus(OpState.Failed, Error: error);
@@ -191,6 +229,12 @@ public sealed partial class OperationJournal : IDisposable
         using var document = JsonDocument.Parse(entry.Result);
         return new OpStatus(OpState.Done, document.RootElement.Clone());
     }
+
+    /// <summary>
+    /// <see cref="Lookup"/> for an id a caller only ever starts with a durable start: an entry under it that was not (another request that took the id) is answered
+    /// <see cref="OpState.Running"/>, as one that may have been made, so its outcome is never read as this caller's.
+    /// </summary>
+    public OpStatus LookupDurable(string clientOpId) => Look(clientOpId, durableOnly: true);
 
     // Caller holds the gate. Drops finished entries that are too old, then the oldest finished while there is not room for
     // `reserve` more. A running entry is not in `finished`, so it is never dropped.
@@ -202,7 +246,18 @@ public sealed partial class OperationJournal : IDisposable
         {
             var next = node.Next;
             // An unrecorded warning is still owed to the other devices, even if publication has been unavailable past the normal journal window.
-            if (oldest.SendChatId is null) { finished.Remove(node); entries.Remove(oldest.Id); }
+            if (oldest.SendChatId is null)
+            {
+                // What started before it finished may be gone now (RemembersFrom), and before now when it went for room. Its own time counts too, so a clock set back
+                // since never makes the journal trusted from before a drop.
+                if (oldest.Finished > since) since = oldest.Finished;
+                if (now - oldest.Finished < MaxAge && now > since) since = now;
+                // A durable start (a scheduled send's) is what a restart trusts an absence for: once it goes, for whatever reason, nothing before now is, so a clock that
+                // stepped back between the save before it and its start can't leave its absence trusted.
+                if (oldest.Durable && now > since) since = now;
+                finished.Remove(node);
+                entries.Remove(oldest.Id);
+            }
             node = next;
         }
     }

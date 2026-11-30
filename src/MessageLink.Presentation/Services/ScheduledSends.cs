@@ -32,7 +32,11 @@ public sealed record ScheduledSend(string Id, string ChatId, string Text, DateTi
     // How far a message with files has gone (owner, 2026-11-29: Send now sends only what did not go): the first SentFiles of Files, in order, and whether the words went.
     // Written in the save that holds a partly sent message as not sent; a file whose send's outcome is unknown counts as gone, since it is never sent again.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int SentFiles = 0,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool TextSent = false)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool TextSent = false,
+    // The piece of a message with files being asked of its service now: already counted in SentFiles and TextSent, saved with them before it is asked, so a server
+    // that stops finds it never sent again; and named here, so that one which never reached the service (its journal says so) is taken back as still to go. Only while
+    // the message is sending.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ScheduledPieceAsked? Asking = null)
 {
     /// <summary>The files still to go, each with its place in <see cref="Files"/> (which names it to the server).</summary>
     [JsonIgnore] public IEnumerable<(int Place, ScheduledFile File)> FilesLeft =>
@@ -44,6 +48,12 @@ public sealed record ScheduledSend(string Id, string ChatId, string Text, DateTi
     /// <summary>The files left, as a conversation draws them (read from the server by id).</summary>
     [JsonIgnore] public IReadOnlyList<MessageAttachment> Attachments => [.. FilesLeft.Select(left => ScheduledFiles.Attachment(Id, left.Place, left.File))];
 }
+
+/// <summary>
+/// One piece of a message with files, as its row names it while it is asked (<see cref="ScheduledSend.Asking"/>): its number in the send (its operation id), the files
+/// and whether the words go with it, and when its progress was saved, after which its service can have been asked.
+/// </summary>
+public sealed record ScheduledPieceAsked(int Number, int Files, bool Words, DateTimeOffset At);
 
 /// <summary>What a scheduled row offers: Send now, Edit and Cancel.</summary>
 public enum ScheduledRowAction { SendNow, Edit, Cancel }

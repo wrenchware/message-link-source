@@ -66,7 +66,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         catch (JsonException) { return null; }
         if (item is not { Id.Length: > 0, ChatId.Length: > 0 } || item.State is not (ScheduledSendState.Sending or ScheduledSendState.Waiting)) return null;
         var reason = item.State == ScheduledSendState.Sending || item.Due <= now ? ScheduledSendReason.Closed : ScheduledSendReason.None;
-        return RowValue(item with { State = ScheduledSendState.NotSent, Reason = reason, SendingAt = null });
+        return RowValue(item with { State = ScheduledSendState.NotSent, Reason = reason, SendingAt = null, Asking = null });
     }
 
     /// <summary>The places of the files a scheduled message's row still has to send, or null when the row is no message of the schedule or has none (a restore leaves out one whose
@@ -561,8 +561,11 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
             var made = changes.Where(change => change.Makes).Select(change => change.Id).ToList();
             // One change is one commit, however many messages it touches: one that stopped halfway would leave rows the engine does not hold (a reset that removed half a
             // conversation's messages), and the clients would draw the half. The first row kept in a space pins its key.
-            try { await scheduled.Under(profile).WriteAsync([.. changes.Select(change => (change.Id, change.After))], pin: true, retire: retired, makes: made).ConfigureAwait(false); }
+            // And a message is made only where no live row holds its id: one the engine owes a removal to (its answer not kept yet) is never made again over it as waiting.
+            IReadOnlyList<long?>? fresh = made.Count == 0 ? null : [.. changes.Select(change => change.Makes ? 0L : (long?)null)];
+            try { await scheduled.Under(profile).WriteAsync([.. changes.Select(change => (change.Id, change.After))], pin: true, retire: retired, makes: made, ifRevs: fresh).ConfigureAwait(false); }
             catch (RetiredIdException failure) { throw new ScheduledIdRetiredException(failure.Message, failure.Ids); }
+            catch (SharedRowMovedException) { throw new ScheduledIdRetiredException("That message has already gone from the server.", made); }
             if (files is null) return;
             try
             {
@@ -675,7 +678,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
             {
                 // The same reading of the server's answer as a client's outbox makes: only what says plainly that nothing was done is a refusal; anything else,
                 // a cancellation included, is unknown.
-                var refused = IsRefusal(failure);
+                var refused = IsRefusal(failure) || NotStarted(failure);
                 // The provider did it and only what followed failed (SendException.Done): it went, so the row goes as an accepted send does, and it is neither kept to be sent
                 // again nor recorded as one that may not have gone.
                 if (failure is ProtocolException { Error.Done: true })
@@ -722,6 +725,40 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         private static bool IsRefusal(Exception failure) =>
             failure is ProtocolException { Error: { } error } && ProtocolErrors.IsKnown(error.Code)
             && error.Code is not (ProtocolErrorCodes.Internal or ProtocolErrorCodes.OutcomeUnknown or ProtocolErrorCodes.Cancelled) && !error.OutcomeUnknown && !error.Done;
+
+        // The journal's own "never made": its start could not be written (durableStart), or the server was stopping before it was asked. Every attempt and piece has an id
+        // of its own, never asked twice, so it can only be this one's, and the service was not asked: refused, as nothing went.
+        private static bool NotStarted(Exception failure) => failure is ProtocolException { Error: { } error } && NeverMade(error);
+
+        private static bool NeverMade(ProtocolError error) => error is { Code: ProtocolErrorCodes.Cancelled, OutcomeUnknown: false, Done: false };
+
+        private enum Witness { Maybe, NeverAsked, Refused }
+
+        // What the journal shows of this operation, read only from an entry the outlet started itself (durably): never asked, when it ended as never made, or has no entry at
+        // all while it remembers every start since before the save that preceded it (`saved`: the row's save as sending, or a piece's progress), which a restart, an old
+        // journal or one pruned for room may not, nor a row saved later than now (a clock set back); refused, when the service answered plainly that nothing was done.
+        private Witness Witnessed(string operationId, DateTimeOffset? saved) => journal.LookupDurable(operationId) switch
+        {
+            { State: OpState.Failed, Error: { } error } when NeverMade(error) => Witness.NeverAsked,
+            { State: OpState.Failed, Error: { } error } when IsRefusal(new ProtocolException(error)) => Witness.Refused,
+            { State: OpState.Unknown } when saved is { } at && at > journal.RemembersFrom && at <= clock.GetUtcNow() => Witness.NeverAsked,
+            _ => Witness.Maybe,
+        };
+
+        // A message a server that stopped left sending. Without files: its attempt was never asked or was refused, or nothing is proven. With files: each piece's progress is
+        // saved before it is asked, naming the piece (Asking); the one named is taken back if it never went, and a row that names none (saved as sending, stopped before the
+        // first piece's save, or written by an earlier version) is judged by its first piece.
+        public ScheduledUnasked? Unasked(ScheduledSend item)
+        {
+            if (item.Attempt < 1) return null;
+            var (id, saved) = item.Files is null ? (OperationId(item.Id, item.Attempt), item.SendingAt)
+                : item.Asking is { } named ? (PieceId(item.Id, item.Attempt, named.Number), named.At) : (PieceId(item.Id, item.Attempt, 0), item.SendingAt);
+            var witness = Witnessed(id, saved);
+            if (witness == Witness.Maybe) return null;
+            var refused = witness == Witness.Refused;
+            if (item.Files is null || item.Asking is not { } asking) return new(item, NothingAsked: true, refused);
+            return new(item with { SentFiles = Math.Max(0, item.SentFiles - asking.Files), TextSent = item.TextSent && !asking.Words }, NothingAsked: asking.Number == 0, refused);
+        }
 
         /// <summary>The id one piece of a message with files goes under: the message, the attempt and the piece, so no piece is ever sent under another's id.</summary>
         public static string PieceId(string id, int attempt, int piece) => $"sched:{id}:{attempt}:{piece}";
@@ -797,8 +834,10 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
                     Settle(item.Id, OutgoingState.Rejected);
                     return;
                 }
-                // Saved as gone before it is asked, so a server that stops while it is asked never sends it again, and finds what follows it still to go.
-                if (SaveProgress is { } save && !await save(Advance(reached[item.Id], piece)).ConfigureAwait(true))
+                // Saved as gone before it is asked, so a server that stops while it is asked never sends it again, and finds what follows it still to go; named, so one that stops
+                // before it is asked (the account check below, the journal's start) finds it never went (Unasked) and still to go.
+                var asking = new ScheduledPieceAsked(number, piece.Files.Count, piece.CarriesWords, clock.GetUtcNow());
+                if (SaveProgress is { } save && !await save(Advance(reached[item.Id], piece) with { Asking = asking }).ConfigureAwait(true))
                 {
                     log($"scheduled fire outcome=held reason=unsaved id={ScheduledSendEngine.Tag(item.Id)} piece={number}");
                     Settle(item.Id, OutgoingState.Rejected);
@@ -825,7 +864,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
                         reached[item.Id] = Advance(reached[item.Id], piece);
                         continue;
                     }
-                    var refused = IsRefusal(failure);
+                    var refused = IsRefusal(failure) || NotStarted(failure);
                     log($"scheduled fire outcome={(refused ? "refused" : "unknown")} id={ScheduledSendEngine.Tag(item.Id)} piece={number} pieces={pieces.Count}");
                     if (!refused)
                     {
@@ -869,7 +908,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
                 call = token => files!.Batches!.SendBatchAsync(item.ChatId, [.. piece.Files.Select(index => held.Files[index])], token);
             }
             var answer = await journal.ExecuteAsync(id, OperationJournal.Fingerprint(method, request),
-                async token => JsonSerializer.SerializeToUtf8Bytes(await call(token).ConfigureAwait(false), ProtocolJson.Options), lifetime.Token).ConfigureAwait(true);
+                async token => JsonSerializer.SerializeToUtf8Bytes(await call(token).ConfigureAwait(false), ProtocolJson.Options), lifetime.Token, durableStart: true).ConfigureAwait(true);
             var receipt = JsonSerializer.Deserialize<SendReceipt>(answer, ProtocolJson.Options);
             if (receipt is null || receipt.ChatId != item.ChatId || string.IsNullOrWhiteSpace(receipt.PendingMessageId))
                 throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.OutcomeUnknown, OperationJournal.UnknownSentence, OutcomeUnknown: true));
@@ -896,7 +935,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
                 call = token => sender.SendTextAsync(item.ChatId, item.Text, token);
             }
             var answer = await journal.ExecuteAsync(id, OperationJournal.Fingerprint(method, request),
-                async token => JsonSerializer.SerializeToUtf8Bytes(await call(token).ConfigureAwait(false), ProtocolJson.Options), lifetime.Token).ConfigureAwait(true);
+                async token => JsonSerializer.SerializeToUtf8Bytes(await call(token).ConfigureAwait(false), ProtocolJson.Options), lifetime.Token, durableStart: true).ConfigureAwait(true);
             var receipt = JsonSerializer.Deserialize<SendReceipt>(answer, ProtocolJson.Options);
             if (receipt is null || receipt.ChatId != item.ChatId || string.IsNullOrWhiteSpace(receipt.PendingMessageId))
                 throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.OutcomeUnknown, OperationJournal.UnknownSentence, OutcomeUnknown: true));

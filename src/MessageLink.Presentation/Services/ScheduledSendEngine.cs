@@ -57,6 +57,9 @@ public sealed class ScheduledSendEngine : IDisposable
     private readonly Dictionary<string, ScheduledSend?> owed = new(StringComparer.Ordinal);
     // Counts loads: a change made from one load's rows is not kept after another (another profile's, or this one's read again).
     private long generation;
+    // Every message this run saved as sending, kept for the run: a load finds one of them sending only while the outlet may still ask for it, so only a message an
+    // earlier run left is ever judged never asked (Unasked).
+    private readonly HashSet<string> handed = new(StringComparer.Ordinal);
     // Due messages that have already waited for their service at least once this run, so one that runs out of its window
     // that way is said to have been unreachable rather than missed.
     private readonly HashSet<string> waited = new(StringComparer.Ordinal);
@@ -179,6 +182,26 @@ public sealed class ScheduledSendEngine : IDisposable
         var changes = new List<ScheduledRowChange>();
         foreach (var item in stored.ToArray())
         {
+            // Left by an earlier run, which the outlet can show never asked the service for some of it (a stop between the save as sending, or a piece's progress, and
+            // the ask): that much is still to go, never dropped as "may not have gone". One this run handed over is the outlet's to answer, however long it takes.
+            if (item.State == ScheduledSendState.Sending && !handed.Contains(item.Id) && outlet.StateOf(item.Id) is null && outlet.Unasked(item) is { } unasked)
+            {
+                var back = unasked.Message with { Asking = null, SendingAt = null };
+                if (unasked.NothingAsked && !unasked.Refused && now - item.Due <= SendWindow)
+                {
+                    changes.Add(ScheduledRowChange.Put(back with { State = ScheduledSendState.Waiting }));
+                    Log("not_handed_over", item, "reason=stopped");
+                    continue;
+                }
+                // Refused by its service, too late to go by itself now, or part of it went before the stop (every piece before the one taken back was answered): held as
+                // not sent, as the outlet's refusal or a message found overdue or partly sent is, with nothing recorded as may not have gone.
+                var stays = back with { State = ScheduledSendState.NotSent, Reason = unasked.Refused ? ScheduledSendReason.Refused : ScheduledSendReason.Closed };
+                changes.Add(ScheduledRowChange.Put(stays));
+                Log("overdue_held", stays, $"reason={(unasked.Refused ? "refused" : "closed")}{(unasked.NothingAsked ? "" : " partly=1")}");
+                // A refusal is told as the outlet's own is, with no hold notice.
+                if (!unasked.Refused) held.Add(stays);
+                continue;
+            }
             if (item.State == ScheduledSendState.Sending)
             {
                 try { await outlet.CarryInterruptedAsync(item, Carried(item)); }
@@ -188,7 +211,7 @@ public sealed class ScheduledSendEngine : IDisposable
                 // to send only that, or Cancel.
                 if (item.Files is not null && (item.FilesLeft.Any() || !string.IsNullOrWhiteSpace(item.TextLeft)))
                 {
-                    var rest = item with { State = ScheduledSendState.NotSent, Reason = ScheduledSendReason.Closed, SendingAt = null };
+                    var rest = item with { State = ScheduledSendState.NotSent, Reason = ScheduledSendReason.Closed, SendingAt = null, Asking = null };
                     changes.Add(ScheduledRowChange.Put(rest));
                     Log("overdue_held", rest, "reason=closed partly=1");
                     held.Add(rest);
@@ -224,7 +247,16 @@ public sealed class ScheduledSendEngine : IDisposable
     internal async Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId, string? replyPreview, string? id, string? onlyFor, IReadOnlyList<ScheduledFile>? files = null)
     {
         await LoadAsync();
-        if (id is not null && Find(id) is { } already) return already;
+        if (id is not null)
+        {
+            // As the store will hold it: a change of it on its way (an outlet's answer being kept) is waited for.
+            while (inFlight.TryGetValue(id, out var change)) await change.Done.Task;
+            // Gone for this list, though the store still holds its row (an outlet's answer whose removal it did not keep, owed): never made again over that row, where it
+            // would wait to go a second time. Refused as an id that has gone, as the store refuses it once the removal is kept.
+            if (owed.TryGetValue(id, out var answered) && answered is null)
+                throw new ScheduledIdRetiredException("That message has already gone from the server.", [id]);
+            if (Find(id) is { } already) return already;
+        }
         if (files is { Count: 0 }) files = null;
         if (string.IsNullOrWhiteSpace(text) && files is null || string.IsNullOrEmpty(chatId)) throw new ArgumentException("There is nothing to schedule.");
         if (files is { Count: > ScheduledFiles.MaxPerMessage }) throw new ArgumentException($"Attach up to {ScheduledFiles.MaxPerMessage} photos at a time.");
@@ -359,13 +391,14 @@ public sealed class ScheduledSendEngine : IDisposable
 
     /// <summary>
     /// For an outlet that sends a message in pieces (a server's, with files): saves how far it has gone (<see cref="ScheduledSend.SentFiles"/>, <see cref="ScheduledSend.TextSent"/>)
-    /// while the message is still sending, before it asks for the next piece, the piece itself counted as gone. A server that stops mid-message then finds what was never
-    /// asked still to go (LoadAsync), and nothing it may have sent is ever sent again. False, with nothing changed, when it was not kept: the piece is not asked.
+    /// while the message is still sending, before it asks for the next piece, the piece itself counted as gone and named (<see cref="ScheduledSend.Asking"/>). A server that
+    /// stops mid-message then finds what was never asked still to go (LoadAsync), and nothing it may have sent is ever sent again. False, with nothing changed, when it was
+    /// not kept: the piece is not asked.
     /// </summary>
     public async Task<bool> SaveProgressAsync(ScheduledSend progressed)
     {
         if (await SettledAsync(progressed.Id, IsSending) is not { } item) return false;
-        try { return await ApplyAsync([ScheduledRowChange.Put(item with { SentFiles = progressed.SentFiles, TextSent = progressed.TextSent })]); }
+        try { return await ApplyAsync([ScheduledRowChange.Put(item with { SentFiles = progressed.SentFiles, TextSent = progressed.TextSent, Asking = progressed.Asking })]); }
         catch (Exception) { return false; }
     }
 
@@ -695,6 +728,8 @@ public sealed class ScheduledSendEngine : IDisposable
         heldAfterFailure.Remove(item.Id);
         var sending = item with { State = ScheduledSendState.Sending, SendingAt = clock.GetUtcNow(), Attempt = NumbersAttempts ? item.Attempt + 1 : item.Attempt };
         bool saved;
+        // Before the save is asked for: from then on the store may hold it as sending.
+        handed.Add(item.Id);
         try
         {
             // Another profile was loaded meanwhile: not this list's message.
@@ -779,7 +814,7 @@ public sealed class ScheduledSendEngine : IDisposable
         if (KeepsRejected && sent is OutgoingState.Rejected or OutgoingState.Unknown && outlet.Left(item) is { } left)
         {
             var keep = Begin([ScheduledRowChange.Put(left with
-                { State = ScheduledSendState.NotSent, Reason = left.Reason == ScheduledSendReason.None ? ScheduledSendReason.Refused : left.Reason, SendingAt = null })], fact: true);
+                { State = ScheduledSendState.NotSent, Reason = left.Reason == ScheduledSendReason.None ? ScheduledSendReason.Refused : left.Reason, SendingAt = null, Asking = null })], fact: true);
             Log("partly_kept", item, $"files_sent={left.SentFiles} text_sent={(left.TextSent ? 1 : 0)}");
             Changed?.Invoke(this, item.ChatId);
             await AnsweredAsync(keep);
@@ -788,7 +823,7 @@ public sealed class ScheduledSendEngine : IDisposable
         // Certainly refused, on a host: the words stay, as a message not sent for the user to send again (a new attempt) or cancel.
         if (sent is OutgoingState.Rejected && KeepsRejected)
         {
-            var keep = Begin([ScheduledRowChange.Put(item with { State = ScheduledSendState.NotSent, Reason = ScheduledSendReason.Refused })], fact: true);
+            var keep = Begin([ScheduledRowChange.Put(item with { State = ScheduledSendState.NotSent, Reason = ScheduledSendReason.Refused, Asking = null })], fact: true);
             Log("rejected_kept", item);
             Changed?.Invoke(this, item.ChatId);
             await AnsweredAsync(keep);
