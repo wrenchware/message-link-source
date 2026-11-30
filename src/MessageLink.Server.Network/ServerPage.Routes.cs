@@ -46,7 +46,7 @@ internal sealed partial class ServerPage
 
     private static readonly Lazy<FrozenDictionary<string, Route>> Routes = new(() =>
         new[] { CoreRoutes, LogRoutes, JoinRoutes, PushRoutes, ManageRoutes, BackupRoutes, SetupRoutes, TailnetRoutes, DesktopRoutes, SignInRoutes, HermesRoutes,
-            ReportRoutes, AddRoutes }
+            ReportRoutes, AddRoutes, ThemeRoutes }
         .SelectMany(section => section).ToFrozenDictionary(route => route.Path, StringComparer.Ordinal));
 
     /// <summary>Whether a request is one of the page's (any other path stays the door's 404).</summary>
@@ -56,8 +56,8 @@ internal sealed partial class ServerPage
     internal static IEnumerable<(string Path, Verbs Verbs, Stage Stage, int Body, bool Optional, string Place)> RouteFacts =>
         Routes.Value.Values.Select(route => (route.Path, route.Verbs, route.Stage, route.Body, route.Present is not null, route.Place));
 
-    /// <summary>For the checks: told the path of each route a request reached, before its answer runs.</summary>
-    internal Action<string>? Answering { get; set; }
+    // For the checks: told the path of each route a request reached, before its answer runs.
+    private Action<string>? Answering => parts.Answering;
 
     // Which entry a path belongs to: a page under one of them (the tailnet's steps, a backup's restore) keeps its entry lit.
     private static string Place(string path) => Routes.Value.TryGetValue(path, out var route) ? route.Place : "/";

@@ -137,6 +137,9 @@ internal sealed record NetworkServerOptions(string DataFolder, IStateProtector P
     /// </summary>
     public TimeSpan PasswordGrace { get; init; } = TimeSpan.FromMinutes(10);
 
+    /// <summary>For the checks: the page's parts as the host made them, changed before the page is made from them (a shorter timing, a stand-in, a watcher).</summary>
+    internal Func<ServerPageParts, ServerPageParts>? PageParts { get; init; }
+
     /// <summary>
     /// The certificate's private key is kept sealed with <see cref="Protector"/> (the Windows server's DPAPI), as its other secrets are; false keeps
     /// it plain PEM in the keys folder (the Linux server's keys volume).

@@ -31,8 +31,11 @@ internal sealed partial class ServerPage
     /// <summary>The longest password the page accepts, in UTF-8 bytes: a form with it and the page's token stays within <see cref="MaxBody"/> however it is encoded.</summary>
     public const int MaximumPasswordBytes = 128;
 
-    /// <summary>The cookie a sign-in sets.</summary>
-    public const string CookieName = "messages-server";
+    /// <summary>
+    /// The cookie a sign-in sets. <c>__Host-</c>: a browser takes it only over HTTPS, for this host alone, path <c>/</c> and no Domain, so a site on a sibling name
+    /// can't plant or replace it (owner, 2026-11-29). It doesn't keep it from another port of the same host; the tailnet name, which only this server answers, does.
+    /// </summary>
+    public const string CookieName = "__Host-messages-server";
 
     /// <summary>How long a sign-in lasts; signing out, or changing the password, ends every one at once.</summary>
     public static readonly TimeSpan SessionLifetime = TimeSpan.FromDays(7);
@@ -77,7 +80,6 @@ internal sealed partial class ServerPage
     private readonly TryPacing passwordTries;
     // Whether a step asks for the password again, drawn and checked by the same answer (PasswordAgain.cs).
     private readonly PasswordAgain passwordAgain;
-    internal TimeSpan PasswordGrace { get => passwordAgain.Grace; set => passwordAgain.Grace = value; }
     private readonly string keysFolder;
     private long generation;
     private readonly object signingOut = new();
@@ -86,42 +88,45 @@ internal sealed partial class ServerPage
 
     private readonly IWholeHistory? history;
     private readonly ServerPageBackups? backups;
+    private readonly ServerPageParts parts;
 
     // credential is the environment's password (MAC), or null with the stored one (stored) or with none yet (first run, setting up).
-    private ServerPage(byte[]? credential, StoredPassword? stored, byte[] secret, string keysFolder, long generation, string passwordCheck, DeviceRegistry devices, PairingCodes pairing,
-        JoinRequests joins, Func<string> fingerprint, IServerAdmin? admin, IServerLogs? logs, TimeProvider time, Action<string> log, TailnetBoard? tailnet, Pushes? pushes,
-        IWholeHistory? history, ServerPageBackups? backups, ServerPageSetup? setup)
+    private ServerPage(ServerPageParts parts, byte[]? credential, StoredPassword? stored, byte[] secret, long generation, string passwordCheck)
     {
-        this.history = history;
-        this.backups = backups;
-        this.keysFolder = keysFolder; this.generation = generation; this.passwordCheck = passwordCheck; this.joins = joins;
-        this.secret = secret; this.devices = devices; this.pairing = pairing; this.fingerprint = fingerprint; this.admin = admin; this.logs = logs; this.time = time; this.log = log;
-        this.tailnet = tailnet; this.pushes = pushes?.Switch.Folder is null ? null : pushes;
+        this.parts = parts;
+        (keysFolder, devices, pairing, joins, fingerprint, time, log) = (parts.KeysFolder, parts.Devices, parts.Pairing, parts.Joins, parts.Fingerprint, parts.Time, parts.Log);
+        (admin, logs, tailnet, history, backups, setup) = (parts.Admin, parts.Logs, parts.Tailnet, parts.History, parts.Backups, parts.Setup);
+        pushes = parts.Pushes?.Switch.Folder is null ? null : parts.Pushes;
+        this.generation = generation; this.passwordCheck = passwordCheck; this.secret = secret;
         passwordTries = new(time, PacingRules.Password);
-        passwordAgain = new(time);
+        passwordAgain = new(time) { Grace = parts.PasswordGrace, DesktopTrust = parts.DesktopTrust };
         this.stored = stored;
-        this.setup = setup;
         tailscale = setup?.Tailscale;
+        storage = parts.StorageFolders.Count > 0 ? new ServerStorage(parts.StorageFolders, time, log) : null;
+        signInGrants = new(time, new GrantRules(SignInGrantLife, Capacity: 64));
+        setupGrants = new(time, new GrantRules(SetupWindow, Capacity: 1));
+        phoneGrants = new(time, new GrantRules(SetupWindow, Capacity: 1));
+        // A choice forgotten unused (replaced, or ten minutes old) takes its prepared copy of the backup with it.
+        restoreChoices = new(time, new GrantRules(RestoreChoiceLifetime, Capacity: 1), choice => backups?.Service.DiscardPrepared(choice.PreparedFile));
         this.credential = credential ?? (stored is not null ? StoredCredential(secret, stored) : RandomNumberGenerator.GetBytes(32));
         settingUp = credential is null && stored is null;
         sessionKey = SessionKey(generation);
     }
 
     /// <summary>
-    /// The page, when <paramref name="password"/> allows one; null otherwise, said once as <c>server page off reason=</c>: <c>no_password</c>, <c>short_password</c> (under
+    /// The page, when <see cref="ServerPageParts.Password"/> allows one; null otherwise, said once as <c>server page off reason=</c>: <c>no_password</c>, <c>short_password</c> (under
     /// <see cref="MinimumPassword"/> characters), <c>long_password</c> (over <see cref="MaximumPasswordBytes"/>), <c>changed_by_unraid</c> (see <see cref="UnraidWouldChange"/>),
     /// or <c>key</c> (its key cannot be kept). Turned off, or on with another password than last time, it ends every sign-in made before.
     /// A transition that cannot keep that invalidation refuses startup rather than let an earlier password revive old sign-ins on a later restart.
     /// </summary>
     /// <para>
-    /// With <paramref name="setup"/> (the server's first run) and no password in the environment, the page is on all the same: with the password the
+    /// With <see cref="ServerPageParts.Setup"/> (the server's first run) and no password in the environment, the page is on all the same: with the password the
     /// owner chose on it, kept as a slow hash with the keys (<see cref="StoredPassword"/>, <c>server page on password=stored</c>), or, before one is chosen, as a setup screen
     /// that takes a one-time setup code printed to the container's output (<c>server page setup</c>). A password in the environment always wins.
     /// </para>
-    public static ServerPage? Create(string? password, string keysFolder, DeviceRegistry devices, PairingCodes pairing, JoinRequests joins, Func<string> fingerprint, IServerAdmin? admin,
-        IServerLogs? logs, TimeProvider time, Action<string> log, TailnetBoard? tailnet = null, Pushes? pushes = null, IWholeHistory? history = null, ServerPageBackups? backups = null,
-        ServerPageSetup? setup = null)
+    public static ServerPage? Create(ServerPageParts parts)
     {
+        var (password, keysFolder, setup, log) = (parts.Password, parts.KeysFolder, parts.Setup, parts.Log);
         var stateFile = Path.Combine(keysFolder, SignedOutFile);
         StoredPassword? stored = null;
         if (string.IsNullOrEmpty(password) && setup is not null)
@@ -163,8 +168,7 @@ internal sealed partial class ServerPage
         else if (lastCheck is not null && lastCheck != check) signOuts++;
         if (lastCheck != check) KeepStartupState(stateFile, signOuts, check, log);
         log(fromEnvironment ? "server page on" : stored is not null ? "server page on password=stored" : "server page setup");
-        var page = new ServerPage(fromEnvironment ? Mac(secret, "password|" + password) : null, stored, secret, keysFolder, signOuts, check, devices, pairing, joins, fingerprint,
-            admin, logs, time, log, tailnet, pushes, history, backups, setup);
+        var page = new ServerPage(parts, fromEnvironment ? Mac(secret, "password|" + password) : null, stored, secret, signOuts, check);
         page.OpenSetup();
         return page;
     }
@@ -764,8 +768,10 @@ internal sealed partial class ServerPage
         _ => "",
     };
 
-    // As Messages asks for it: the name or address and the port.
-    private static string Address(HttpRequest request) => request.Host.Value ?? "";
+    // As Message Link asks for it: the name or address and the port. A browser on the tailnet's own address (443, the door's certificate) names no port, and
+    // nothing but the page answers there, so a device or Hermes is given the same name with the door's port.
+    private string Address(HttpRequest request) =>
+        NetworkServer.ThroughPageDoor(request.HttpContext) ? request.Host.Host + ":" + (tailnet?.Port ?? NetworkEndpoint.DefaultPort) : request.Host.Value ?? "";
 
     private static string When(DateTimeOffset at) => at.ToLocalTime().ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture);
 
@@ -787,8 +793,8 @@ internal sealed partial class ServerPage
         $"<form method=\"post\" action=\"{action}\"><input type=\"hidden\" name=\"form\" value=\"{Html(token)}\"><button type=\"submit\"{(quiet ? " class=\"quiet\"" : "")}>{Html(button)}</button></form>";
 
     private const string Style =
-        // One look (owner, 2026-11-05; themes deferred, ROADMAP.md), in the manner of a settings window: every colour is a property set here, so a theme is a class that sets them again. Black, a side list of places, plain section titles over bordered cards of lines.
-        "html{color-scheme:dark;--bg:#000;--side:#111;--sideline:#232323;--here:#1c1c1c;--fg:#ececec;--soft:#bdbdbd;--muted:#8c8c8c;--faint:#808080;--box:#080808;--rowhover:#0f0f0f;--line:#1e1e1e;--hair:#151515;--field:#111;--fieldhover:#1a1a1a;--fieldline:#2c2c2c;--pop:#151515;--popshadow:rgba(0,0,0,.6);--switchoff:#2e2e2e;--knob:#f2f2f2;--knoboff:#a3a3a3;--acc:#2f62d8;--acchover:#3567df;--link:#7fa6ff;--warn:#f5a524;--warnbg:rgba(245,165,36,.05);--warnline:rgba(245,165,36,.3);--danger:#c9343a;--dangerhover:#d33a40;--danger-ink:#ff7b7b;--on-danger:#fff;--card:var(--box);--quiet:var(--muted);--accent:var(--acc);--on-accent:#fff;--attention:var(--warnbg);--ok:var(--muted);--off:var(--muted);--wait:var(--warn)}"
+        // In the manner of a settings window: every colour is a property set here, the dark set; the light one sets them again (ServerPage.Theme.cs). Black, a side list of places, plain section titles over bordered cards of lines.
+        "html{color-scheme:dark;--bg:#000;--side:#111;--sideline:#232323;--here:#1c1c1c;--fg:#ececec;--soft:#bdbdbd;--muted:#8c8c8c;--faint:#808080;--box:#080808;--rowhover:#0f0f0f;--line:#1e1e1e;--hair:#151515;--field:#111;--fieldhover:#1a1a1a;--fieldline:#2c2c2c;--pop:#151515;--popshadow:rgba(0,0,0,.6);--switchoff:#2e2e2e;--knob:#f2f2f2;--knoboff:#a3a3a3;--acc:#2f62d8;--acchover:#3567df;--link:#7fa6ff;--warn:#f5a524;--warnbg:rgba(245,165,36,.05);--warnline:rgba(245,165,36,.3);--danger:#c9343a;--dangerhover:#d33a40;--danger-ink:#ff7b7b;--on-danger:#fff;--card:var(--box);--quiet:var(--muted);--accent:var(--acc);--on-accent:#fff;--attention:var(--warnbg);--ok:var(--muted);--off:var(--muted);--wait:var(--warn);--inset:rgba(0,0,0,.2)}"
         // The frame: the side list (once signed in), the bar saying where you are, and the page under it.
         + "@font-face{font-family:'Inter Variable';font-style:normal;font-display:swap;font-weight:100 900;src:url(/page-font.woff2) format('woff2-variations');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}"
         + "*{box-sizing:border-box}[hidden]{display:none!important}html{background:var(--bg)}body{margin:0;min-height:100vh;font:14px/1.45 'Inter Variable','Segoe UI',system-ui,-apple-system,Roboto,sans-serif;font-feature-settings:normal;color:var(--fg);-webkit-font-smoothing:antialiased}body.framed{display:flex;align-items:flex-start}.pane{flex:1;min-width:0}"
@@ -882,9 +888,9 @@ internal sealed partial class ServerPage
             : BackOf(context) is { } back ? "<a class=\"back\" href=\"" + Html(back.Href) + "\" aria-label=\"" + Html("Back to " + back.Name) + "\" title=\"" + Html("Back to " + back.Name) + "\">" + Glyph(BackGlyph) + "</a>" : "";
         // Signed in, unless this page's own policy leaves the script out (the sign-in view's).
         var watch = nav is not null && response.Headers.ContentSecurityPolicy.ToString().Contains(JoinScriptHash, StringComparison.Ordinal) ? JoinAsk : "";
-        var html = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex\">"
+        var html = "<!doctype html><html lang=\"en\"" + (ThemeOf(context.Request) is { } theme ? " class=\"t-" + theme + "\"" : "") + "><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex\">"
             + (refresh is { } seconds ? $"<meta http-equiv=\"refresh\" content=\"{seconds};url={Html(refreshTo)}\">" : "")
-            + $"<link rel=\"icon\" href=\"{LogoPath}\"><title>{Html(whole)}</title><style>{Style}{SetupStyle}{HermesStyle}{LoginStyle}{BackupBrowseStyle}</style></head><body class=\"{(nav is null ? "solo" : "framed")}\">{nav}<div class=\"pane\">"
+            + $"<link rel=\"icon\" href=\"{LogoPath}\"><title>{Html(whole)}</title><style>{Style}{SetupStyle}{HermesStyle}{LoginStyle}{BackupBrowseStyle}{ThemeStyle}</style></head><body class=\"{(nav is null ? "solo" : "framed")}\">{nav}<div class=\"pane\">"
             + $"<header class=\"top\">{logo}<h1>{crumbs}</h1></header><main>{watch}{body}</main></div></body></html>";
         return response.WriteAsync(html, Encoding.UTF8, context.RequestAborted);
     }
@@ -959,6 +965,16 @@ internal sealed partial class ServerPage
 
     private static byte[] Mac(byte[] key, string text) => HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(text));
     private static byte[] Mac(byte[] key, byte[] data) => HMACSHA256.HashData(key, data);
+
+    /// <summary>Forgets every grant the page holds (NetworkServer.StopAsync, once no request can come), each with what it held.</summary>
+    internal void Dispose()
+    {
+        signInGrants.Dispose();
+        setupGrants.Dispose();
+        phoneGrants.Dispose();
+        restoreChoices.Dispose();
+        heldShares?.Dispose();
+    }
 
     private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 

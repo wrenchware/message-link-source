@@ -6,6 +6,12 @@
 // so the server's pinned certificate and device tokens are the same end to end, and its per-address pacing and its
 // home-network rule see each device as itself (NetworkServer's relay listener).
 //
+// The one exception is the server's page for a browser (owner, 2026-11-29): with --page-socket the node also listens on 443 with
+// Tailscale's own certificate for its MagicDNS name (tsnet's ListenTLS, which fetches and renews it once the tailnet has HTTPS
+// certificates on), ends TLS here, and passes the plain HTTP to the server's page socket behind the same PROXY line and the same
+// owner check. Browsers trust that certificate, and the page's cookie there goes only to that name, which nothing else answers.
+// Its key never leaves tsnet; the server's page socket answers the page alone (DoorAdmission). Devices keep their port and pin.
+//
 // Unraid's Tailscale plugin runs tailscaled on the host with its firewall rules on: after it restarts, every packet it
 // forwards to a container is masqueraded to the Docker bridge's address, so a server reached through the host's port
 // sees all tailnet devices as one (read from Tailscale's linuxfw source). This door is not subject to that.
@@ -26,6 +32,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
@@ -52,6 +59,15 @@ func init() {
 	logtail.Disable()
 }
 
+// pagePort is where the door serves the server's page with Tailscale's certificate: HTTPS's own, so its address needs no port.
+const pagePort = 443
+
+// maxPageConnections bounds the page's browsers at once, apart from the devices' maxConnections; pageHandshake is how long a browser has to finish TLS
+// (the first one may wait while Tailscale fetches the certificate).
+const maxPageConnections = 16
+
+var pageHandshake = 45 * time.Second
+
 // maxConnections bounds the connections passed on at once. The server's own limits (MaxUpgradedConnections, 64, and the
 // door's pending places) are the real ones; this only keeps a flood from holding goroutines and sockets here first.
 const maxConnections = 96
@@ -63,6 +79,7 @@ func main() {
 	socket := flag.String("socket", "", "the server's relay socket")
 	hostname := flag.String("hostname", "messagelink-server", "the node's name on the tailnet")
 	port := flag.Int("port", 8787, "the port devices connect to on the tailnet")
+	pageSocket := flag.String("page-socket", "", "the server's page socket, for its page on 443 with Tailscale's certificate; none leaves 443 closed")
 	keyOnInput := flag.Bool("authkey-stdin", false, "read a Tailscale auth key from the first line of standard input")
 	flag.Parse()
 	explicitName := false
@@ -94,7 +111,7 @@ func main() {
 		}
 		authKey = key
 	}
-	os.Exit(run(*state, *socket, *hostname, *port, authKey, input))
+	os.Exit(run(*state, *socket, *pageSocket, *hostname, *port, authKey, input))
 }
 
 // maxKeyLine bounds the auth key's line. Tailscale's keys are well under it.
@@ -130,7 +147,7 @@ func readAuthKey(input *bufio.Reader) (key string, ended bool) {
 	return text, false
 }
 
-func run(state, socket, hostname string, port int, authKey string, input io.Reader) int {
+func run(state, socket, pageSocket, hostname string, port int, authKey string, input io.Reader) int {
 	if err := os.MkdirAll(state, 0o700); err != nil {
 		say("tailnet start failed reason=state_folder")
 		return 1
@@ -179,8 +196,20 @@ func run(state, socket, hostname string, port int, authKey string, input io.Read
 	say(fmt.Sprintf("tailnet listening port=%d", port))
 
 	ctx, cancel := context.WithCancel(context.Background())
-	door := &door{client: client, port: port, keyed: authKey != "", dial: func() (net.Conn, error) { return net.DialTimeout("unix", socket, 5*time.Second) },
-		through: server.Dial}
+	door := &door{client: client, port: port, keyed: authKey != "", dial: dialer(socket), through: server.Dial}
+	// The page on 443, when the server gave its page socket. Not tsnet's ListenTLS: that waits for the node to be signed in and refuses while HTTPS
+	// certificates are off, so a first sign-in would stall behind it and turning certificates on later would find nothing listening. A plain listener
+	// from the start, with TLS whose certificate Tailscale gives per handshake: until certificates are on a browser's handshake fails there, and the
+	// page's Remote access card says how to turn them on (page.go's HTTPS).
+	var pageListener net.Listener
+	if pageSocket != "" {
+		if plain, err := server.Listen("tcp", fmt.Sprintf(":%d", pagePort)); err != nil {
+			say("tailnet page_door failed reason=listen")
+		} else {
+			pageListener = tls.NewListener(plain, &tls.Config{GetCertificate: pageCertificate(client), MinVersion: tls.VersionTLS12})
+			say("tailnet page_door listening")
+		}
+	}
 	door.who = door.whois
 	var dialing *dialDoor
 	defer func() {
@@ -223,8 +252,18 @@ func run(state, socket, hostname string, port int, authKey string, input io.Read
 		})
 		cancel()
 		listener.Close()
+		if pageListener != nil {
+			pageListener.Close()
+		}
 	}()
-	door.serve(ctx, listener)
+	if pageListener != nil {
+		watching.Add(1)
+		go func() {
+			defer watching.Done()
+			door.serve(ctx, pageListener, dialer(pageSocket), &door.pageOpen, maxPageConnections)
+		}()
+	}
+	door.serve(ctx, listener, door.dial, &door.open, maxConnections)
 	cancel()
 	watching.Wait()
 	server.Close()
@@ -294,6 +333,7 @@ type door struct {
 
 	self     atomic.Pointer[identity]
 	open     atomic.Int64
+	pageOpen atomic.Int64
 	relayed  atomic.Int64
 	refused  counter
 	dropped  counter
@@ -305,7 +345,8 @@ type door struct {
 }
 
 // serve accepts until the listener closes, passing each connection on in a goroutine of its own.
-func (d *door) serve(ctx context.Context, listener net.Listener) {
+// open counts the listener's connections against most: devices and browsers each have their own, so slow browsers can't keep devices out.
+func (d *door) serve(ctx context.Context, listener net.Listener, dial func() (net.Conn, error), open *atomic.Int64, most int64) {
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
@@ -315,21 +356,21 @@ func (d *door) serve(ctx context.Context, listener net.Listener) {
 			time.Sleep(100 * time.Millisecond)
 			continue
 		}
-		if d.open.Add(1) > maxConnections {
-			d.open.Add(-1)
+		if open.Add(1) > most {
+			open.Add(-1)
 			d.dropped.note("tailnet connection dropped reason=full")
 			conn.Close()
 			continue
 		}
 		go func() {
-			defer d.open.Add(-1)
-			d.pass(ctx, conn)
+			defer open.Add(-1)
+			d.pass(ctx, conn, dial)
 		}()
 	}
 }
 
-// pass admits one connection by who is making it, then splices it to the server's relay socket behind its PROXY line.
-func (d *door) pass(ctx context.Context, conn net.Conn) {
+// pass admits one connection by who is making it, then splices it to the server's socket (dial) behind its PROXY line.
+func (d *door) pass(ctx context.Context, conn net.Conn, dial func() (net.Conn, error)) {
 	defer conn.Close()
 	peer, ok := addrPort(conn.RemoteAddr())
 	local, ok2 := addrPort(conn.LocalAddr())
@@ -351,7 +392,17 @@ func (d *door) pass(ctx context.Context, conn net.Conn) {
 		d.refused.note("tailnet connection refused reason=" + why)
 		return
 	}
-	upstream, err := d.dial()
+	// A browser on the page's 443: its TLS ends here, so it finishes within its deadline before anything of the server's is reached.
+	if secure, ok := conn.(*tls.Conn); ok {
+		shaking, done := context.WithTimeout(ctx, pageHandshake)
+		err := secure.HandshakeContext(shaking)
+		done()
+		if err != nil {
+			d.refused.note("tailnet connection refused reason=handshake")
+			return
+		}
+	}
+	upstream, err := dial()
 	if err != nil {
 		d.failures.note("tailnet relay failed reason=socket")
 		return
@@ -575,3 +626,28 @@ func (c *counter) note(line string) {
 }
 
 func (c *counter) total() int64 { return c.n.Load() }
+
+// dialer reaches one of the server's sockets on this machine.
+func dialer(socket string) func() (net.Conn, error) {
+	return func() (net.Conn, error) { return net.DialTimeout("unix", socket, 5*time.Second) }
+}
+
+// pageCertificate gives a browser's handshake Tailscale's certificate for the name it asked for, fetched within that handshake's own deadline (pass's
+// HandshakeContext), not the minute LocalClient.GetCertificate gives itself: a slow first issuance ends with the browser's place. A name that isn't a full
+// one, or none, is refused; Tailscale refuses any name that isn't this node's.
+func pageCertificate(client *local.Client) func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	return func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		if hello == nil || !strings.Contains(hello.ServerName, ".") {
+			return nil, errors.New("no full server name")
+		}
+		certPEM, keyPEM, err := client.CertPair(hello.Context(), hello.ServerName)
+		if err != nil {
+			return nil, err
+		}
+		pair, err := tls.X509KeyPair(certPEM, keyPEM)
+		if err != nil {
+			return nil, err
+		}
+		return &pair, nil
+	}
+}

@@ -27,6 +27,10 @@ internal sealed record DoorRequest
     public IPAddress? Source { get; init; }
     /// <summary>From the home network or through the server's own tailnet door.</summary>
     public Func<bool> Trusted { get; init; } = () => false;
+    /// <summary>Through the door's page socket (a browser on the tailnet's own name): the page alone answers it.</summary>
+    public bool PageDoor { get; init; }
+    /// <summary>Through the page socket, the request names the server's own Tailscale name (the certificate's).</summary>
+    public bool PageDoorHost { get; init; }
     /// <summary>The server has its page.</summary>
     public bool HasPage { get; init; }
     /// <summary>The page is ready to answer a join: it exists and has its password.</summary>
@@ -70,10 +74,14 @@ internal static class DoorAdmission
 
     public static DoorDecision Decide(DoorRequest request, IDoorAnswers answers)
     {
+        // The door's page socket answers only for the server's own Tailscale name, so nothing the page draws or compares comes from a Host the certificate isn't for.
+        if (request.PageDoor && !request.PageDoorHost) return DoorDecision.Refuse(NotFound, "page_door_host");
         // The page's own socket for signing in on it, to the home network only as the page is; the page itself asks for its cookie, its token and its origin.
         if (request.HasPage && string.Equals(request.Path, ServerPage.SignInSocketPath, StringComparison.Ordinal) && request.Trusted()) return new(DoorWay.SignInSocket);
         // The server's own page, when its owner set it a password (ServerPage): its few paths only, to the home network only.
         if (request.HasPage && ServerPage.Serves(request.Path) && request.Trusted()) return new(DoorWay.Page);
+        // The door's page socket is for a browser and the page: no report, no device, not even the socket's refusals.
+        if (request.PageDoor) return DoorDecision.Refuse(NotFound, "page_door");
         // Reports (IAgentReports): their own small HTTP surface, never the socket's.
         if (request.Path is NetworkServer.ReportPath or NetworkServer.ReportCheckPath) return new(DoorWay.Report);
         if (NetworkServer.IsReportSetupPath(request.Path)) return new(DoorWay.ReportSetup);

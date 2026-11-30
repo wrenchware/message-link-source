@@ -245,7 +245,8 @@ internal sealed partial class TailnetDoor
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
         };
-        foreach (var argument in new[] { "--state", stateFolder, "--socket", socket })
+        // The page socket beside the relay socket (TailnetRelay.PageSocket): the door serves the page there on 443 with Tailscale's certificate.
+        foreach (var argument in new[] { "--state", stateFolder, "--socket", socket, "--page-socket", MessageLink.Server.Network.TailnetRelay.PageSocket(socket) })
             start.ArgumentList.Add(argument);
         if (!defaultName) { start.ArgumentList.Add("--hostname"); start.ArgumentList.Add(name); }
         start.ArgumentList.Add("--port"); start.ArgumentList.Add(port.ToString(CultureInfo.InvariantCulture));

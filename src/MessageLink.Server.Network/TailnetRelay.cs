@@ -43,6 +43,9 @@ internal static partial class TailnetRelay
         return new IPEndPoint(source, port);
     }
 
+    /// <summary>The page socket beside <paramref name="relay"/>, in the same private folder: the door hands it the page's plain requests from 443.</summary>
+    public static string PageSocket(string relay) => relay[..(relay.LastIndexOfAny(['/', '\\']) + 1)] + "page.sock";
+
     /// <summary>
     /// Reads the first line from <paramref name="input"/> and leaves everything after it (the device's TLS) for the next reader. Null when the connection ends
     /// first, the line is longer than the protocol's, or it is not a tailnet device's.

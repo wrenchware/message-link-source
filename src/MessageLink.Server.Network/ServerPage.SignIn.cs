@@ -29,14 +29,9 @@ internal sealed partial class ServerPage
     /// <summary>The most one message from the page may carry: a batch of input, a paste among it.</summary>
     public const int MaxSignInMessage = 256 * 1024;
 
-    /// <summary>How often a running sign-in checks the page is still signed in (a sign-out anywhere ends it).</summary>
-    internal TimeSpan SignInRecheck { get; set; } = TimeSpan.FromSeconds(15);
-
-    private volatile ProtocolServices? signInServices;
+    // The host's services, whose browser sign-ins the page offers (ServerPageParts.SignIns).
+    private ProtocolServices? signInServices => parts.SignIns;
     private int socketRefusals;
-
-    /// <summary>The host's services, whose browser sign-ins the page offers. Without them (a host given none) every service says where to connect it instead.</summary>
-    internal void OfferSignIn(ProtocolServices services) => signInServices = services;
 
     private static IEnumerable<Route> SignInRoutes => [new(SignInPath, Verbs.Both, (page, call) => page.SignInViewAsync(call.Context, call.Form, call.Token))];
 
@@ -170,31 +165,16 @@ internal sealed partial class ServerPage
 
     // ---- The pass the password buys ----
 
-    /// <summary>How long a pass waits for its socket: the view opens it as it loads.</summary>
-    internal TimeSpan SignInGrantLife { get; set; } = TimeSpan.FromMinutes(2);
+    // A pass for one service (and account) and this session, which the view's socket spends, waiting SignInGrantLife for it: the view opens it as it loads.
+    // Bounded, so no number of views opened holds more than a few dozen.
+    private static readonly TimeSpan SignInGrantLife = TimeSpan.FromMinutes(2);
+    private readonly PageGrants<string> signInGrants;
 
-    private readonly Dictionary<string, (string Session, string Service, DateTimeOffset Until)> signInGrants = new(StringComparer.Ordinal);
-
-    private static string GrantKey(string grant) => Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(grant)));
-
-    private string SignInGrant(string session, string service)
-    {
-        var grant = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        var now = time.GetUtcNow();
-        lock (signInGrants)
-        {
-            foreach (var key in signInGrants.Where(pair => pair.Value.Until <= now).Select(pair => pair.Key).ToArray()) signInGrants.Remove(key);
-            signInGrants[GrantKey(grant)] = (session, service, now + SignInGrantLife);
-        }
-        return grant;
-    }
+    private string SignInGrant(string session, string service) => signInGrants.Issue(service, session);
 
     // Spent by the asking: right or wrong, it is not asked of again.
-    private bool TakeSignInGrant(string grant, string session, string service)
-    {
-        lock (signInGrants)
-            return signInGrants.Remove(GrantKey(grant), out var held) && held.Session == session && held.Service == service && time.GetUtcNow() < held.Until;
-    }
+    private bool TakeSignInGrant(string grant, string session, string service) =>
+        signInGrants.TryTake(grant, session, out var held) && held.Value == service;
 
     private static string ReadyWords(string service) => service switch
     {
@@ -287,7 +267,7 @@ internal sealed partial class ServerPage
             try { stop.Cancel(); } catch (ObjectDisposedException) { }
             return false;
         }
-        using var recheck = new Timer(_ => StillSignedIn(), null, SignInRecheck, SignInRecheck);
+        using var recheck = new Timer(_ => StillSignedIn(), null, parts.SignInRecheck, parts.SignInRecheck);
         var run = Task.Run(() => services.SignIns.RunAsync(services, service, driver, "page-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)), false, 0, 0, stop.Token, accountKey));
         // Cancelling a pending WebSocket receive aborts the socket. Keep reading through the sign-in's cancellation so its final status and close handshake can still reach the page.
         var reading = ReadInputAsync(socket, link, services, StillSignedIn, receiveStop.Token, stop.Token);

@@ -162,7 +162,7 @@ func TestPassPairing(t *testing.T) {
 	d := &door{dial: func() (net.Conn, error) { return net.Dial("unix", socket) }}
 	d.self.Store(&identity{user: 7})
 	d.who = func(context.Context, netip.AddrPort) (identity, error) { return identity{user: 7}, nil }
-	go d.serve(ctx, tailnet)
+	go d.serve(ctx, tailnet, d.dial, &d.open, maxConnections)
 
 	request := "GET /v1/socket HTTP/1.1\r\nHost: messages-server:8787\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nX-Messages-Pair: ABCDE-FGHJK\r\n" +
 		"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"

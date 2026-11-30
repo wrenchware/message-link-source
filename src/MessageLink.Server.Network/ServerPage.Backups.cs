@@ -23,11 +23,12 @@ internal sealed partial class ServerPage
 {
     private const int MaxBackupForm = 8 * 1024;
     private static readonly TimeSpan RestoreChoiceLifetime = TimeSpan.FromMinutes(10);
-    private readonly object restoreGate = new();
     private readonly SemaphoreSlim restoreStaging = new(1, 1);
     // Set, under restoreStaging, once a staged restore asked the server to start again: it never clears, as this process is ending.
     private bool restoreRestarting;
-    private (string Id, string File, string Password, RestorePreview Preview, DateTimeOffset At, string PreparedFile)? restoreChoice;
+    // The backup chosen to restore, between reading it and the review of its devices: its file, its password, what it holds and the copy prepared to restore from.
+    private sealed record RestoreChoice(string File, string Password, RestorePreview Preview, string PreparedFile);
+    private readonly PageGrants<RestoreChoice> restoreChoices;
 
     // A backup's forms, the restore's review of the devices with a box for each among them, are larger than a form of one button. GET of a form's own path goes home.
     private static IEnumerable<Route> BackupRoutes =>
@@ -401,12 +402,8 @@ internal sealed partial class ServerPage
         {
             if (!keepPrepared && preparedPath is not null) try { File.Delete(preparedPath); } catch (IOException) { }
         }
-        var id = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
-        lock (restoreGate)
-        {
-            if (restoreChoice is { } previous) service.DiscardPrepared(previous.PreparedFile);
-            restoreChoice = (id, name, password, preview, time.GetUtcNow(), Path.GetFileName(preparedPath!));
-        }
+        // For this browser alone, as a file server's sign-in is: the backup's password waits in it. A choice made before it is replaced, its copy discarded.
+        var id = restoreChoices.Issue(new(name, password, preview, Path.GetFileName(preparedPath!)), Session(context.Request));
         log($"server page restore read outcome=ok kind={preview.Kind} devices={preview.Devices.Count}");
         await PageAsync(context, StatusCodes.Status200OK, title, ReviewBody(context, token, id, preview, null)).ConfigureAwait(false);
     }
@@ -448,19 +445,14 @@ internal sealed partial class ServerPage
     private async Task RestoreReviewAsync(HttpContext context, IFormCollection form, string token)
     {
         const string title = "Restore from a backup";
-        (string Id, string File, string Password, RestorePreview Preview, DateTimeOffset At, string PreparedFile) choice;
-        lock (restoreGate)
+        var (id, session) = (form["choice"].ToString(), Session(context.Request));
+        // Gone (ten minutes old, replaced by a later read, another browser's): back to the start, and its prepared copy with it.
+        if (!restoreChoices.TryUse(id, session, out var choice))
         {
-            if (restoreChoice is not { } held || held.Id != form["choice"].ToString() || time.GetUtcNow() - held.At > RestoreChoiceLifetime)
-            {
-                if (restoreChoice is { } expired) backups!.Service.DiscardPrepared(expired.PreparedFile);
-                restoreChoice = null;
-                Redirect(context.Response, "/restore");
-                return;
-            }
-            choice = held;
+            Redirect(context.Response, "/restore");
+            return;
         }
-        if (!await PasswordAgainAsync(context, form, "restore", title, problem => ReviewBody(context, token, choice.Id, choice.Preview, problem)).ConfigureAwait(false)) return;
+        if (!await PasswordAgainAsync(context, form, "restore", title, problem => ReviewBody(context, token, id, choice.Preview, problem)).ConfigureAwait(false)) return;
         if (await backups!.SignedIn(context.RequestAborted).ConfigureAwait(false) > 0)
         {
             await PlainAsync(context, StatusCodes.Status409Conflict, "An account was signed in on this server meanwhile, so nothing was restored.").ConfigureAwait(false);
@@ -481,24 +473,16 @@ internal sealed partial class ServerPage
                 Redirect(context.Response, "/restore");
                 return;
             }
-            lock (restoreGate)
+            if (!restoreChoices.TryTake(id, session, out var taken))
             {
-                if (restoreChoice?.Id != choice.Id)
-                {
-                    Redirect(context.Response, "/restore");
-                    return;
-                }
-                restoreChoice = null;
+                Redirect(context.Response, "/restore");
+                return;
             }
             try { await service.StageRestoreAsync(new RestorePlan(1, choice.File, choice.Password, forget, time.GetUtcNow(), choice.PreparedFile)).ConfigureAwait(false); }
             catch (Exception failure)
             {
                 // Nothing was kept, whatever was thrown, so the choice waits again for the try the page offers, unless a newer one was read meanwhile.
-                lock (restoreGate)
-                {
-                    if (restoreChoice is null) restoreChoice = choice;
-                    else service.DiscardPrepared(choice.PreparedFile);
-                }
+                if (!restoreChoices.PutBack(taken)) service.DiscardPrepared(choice.PreparedFile);
                 if (failure is not (IOException or UnauthorizedAccessException)) throw;
                 await PlainAsync(context, StatusCodes.Status500InternalServerError, "The server couldn't keep the restore. Nothing was changed; try again.").ConfigureAwait(false);
                 return;

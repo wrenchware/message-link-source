@@ -18,9 +18,12 @@ namespace MessageLink.Server.Network;
 /// key expiry: phones, and PCs running Message Link's own Tailscale (<see cref="TailnetPhone.Pc"/>). The door's field keeps its first name.</param>
 /// <param name="Users">How many people's devices the tailnet holds; 1 when only the owner's.</param>
 /// <param name="Devices">The owner's own untagged devices, for naming the one a Hermes report comes from.</param>
+/// <param name="Https"><c>on</c> when the tailnet gives the node a certificate for its MagicDNS name, so the door serves the page on 443 with it; <c>off</c> when
+/// HTTPS certificates are off in Tailscale's DNS settings; null when unknown.</param>
+/// <param name="PageRules">What the access rules let reach 443, in <paramref name="Rules"/>' words.</param>
 internal sealed record TailnetView(string State, string? Login = null, string? Name = null, string? DnsName = null, string? Address = null, string? Owner = null,
     bool Tagged = false, string? Expiry = null, string Lock = "unknown", string? NodeKey = null, string Rules = "unknown", int Others = 0, bool Everyone = false,
-    bool SignedOut = false, IReadOnlyList<TailnetPhone>? Phones = null, int Users = 0, IReadOnlyList<TailnetDevice>? Devices = null)
+    bool SignedOut = false, IReadOnlyList<TailnetPhone>? Phones = null, int Users = 0, IReadOnlyList<TailnetDevice>? Devices = null, string? Https = null, string? PageRules = null)
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip };
 
@@ -34,6 +37,8 @@ internal sealed record TailnetView(string State, string? Login = null, string? N
     [JsonIgnore] public bool Running => State == "Running";
     [JsonIgnore] public bool NeedsLogin => State == "NeedsLogin" && Login is { Length: > 0 };
     [JsonIgnore] public bool ExpiryOff => Expiry == "off";
+    /// <summary>The page's address on the tailnet with Tailscale's certificate, when it has one and the owner's devices may reach it.</summary>
+    [JsonIgnore] public string? SecureAddress => Running && Https == "on" && DnsName is { Length: > 0 } name && PageRules is "yours" or "open" ? "https://" + name.TrimEnd('.') + "/" : null;
     [JsonIgnore] public bool NeedsApproval => State == "NeedsMachineAuth";
 
     /// <summary>

@@ -11,7 +11,7 @@ namespace MessageLink.Server.Network;
 internal sealed partial class ServerPage
 {
     /// <summary>Hermes as this page sets it up (<see cref="NetworkServerOptions.Hermes"/>); null shows none.</summary>
-    internal IHermesAccount? Hermes { get; set; }
+    internal IHermesAccount? Hermes => parts.Hermes;
 
     private const string HermesSection = "hermes";
 

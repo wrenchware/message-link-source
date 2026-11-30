@@ -47,6 +47,7 @@ internal sealed partial class NetworkServer : IAsyncDisposable
 
     private const string DoorKey = "messages.door";
     private const string RelayKey = "messages.relay";
+    private const string PageDoorKey = "messages.page-door";
     private const int MaxRequestHead = 8 * 1024;
 
     /// <summary>A connection let in with a device token, as the serving delegate gets it.</summary>
@@ -88,15 +89,17 @@ internal sealed partial class NetworkServer : IAsyncDisposable
     }
 
     // Holds a connection's place in the door (and its address's) until it is admitted or gone, whichever is first.
-    private sealed class DoorTicket(NetworkServer host, string source, bool relayed)
+    // Which door a connection waits in: the home network's port, the tailnet relay, or the page socket (browsers on the tailnet name), each with its own places.
+    private enum Waiting { Home, Relay, Page }
+
+    private sealed class DoorTicket(NetworkServer host, string source, Waiting door)
     {
         private int left;
         public long Arrived { get; } = System.Diagnostics.Stopwatch.GetTimestamp();
         public void Leave()
         {
             if (Interlocked.Exchange(ref left, 1) != 0) return;
-            if (relayed) Interlocked.Decrement(ref host.relayPending);
-            else Interlocked.Decrement(ref host.pending);
+            Interlocked.Decrement(ref host.Places(door));
             host.LeaveSource(source);
         }
     }
@@ -117,7 +120,15 @@ internal sealed partial class NetworkServer : IAsyncDisposable
     private readonly ServerPage? page;
     private WebApplication? app;
     // The tailnet relay's connections wait in a door of their own: machines on the home network that hold the port's places can't keep the phones out.
-    private int pending, relayPending, dropped, stopped;
+    // The page socket's browsers wait in a third, so a browser on the PC that also runs Message Link can't hold that PC's places in the relay's door.
+    private int pending, relayPending, pagePending, dropped, stopped;
+
+    private ref int Places(Waiting door)
+    {
+        if (door == Waiting.Page) return ref pagePending;
+        if (door == Waiting.Relay) return ref relayPending;
+        return ref pending;
+    }
     private readonly DoorRefusals refusals = new();
     private long admissions;
     private volatile bool draining;
@@ -152,7 +163,7 @@ internal sealed partial class NetworkServer : IAsyncDisposable
     }
 
     private NetworkServer(NetworkServerOptions options, Func<Admitted, Task> serve, string version, X509Certificate2 certificate, DeviceRegistry devices, Action? flush,
-        IServerAdmin? admin, IServerLogs? logs, ServerPage.Pushes? pushes, IWholeHistory? history)
+        IServerAdmin? admin, IServerLogs? logs, ServerPage.Pushes? pushes, IWholeHistory? history, ProtocolServices? signIns)
     {
         this.options = options; log = options.Log; this.serve = serve; this.version = version; this.certificate = certificate; this.devices = devices; this.flush = flush;
         pairing = new PairingCodes(options.Time, log, options.ShowCode);
@@ -162,30 +173,22 @@ internal sealed partial class NetworkServer : IAsyncDisposable
         var setup = options.FirstRun
             ? new ServerPageSetup(options.ShowCode, options.Tailnet is { Enabled: true } ? new TailscaleAdmin(keys, options.Protector, log, options.TailscaleHandler) : null)
             : null;
-        page = ServerPage.Create(options.PagePassword, keys, devices, pairing, joins, () => Fingerprint, admin, logs, options.Time, log,
-            options.Tailnet, pushes, history, options.Backups, setup);
+        var parts = new ServerPageParts(keys, devices, pairing, joins, () => Fingerprint, options.Time, log)
+        {
+            Password = options.PagePassword, Admin = admin, Logs = logs, Tailnet = options.Tailnet, Pushes = pushes, History = history, Backups = options.Backups, Setup = setup,
+            StorageFolders = [options.DataFolder, keys], SignIns = signIns, DeviceOnline = DeviceOnline, PasswordGrace = options.PasswordGrace,
+            // The Windows server on its own PC (ServerPage.Desktop.cs).
+            OnceSignIn = options.OnceSignIn, DesktopTrust = options.DesktopTrust, ResetLeavesTailnet = options.ResetLeavesTailnet,
+            DesktopSignIn = options.DesktopSignIn, DesktopAccountSignIn = options.DesktopAccountSignIn,
+            Hermes = options.Hermes, Reports = options.Reports, ListenPort = () => Port, PublicKeyPin = ReportInstaller.PublicKeyPin(certificate),
+            // In a container, Hermes in another container on the same network reaches the server by its container name, which the setup command tries.
+            InContainer = options.InContainer ?? File.Exists("/.dockerenv"),
+        };
+        page = ServerPage.Create(options.PageParts?.Invoke(parts) ?? parts);
         // A browser can't pin the page's self-signed certificate, so an impostor's warning would look like the real one. The fingerprint goes to the
         // server's own output (docker logs), written as Chrome and Edge show it in the certificate viewer, for the owner to compare once.
         if (page is not null && options.ShowCode is { } showPrint)
             showPrint("server page certificate sha256=" + string.Join(' ', Fingerprint.ToUpperInvariant().Chunk(2).Select(pair => new string(pair))));
-        // The Windows server on its own PC (ServerPage.Desktop.cs).
-        if (page is not null)
-        {
-            page.DeviceOnline = DeviceOnline;
-            page.OnceSignIn = options.OnceSignIn;
-            page.UseStorage(options.DataFolder, keys);
-            page.DesktopTrust = options.DesktopTrust;
-            page.ResetLeavesTailnet = options.ResetLeavesTailnet;
-            page.PasswordGrace = options.PasswordGrace;
-            page.DesktopSignIn = options.DesktopSignIn;
-            page.DesktopAccountSignIn = options.DesktopAccountSignIn;
-            page.Hermes = options.Hermes;
-            page.Reports = options.Reports;
-            page.ListenPort = () => Port;
-            page.PublicKeyPin = ReportInstaller.PublicKeyPin(certificate);
-            // In a container, Hermes in another container on the same network reaches the server by its container name, which the setup command tries.
-            page.InContainer = options.InContainer ?? File.Exists("/.dockerenv");
-        }
         devices.Revoked += EndDevice;
         devices.Restored = options.Restored;
         // Real time, whatever clock the codes expire by: the check itself reads that clock (a test calls CheckPairing after moving it).
@@ -208,7 +211,7 @@ internal sealed partial class NetworkServer : IAsyncDisposable
     internal string PublicKeyPin => ReportInstaller.PublicKeyPin(certificate);
 
     /// <summary>How many connections are in the door now, and how many were let go unread because it was full.</summary>
-    public int Pending => Volatile.Read(ref pending) + Volatile.Read(ref relayPending);
+    public int Pending => Volatile.Read(ref pending) + Volatile.Read(ref relayPending) + Volatile.Read(ref pagePending);
     public int Dropped => Volatile.Read(ref dropped);
 
     /// <summary>How many requests have been refused at the door.</summary>
@@ -297,7 +300,9 @@ internal sealed partial class NetworkServer : IAsyncDisposable
             var run = dispatcher.Start();
             _ = run.ContinueWith(_ => presence.Closed(dispatcher), TaskScheduler.Default);
             return run;
-        }, version, options, cancellationToken, served.Flush, services.Admin, services.Logs, devices, new ServerPage.Pushes(pushSwitch, pushes, health, contacts), services.WholeHistory).ConfigureAwait(false);
+        }, version, options, cancellationToken, served.Flush, services.Admin, services.Logs, devices, new ServerPage.Pushes(pushSwitch, pushes, health, contacts), services.WholeHistory,
+            // Signing in on the page runs through the same sign-ins as every connection's (services.SignIns).
+            signIns: services).ConfigureAwait(false);
         host.DeviceRevoked += device =>
         {
             _ = pushes.RemoveAsync(device, "device_removed");
@@ -308,8 +313,6 @@ internal sealed partial class NetworkServer : IAsyncDisposable
         host.Pushes = pushSwitch;
         host.PushHealth = health;
         host.PushRegistrations = pushes;
-        // Signing in on the page runs through the same sign-ins as every connection's (services.SignIns).
-        host.page?.OfferSignIn(services);
         // Another project's files: every phone's address was the old project's, so each is forgotten and signs up again (at once when it is open: below).
         pushSwitch.ProjectChanged += changedAt =>
         {
@@ -370,13 +373,14 @@ internal sealed partial class NetworkServer : IAsyncDisposable
     /// </summary>
     /// <param name="loaded">The paired devices, when the caller has read them already (the push registrations are judged by them); otherwise read here.</param>
     internal static async Task<NetworkServer> StartAsync(Func<Admitted, Task> serve, string version, NetworkServerOptions options, CancellationToken cancellationToken = default,
-        Action? flush = null, IServerAdmin? admin = null, IServerLogs? logs = null, DeviceRegistry? loaded = null, ServerPage.Pushes? pushes = null, IWholeHistory? history = null)
+        Action? flush = null, IServerAdmin? admin = null, IServerLogs? logs = null, DeviceRegistry? loaded = null, ServerPage.Pushes? pushes = null, IWholeHistory? history = null,
+        ProtocolServices? signIns = null)
     {
         if (!IPAddress.TryParse(options.BindAddress, out var address)) throw new ArgumentException("The bind address is not an IP address.", nameof(options));
         Directory.CreateDirectory(options.DataFolder);
         var devices = loaded ?? await DeviceRegistry.LoadAsync(options.DataFolder, options.Protector, options.Time, options.Log, options.KeysFolder).ConfigureAwait(false);
         var certificate = ServerCertificate.LoadOrCreate(options.KeysFolder ?? options.DataFolder, options.HostNames, options.Log, options.SealTlsKey ? options.Protector : null);
-        var host = new NetworkServer(options, serve, version, certificate, devices, flush, admin, logs, pushes, history);
+        var host = new NetworkServer(options, serve, version, certificate, devices, flush, admin, logs, pushes, history, signIns);
         try
         {
             await host.ListenAsync(address, cancellationToken).ConfigureAwait(false);
@@ -428,6 +432,19 @@ internal sealed partial class NetworkServer : IAsyncDisposable
                     listen.Use(next => connection => DoorAsync(connection, next));
                     listen.UseHttps(Tls());
                 });
+                // The page for a browser on the tailnet's own name: the door ends TLS with Tailscale's certificate on 443 and hands the plain request here, beside
+                // the relay socket and as private, naming its device the same way. Only the page answers it (DoorAdmission).
+                if (page is not null)
+                {
+                    var pageSocket = TailnetRelay.PageSocket(relay);
+                    if (File.Exists(pageSocket)) File.Delete(pageSocket);
+                    kestrel.ListenUnixSocket(pageSocket, listen =>
+                    {
+                        listen.Protocols = HttpProtocols.Http1;
+                        listen.Use(next => connection => RelayAsync(connection, next, pageDoor: true));
+                        listen.Use(next => connection => DoorAsync(connection, next));
+                    });
+                }
             }
         });
         var built = builder.Build();
@@ -451,7 +468,7 @@ internal sealed partial class NetworkServer : IAsyncDisposable
 
     // The relay socket's first line names the tailnet device, which from then on is the connection's address (TailnetRelay). The socket is reachable only from
     // this machine's account (the door), but its line is still read strictly and within the handshake's time, and a connection without a good one is dropped.
-    private async Task RelayAsync(ConnectionContext connection, ConnectionDelegate next)
+    private async Task RelayAsync(ConnectionContext connection, ConnectionDelegate next, bool pageDoor = false)
     {
         IPEndPoint? device;
         using (var limit = new CancellationTokenSource(HandshakeTimeout))
@@ -466,13 +483,14 @@ internal sealed partial class NetworkServer : IAsyncDisposable
         }
         connection.RemoteEndPoint = device;
         connection.Items[RelayKey] = true;
+        if (pageDoor) connection.Items[PageDoorKey] = true;
         await next(connection).ConfigureAwait(false);
     }
 
     private async Task DoorAsync(ConnectionContext connection, ConnectionDelegate next)
     {
-        var relayed = connection.Items.ContainsKey(RelayKey);
-        ref var waiting = ref relayed ? ref relayPending : ref pending;
+        var door = connection.Items.ContainsKey(PageDoorKey) ? Waiting.Page : connection.Items.ContainsKey(RelayKey) ? Waiting.Relay : Waiting.Home;
+        ref var waiting = ref Places(door);
         if (Interlocked.Increment(ref waiting) > options.MaxPending)
         {
             Interlocked.Decrement(ref waiting);
@@ -481,14 +499,14 @@ internal sealed partial class NetworkServer : IAsyncDisposable
             return;
         }
         // Under the door's size, each address's own: one machine on the home network cannot hold every place and keep the owner's devices out.
-        var source = PairingCodes.Key((connection.RemoteEndPoint as IPEndPoint)?.Address);
+        var source = (door == Waiting.Page ? "page|" : "") + PairingCodes.Key((connection.RemoteEndPoint as IPEndPoint)?.Address);
         if (!EnterSource(source))
         {
             Interlocked.Decrement(ref waiting);
             Drop(connection, "pending_address");
             return;
         }
-        var ticket = new DoorTicket(this, source, relayed);
+        var ticket = new DoorTicket(this, source, door);
         connection.Items[DoorKey] = ticket;
         try { await next(connection).ConfigureAwait(false); }
         finally { ticket.Leave(); }
@@ -538,6 +556,10 @@ internal sealed partial class NetworkServer : IAsyncDisposable
             Join = request.Headers.TryGetValue(NetworkPairing.JoinHeader, out var join) ? [.. join] : [],
             Source = context.Connection.RemoteIpAddress,
             Trusted = () => FromTrustedNetwork(context),
+            PageDoor = ThroughPageDoor(context),
+            // A browser there asked for the server's own Tailscale name, the one its certificate is for: any other Host is not this page's.
+            PageDoorHost = options.Tailnet?.Latest?.DnsName is { Length: > 0 } dnsName && string.Equals(request.Host.Host, dnsName.TrimEnd('.'), StringComparison.OrdinalIgnoreCase)
+                && request.Host.Port is null or 443,
             HasPage = page is not null,
             Approver = () => page is { SettingUp: false },
             Draining = () => draining,
@@ -658,6 +680,8 @@ internal sealed partial class NetworkServer : IAsyncDisposable
     private static DoorTicket? Ticket(HttpContext context) =>
         context.Features.Get<IConnectionItemsFeature>()?.Items.TryGetValue(DoorKey, out var ticket) == true ? ticket as DoorTicket : null;
 
+    /// <summary>Whether a request came through the door's page socket: a browser on the tailnet's own name, with Tailscale's certificate.</summary>
+    internal static bool ThroughPageDoor(HttpContext context) => context.Features.Get<IConnectionItemsFeature>()?.Items.ContainsKey(PageDoorKey) == true;
     private static bool Relayed(HttpContext context) => context.Features.Get<IConnectionItemsFeature>()?.Items.ContainsKey(RelayKey) == true;
     // The private relay socket authenticates the tailnet path before TLS; an address or HTTP header cannot do that.
     private bool FromTrustedNetwork(HttpContext context) => Relayed(context) || FromHome(context);
@@ -737,6 +761,8 @@ internal sealed partial class NetworkServer : IAsyncDisposable
             catch (Exception) { }
             await running.DisposeAsync().ConfigureAwait(false);
         }
+        // No request is left to use them: the page's grants go, each with what it held (a backup's prepared copy, a file server's password).
+        page?.Dispose();
         devices.Revoked -= EndDevice;
         IAsyncDisposable[] owned;
         lock (owns) { ownsClosed = true; owned = [.. owns]; }

@@ -16,6 +16,7 @@ internal sealed partial class ServerPage
     private const string TailscaleMachines = "https://login.tailscale.com/admin/machines";
     private const string TailscaleAccessControls = "https://login.tailscale.com/admin/acls/file";
     private const string TailscaleLock = "https://login.tailscale.com/admin/settings/tailnet-lock";
+    private const string TailscaleDns = "https://login.tailscale.com/admin/dns";
 
     private static IEnumerable<Route> TailnetRoutes => [.. new[] { "/tailnet/signout", "/tailnet/oauth", "/tailnet/oauth/remove", "/tailnet/fix", "/tailnet/turn" }.Select(path =>
         new Route(path, Verbs.Both, (page, call) => page.TailnetAsync(call.Context, call.Path, call.Form, call.Token)) { Place = "/manage/tailscale" })];
@@ -125,6 +126,9 @@ internal sealed partial class ServerPage
             body.Append("<div class=\"sh\"><h2>This server</h2></div><div class=\"box\">").Append(CopyRow("Tailscale name", board.Port == NetworkEndpoint.DefaultPort ? name : $"{name}:{board.Port}"));
             // Labelled as Tailscale's console labels it, so a 100.x address isn't taken for one on the home network.
             if (view.Address is { Length: > 0 } address) body.Append(CopyRow("Tailscale IP", address));
+            // The page on the tailnet's own name with Tailscale's certificate (the door's 443): no warning, and a sign-in that name alone is sent.
+            if (view.SecureAddress is { } secure)
+                body.Append(Row("Secure address", "Opens this page with no certificate warning.", null, "<a class=\"button quiet\" href=\"" + Html(secure) + "\">Open</a>"));
             body.Append(Row("Tailscale account", owned, null, change));
             body.Append("</div>");
         }
@@ -149,7 +153,7 @@ internal sealed partial class ServerPage
                     Link(MachinePage(phone.Address), "Open in Tailscale")));
         }
 
-        var rule = Html($"\"grants\": [\n  {{ \"src\": [\"{view.Owner ?? "you@example.com"}\"], \"dst\": [\"{view.Address ?? "100.x.y.z"}\"], \"ip\": [\"tcp:{board.Port}\"] }}\n]");
+        var rule = Html($"\"grants\": [\n  {{ \"src\": [\"{view.Owner ?? "you@example.com"}\"], \"dst\": [\"{view.Address ?? "100.x.y.z"}\"], \"ip\": [\"tcp:{board.Port}\", \"tcp:443\"] }}\n]");
         var pre = "<pre class=\"copy\">" + rule + "</pre>";
         var shown = "<details><summary>Show the rule</summary>" + pre + "</details>" + Link(TailscaleAccessControls, "Open access controls");
         switch (view.Rules)
@@ -182,6 +186,14 @@ internal sealed partial class ServerPage
                         : Link(TailscaleLock, "Open Tailnet Lock")));
                 break;
         }
+        // A certificate browsers trust, on the server's Tailscale name: optional, since it puts that name in public certificate logs (owner, 2026-11-29).
+        if (view.Https == "off" && !walkthrough)
+            lines.Append(Line(false, "Open this page without a warning", "Turn on HTTPS Certificates in Tailscale's DNS settings. Tailscale then lists this server's Tailscale name in public certificate logs.",
+                Link(TailscaleDns, "Open DNS settings"), word: "Optional", warn: false));
+        else if (view.Https == "on" && view.PageRules == "none" && !walkthrough)
+            lines.Append(Line(false, "Let your browser reach the secure address", "Your access rules let no device reach the server's secure address. Add 443 to the rule's ports.",
+                Link(TailscaleAccessControls, "Open access controls")));
+
         if (lines.Length > 0) body.Append(walkthrough ? "<div class=\"box\">" : "<div class=\"sh\"><h2>Checks</h2></div><div class=\"box\">").Append(lines).Append("</div>");
         if (walkthrough)
         {
@@ -189,14 +201,15 @@ internal sealed partial class ServerPage
             if (!view.ExpiryOff && view.Expiry is not null) body.Append("<p class=\"quiet\">You can turn it off later from the server's page. It's on your list there.</p>");
         }
         // "Fix it for me" is offered on Remote access and with a phone's code, where it saves a step per device; not in setup's first look at Tailscale (owner, 2026-11-10).
-        else if (!view.AllDone) FixPart(body, token, view);
+        // Fix it for me opens 443 too, so the secure address that only the rules keep closed offers it as well.
+        else if (!view.AllDone || view.Https == "on" && view.PageRules == "none") FixPart(body, token, view);
         body.Append("</section>");
     }
 
     // One check of the card: done says only that; to do says why, in amber, with what fixes it under it.
-    private static string Line(bool done, string title, string? text, string? then, string word = "To do")
+    private static string Line(bool done, string title, string? text, string? then, string word = "To do", bool warn = true)
     {
-        var row = done ? Row(title, null, "Done", null) : Row(title, text, word, null, warn: true);
+        var row = done ? Row(title, null, "Done", null) : Row(title, text, word, null, warn: warn);
         return then is null ? row : "<div class=\"line\">" + row + "<div class=\"more flat\">" + then + "</div></div>";
     }
 

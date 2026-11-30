@@ -503,6 +503,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')shut(null)})
         body.Append("<div class=\"row\"><div class=\"g\">Address<small>This server's IP address or host name.</small></div><span class=\"v copy\">").Append(Html(Address(request))).Append("</span>").Append(Act("")).Append("</div>");
         // The whole fingerprint, to read against what a PC shows.
         body.Append("<div class=\"row\" id=\"row-fingerprint\"><div class=\"g\">Fingerprint<small>Matches what a PC shows when it joins.</small><small class=\"copy\">").Append(Html(fingerprint())).Append("</small></div>").Append(Act("")).Append("</div>");
+        body.Append(ThemeRow(request, token));
         // The AGPL offer to everyone who uses the server over the network: the source of the commit this image was built from (Core SourceCode).
         body.Append("<a class=\"row go\" href=\"").Append(Html(SourceCode.For(status?.App, status?.Revision))).Append("\" target=\"_blank\" rel=\"noopener noreferrer\"><div class=\"g\">Source code<small>On GitHub.</small></div>")
             .Append("<span class=\"act\"><i class=\"chev\"></i></span></a>");

@@ -7,10 +7,8 @@ namespace MessageLink.Server.Network;
 // The home page's Storage card: what the server keeps on disk, by kind. The sizes come from ServerStorage's last measurement, never one made for the request.
 internal sealed partial class ServerPage
 {
-    private ServerStorage? storage;
-
-    /// <summary>Where the server keeps its data and its keys (the Linux host keeps Messenger's history and the browser profiles with the keys); set once by the host.</summary>
-    internal void UseStorage(params string[] folders) => storage = new ServerStorage(folders, time, log);
+    // What the Storage card measures (ServerPageParts.StorageFolders): the Linux host keeps Messenger's history and the browser profiles with the keys.
+    private readonly ServerStorage? storage;
 
     private void StorageCard(StringBuilder body)
     {

@@ -339,7 +339,7 @@ internal sealed partial class ServerPage
         var fromSteps = call.Field("from") == "steps";
         if (!call.Post)
         {
-            var prefill = call.Field("id") is { Length: 32 } id ? HeldShares.Prefill(id, call.Session) : null;
+            var prefill = call.Field("id") is { Length: HeldShareSignIns.IdLength } id ? HeldShares.Prefill(id, call.Session) : null;
             await PageAsync(call.Context, StatusCodes.Status200OK, "Connect to a file server", ConnectBody(call.Token, fromSteps, prefill, ConnectWords(call.Field("done")))).ConfigureAwait(false);
             return;
         }

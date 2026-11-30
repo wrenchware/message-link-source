@@ -16,10 +16,10 @@ internal sealed partial class ServerPage
     internal const string SetupWatchPath = "/hermes/reports/setup";
 
     /// <summary>curl's pin for this server's public key (<see cref="ReportInstaller.PublicKeyPin"/>), set by the host.</summary>
-    internal string? PublicKeyPin { get; set; }
+    internal string? PublicKeyPin => parts.PublicKeyPin;
 
     /// <summary>Whether this server runs in a container: Hermes in a container beside it reaches it by its container name, which the command then tries.</summary>
-    internal bool InContainer { get; set; }
+    internal bool InContainer => parts.InContainer;
 
     /// <summary>The container name this server's image is documented to run as (docker/messages-server), tried before the page's own address.</summary>
     internal const string ContainerName = "messages-server";

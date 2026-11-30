@@ -76,10 +76,10 @@ internal sealed partial class ServerPage
     private readonly ServerPageSetup? setup;
     private readonly TailscaleAdmin? tailscale;
     private PairingCodes? setupCodes;
-    private readonly object setupGate = new();
-    private (byte[] Hash, DateTimeOffset Until)? setupSession;
-    // The phone page's New code, given after the password: its hash, until when, and the session that typed the password, the only one it is good for.
-    private (byte[] Hash, DateTimeOffset Until, string Session)? phoneGrant;
+    // The setup code taken, held for the browser that gave it (its cookie is the token) while it chooses the password; one at a time, so a later right code replaces it.
+    private readonly PageGrants<bool> setupGrants;
+    // The phone page's New code, given after the password, good only for the session that typed it; one at a time.
+    private readonly PageGrants<bool> phoneGrants;
 
     /// <summary>The cookie that holds the half-finished setup between the code and the password: only the browser that gave the code may choose the password.</summary>
     public const string SetupCookie = "messages-server-setup";
@@ -212,10 +212,8 @@ internal sealed partial class ServerPage
                 : "That isn't the setup code. It's 10 letters and digits, like ABCDE-FGHJK, on the newest line with “setup code” in the server's output.")).ConfigureAwait(false);
             return;
         }
-        var held = RandomNumberGenerator.GetBytes(32);
         var until = time.GetUtcNow() + SetupWindow;
-        lock (setupGate) setupSession = (SHA256.HashData(held), until);
-        var cookie = Base64Url(held);
+        var cookie = setupGrants.Issue(true, session: null);
         context.Response.Cookies.Append(SetupCookie, cookie, new CookieOptions { HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict, Path = "/setup", Expires = until, IsEssential = true });
         await PageAsync(context, StatusCodes.Status200OK, "Choose a password", SetupPasswordBody(SetupFormToken(cookie), null)).ConfigureAwait(false);
     }
@@ -235,11 +233,7 @@ internal sealed partial class ServerPage
     {
         const string title = "Choose a password";
         var cookie = context.Request.Cookies[SetupCookie];
-        var now = time.GetUtcNow();
-        bool held;
-        lock (setupGate)
-            held = cookie is { Length: > 0 and <= 64 } && setupSession is { } session && now < session.Until
-                && CryptographicOperations.FixedTimeEquals(SHA256.HashData(FromBase64UrlOrEmpty(cookie)), session.Hash);
+        var held = setupGrants.TryUse(cookie, session: null, out _);
         if (!held || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(form["form"].ToString()), Encoding.ASCII.GetBytes(SetupFormToken(cookie!))))
         {
             if (!setupCodes!.Open) setupCodes.Issue();
@@ -289,7 +283,7 @@ internal sealed partial class ServerPage
             await PageAsync(context, StatusCodes.Status500InternalServerError, title, SetupPasswordBody(SetupFormToken(cookie!), "The server couldn't keep the password. Try again.")).ConfigureAwait(false);
             return;
         }
-        lock (setupGate) setupSession = null;
+        setupGrants.Clear();
         log("server page password set via=setup");
         context.Response.Cookies.Delete(SetupCookie, new CookieOptions { HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict, Path = "/setup" });
         var expires = time.GetUtcNow() + SessionLifetime;
@@ -298,12 +292,6 @@ internal sealed partial class ServerPage
         context.Response.Cookies.Append(CookieName, signedIn, Cookie(expires));
         log("server page sign_in outcome=signed_in");
         Redirect(context.Response, "/welcome");
-    }
-
-    private static byte[] FromBase64UrlOrEmpty(string text)
-    {
-        try { return FromBase64Url(text); }
-        catch (FormatException) { return []; }
     }
 
     // ---- The walkthrough, the phone's code and the checklist ----
@@ -506,21 +494,13 @@ internal sealed partial class ServerPage
             await PageAsync(context, StatusCodes.Status200OK, title, Ask(null)).ConfigureAwait(false);
             return;
         }
-        var now = time.GetUtcNow();
         var grant = form["grant"].ToString();
         var session = Session(context.Request);
-        bool granted;
         // Only for the browser that typed the password: another session holding the grant (a copied page, a shared screen) is asked for it.
-        lock (setupGate)
-            granted = grant.Length is > 0 and <= 64 && session is not null && phoneGrant is { } held && now < held.Until
-                && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(session), Encoding.ASCII.GetBytes(held.Session))
-                && CryptographicOperations.FixedTimeEquals(SHA256.HashData(FromBase64UrlOrEmpty(grant)), held.Hash);
-        if (!granted)
+        if (session is null || !phoneGrants.TryUse(grant, session, out _))
         {
             if (!await PasswordAgainAsync(context, form, "phone", title, Ask).ConfigureAwait(false)) return;
-            var made = RandomNumberGenerator.GetBytes(32);
-            lock (setupGate) phoneGrant = session is null ? null : (SHA256.HashData(made), now + SetupWindow, session);
-            grant = Base64Url(made);
+            grant = session is null ? "" : phoneGrants.Issue(true, session);
         }
         var code = pairing.Issue();
         var view = tailnet?.Latest is { Running: true, Tagged: false } running ? running : null;
@@ -558,6 +538,6 @@ internal sealed partial class ServerPage
         + "nav.steps{display:flex;justify-content:space-between;align-items:center;gap:16px;margin:4px 0 16px}nav.steps a.button:only-child{margin-left:auto}"
         + ""
         + "details{margin:6px 0 0}summary{cursor:pointer;color:var(--accent)}summary.button{display:inline-block;padding:5px 13px;border-radius:var(--rb,7px);border:1px solid var(--line);list-style:none;margin:0 0 8px;color:var(--fg);font-size:13px}.actions .button{margin:0 8px 6px 0}"
-        + ".copy.line{font-size:14px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:rgba(0,0,0,.2);margin:0 0 12px}"
+        + ".copy.line{font-size:14px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--inset);margin:0 0 12px}"
         + "@media(max-width:520px){.qr-card{flex-direction:column;align-items:stretch}.qr{width:100%;max-width:300px;align-self:center}.qr.small{max-width:200px}}";
 }

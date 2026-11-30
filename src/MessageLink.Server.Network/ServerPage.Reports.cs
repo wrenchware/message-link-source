@@ -13,14 +13,14 @@ namespace MessageLink.Server.Network;
 internal sealed partial class ServerPage
 {
     /// <summary>The report tokens this page turns on and off (<see cref="NetworkServerOptions.Reports"/>); null shows no Reports line.</summary>
-    internal IAgentReports? Reports { get; set; }
+    internal IAgentReports? Reports => parts.Reports;
 
     internal const string ReportScriptPath = "/hermes/ml-report.zip";
     internal const string PluginPath = "/hermes/plugin.zip";
     internal const string ReportCodePath = "/hermes/reports/code";
 
     /// <summary>The port the server's door listens on, once it does (the Windows server's report code names it).</summary>
-    internal Func<int>? ListenPort { get; set; }
+    internal Func<int>? ListenPort => parts.ListenPort;
 
     private static IEnumerable<Route> ReportRoutes =>
     [.. new (string Path, Verbs Verbs)[]

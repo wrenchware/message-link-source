@@ -41,6 +41,10 @@ type pageView struct {
 	Everyone bool   `json:"everyone,omitempty"`
 	// Whether Tailscale signed this node out after it had been signed in (its key expired, or it was logged out), so the page says "Sign in again".
 	SignedOut bool `json:"signedOut,omitempty"`
+	// Whether the tailnet gives this node a certificate for its MagicDNS name ("on"; "off" when HTTPS certificates are off in Tailscale's DNS
+	// settings), and what its access rules let reach 443, where the door serves the page with that certificate (Rules' words).
+	HTTPS     string `json:"https,omitempty"`
+	PageRules string `json:"pageRules,omitempty"`
 	// The owner's Message Link devices on the tailnet (nodes named messagelink-… or messages-…, other than a server), each with its key expiry and
 	// operating system, for the page's checklist: a phone, or a PC running Message Link's own Tailscale. The field keeps its first name.
 	Phones []phoneView `json:"phones,omitempty"`
@@ -88,6 +92,12 @@ func (d *door) view(ctx context.Context, status *ipnstate.Status, port int, sign
 		v.Owner = profile.LoginName
 	}
 	v.Phones, v.Users = phones(status)
+	v.HTTPS = "off"
+	for _, domain := range status.CertDomains {
+		if strings.TrimSuffix(domain, ".") == v.DNSName && v.DNSName != "" {
+			v.HTTPS = "on"
+		}
+	}
 	if lock, err := d.client.NetworkLockStatus(ctx); err == nil {
 		switch {
 		case !lock.Enabled:
@@ -122,6 +132,7 @@ func (d *door) view(ctx context.Context, status *ipnstate.Status, port int, sign
 	if rules, err := d.client.DebugPacketFilterRules(ctx); err == nil {
 		mine := self.TailscaleIPs
 		v.Rules, v.Others, v.Everyone = reach(rules, mine, port, owned)
+		v.PageRules, _, _ = reach(rules, mine, pagePort, owned)
 	}
 	return v
 }

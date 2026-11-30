@@ -155,13 +155,15 @@ internal sealed partial class TailscaleAdmin(string keysFolder, IStateProtector 
                 }
             }
 
-            if (view.OnlyYours && view.Rules == "yours") unchanged.Add("Your access rules already let only your devices reach the server.");
+            // 443 too, where the door serves the page with Tailscale's certificate, when the rules keep it closed.
+            // Skipped only when the rules let the owner alone reach the door's port, and 443 too wherever Tailscale gives the page its certificate.
+            if (view.OnlyYours && view.Rules == "yours" && (view.Https != "on" || view.PageRules == "yours")) unchanged.Add("Your access rules already let only your devices reach the server.");
             else if (view.Tagged || view.Owner is not { Length: > 0 } owner)
                 unchanged.Add("The server is tagged, so it has no owner to write a rule for. Your access rules decide who reaches it.");
             else
             {
-                rule = await AddRuleAsync(http, owner, serverAddress, port, cancellationToken).ConfigureAwait(false);
-                if (rule == "added") changed.Add($"Added an access rule letting {owner}'s devices reach the server on port {port}. Nothing else in your access rules was changed.");
+                (rule, var ports) = await AddRuleAsync(http, owner, serverAddress, port, cancellationToken).ConfigureAwait(false);
+                if (rule == "added") changed.Add($"Added an access rule letting {owner}'s devices reach the server on {(ports.Length == 1 ? "port " + ports[0] : "ports " + string.Join(" and ", ports))}. Nothing else in your access rules was changed.");
                 else unchanged.Add("Your access rules already have a rule letting your devices reach the server.");
             }
             log($"server tailnet fix outcome=done expiry={expiry} approved={approved} rule={rule}");
@@ -222,9 +224,13 @@ internal sealed partial class TailscaleAdmin(string keysFolder, IStateProtector 
     private static async Task<JsonNode?> ReadJsonAsync(HttpResponseMessage response, CancellationToken cancellationToken) =>
         JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
 
-    // The access rule: read the policy file as written (HuJSON, with its ETag), add the grant only when no rule already lets the owner reach the port, and write it back
+    // The access rule: read the policy file as written (HuJSON, with its ETag), add a grant for whichever of the door's port and the page's 443 no rule already lets
+    // the owner reach (an earlier rule may name the door's port alone), and write it back
     // only if it is still the file read. Changed under it: read again once.
-    private static async Task<string> AddRuleAsync(HttpClient http, string owner, string address, int port, CancellationToken cancellationToken)
+    // Where the door serves the page with Tailscale's certificate (helpers/Tailnet/door, pagePort).
+    internal const int PagePort = 443;
+
+    private static async Task<(string Outcome, int[] Ports)> AddRuleAsync(HttpClient http, string owner, string address, int port, CancellationToken cancellationToken)
     {
         for (var attempt = 0; ; attempt++)
         {
@@ -236,12 +242,13 @@ internal sealed partial class TailscaleAdmin(string keysFolder, IStateProtector 
             JsonNode? policy;
             try { policy = JsonNode.Parse(HuJson.Standard(text)); }
             catch (Exception failure) when (failure is JsonException or FormatException) { throw new Stop("policy_read", 200, "The server couldn't read your access rules. Add the rule by hand instead."); }
-            if (HasRule(policy, owner, address, port)) return "present";
-            var grant = new JsonObject { ["src"] = new JsonArray(owner), ["dst"] = new JsonArray(address), ["ip"] = new JsonArray($"tcp:{port}") }.ToJsonString();
+            var missing = new[] { port, PagePort }.Distinct().Where(each => !HasRule(policy, owner, address, each)).ToArray();
+            if (missing.Length == 0) return ("present", []);
+            var grant = new JsonObject { ["src"] = new JsonArray(owner), ["dst"] = new JsonArray(address), ["ip"] = new JsonArray([.. missing.Select(each => (JsonNode?)$"tcp:{each}")]) }.ToJsonString();
             var written = HuJson.AddGrant(text, grant) ?? throw new Stop("policy_read", 200, "The server couldn't read your access rules. Add the rule by hand instead.");
             using var write = await SendAsync(http, HttpMethod.Post, "api/v2/tailnet/-/acl", null, "policy_write", cancellationToken,
                 request => request.Headers.TryAddWithoutValidation("If-Match", etag), written).ConfigureAwait(false);
-            if (write.StatusCode != HttpStatusCode.PreconditionFailed) return "added";
+            if (write.StatusCode != HttpStatusCode.PreconditionFailed) return ("added", missing);
             if (attempt >= 1) throw new Stop("policy_write", 412, "Your access rules kept changing while the server wrote them. Try again in a minute.");
         }
     }

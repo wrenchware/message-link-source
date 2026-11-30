@@ -3,8 +3,14 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"io"
+	"math/big"
 	"net"
 	"net/netip"
 	"os"
@@ -115,7 +121,7 @@ func TestPass(t *testing.T) {
 		}
 		return identity{user: 7}, nil
 	}
-	go d.serve(ctx, tailnet)
+	go d.serve(ctx, tailnet, d.dial, &d.open, maxConnections)
 	defer tailnet.Close()
 
 	got := make(chan string, 4)
@@ -169,5 +175,175 @@ func TestPass(t *testing.T) {
 	}
 	if d.relayed.Load() != 1 || d.refused.total() != 1 {
 		t.Fatalf("relayed %d refused %d", d.relayed.Load(), d.refused.total())
+	}
+}
+
+// The page's listener (443 on the node, ListenTLS) passes to the page socket alone, with the same owner check and PROXY line: the relay socket,
+// where devices' TLS goes, sees nothing of it.
+func TestPageDoor(t *testing.T) {
+	folder := t.TempDir()
+	relay, err := net.Listen("unix", filepath.Join(folder, "relay.sock"))
+	if err != nil {
+		t.Skipf("no unix sockets here: %v", err)
+	}
+	defer relay.Close()
+	page, err := net.Listen("unix", filepath.Join(folder, "page.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer page.Close()
+	tailnet, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tailnet.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var asked atomic.Int32
+	d := &door{dial: dialer(filepath.Join(folder, "relay.sock"))}
+	d.self.Store(&identity{user: 7})
+	d.who = func(context.Context, netip.AddrPort) (identity, error) {
+		if asked.Add(1) == 1 {
+			return identity{user: 9}, nil
+		}
+		return identity{user: 7}, nil
+	}
+	go d.serve(ctx, tailnet, dialer(filepath.Join(folder, "page.sock")), &d.pageOpen, maxPageConnections)
+	reached := func(listener net.Listener) chan string {
+		got := make(chan string, 2)
+		go func() {
+			for {
+				conn, err := listener.Accept()
+				if err != nil {
+					return
+				}
+				line, _ := bufio.NewReader(conn).ReadString('\n')
+				got <- line
+				conn.Close()
+			}
+		}()
+		return got
+	}
+	onRelay, onPage := reached(relay), reached(page)
+	refused, err := net.Dial("tcp", tailnet.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused.SetReadDeadline(time.Now().Add(5 * time.Second))
+	refused.Read(make([]byte, 1))
+	refused.Close()
+	browser, err := net.Dial("tcp", tailnet.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer browser.Close()
+	select {
+	case line := <-onPage:
+		if !strings.HasPrefix(line, "PROXY TCP4 127.0.0.1 127.0.0.1 ") {
+			t.Fatalf("the page socket read %q", line)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("nothing reached the page socket")
+	}
+	select {
+	case line := <-onRelay:
+		t.Fatalf("the relay socket was reached: %q", line)
+	case line := <-onPage:
+		t.Fatalf("another user's browser reached the page socket: %q", line)
+	case <-time.After(200 * time.Millisecond):
+	}
+	if d.relayed.Load() != 1 || d.refused.total() != 1 {
+		t.Fatalf("relayed %d refused %d", d.relayed.Load(), d.refused.total())
+	}
+}
+
+// The page's 443 ends TLS here: a browser that never finishes its handshake is let go at pageHandshake and reaches nothing of the server's; one that
+// does reaches the page socket in plain bytes, behind the PROXY line.
+func TestPageHandshake(t *testing.T) {
+	folder := t.TempDir()
+	page, err := net.Listen("unix", filepath.Join(folder, "page.sock"))
+	if err != nil {
+		t.Skipf("no unix sockets here: %v", err)
+	}
+	defer page.Close()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{"messages-server.tail1234.ts.net"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener := tls.NewListener(plain, &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}})
+	defer listener.Close()
+	saved := pageHandshake
+	pageHandshake = 300 * time.Millisecond
+	defer func() { pageHandshake = saved }()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	d := &door{}
+	d.self.Store(&identity{user: 7})
+	d.who = func(context.Context, netip.AddrPort) (identity, error) { return identity{user: 7}, nil }
+	go d.serve(ctx, listener, dialer(filepath.Join(folder, "page.sock")), &d.pageOpen, maxPageConnections)
+	got := make(chan string, 2)
+	go func() {
+		for {
+			conn, err := page.Accept()
+			if err != nil {
+				return
+			}
+			reader := bufio.NewReader(conn)
+			line, _ := reader.ReadString('\n')
+			body, _ := reader.ReadString('\n')
+			got <- line + body
+			conn.Close()
+		}
+	}()
+
+	stalled, err := net.Dial("tcp", plain.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stalled.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if n, err := stalled.Read(make([]byte, 1)); n != 0 || err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("a browser that never finished its handshake was kept: %d %v", n, err)
+	}
+	stalled.Close()
+	// The client can see the close before the door has counted it: wait for the door's own account.
+	for until := time.Now().Add(5 * time.Second); (d.refused.total() != 1 || d.pageOpen.Load() != 0) && time.Now().Before(until); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if d.refused.total() != 1 || d.pageOpen.Load() != 0 {
+		t.Fatalf("refused %d open %d", d.refused.total(), d.pageOpen.Load())
+	}
+
+	browser, err := tls.Dial("tcp", plain.Addr().String(), &tls.Config{InsecureSkipVerify: true, ServerName: "messages-server.tail1234.ts.net"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer browser.Close()
+	io.WriteString(browser, "GET /login HTTP/1.1\r\n")
+	select {
+	case seen := <-got:
+		if !strings.HasPrefix(seen, "PROXY TCP4 127.0.0.1 127.0.0.1 ") || !strings.HasSuffix(seen, "\r\nGET /login HTTP/1.1\r\n") {
+			t.Fatalf("the page socket read %q", seen)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("nothing reached the page socket")
+	}
+}
+
+// A handshake that names no full server name gets no certificate, and Tailscale is never asked for one (the client is nil here).
+func TestPageCertificateNeedsAName(t *testing.T) {
+	get := pageCertificate(nil)
+	for _, hello := range []*tls.ClientHelloInfo{nil, {}, {ServerName: "messages-server"}} {
+		if certificate, err := get(hello); err == nil || certificate != nil {
+			t.Fatalf("a certificate for %v", hello)
+		}
 	}
 }

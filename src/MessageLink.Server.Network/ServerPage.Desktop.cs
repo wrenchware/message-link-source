@@ -11,13 +11,13 @@ namespace MessageLink.Server.Network;
 internal sealed partial class ServerPage
 {
     /// <summary>Takes a one-time code from Messages (<see cref="NetworkServerOptions.OnceSignIn"/>); null on a host without one.</summary>
-    internal Func<string?, bool>? OnceSignIn { get; set; }
+    internal Func<string?, bool>? OnceSignIn => parts.OnceSignIn;
 
     /// <summary>A signed-in browser on this PC needs no password again (<see cref="NetworkServerOptions.DesktopTrust"/>, decided in <see cref="PasswordAgain"/>).</summary>
-    internal bool DesktopTrust { get => passwordAgain.DesktopTrust; set => passwordAgain.DesktopTrust = value; }
+    internal bool DesktopTrust => parts.DesktopTrust;
 
     /// <summary>Reset server signs the tailnet door's node out first (<see cref="NetworkServerOptions.ResetLeavesTailnet"/>).</summary>
-    internal bool ResetLeavesTailnet { get; set; }
+    internal bool ResetLeavesTailnet => parts.ResetLeavesTailnet;
 
     private static bool OnThisPc(HttpContext context) => context.Connection.RemoteIpAddress is { } address && IPAddress.IsLoopback(address);
 
@@ -47,8 +47,8 @@ internal sealed partial class ServerPage
     /// Opens a service's sign-in on this PC's desktop (<see cref="NetworkServerOptions.DesktopSignIn"/>): the Windows server asks Messages, which owns the native sign-in
     /// windows. Null on every other server, whose page has no such buttons.
     /// </summary>
-    internal Func<string, bool>? DesktopSignIn { get; set; }
-    internal Func<string, string?, Func<bool>, Task<MessageLink.App.Services.NativeAuthenticationStart>>? DesktopAccountSignIn { get; set; }
+    internal Func<string, bool>? DesktopSignIn => parts.DesktopSignIn;
+    internal Func<string, string?, Func<bool>, Task<MessageLink.App.Services.NativeAuthenticationStart>>? DesktopAccountSignIn => parts.DesktopAccountSignIn;
 
 
     // Its GET is the front page.
