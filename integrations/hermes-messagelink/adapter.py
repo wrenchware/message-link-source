@@ -3,7 +3,9 @@
 
 ``hermes send --to messagelink "..."`` and scheduled jobs with ``deliver=messagelink`` post into this profile's
 conversation in Message Link, through the server's report drop box (``mlreport_client.py``, shared with ml-report).
-Nothing comes in through this platform: chatting with Hermes stays in Message Link.
+Files go too: Hermes's native file sends (``send_document``, ``send_image_file``, ``send_video``, ``send_voice``) and
+the out-of-process sender's ``media_files`` each upload a file as one report, up to 100 MB. Nothing comes in through
+this platform: chatting with Hermes stays in Message Link.
 
 Settings, per profile (its ``.env``): ``MESSAGELINK_CODE``, the connection code from the server's page, and
 ``MESSAGELINK_HOME_CHANNEL``, where scheduled jobs deliver (``home``; the code alone picks the conversation, so any
@@ -18,7 +20,13 @@ So nothing that may have arrived is ever sent again. Nothing here retries, and t
 it registers no length for Hermes to split at (Hermes would send each piece as its own call, each allowed five
 reports), and declares that it splits long messages itself (Hermes would cut a scheduled job's output at 4,000
 characters). It splits a message at a line break or a space into at most five reports, refused whole before any is
-sent when it needs more, and sends them in order, stopping at the first failure.
+sent when it needs more, and sends them in order, stopping at the first failure. A message with files is sent the
+same way: its text first (as the first file's caption when it fits one report), then each file, every file checked
+before anything is sent.
+
+A native file send whose upload got no answer reports success marked ``raw_response["ambiguous"]``, Hermes's contract
+for a file that may have arrived: neither ``hermes send`` nor a scheduled job sends it again. A file refused with
+nothing stored (too large, Message Link's space for Hermes files full, rate limited) is a plain failure.
 
 When a failure leaves a report that may have arrived (no answer came back, or earlier parts were delivered), the
 adapter marks its failed result as partly delivered (``raw_response["partial_overflow"]``). Hermes's delivery router
@@ -37,8 +45,10 @@ callers still meets a report that may have arrived, it reports the send as done,
 
 import asyncio
 import dataclasses
+import functools
 import logging
 import sys
+import time
 
 from gateway.config import Platform
 from gateway.platforms._shared import extra_or_secret, get_scoped_secret, seed_extra_from_env
@@ -55,6 +65,11 @@ HOME_ENV = "MESSAGELINK_HOME_CHANNEL"
 HOME = "home"
 MAX_MESSAGE_LENGTH = client.MAX_TEXT
 MAX_PARTS = 5
+# How long one native file send may take in all: inside the 300 s Hermes waits for a scheduled job's file (cron's media
+# timeout, v0.23.1), so a file Hermes has given up on is stopped, never left to arrive after Hermes recorded it as failed.
+FILE_DEADLINE = 240.0
+# The out-of-process sender's: a scheduled job waits 60 s for it (cron.standalone_send_timeout_seconds, v0.23.1).
+STANDALONE_DEADLINE = 50.0
 # Hermes modules that send a failed result again later without reading partial_overflow (as of v0.23.1): the restart
 # notices' pending home channels (gateway/run_notifications.py) and kanban's notifier (gateway/kanban_watchers_notifier.py).
 RESENDING_CALLERS = frozenset({"gateway.run_notifications", "gateway.kanban_watchers_notifier"})
@@ -107,43 +122,56 @@ def split(text):
 
 
 class PartlyDelivered(client.ReportError):
-    """A failure after which something may be in Message Link: ``delivered`` of ``total`` reports were acknowledged,
-    and the next one failed (with no answer, it may have arrived too). Nothing of this message may be sent again."""
+    """A failure after which something may be in Message Link: ``delivered`` of ``total`` reports and files were
+    acknowledged, and the next one failed; ``uncertain`` when it got no answer, so it may have arrived too. Nothing of
+    this message may be sent again."""
 
-    def __init__(self, message, delivered, total):
+    def __init__(self, message, delivered, total, uncertain=False):
         super().__init__(message)
         self.delivered = delivered
         self.total = total
+        self.uncertain = uncertain
 
 
-def deliver(code, text, timeout=client.TIMEOUT):
-    """Post a message as one report or a few, in order. Returns the last message id (or None).
+def deliver(code, text, files=(), timeout=client.TIMEOUT, deadline=None):
+    """Post a message as one report or a few, then each file, in order. Returns the last message id (or None).
 
-    Raises PartlyDelivered when something may have arrived, else the ReportError (from mlreport_client) that stopped
-    it before anything could have. Never retries.
+    ``files`` holds (path, name or None) pairs. Text that fits one report goes as the first file's caption; longer
+    text goes ahead of the files as its own reports. Every file is checked, and the whole message refused, before
+    anything is sent. Raises PartlyDelivered when something may have arrived, else the ReportError (from
+    mlreport_client) that stopped it before anything could have. Never retries.
     """
     client.read_code(code)
+    for path, _ in files:
+        client.check_file(path)
     parts = split(text)
-    if not parts:
-        raise client.RefusedError("there's no text to send (Message Link reports carry text only)")
-    if len(parts) > MAX_PARTS:
+    caption = None
+    if files and len(parts) == 1:
+        caption, parts = parts[0], []
+    if not parts and not files:
+        raise client.RefusedError("there's nothing to send")
+    # Files count as reports too (each is one against the server's limits), so a message that would stop part way is refused whole.
+    if len(parts) + len(files) > MAX_PARTS:
         raise client.RefusedError("the message is too long: it would be %d reports, and the most is %d"
-                                  % (len(parts), MAX_PARTS))
+                                  % (len(parts) + len(files), MAX_PARTS))
+    steps = [functools.partial(client.send, code, part, timeout=timeout) for part in parts]
+    steps += [functools.partial(client.send_file, code, path, caption=caption if index == 0 else None, name=name,
+                                timeout=timeout, deadline=deadline) for index, (path, name) in enumerate(files)]
     last = None
-    for number, part in enumerate(parts, 1):
+    for number, step in enumerate(steps, 1):
         try:
-            last = client.send(code, part, timeout=timeout).id
+            last = step().id
         except client.UncertainError as error:
-            if len(parts) == 1:
-                raise PartlyDelivered(str(error), 0, 1) from None
+            if len(steps) == 1:
+                raise PartlyDelivered(str(error), 0, 1, uncertain=True) from None
             raise PartlyDelivered("part %d of %d may not have been delivered, after the first %d were; the rest "
-                                  "weren't sent: %s" % (number, len(parts), number - 1, error),
-                                  number - 1, len(parts)) from None
+                                  "weren't sent: %s" % (number, len(steps), number - 1, error),
+                                  number - 1, len(steps), uncertain=True) from None
         except client.ReportError as error:
             if number == 1:
                 raise
             raise PartlyDelivered("part %d of %d wasn't delivered, after the first %d were: %s"
-                                  % (number, len(parts), number - 1, error), number - 1, len(parts)) from None
+                                  % (number, len(steps), number - 1, error), number - 1, len(steps)) from None
     return last
 
 
@@ -232,6 +260,39 @@ class MessageLinkAdapter(BasePlatformAdapter):
             return SendResult(success=False, error=str(error))
         return SendResult(success=True, message_id=message_id)
 
+    # Hermes's native file sends: ``hermes send`` with MEDIA: files, and a scheduled job's files. Each is one upload,
+    # with its caption on it (or ahead of it, as its own reports, when longer than one report).
+    async def send_document(self, chat_id, file_path, caption=None, file_name=None, reply_to=None, metadata=None,
+                            **kwargs):
+        return await self._send_file(file_path, caption, file_name)
+
+    async def send_image_file(self, chat_id, image_path, caption=None, reply_to=None, metadata=None, **kwargs):
+        return await self._send_file(image_path, caption)
+
+    async def send_video(self, chat_id, video_path, caption=None, reply_to=None, metadata=None, **kwargs):
+        return await self._send_file(video_path, caption)
+
+    async def send_voice(self, chat_id, audio_path, caption=None, reply_to=None, metadata=None, **kwargs):
+        return await self._send_file(audio_path, caption)
+
+    async def _send_file(self, path, caption, name=None):
+        code = _code(getattr(self.config, "extra", None))
+        try:
+            message_id = await asyncio.to_thread(deliver, code, caption, [(path, name)], deadline=time.monotonic() + FILE_DEADLINE)
+        except PartlyDelivered as error:
+            if error.uncertain:
+                # Hermes's contract for a file sent whose answer was lost: success, marked ambiguous, so neither
+                # hermes send nor a scheduled job sends it again (the job records the target as unverified).
+                logger.warning("[%s] A file may not have been delivered; not to be sent again (%s)", NAME, type(error).__name__)
+                return SendResult(success=True, message_id=None, raw_response={"ambiguous": True})
+            logger.warning("[%s] A file wasn't delivered, after its caption was (%s)", NAME, type(error).__name__)
+            return SendResult(success=False, error=str(error), raw_response={
+                "partial_overflow": True, "delivered_chunks": error.delivered, "total_chunks": error.total})
+        except client.ReportError as error:
+            logger.warning("[%s] A file wasn't delivered (%s)", NAME, type(error).__name__)
+            return SendResult(success=False, error=str(error))
+        return SendResult(success=True, message_id=message_id)
+
     def _send_retry_is_final(self, result):
         # A failed report is never sent again by Hermes's own retry: it may have arrived, and a 429 means wait.
         return True
@@ -243,13 +304,24 @@ class MessageLinkAdapter(BasePlatformAdapter):
 async def send(pconfig, chat_id, message, *, thread_id=None, media_files=None, force_document=False):
     """Out-of-process delivery for ``hermes send`` and scheduled jobs when no gateway is running.
 
-    Returns {"success": True, ...} or {"error": "..."}. Text only: attached files are not sent.
+    Returns {"success": True, ...} or {"error": "..."}. ``media_files`` holds (path, is_voice) pairs: the text goes
+    first (as the first file's caption when it fits one report), then each file in order, stopping at the first
+    failure. Every file goes as a file, so ``force_document`` changes nothing.
     """
     code = _code(getattr(pconfig, "extra", None))
     if not code:
         return {"error": "Message Link: %s isn't set for this profile" % CODE_ENV}
+    files = [(item[0] if isinstance(item, (list, tuple)) else item, None) for item in media_files or ()]
     try:
-        message_id = await asyncio.to_thread(deliver, code, message)
+        message_id = await asyncio.to_thread(deliver, code, message, files,
+                                             deadline=time.monotonic() + STANDALONE_DEADLINE if files else None)
+    except PartlyDelivered as error:
+        if files and error.uncertain:
+            # Hermes's own word for media sent whose answer was lost (send_message's delivery_unconfirmed): done, and not
+            # to be sent again.
+            return {"success": True, "platform": NAME, "chat_id": chat_id or HOME, "message_id": None,
+                    "delivery_unconfirmed": "Message Link: %s; don't send it again" % error}
+        return {"error": "Message Link: %s" % error}
     except client.ReportError as error:
         return {"error": "Message Link: %s" % error}
     return {"success": True, "platform": NAME, "chat_id": chat_id or HOME, "message_id": message_id}
@@ -272,6 +344,15 @@ def _env_enablement():
     """Seeds the platform's extra and home channel from this profile's settings; None without a code."""
     seed = seed_extra_from_env(((CODE_ENV, "code", None),), home_env=HOME_ENV, home_default=HOME)
     return seed if seed.get("code") else None
+
+
+def _media_policy():
+    """Hermes's StandaloneSendPolicy with media on, or None on a core without it (then the entry field is unknown too)."""
+    try:
+        from gateway.platforms.send_targets import StandaloneSendPolicy
+        return StandaloneSendPolicy(media=True)
+    except Exception:
+        return None
 
 
 def _entry_fields():
@@ -297,6 +378,9 @@ def register(ctx):
         ("env_enablement_fn", _env_enablement),
         ("cron_deliver_env_var", HOME_ENV),
         ("standalone_sender_fn", send),
+        # Sends that carry files go to the out-of-process sender (Hermes's generic route is text only, and refuses a send
+        # that is only files): StandaloneSendPolicy(media=True).
+        ("standalone_send", _media_policy()),
         # 0, "no limit": a length here makes Hermes split before calling the plugin, one call per piece, which would
         # get round the five-report cap and the refusal of a message too long to send whole.
         ("max_message_length", 0),
@@ -305,6 +389,6 @@ def register(ctx):
         ("allow_update_command", False),
         ("dashboard_description", "Deliver messages and scheduled job results into Message Link."),
     ):
-        if known is None or key in known:
+        if value is not None and (known is None or key in known):
             kwargs[key] = value
     ctx.register_platform(**kwargs)

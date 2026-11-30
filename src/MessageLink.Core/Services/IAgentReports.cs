@@ -32,6 +32,11 @@ public interface IAgentReports
     /// <summary>Puts a report in the token's thread. <paramref name="text"/> is already cleaned (<see cref="AgentReportRules.Clean"/>).</summary>
     Task<AgentReportResult> DeliverReportAsync(byte[] tokenHash, string text, string? key, CancellationToken cancellationToken = default);
 
+    /// <summary>Puts a file in the token's thread, as a report with an attachment and <paramref name="caption"/> (cleaned, or null) as its text. It counts as one
+    /// report against the reports' limits, and is refused whole when the space kept for the agent's files can't hold it (<see cref="AgentReportOutcome.SpaceFull"/>,
+    /// with a line in the thread naming it).</summary>
+    Task<AgentReportResult> DeliverFileAsync(byte[] tokenHash, AgentReportFile file, string? caption, string? key, CancellationToken cancellationToken = default);
+
     /// <summary>A request with this token was refused before it reached the thread (<c>address</c>: not from the home network; <c>device</c>: not from the
     /// tailnet device it is tied to), for the page's line.</summary>
     void ReportRefused(byte[] tokenHash, string reason);
@@ -93,7 +98,15 @@ public enum AgentSetupPhase { Waiting, Done, Expired, Replaced }
 public sealed record AgentSetupState(AgentSetupPhase Phase, DateTimeOffset? Expires = null, DateTimeOffset? At = null, string? Address = null, string? From = null,
     string? Problem = null, IReadOnlyList<string>? Tried = null, string? Hermes = null);
 
-public enum AgentReportOutcome { Delivered, Duplicate, KeyReused, Unknown, Limited, Unavailable, Ready }
+/// <summary><c>SpaceFull</c>: a file the space kept for the agent's files can't hold (nothing old is removed to make room, owner 2026-11-30).</summary>
+public enum AgentReportOutcome { Delivered, Duplicate, KeyReused, Unknown, Limited, Unavailable, Ready, SpaceFull }
+
+/// <summary>A file posted with a report token: its name as kept (<see cref="AgentReportRules.FileName"/>), its type and its bytes (1 to
+/// <see cref="AgentReportRules.MaxFileBytes"/>).</summary>
+public sealed record AgentReportFile(string Name, string MimeType, byte[] Bytes)
+{
+    public override string ToString() => $"AgentReportFile {{ MimeType = {MimeType}, Length = {Bytes.Length} }}";
+}
 
 /// <summary>
 /// Where a report token may be used from (owner, 2026-11-29). One set up in one command through the server's tailnet door is tied to the tailnet device the
@@ -146,6 +159,43 @@ public static class AgentReportRules
 {
     public const string TokenPrefix = "mlr1_", SetupPrefix = "mls1_";
     public const int MaxBodyBytes = 16 * 1024, MaxChars = 8000, MaxKeyLength = 64;
+    /// <summary>A file's limit (owner, 2026-11-30), and the longest name kept.</summary>
+    public const long MaxFileBytes = 100L * 1024 * 1024;
+    public const int MaxFileNameLength = 200;
+
+    /// <summary>
+    /// A file's name as kept and shown: the last part of any path, cleaned as a report's text is (no control or bidirectional characters, so a name can't
+    /// turn round how its extension reads), with the characters Windows can't save a name with replaced, cut to <see cref="MaxFileNameLength"/> keeping its
+    /// extension; "file" when nothing is left.
+    /// </summary>
+    public static string FileName(string? name)
+    {
+        var last = (name ?? "").Replace('\\', '/');
+        last = last[(last.LastIndexOf('/') + 1)..];
+        var kept = new StringBuilder(last.Length);
+        // Cleaned first (a lone carriage return becomes a newline there), then on one line, without the marks that set a direction either.
+        foreach (var c in Clean(last).Replace('\n', ' ').Replace('\t', ' '))
+            if (c is not ((char)0x061C or (char)0x200E or (char)0x200F)) kept.Append(c is ':' or '*' or '?' or '"' or '<' or '>' or '|' ? '_' : c);
+        var cleaned = kept.ToString().Trim().TrimEnd('.').Trim();
+        if (cleaned.Length > MaxFileNameLength)
+        {
+            var dot = cleaned.LastIndexOf('.');
+            var extension = dot > 0 && cleaned.Length - dot <= 16 ? cleaned[dot..] : "";
+            var stem = cleaned[..(MaxFileNameLength - extension.Length)];
+            if (char.IsHighSurrogate(stem[^1])) stem = stem[..^1];
+            cleaned = stem + extension;
+        }
+        return cleaned is "" or "." or ".." ? "file" : cleaned;
+    }
+
+    /// <summary>A file's type as kept: a well-formed <c>type/subtype</c> in lowercase, without parameters; else <c>application/octet-stream</c>.</summary>
+    public static string FileType(string? type)
+    {
+        var bare = (type ?? "").Split(';')[0].Trim().ToLowerInvariant();
+        var slash = bare.IndexOf('/');
+        return slash > 0 && slash < bare.Length - 1 && bare.Length <= 127 && bare.IndexOf('/', slash + 1) < 0
+            && bare.All(c => char.IsAsciiLetterOrDigit(c) || c is '/' or '.' or '+' or '-' or '_') ? bare : "application/octet-stream";
+    }
     public static readonly TimeSpan KeyWindow = TimeSpan.FromHours(24);
     /// <summary>How long a setup code works (setup in one command).</summary>
     public static readonly TimeSpan SetupLifetime = TimeSpan.FromMinutes(10);

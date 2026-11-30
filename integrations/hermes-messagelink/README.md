@@ -1,8 +1,8 @@
 # Message Link reports for Hermes
 
-`ml-report` lets a Hermes profile send a short report into its own conversation in Message Link: a background job that
-finished, a scheduled script's result, or something that needs the owner. It is a Python 3 script (3.10 or later,
-standard library only). `mlreport_client.py` holds the code it shares with the Hermes plugin. Tested with Hermes
+`ml-report` lets a Hermes profile send a short report, or a file, into its own conversation in Message Link: a
+background job that finished, a scheduled script's result, or something that needs the owner. It is a Python 3 script
+(3.10 or later, standard library only). `mlreport_client.py` holds the code it shares with the Hermes plugin. Tested with Hermes
 v0.23.1.
 
 ## How it works
@@ -17,6 +17,10 @@ The setup command makes it inside the profile (below); setting up by hand, the s
 - It posts the text to `/v1/reports` with the token as a bearer token. `GET /v1/reports/check` tests a code.
 - It never follows a redirect, and it never retries a report.
 - The server accepts reports only from the home network. A report is plain text, up to 8,000 characters.
+- `ml-report --file <path> ["caption"]` posts a file to `/v1/reports/files` as `multipart/form-data`: the caption, if
+  any, then the file, read from disk as it is sent. A file is any type, from 1 byte to 100 MB, and counts as one report
+  against the server's limits. When the server's space for Hermes files is full, it refuses new files with exit 1 until
+  files are deleted on its page.
 
 Exit codes: 0 delivered (or already delivered), 1 refused or failed, 2 setup problem (the code is missing or malformed,
 the certificate doesn't match, or the server can't be reached). The reason is printed on standard error. Neither the
@@ -98,6 +102,7 @@ Then:
 ml-report "The backup finished."
 long-job | tail -n 20 | ml-report
 ml-report --key nightly-2026-11-15 "Nightly build passed."
+ml-report --file /tmp/summary.pdf "Here's the summary."
 ```
 
 A no-agent scheduled job runs a script file and takes no arguments for it, so put the `ml-report` call in a small
@@ -165,7 +170,9 @@ What to know:
   channel, as sent when no answer came back. Hermes's log says it may not have been delivered.
 - A report refused with nothing stored, such as one over the limit of 6 a minute, may be tried once more by a
   scheduled job's other way of sending, which can't make a duplicate. The plugin itself never retries.
-- Messages are text only. Files attached in Hermes are not sent.
+- Files attached in Hermes (`MEDIA:` files, and a scheduled job's files) are sent as well, each as its own upload of
+  up to 100 MB, after the message's text or with it as the first file's caption. A file that may have arrived is
+  never sent again: when no answer came back, the plugin tells Hermes it was sent, unconfirmed.
 
 ## Without Python (unsupported)
 

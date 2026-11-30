@@ -54,6 +54,8 @@ internal sealed class HermesReportAccess(HermesStore store, TimeProvider clock, 
     private readonly Dictionary<string, DateTimeOffset> tooManyNoted = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<DateTimeOffset>> checks = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> lastReports = new(StringComparer.Ordinal);
+    // Files refused for want of space in the last day, in memory: each counts against the reports' limits (a restart forgets them, as it does the checks).
+    private readonly Dictionary<string, List<DateTimeOffset>> filesRefused = new(StringComparer.Ordinal);
 
     internal sealed class Code(string hex, string profile, string id, DateTimeOffset expires, bool add, string? title)
     {
@@ -121,6 +123,7 @@ internal sealed class HermesReportAccess(HermesStore store, TimeProvider clock, 
         tooManyNoted.Remove(profile);
         checks.Remove(profile);
         lastReports.Remove(profile);
+        filesRefused.Remove(profile);
     }
 
     private bool HasLocked(string profile) => profiles.Contains(profile, StringComparer.Ordinal);
@@ -262,6 +265,23 @@ internal sealed class HermesReportAccess(HermesStore store, TimeProvider clock, 
             tooManyNoted[profile] = now;
             return true;
         }
+    }
+
+    /// <summary>A file from <paramref name="profile"/> was refused for want of space.</summary>
+    public void FileRefused(string profile, DateTimeOffset at)
+    {
+        lock (sync)
+        {
+            if (!filesRefused.TryGetValue(profile, out var times)) filesRefused[profile] = times = [];
+            times.RemoveAll(time => at - time >= TimeSpan.FromDays(1));
+            times.Add(at);
+        }
+    }
+
+    /// <summary>When files from <paramref name="profile"/> were refused for want of space, in the last day.</summary>
+    public IReadOnlyList<DateTimeOffset> FilesRefused(string profile)
+    {
+        lock (sync) return filesRefused.TryGetValue(profile, out var times) ? [.. times] : [];
     }
 
     /// <summary>A report arrived (or, at load, the thread's last one had).</summary>

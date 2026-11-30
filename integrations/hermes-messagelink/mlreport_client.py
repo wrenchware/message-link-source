@@ -10,7 +10,11 @@ A connection code is ``mlrc1.`` followed by base64url (no padding) of a JSON obj
 ``sha256`` is the SHA-256 of the server's DER certificate. The certificate is self-signed, so the client pins it instead
 of checking a name: the TLS handshake completes, the pin is compared, and only then is any request byte sent.
 
-Neither the code nor the token ever appears in an error message; a message may name the host.
+A file goes to ``/v1/reports/files`` on the same connection rules, as ``multipart/form-data`` with its length always
+given: an optional ``caption`` part (a report's text, with its limits), then one ``file`` part named by
+``filename*=UTF-8''...`` (the base name only) with its type guessed from the name. The file is streamed from disk.
+
+Neither the code nor the token ever appears in an error message; a message may name the host, and a file's base name.
 """
 
 import base64
@@ -19,22 +23,31 @@ import hashlib
 import hmac
 import http.client
 import json
+import mimetypes
 import re
+import secrets
 import socket
 import ssl
+import time
 import urllib.parse
 
 __all__ = [
     "ReportError", "SetupError", "CodeError", "PinError", "UnreachableError", "RefusedError", "UncertainError",
-    "Result", "read_code", "send", "check", "exit_code", "MAX_TEXT", "MAX_BODY", "TIMEOUT",
+    "TooLargeError", "SpaceFullError", "Result", "read_code", "send", "send_file", "check_file", "check",
+    "exit_code", "MAX_TEXT", "MAX_BODY", "MAX_FILE", "TIMEOUT", "FILE_TIMEOUT",
 ]
 
 PREFIX = "mlrc1."
 PATH = "/v1/reports"
 CHECK_PATH = "/v1/reports/check"
+FILES_PATH = "/v1/reports/files"
 MAX_TEXT = 8000          # characters, after trimming
 MAX_BODY = 16 * 1024     # bytes on the wire
+MAX_FILE = 100 * 1024 * 1024
 TIMEOUT = 10.0           # seconds, for connecting and for each read
+FILE_TIMEOUT = 120.0     # seconds, for each write and read once a file's connection is open: the server seals the
+                         # whole file before it answers
+_CHUNK = 256 * 1024
 
 _BASE64URL = re.compile(r"[A-Za-z0-9_-]+")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -73,6 +86,14 @@ class RefusedError(ReportError):
 
 class UncertainError(RefusedError):
     """The request was sent but no usable answer came back: the report may have arrived. Never send it again."""
+
+
+class TooLargeError(RefusedError):
+    """The file is over 100 MB: refused before connecting, or by the server. Nothing was stored."""
+
+
+class SpaceFullError(RefusedError):
+    """The server's space for Hermes files is full. Nothing was stored; the owner makes room on the server's page."""
 
 
 class Result:
@@ -178,22 +199,75 @@ def _check_url(url):
     return parts
 
 
-def _validate_text(text):
+def _validate_text(text, what="report"):
     if not isinstance(text, str):
-        raise RefusedError("the report has no text")
+        raise RefusedError("the %s has no text" % what)
     trimmed = text.strip()
     if not trimmed:
-        raise RefusedError("the report is empty")
+        raise RefusedError("the %s is empty" % what)
     # Counted as the server counts: UTF-16 units, so a character outside the Basic Multilingual Plane counts twice.
     if len(trimmed) + sum(1 for c in trimmed if ord(c) > 0xFFFF) > MAX_TEXT:
-        raise RefusedError("the report is longer than %d characters" % MAX_TEXT)
+        raise RefusedError("the %s is longer than %d characters" % (what, MAX_TEXT))
     try:
         body = text.encode("utf-8")
     except UnicodeEncodeError:
-        raise RefusedError("the report isn't valid UTF-8 text") from None
+        raise RefusedError("the %s isn't valid UTF-8 text" % what) from None
     if len(body) > MAX_BODY:
-        raise RefusedError("the report is larger than %d KiB" % (MAX_BODY // 1024))
+        raise RefusedError("the %s is larger than %d KiB" % (what, MAX_BODY // 1024))
     return body
+
+
+def _validate_key(key):
+    if key is not None and (not isinstance(key, str) or not _KEY.fullmatch(key)):
+        raise CodeError("the key must be 1 to 64 of A-Z, a-z, 0-9, dot, underscore or hyphen")
+
+
+def _base_name(path):
+    """The last part of a path, by either separator, so no folder is ever sent or shown."""
+    return re.split(r"[\\/]", str(path))[-1]
+
+
+def _open_file(path):
+    """Open a file to send and measure it. Returns (open binary file, size, base name); refuses an empty, missing,
+    unreadable or over-size file. The caller closes the file."""
+    if not isinstance(path, str) or not path.strip():
+        raise RefusedError("there's no file to send")
+    name = _base_name(path)
+    try:
+        file = open(path, "rb")
+    except FileNotFoundError:
+        raise RefusedError("there's no file named %s" % name) from None
+    except OSError as error:
+        raise RefusedError("can't read the file %s (%s)" % (name, _reason(error))) from None
+    try:
+        size = file.seek(0, 2)
+        file.seek(0)
+    except OSError as error:
+        file.close()
+        raise RefusedError("can't read the file %s (%s)" % (name, _reason(error))) from None
+    if size == 0:
+        file.close()
+        raise RefusedError("the file %s is empty" % name)
+    if size > MAX_FILE:
+        file.close()
+        raise TooLargeError("the file %s is larger than %d MB, the most a file can be" % (name, MAX_FILE // (1024 * 1024)))
+    return file, size, name
+
+
+def check_file(path):
+    """Refuse, as send_file would before connecting, a file that can't be sent. Returns its size in bytes."""
+    file, size, _ = _open_file(path)
+    file.close()
+    return size
+
+
+def _content_type(name):
+    kind, encoding = mimetypes.guess_type(name, strict=False)
+    if encoding is not None:
+        # A compressed file is sent as what it is on disk, not as what it holds.
+        return {"gzip": "application/gzip", "bzip2": "application/x-bzip2", "xz": "application/x-xz"}.get(
+            encoding, "application/octet-stream")
+    return kind or "application/octet-stream"
 
 
 class _PinnedConnection(http.client.HTTPSConnection):
@@ -241,23 +315,47 @@ def _reason(error):
     return error.strerror or type(error).__name__
 
 
-def _exchange(parts, pin, token, method, path, body=None, headers=None, timeout=TIMEOUT):
-    """One request on a fresh pinned connection. Returns (status, headers, body bytes). Never follows redirects."""
+def _exchange(parts, pin, token, method, path, body=None, headers=None, timeout=TIMEOUT, what="report",
+              answer_timeout=None, deadline=None):
+    """One request on a fresh pinned connection. Returns (status, headers, body bytes). Never follows redirects.
+
+    ``timeout`` bounds connecting; ``answer_timeout``, when given, each write and read after that; ``deadline`` (a
+    time.monotonic() value), when given, the wait for the answer once the request is sent."""
     connection = _PinnedConnection(parts.hostname, parts.port or 443, pin, timeout)
     all_headers = {"Host": parts.netloc, "Authorization": "Bearer " + token, "Connection": "close"}
     all_headers.update(headers or {})
     try:
         connection.connect()
+        if answer_timeout is not None:
+            connection.sock.settimeout(answer_timeout)
+        if isinstance(body, _Body):
+            body.sock = connection.sock
         try:
-            connection.request(method, path, body=body, headers=all_headers)
+            try:
+                connection.request(method, path, body=body, headers=all_headers)
+            except OSError:
+                # The server may have answered before taking the whole body (a refusal) and closed: read that answer
+                # if it is there. A body cut short (a write that failed or ran past its deadline) never reached the
+                # server whole, so the server kept nothing of it.
+                if not isinstance(body, _Body):
+                    raise
+                if not body.finished:
+                    try:
+                        response = connection.getresponse()
+                        return response.status, response, response.read(64 * 1024)
+                    except (OSError, http.client.HTTPException):
+                        raise RefusedError("the connection failed while the %s was being sent, so it wasn't delivered"
+                                           % what) from None
+            if deadline is not None:
+                connection.sock.settimeout(max(1.0, min(answer_timeout or FILE_TIMEOUT, deadline - time.monotonic())))
             response = connection.getresponse()
             answer = response.read(64 * 1024)
             return response.status, response, answer
         except (OSError, http.client.HTTPException) as error:
             # The request may have reached the server: say so, and never retry it.
-            raise UncertainError("no answer from %s (%s); the report may or may not have arrived"
+            raise UncertainError("no answer from %s (%s); the %s may or may not have arrived"
                                % (_where(parts.hostname, parts.port or 443), _reason(error) if isinstance(error, OSError)
-                                  else "the answer was unreadable")) from None
+                                  else "the answer was unreadable", what)) from None
     finally:
         connection.close()
 
@@ -270,52 +368,151 @@ def _error_word(answer):
     return data.get("error") if isinstance(data, dict) and isinstance(data.get("error"), str) else None
 
 
-def _failure(status, response, answer, report=True):
+SPACE_FULL = ("Message Link's space for Hermes files is full (space_full); the owner can delete files on the server's "
+              "page to make room")
+
+
+def _failure(status, response, answer, report=True, what="report"):
     if 300 <= status < 400:
         return RefusedError("the server answered with a redirect (%d), which is never followed" % status)
     if status == 404:
         return RefusedError(UNKNOWN_CODE)
     if status == 409:
-        return RefusedError("this key was already used for a different report (key_reused)")
+        return RefusedError("this key was already used for a different %s (key_reused)" % what)
     if status == 400:
         word = _error_word(answer)
-        reason = {"empty": "the report is empty", "invalid_text": "the report's text isn't valid",
-                  "invalid_key": "the key isn't valid"}.get(word, "the server couldn't use the report")
+        reason = {"empty": "the report is empty", "invalid_text": "the %s's text isn't valid" % what,
+                  "invalid_key": "the key isn't valid", "empty_file": "the file is empty",
+                  "invalid_file": "the server couldn't use the file"}.get(word, "the server couldn't use the %s" % what)
         return RefusedError("%s (%s)" % (reason, word or "bad request"))
+    if status == 411:
+        return RefusedError("the server needs the %s's length" % what)
     if status == 413:
+        if what == "file":
+            return TooLargeError("the file is larger than the server takes (file_too_large)")
         return RefusedError("the report is too large")
     if status == 415:
-        return RefusedError("the server refused the report's content type")
+        return RefusedError("the server refused the %s's content type" % what)
     if status == 429:
         after = (response.getheader("Retry-After") or "").strip()
         wait = ("; try again in %s seconds" % after) if after.isdigit() else ""
         return RefusedError("too many reports for now (rate_limited)%s" % wait)
     if status == 503:
         return RefusedError("the server isn't ready (starting, stopping, or Hermes isn't loaded)")
+    if status == 507 and what == "file":
+        return SpaceFullError(SPACE_FULL)
     if not report:
         return RefusedError("the server answered %d" % status)
     # Every answer above says nothing was stored; an unexpected one doesn't say, so it counts as uncertain.
-    return UncertainError("the server answered %d; the report may or may not have arrived" % status)
+    return UncertainError("the server answered %d; the %s may or may not have arrived" % (status, what))
+
+
+def _result(status, answer):
+    try:
+        data = json.loads(answer.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        data = None
+    message_id = data.get("id") if isinstance(data, dict) and isinstance(data.get("id"), str) else None
+    return Result("delivered" if status == 202 else "duplicate", message_id)
 
 
 def send(code, text, key=None, timeout=TIMEOUT):
     """Post one report. Returns Result("delivered" or "duplicate", id); raises ReportError otherwise."""
     parts, pin, token = read_code(code)
-    if key is not None and (not isinstance(key, str) or not _KEY.fullmatch(key)):
-        raise CodeError("the key must be 1 to 64 of A-Z, a-z, 0-9, dot, underscore or hyphen")
+    _validate_key(key)
     body = _validate_text(text)
     headers = {"Content-Type": "text/plain; charset=utf-8"}
     if key is not None:
         headers["Idempotency-Key"] = key
     status, response, answer = _exchange(parts, pin, token, "POST", PATH, body, headers, timeout)
     if status in (200, 202):
-        try:
-            data = json.loads(answer.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
-            data = None
-        message_id = data.get("id") if isinstance(data, dict) and isinstance(data.get("id"), str) else None
-        return Result("delivered" if status == 202 else "duplicate", message_id)
+        return _result(status, answer)
     raise _failure(status, response, answer)
+
+
+def _multipart(boundary, caption, name, content_type):
+    """The bytes before and after the file's own: the caption part, if any, and the file part's head; then its end."""
+    head = b""
+    if caption is not None:
+        head += (b"--" + boundary + b"\r\nContent-Disposition: form-data; name=\"caption\"\r\n"
+                 b"Content-Type: text/plain; charset=utf-8\r\n\r\n" + caption + b"\r\n")
+    head += (b"--" + boundary + b"\r\nContent-Disposition: form-data; name=\"file\"; filename*=UTF-8''"
+             + urllib.parse.quote(name, safe="").encode("ascii") + b"\r\nContent-Type: "
+             + content_type.encode("ascii") + b"\r\n\r\n")
+    return head, b"\r\n--" + boundary + b"--\r\n"
+
+
+class _Body:
+    """A file's body, read from disk a piece at a time. A file that shrinks while it is read, or one still being sent at
+    ``deadline`` (a time.monotonic() value), stops the request short, which the server never stores: so a caller that
+    gives up waiting never has the file arrive after all. Each write is given only the time left (``sock``, set once
+    connected), so one that blocks can't carry the end of the body past the deadline. ``finished`` once the last byte
+    has been handed over."""
+
+    def __init__(self, head, file, size, tail, deadline=None):
+        self.head, self.file, self.size, self.tail, self.deadline = head, file, size, tail, deadline
+        self.sock = None
+        self.finished = False
+
+    def __iter__(self):
+        self._pace()
+        yield self.head
+        left = self.size
+        while left > 0:
+            self._pace()
+            piece = self.file.read(min(_CHUNK, left))
+            if not piece:
+                raise RefusedError("the file changed while it was being sent, and wasn't delivered")
+            left -= len(piece)
+            yield piece
+        self._pace()
+        yield self.tail
+        self.finished = True
+
+    def _pace(self):
+        if self.deadline is None:
+            return
+        left = self.deadline - time.monotonic()
+        if left <= 0:
+            raise RefusedError("the file took too long to send, and wasn't delivered")
+        if self.sock is not None:
+            self.sock.settimeout(left)
+
+
+def _stream(head, file, size, tail, deadline=None):
+    """The body of one file (see _Body)."""
+    return _Body(head, file, size, tail, deadline)
+
+
+def send_file(code, path, caption=None, key=None, name=None, timeout=TIMEOUT, answer_timeout=FILE_TIMEOUT, deadline=None):
+    """Post one file, with an optional caption; ``name`` names it instead of the path's own base name. ``deadline`` (a
+    time.monotonic() value) ends the upload as not delivered if it is still sending then, and the wait for its answer
+    as uncertain. Returns
+    Result("delivered" or "duplicate", id); raises ReportError (TooLargeError, SpaceFullError among them) otherwise.
+
+    An empty, missing, unreadable or over-size file, a caption over a report's limits and a bad key are refused before
+    connecting."""
+    parts, pin, token = read_code(code)
+    _validate_key(key)
+    body = None
+    if caption is not None and caption.strip():
+        body = _validate_text(caption, "caption")
+    file, size, own_name = _open_file(path)
+    try:
+        name = (_base_name(name).strip() if isinstance(name, str) else "") or own_name
+        boundary = ("MessageLink-" + secrets.token_hex(16)).encode("ascii")
+        head, tail = _multipart(boundary, body, name, _content_type(name))
+        headers = {"Content-Type": "multipart/form-data; boundary=" + boundary.decode("ascii"),
+                   "Content-Length": str(len(head) + size + len(tail))}
+        if key is not None:
+            headers["Idempotency-Key"] = key
+        status, response, answer = _exchange(parts, pin, token, "POST", FILES_PATH, _stream(head, file, size, tail, deadline),
+                                             headers, timeout, "file", answer_timeout, deadline)
+    finally:
+        file.close()
+    if status in (200, 202):
+        return _result(status, answer)
+    raise _failure(status, response, answer, what="file")
 
 
 def check(code, timeout=TIMEOUT):

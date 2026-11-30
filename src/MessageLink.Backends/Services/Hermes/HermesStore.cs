@@ -22,7 +22,8 @@ public sealed record HermesStoredMessage(string Id, DateTimeOffset At, bool Outg
     // "message" (default), "note" (a line of ours: Hermes unreachable, a new conversation), "scheduled" (a repeat's prompt).
     string Kind = "message",
     HermesMessageState State = HermesMessageState.Sent,
-    IReadOnlyList<HermesStoredImage>? Images = null,
+    // The files the message carries (HermesFiles keeps their bytes): pictures sent to Hermes, files Hermes sent.
+    IReadOnlyList<HermesStoredFile>? Files = null,
     // A report (IAgentReports): "report", posted with the profile's report token outside a turn; null for everything else. The key and the digest of the
     // cleaned text are kept for reports only, so a retry within a day is recognised after a restart.
     string? Origin = null, string? ReportKey = null, string? ReportDigest = null,
@@ -81,7 +82,9 @@ internal sealed class HermesMessageStateWords : JsonConverter<HermesMessageState
     });
 }
 
-public sealed record HermesStoredImage(string Id, string MimeType, long Size, double? Width = null, double? Height = null);
+/// <summary>A file a message carries, by its id in <see cref="HermesFiles"/>: its type, size, a picture's size when known, and its name (absent for pictures
+/// sent before files had names).</summary>
+public sealed record HermesStoredFile(string Id, string MimeType, long Size, double? Width = null, double? Height = null, string? Name = null);
 
 /// <summary>The report tokens: a row a profile with reports on. Only a token's SHA-256 (hex) is kept, with its one-way log tag.</summary>
 public sealed record HermesReportTokens(IReadOnlyList<HermesReportToken> Rows)
@@ -127,6 +130,35 @@ public sealed class HermesStore(string root, IStateProtector protector)
     public async Task<HermesReportTokens> ReadReportTokensAsync() => await ReadAsync<HermesReportTokens>(ReportsPath) ?? HermesReportTokens.Empty;
     public Task SaveReportTokensAsync(HermesReportTokens tokens) => WriteAsync(ReportsPath, tokens);
 
+    // The index of every file kept (HermesFiles); the bytes are each in media\<id>.protected. Not in backups, as the rest of the folder isn't (#241).
+    private string FilesPath => Path.Combine(root, "files.protected");
+    public Task<HermesFileIndex?> ReadFileIndexAsync() => ReadAsync<HermesFileIndex>(FilesPath);
+    public Task SaveFileIndexAsync(HermesFileIndex index) => WriteAsync(FilesPath, index);
+    internal bool FileIndexHeld => held.ContainsKey(FilesPath);
+
+    /// <summary>The profiles with a thread saved here, set up or not: a removed profile's thread stays on disk, and its files with it.</summary>
+    public IReadOnlyList<string> SavedThreadProfiles()
+    {
+        try
+        {
+            return [.. Directory.EnumerateFiles(Path.Combine(root, "threads"), "*.protected").Select(Path.GetFileNameWithoutExtension).OfType<string>()
+                .Where(HermesClient.ValidProfile).Order(StringComparer.Ordinal)];
+        }
+        catch (DirectoryNotFoundException) { return []; }
+    }
+
+    // Threads saved before files (#238) name a message's pictures "images": read as "files", and saved that way from the next save on. HermesFiles saves every
+    // thread it finds that way once, when it first builds its index, so this can go once a server has run that (#242).
+    private static byte[] FilesNamed(byte[] plain)
+    {
+        if (plain.AsSpan().IndexOf("\"images\""u8) < 0) return plain;
+        if (System.Text.Json.Nodes.JsonNode.Parse(plain) is not System.Text.Json.Nodes.JsonObject thread
+            || thread["messages"] is not System.Text.Json.Nodes.JsonArray messages) return plain;
+        foreach (var message in messages.OfType<System.Text.Json.Nodes.JsonObject>())
+            if (message.Remove("images", out var images) && !message.ContainsKey("files")) message["files"] = images;
+        return JsonSerializer.SerializeToUtf8Bytes(thread);
+    }
+
     public async Task<HermesThread?> ReadThreadAsync(string profile) =>
         HermesClient.ValidProfile(profile) ? await ReadAsync<HermesThread>(ThreadPath(profile)) : null;
     public Task SaveThreadAsync(HermesThread thread) =>
@@ -151,6 +183,35 @@ public sealed class HermesStore(string root, IStateProtector protector)
         if (!ValidMediaId(id)) throw new ArgumentException("Invalid media id.");
         Directory.CreateDirectory(Path.GetDirectoryName(MediaPath(id))!);
         await ReplaceAsync(MediaPath(id), await protector.ProtectAsync(bytes));
+    }
+
+    public bool MediaExists(string id) => ValidMediaId(id) && File.Exists(MediaPath(id));
+
+    /// <summary>Whether a thread was set aside as unreadable (MoveAside): its messages may name files, so nothing may be counted as unnamed.</summary>
+    public bool HasSetAsideThreads()
+    {
+        try { return Directory.EnumerateFiles(Path.Combine(root, "threads"), "*.protected.unreadable-*").Any(); }
+        catch (DirectoryNotFoundException) { return false; }
+    }
+
+    /// <summary>Removes bytes a save never finished (a crash before its rename): never a file, only what was being written.</summary>
+    public int DeleteMediaLeftovers()
+    {
+        var removed = 0;
+        try
+        {
+            foreach (var path in Directory.EnumerateFiles(Path.Combine(root, "media"), "*.protected.tmp").ToArray())
+                try { File.Delete(path); removed++; } catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+        }
+        catch (DirectoryNotFoundException) { }
+        return removed;
+    }
+
+    /// <summary>The ids of every file's bytes kept here.</summary>
+    public IReadOnlyList<string> SavedMediaIds()
+    {
+        try { return [.. Directory.EnumerateFiles(Path.Combine(root, "media"), "*.protected").Select(Path.GetFileNameWithoutExtension).OfType<string>().Where(ValidMediaId)]; }
+        catch (DirectoryNotFoundException) { return []; }
     }
 
     public void DeleteMedia(string id)
@@ -196,7 +257,7 @@ public sealed class HermesStore(string root, IStateProtector protector)
             catch (Exception exception) when (SealedFraming.IsDamaged(exception)) { return MoveAside<T>(path, exception); }
             catch (Exception exception) when (exception is not OutOfMemoryException) { return Hold<T>(path, exception); }
             T? value;
-            try { value = JsonSerializer.Deserialize<T>(plain, Json); }
+            try { value = JsonSerializer.Deserialize<T>(typeof(T) == typeof(HermesThread) ? FilesNamed(plain) : plain, Json); }
             catch (JsonException exception) { return MoveAside<T>(path, exception); }
             if (value is null) return MoveAside<T>(path, new JsonException("empty"));
             held.TryRemove(path, out _);
@@ -234,7 +295,7 @@ public sealed class HermesStore(string root, IStateProtector protector)
     }
 
     private string Kind(string path) =>
-        path == SettingsPath ? "settings" : path == ReportsPath ? "reports" : Path.GetDirectoryName(path)?.EndsWith("threads", StringComparison.Ordinal) == true ? "thread" : "other";
+        path == SettingsPath ? "settings" : path == ReportsPath ? "reports" : path == FilesPath ? "files" : Path.GetDirectoryName(path)?.EndsWith("threads", StringComparison.Ordinal) == true ? "thread" : "other";
 
     private async Task WriteAsync<T>(string path, T value)
     {

@@ -5,8 +5,10 @@ Python files that don't work.
     python3 integrations/hermes-messagelink/tests/selftest.py
 
 It checks that every Python file in the folder compiles, that connection codes are read and refused by their rules,
+that a file's upload body is laid out as the server reads it and a file that can't be sent is refused before connecting,
 and, with the openssl command to make a throwaway certificate, that a certificate other than the pinned one is refused
-with no request byte sent, the pinned one delivers, and a lost answer is reported as uncertain. Without openssl those
+with no request byte sent, the pinned one delivers, a lost answer is reported as uncertain, and a file is streamed with
+its length given. Without openssl those
 are skipped locally, but fail the run in GitHub Actions (GITHUB_ACTIONS=true) or with MESSAGELINK_SELFTEST_REQUIRE_TLS=1,
 so the image's build can't pass without them. It is not part of either download.
 """
@@ -92,6 +94,103 @@ class Codes(unittest.TestCase):
             client.send(code, "\U0001F600" * (client.MAX_TEXT // 2 + 1), timeout=1)
 
 
+class Files(unittest.TestCase):
+    """The file upload's body and the refusals made before connecting, against a listener that must never be reached."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.listener.settimeout(0.2)
+        self.code = make_code("https://127.0.0.1:%d/v1/reports" % self.listener.getsockname()[1], "0" * 64)
+
+    def tearDown(self):
+        self.listener.close()
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+    def write(self, name, data):
+        path = os.path.join(self.folder, name)
+        with open(path, "wb") as file:
+            file.write(data)
+        return path
+
+    def assert_not_reached(self):
+        with self.assertRaises(socket.timeout):
+            self.listener.accept()[0].close()
+
+    def test_the_body(self):
+        boundary = b"MessageLink-test"
+        head, tail = client._multipart(boundary, "Résumé ✓".encode("utf-8"), "rapport été 😀.pdf", "application/pdf")
+        path = self.write("x.pdf", b"%PDF-1.7 bytes")
+        with open(path, "rb") as file:
+            body = b"".join(client._stream(head, file, 14, tail))
+        self.assertEqual(body, (
+            b"--MessageLink-test\r\nContent-Disposition: form-data; name=\"caption\"\r\n"
+            b"Content-Type: text/plain; charset=utf-8\r\n\r\n" + "Résumé ✓".encode("utf-8") + b"\r\n"
+            b"--MessageLink-test\r\nContent-Disposition: form-data; name=\"file\"; "
+            b"filename*=UTF-8''rapport%20%C3%A9t%C3%A9%20%F0%9F%98%80.pdf\r\nContent-Type: application/pdf\r\n\r\n"
+            b"%PDF-1.7 bytes\r\n--MessageLink-test--\r\n"))
+        # No caption: the file part alone.
+        head, _ = client._multipart(boundary, None, "a.txt", "text/plain")
+        self.assertTrue(head.startswith(b"--MessageLink-test\r\nContent-Disposition: form-data; name=\"file\""))
+
+    def test_types_and_names(self):
+        self.assertEqual(client._content_type("a.pdf"), "application/pdf")
+        self.assertEqual(client._content_type("a.unknownext"), "application/octet-stream")
+        self.assertEqual(client._content_type("a.tar.gz"), "application/gzip")
+        self.assertEqual(client._base_name("/srv/hermes/out/a.pdf"), "a.pdf")
+        self.assertEqual(client._base_name("C:\\out\\a.pdf"), "a.pdf")
+
+    def test_a_file_that_shrinks_stops_short(self):
+        path = self.write("x.bin", b"abc")
+        with open(path, "rb") as file:
+            with self.assertRaises(client.RefusedError):
+                b"".join(client._stream(b"", file, 10, b""))
+
+    def test_refused_before_connecting(self):
+        empty = self.write("empty.txt", b"")
+        large = os.path.join(self.folder, "large.bin")
+        with open(large, "wb") as file:
+            file.truncate(client.MAX_FILE + 1)
+        fine = self.write("fine.txt", b"x")
+        cases = {
+            "missing": (client.RefusedError, dict(path=os.path.join(self.folder, "none.txt"))),
+            "folder": (client.RefusedError, dict(path=self.folder)),
+            "empty": (client.RefusedError, dict(path=empty)),
+            "over 100 MB": (client.TooLargeError, dict(path=large)),
+            "long caption": (client.RefusedError, dict(path=fine, caption="x" * (client.MAX_TEXT + 1))),
+            "bad key": (client.CodeError, dict(path=fine, key="has space")),
+        }
+        for name, (error, kwargs) in cases.items():
+            with self.subTest(name):
+                with self.assertRaises(error) as caught:
+                    client.send_file(self.code, timeout=1, **kwargs)
+                self.assertNotIn(self.folder, str(caught.exception))
+                self.assert_not_reached()
+        self.assertEqual(client.exit_code(client.TooLargeError("x")), 1)
+        self.assertEqual(client.exit_code(client.SpaceFullError("x")), 1)
+        # At exactly 100 MB the file is allowed.
+        with open(large, "r+b") as file:
+            file.truncate(client.MAX_FILE)
+        self.assertEqual(client.check_file(large), client.MAX_FILE)
+
+
+class Deadline(unittest.TestCase):
+    """A file still being sent at its deadline stops short, so it is never stored; before then it streams whole."""
+
+    def test_past_deadline_stops_the_body(self):
+        import io
+        import time
+        body = iter(client._stream(b"head", io.BytesIO(b"x" * 10), 10, b"tail", deadline=time.monotonic() - 1))
+        with self.assertRaises(client.RefusedError):
+            next(body)
+
+    def test_within_deadline_streams_whole(self):
+        import io
+        import time
+        body = client._stream(b"head", io.BytesIO(b"x" * 10), 10, b"tail", deadline=time.monotonic() + 60)
+        self.assertEqual(b"".join(body), b"head" + b"x" * 10 + b"tail")
+
+
 class _Server:
     """A TLS server on 127.0.0.1 that answers every request 202 (or, with answer=False, closes without answering),
     counting what clients write after the handshake."""
@@ -103,6 +202,7 @@ class _Server:
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.port = self.listener.getsockname()[1]
         self.received = 0
+        self.requests = []
         self.served = threading.Event()
         self.thread = threading.Thread(target=self._serve, daemon=True)
         self.thread.start()
@@ -124,6 +224,7 @@ class _Server:
                             break
                         data += chunk
                         self.received += len(chunk)
+                    self.requests.append(data)
                     if data and self.answer:
                         body = b'{"id":"m-1","status":"delivered"}'
                         tls.sendall(b"HTTP/1.1 202 Accepted\r\nContent-Type: application/json\r\nContent-Length: "
@@ -193,6 +294,22 @@ class Pinning(unittest.TestCase):
             client.send(make_code(url, self.pin), "report", timeout=3)
         self.assertIn("may or may not have arrived", str(caught.exception))
         self.assertGreater(self.server.received, 0)
+
+    def test_a_file_is_streamed_with_its_length(self):
+        path = os.path.join(self.folder, "notes.txt")
+        with open(path, "wb") as file:
+            file.write(b"x" * 300000)
+        result = client.send_file(make_code(self.url, self.pin), path, caption="Here", timeout=3, answer_timeout=3)
+        self.assertEqual((result.status, result.id), ("delivered", "m-1"))
+        head, _, body = self.server.requests[0].partition(b"\r\n\r\n")
+        lines = head.decode("ascii").split("\r\n")
+        headers = {name.strip().lower(): value.strip() for name, _, value in (line.partition(":") for line in lines[1:])}
+        self.assertEqual(lines[0], "POST /v1/reports/files HTTP/1.1")
+        self.assertEqual(int(headers["content-length"]), len(body))
+        self.assertNotIn("transfer-encoding", headers)
+        self.assertNotIn("origin", headers)
+        self.assertTrue(headers["content-type"].startswith("multipart/form-data; boundary=MessageLink-"))
+        self.assertIn(b"filename*=UTF-8''notes.txt\r\nContent-Type: text/plain\r\n\r\n" + b"x" * 300000, body)
 
 
 if __name__ == "__main__":

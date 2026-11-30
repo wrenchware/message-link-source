@@ -1,7 +1,7 @@
 ---
 name: message-link-reports
-description: Send the owner a report in Message Link when a long task finishes or something needs them.
-version: 1.2.0
+description: Send the owner a report or a file in Message Link when a long task finishes or something needs them.
+version: 1.3.0
 metadata:
   hermes:
     tags: [message-link, notifications]
@@ -16,13 +16,17 @@ required_environment_variables:
 
 # Message Link reports
 
-`$HERMES_HOME/scripts/ml-report` sends a short text report into this profile's conversation in Message Link.
+`$HERMES_HOME/scripts/ml-report` sends a short text report, or a file, into this profile's conversation in Message Link.
 
 - `ml-report "text"` sends the text. With no text argument, it reads the text from standard input.
 - `ml-report --key <id> "text"` sends at most once for that key, so a retried job doesn't report twice.
+- `ml-report --file <path> "caption"` sends a file, with the words after the path as its caption (optional). A file is
+  any type, up to 100 MB, and counts as one report. `--key` works with it too.
 - `ml-report check` tests the setup.
 - Exit code 0 means the report arrived. 1 means the server refused it or there was no answer, and 2 means the setup
   needs fixing. The reason is on standard error.
+- When a file gets exit 1 because Message Link's space for Hermes files is full, don't try again: tell the owner, who
+  makes room by deleting files on the server's page.
 
 When a task will take more than a few minutes, start it in the background, reply that it has started, and make the
 job's last step `ml-report` with the result. Use `ml-report` when something on the VM needs the owner. Don't put links

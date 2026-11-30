@@ -15,7 +15,7 @@ namespace MessageLink.Server.Network;
 // presented is a 404 with no body, as an unknown path is. Each answer closes its connection.
 internal sealed partial class NetworkServer
 {
-    internal const string ReportPath = AgentReportCode.Path, ReportCheckPath = AgentReportCode.Path + "/check";
+    internal const string ReportPath = AgentReportCode.Path, ReportCheckPath = AgentReportCode.Path + "/check", ReportFilesPath = AgentReportCode.Path + "/files";
     /// <summary>How long a report's body may take to arrive.</summary>
     internal TimeSpan ReportReadLimit { get; set; } = TimeSpan.FromSeconds(5);
 
@@ -28,6 +28,7 @@ internal sealed partial class NetworkServer
     {
         var request = context.Request;
         var check = request.Path.Value == ReportCheckPath;
+        var file = request.Path.Value == ReportFilesPath;
         var reports = options.Reports;
         if (reports is null || (check ? !HttpMethods.IsGet(request.Method) : !HttpMethods.IsPost(request.Method)))
         {
@@ -79,6 +80,11 @@ internal sealed partial class NetworkServer
         {
             var known = await reports.CheckReportAsync(hash, context.RequestAborted).ConfigureAwait(false);
             await ReportOutcomeAsync(context, known, 0).ConfigureAwait(false);
+            return;
+        }
+        if (file)
+        {
+            await FileReportAsync(context, reports, hash, tag).ConfigureAwait(false);
             return;
         }
         if (request.ContentLength > AgentReportRules.MaxBodyBytes)
@@ -185,7 +191,8 @@ internal sealed partial class NetworkServer
         await ReportOutcomeAsync(context, outcome, cleaned.Length).ConfigureAwait(false);
     }
 
-    private async Task ReportOutcomeAsync(HttpContext context, AgentReportResult outcome, int chars)
+    // `bytes`: a file's size, for a file's report; null for a text one.
+    private async Task ReportOutcomeAsync(HttpContext context, AgentReportResult outcome, int chars, long? bytes = null)
     {
         // The id the client gets back is the message's own part only: the thread's id names the profile, which the code deliberately doesn't carry.
         var id = outcome.MessageId is { } full && full.LastIndexOf(':') is var colon and >= 0 ? full[(colon + 1)..] : outcome.MessageId;
@@ -195,11 +202,11 @@ internal sealed partial class NetworkServer
                 await ReportAnswerAsync(context, StatusCodes.Status204NoContent, "ready", null, outcome.Tag).ConfigureAwait(false);
                 break;
             case AgentReportOutcome.Delivered:
-                log($"hermes report outcome=delivered tag={outcome.Tag} chars={chars}");
+                log($"hermes report outcome=delivered{Kind(bytes)} tag={outcome.Tag} chars={chars}");
                 await ReportJsonAsync(context, StatusCodes.Status202Accepted, new { id, status = "delivered" }).ConfigureAwait(false);
                 break;
             case AgentReportOutcome.Duplicate:
-                log($"hermes report outcome=duplicate tag={outcome.Tag} chars={chars}");
+                log($"hermes report outcome=duplicate{Kind(bytes)} tag={outcome.Tag} chars={chars}");
                 await ReportJsonAsync(context, StatusCodes.Status200OK, new { id, status = "duplicate" }).ConfigureAwait(false);
                 break;
             case AgentReportOutcome.KeyReused:
@@ -209,6 +216,10 @@ internal sealed partial class NetworkServer
                 context.Response.Headers.RetryAfter = ((int)Math.Ceiling((outcome.RetryAfter ?? TimeSpan.FromMinutes(1)).TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 await ReportErrorAsync(context, StatusCodes.Status429TooManyRequests, "rate_limited", outcome.Tag).ConfigureAwait(false);
                 break;
+            case AgentReportOutcome.SpaceFull:
+                log($"hermes report outcome=space_full{Kind(bytes)} tag={outcome.Tag}");
+                await ReportErrorAsync(context, StatusCodes.Status507InsufficientStorage, "space_full", outcome.Tag).ConfigureAwait(false);
+                break;
             case AgentReportOutcome.Unavailable:
                 await ReportAnswerAsync(context, StatusCodes.Status503ServiceUnavailable, "unavailable", "hermes", outcome.Tag).ConfigureAwait(false);
                 break;
@@ -217,6 +228,8 @@ internal sealed partial class NetworkServer
                 break;
         }
     }
+
+    private static string Kind(long? bytes) => bytes is { } size ? $" kind=file bytes={size}" : "";
 
     // A refusal's word in a small JSON body: what the client did that it can fix.
     private Task ReportErrorAsync(HttpContext context, int status, string error, string? tag)

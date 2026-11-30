@@ -465,8 +465,9 @@ internal sealed partial class HermesBackend : IHermesReplies
     private async Task<IReadOnlyList<string>> ImagesAsync(HermesStoredMessage message)
     {
         var urls = new List<string>();
-        foreach (var image in message.Images ?? [])
-            if (await store.ReadMediaAsync(image.Id).ConfigureAwait(false) is { } bytes) urls.Add($"data:{image.MimeType};base64,{Convert.ToBase64String(bytes)}");
+        foreach (var file in message.Files ?? [])
+            if (AttachmentKind(file) == "img" && await files.ReadAsync(file.Id).ConfigureAwait(false) is { } bytes)
+                urls.Add($"data:{file.MimeType};base64,{Convert.ToBase64String(bytes)}");
         return urls;
     }
 
