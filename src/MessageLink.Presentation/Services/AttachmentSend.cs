@@ -67,7 +67,7 @@ public sealed class AttachmentSending
 }
 
 /// <summary>
-/// The rules of sending a composer's staged attachments: the album when the service has one, every photo drawn at once
+/// The rules of sending a composer's staged attachments, in the pieces SendPlan makes: the album when the service has one, every photo drawn at once
 /// when the service can name each copy, one by one otherwise; the words as the caption of a single attachment where the
 /// service takes one, or as their own message after every attachment was accepted; a changed connection stopping the
 /// set before the next attachment goes; and an uncertain send never sent again. No window types, so the harness runs it.
@@ -108,22 +108,25 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
                 var permission = await backend.GetFilePermissionAsync(target, file);
                 if (!permission.Allowed) { view.Notice(permission.Reason); return false; }
             }
-            var hasText = !string.IsNullOrWhiteSpace(text);
-            var caption = hasText && files.Length == 1 ? await backend.GetCaptionSupportAsync(target, files[0]) : new AttachmentCaptionSupport(false, null);
-            if (!VoiceNoteRules.UseCaption(batch.Any(photo => photo.Seconds is not null), caption)) caption = new AttachmentCaptionSupport(false, null);
-            var textPlan = AttachmentBatchRules.Text(files.Length, hasText, caption.Supported);
-            separate = textPlan.SendSeparately;
-            if (hasText && caption.Supported && !TextLimit.Fits(text, Math.Min(caption.MaxLength ?? TextLimit.Default, TextLimit.Default)))
+            // The composer sends no reply with attachments. A question the service can't answer here fails the send (the catch below).
+            // An album changes nothing of where the words go, so words that can't go are refused before the service is asked for one:
+            // asked first, an album question that failed hid the reason to edit them.
+            var caption = SendPlan.AsksCaption(files.Length, text, false) ? await backend.GetCaptionSupportAsync(target, files[0]) : null;
+            var plan = SendPlan.Make(files, text, replies: false, caption, album: false);
+            separate = plan.WordsApart;
+            if (plan.CaptionTooLong)
             { view.Notice($"This caption is longer than {ServiceScopes.Name(target) ?? "this conversation"} allows. Shorten the text before sending."); return false; }
-            if (hasText && !caption.Supported)
+            if (plan.WordsApart)
             {
                 var textPermission = await textSender.GetSendPermissionAsync(target);
                 if (!textPermission.Allowed || !textPermission.TextFits(text))
                 { view.Notice("This network cannot send this text with the photo or as a separate message. Edit the text before sending."); return false; }
             }
-            view.Advise(hasText && !caption.Supported ? $"Sending {files.Length} attachment{(files.Length == 1 ? "" : "s")}, then your text..." : $"Sending {files.Length} attachment{(files.Length == 1 ? "" : "s")}...");
+            view.Advise(plan.WordsApart ? $"Sending {files.Length} attachment{(files.Length == 1 ? "" : "s")}, then your text..." : $"Sending {files.Length} attachment{(files.Length == 1 ? "" : "s")}...");
             var batchBackend = backend as IAttachmentBatchBackend;
-            if (files.Length > 1 && batchBackend is not null && await batchBackend.CanSendBatchAsync(target, files))
+            if (SendPlan.AsksAlbum(files.Length) && batchBackend is not null && await batchBackend.CanSendBatchAsync(target, files))
+                plan = SendPlan.Make(files, text, replies: false, caption, album: true);
+            if (plan.Pieces is [SendPiece.Album, ..] && batchBackend is not null)
             {
                 if (profile != await ProfileAsync())
                 { view.Notice("Connection changed. Unsent attachments were kept in this conversation."); return false; }
@@ -193,12 +196,12 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
             }
             else
             {
-                for (var index = 0; index < files.Length; index++)
+                foreach (var piece in plan.Pieces.OfType<SendPiece.One>())
                 {
                     if (profile != await ProfileAsync())
                     { view.Notice("Connection changed. Unsent attachments were kept in this conversation."); return false; }
-                    var photo = batch[index]; var file = files[index];
-                    var useCaption = textPlan.UseCaption;
+                    var index = piece.Item; var photo = batch[index]; var file = files[index];
+                    var useCaption = piece.Captioned;
                     if (useCaption) view.TextLeaving();
                     TakeSeparateText();
                     view.Drawn([photo.Id]);
@@ -229,8 +232,8 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
                     if (useCaption) NoteCaption("caption", "submitted");
                 }
             }
-            textHandled = textPlan.UseCaption;
-            if (textPlan.SendSeparately)
+            textHandled = plan.Captioned;
+            if (plan.WordsApart)
             {
                 // Multiple photo sends stay caption-free so provider/conversation grouping can keep the set together.
                 // Text is submitted once, after every attachment has an accepted receipt.

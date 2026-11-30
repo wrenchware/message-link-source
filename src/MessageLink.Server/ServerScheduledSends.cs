@@ -732,45 +732,28 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
             return now.FilesLeft.Any() || !string.IsNullOrWhiteSpace(now.TextLeft) ? now : null;
         }
 
-        // One piece of a message with files: a file (with the words as its caption, where they go on it), an album of photos, or the words.
-        private sealed record Piece(IReadOnlyList<int> Places, string? Caption, bool Words);
         private sealed record PieceRequest(string Message, IReadOnlyList<int> Places, string? Caption);
 
-        // As Send sends the same files and words now (AttachmentBatchRules, the composer's AttachmentSend): one file carries the words where the service takes a caption
-        // that long and the message replies to nothing; a set of photos goes as one album where the service makes one, else one by one; words that no file carried
-        // follow as their own message, a reply where the message is one.
-        private async Task<List<Piece>> PlanAsync(ScheduledSend item, IReadOnlyDictionary<int, AttachmentFile> held)
+        // The files left, in their places' order, as SendPlan takes them: a piece's file indexes are positions in this list.
+        private sealed record Held(IReadOnlyList<int> Places, IReadOnlyList<AttachmentFile> Files)
         {
-            var places = item.FilesLeft.Select(left => left.Place).ToList();
-            var words = item.TextLeft;
-            var pieces = new List<Piece>();
-            var captioned = false;
-            if (places.Count == 1)
-            {
-                var caption = false;
-                if (!string.IsNullOrWhiteSpace(words) && item.ReplyToId is null)
-                    try
-                    {
-                        var support = await files!.Attachments.GetCaptionSupportAsync(item.ChatId, held[places[0]], lifetime.Token).ConfigureAwait(true);
-                        // As the composer's AttachmentSend: a recording takes no caption, and a caption is measured in UTF-8 bytes.
-                        caption = AttachmentBatchRules.Text(1, true, VoiceNoteRules.UseCaption(held[places[0]].IsVoiceNote, support)
-                            && TextLimit.Fits(words, Math.Min(support.MaxLength ?? TextLimit.Default, TextLimit.Default))).UseCaption;
-                    }
-                    catch (Exception failure) when (failure is not OperationCanceledException) { /* Not answered: the words go on their own. */ }
-                pieces.Add(new([places[0]], caption ? words : null, false));
-                captioned = caption;
-            }
-            else if (places.Count > 1)
-            {
-                var album = false;
-                if (files!.Batches is { } batches)
-                    try { album = await batches.CanSendBatchAsync(item.ChatId, [.. places.Select(place => held[place])], lifetime.Token).ConfigureAwait(true); }
-                    catch (Exception failure) when (failure is not OperationCanceledException) { /* Not answered: one by one, which every service takes. */ }
-                if (album) pieces.Add(new(places, null, false));
-                else pieces.AddRange(places.Select(place => new Piece([place], null, false)));
-            }
-            if (!captioned && !string.IsNullOrWhiteSpace(words)) pieces.Add(new([], null, true));
-            return pieces;
+            public List<int> PlacesOf(SendPiece piece) => [.. piece.Files.Select(index => Places[index])];
+        }
+
+        // As Send sends the same files and words now (SendPlan). The service is asked only where the plan uses its answer; a question it can't answer falls back to what
+        // every service takes: the words on their own, the files one by one. A caption too long goes as the words on their own, as there is nobody to ask to shorten it.
+        private async Task<SendPlan> PlanAsync(ScheduledSend item, Held held)
+        {
+            var replies = item.ReplyToId is not null;
+            AttachmentCaptionSupport? caption = null;
+            var album = false;
+            if (SendPlan.AsksCaption(held.Files.Count, item.TextLeft, replies))
+                try { caption = await files!.Attachments.GetCaptionSupportAsync(item.ChatId, held.Files[0], lifetime.Token).ConfigureAwait(true); }
+                catch (Exception failure) when (failure is not OperationCanceledException) { }
+            if (SendPlan.AsksAlbum(held.Files.Count) && files!.Batches is { } batches)
+                try { album = await batches.CanSendBatchAsync(item.ChatId, held.Files, lifetime.Token).ConfigureAwait(true); }
+                catch (Exception failure) when (failure is not OperationCanceledException) { }
+            return SendPlan.Make(held.Files, item.TextLeft, replies, caption, album);
         }
 
         // A message with files, piece by piece, each under its own id through the journal. Each piece that goes is counted (reached) before the next is asked; one refused
@@ -779,7 +762,8 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         private async Task SendPiecesAsync(ScheduledSend item)
         {
             reached[item.Id] = item;
-            var held = new Dictionary<int, AttachmentFile>();
+            var places = new List<int>();
+            var held = new List<AttachmentFile>();
             if (files is null) { Settle(item.Id, OutgoingState.Rejected); return; }
             foreach (var (place, file) in item.FilesLeft)
             {
@@ -792,11 +776,13 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
                     Settle(item.Id, OutgoingState.Rejected);
                     return;
                 }
-                held[place] = new AttachmentFile(file.Name, file.MimeType, bytes.LongLength, _ => Task.FromResult<Stream>(new MemoryStream(bytes, writable: false)),
-                    file.IsVoiceNote, file.DurationSeconds);
+                places.Add(place);
+                held.Add(new AttachmentFile(file.Name, file.MimeType, bytes.LongLength, _ => Task.FromResult<Stream>(new MemoryStream(bytes, writable: false)),
+                    file.IsVoiceNote, file.DurationSeconds));
             }
-            List<Piece> pieces;
-            try { pieces = await PlanAsync(item, held).ConfigureAwait(true); }
+            var left = new Held(places, held);
+            IReadOnlyList<SendPiece> pieces;
+            try { pieces = (await PlanAsync(item, left).ConfigureAwait(true)).Pieces; }
             catch (OperationCanceledException) { Settle(item.Id, OutgoingState.Rejected); return; }
             SendReceipt? last = null;
             for (var number = 0; number < pieces.Count; number++)
@@ -830,7 +816,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
                     Settle(item.Id, OutgoingState.Rejected);
                     return;
                 }
-                try { last = await SubmitPieceAsync(item, piece, held, id).ConfigureAwait(true); }
+                try { last = await SubmitPieceAsync(item, piece, left, id).ConfigureAwait(true); }
                 catch (Exception failure)
                 {
                     if (failure is ProtocolException { Error.Done: true })
@@ -857,22 +843,31 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
             Settle(item.Id, OutgoingState.Pending);
         }
 
-        private static ScheduledSend Advance(ScheduledSend item, Piece piece) => item with
+        private static ScheduledSend Advance(ScheduledSend item, SendPiece piece) => item with
         {
-            SentFiles = item.SentFiles + piece.Places.Count,
-            TextSent = item.TextSent || piece.Words || piece.Caption is not null,
+            SentFiles = item.SentFiles + piece.Files.Count,
+            TextSent = item.TextSent || piece.CarriesWords,
         };
 
         // One piece through the journal, as attachments.send, attachments.sendBatch or messages.send would be served under its id; the fingerprint names what the piece is
         // (the message, its places and words), so the same id can never be asked for anything else.
-        private async Task<SendReceipt> SubmitPieceAsync(ScheduledSend item, Piece piece, IReadOnlyDictionary<int, AttachmentFile> held, string id)
+        private async Task<SendReceipt> SubmitPieceAsync(ScheduledSend item, SendPiece piece, Held held, string id)
         {
-            if (piece.Words) return await SubmitAsync(item with { Text = item.TextLeft }, id).ConfigureAwait(true);
-            var request = ProtocolJson.ToElement(new PieceRequest(item.Id, piece.Places, piece.Caption));
-            var method = piece.Places.Count == 1 ? ProtocolMethods.AttachmentsSend : ProtocolMethods.AttachmentsSendBatch;
-            Func<CancellationToken, Task<SendReceipt>> call = piece.Places.Count == 1
-                ? token => files!.Attachments.SendAsync(item.ChatId, held[piece.Places[0]], token, piece.Caption)
-                : token => files!.Batches!.SendBatchAsync(item.ChatId, [.. piece.Places.Select(place => held[place])], token);
+            if (piece is SendPiece.Words) return await SubmitAsync(item with { Text = item.TextLeft }, id).ConfigureAwait(true);
+            var caption = piece.CarriesWords ? item.TextLeft : null;
+            var request = ProtocolJson.ToElement(new PieceRequest(item.Id, held.PlacesOf(piece), caption));
+            Func<CancellationToken, Task<SendReceipt>> call;
+            string method;
+            if (piece is SendPiece.One one)
+            {
+                method = ProtocolMethods.AttachmentsSend;
+                call = token => files!.Attachments.SendAsync(item.ChatId, held.Files[one.Item], token, caption);
+            }
+            else
+            {
+                method = ProtocolMethods.AttachmentsSendBatch;
+                call = token => files!.Batches!.SendBatchAsync(item.ChatId, [.. piece.Files.Select(index => held.Files[index])], token);
+            }
             var answer = await journal.ExecuteAsync(id, OperationJournal.Fingerprint(method, request),
                 async token => JsonSerializer.SerializeToUtf8Bytes(await call(token).ConfigureAwait(false), ProtocolJson.Options), lifetime.Token).ConfigureAwait(true);
             var receipt = JsonSerializer.Deserialize<SendReceipt>(answer, ProtocolJson.Options);

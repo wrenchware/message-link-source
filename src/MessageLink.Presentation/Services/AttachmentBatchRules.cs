@@ -3,7 +3,6 @@ using MessageLink.Core.Messaging;
 namespace MessageLink.Presentation.Services;
 
 public sealed record AttachmentBatchItem(string MimeType, long Length);
-public sealed record AttachmentTextPlan(bool UseCaption, bool SendSeparately);
 
 public static class AttachmentBatchRules
 {
@@ -45,9 +44,6 @@ public static class AttachmentBatchRules
     // is the one photo format every service and phone takes.
     public static bool ConvertsToJpeg(string mimeType) =>
         mimeType.Equals("image/heic", StringComparison.OrdinalIgnoreCase) || mimeType.Equals("image/heif", StringComparison.OrdinalIgnoreCase);
-
-    public static AttachmentTextPlan Text(int attachmentCount, bool hasText, bool captionSupported) =>
-        !hasText ? new(false, false) : attachmentCount == 1 && captionSupported ? new(true, false) : new(false, true);
 
     // Every submitted attachment leaves the draft: an unknown result may already be visible to the other person and must never remain
     // in the draft to be sent again, and a refused one stays on its own row with Retry (owner, 2026-11-19; it used to go back to the

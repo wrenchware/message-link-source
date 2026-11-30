@@ -124,10 +124,6 @@ public static class VoiceNoteRules
     public static string? StartProblem(int stagedCount, bool hasReply) =>
         hasReply ? Reply : stagedCount > 0 ? SomethingStaged : null;
 
-    // Text written beside a recording is sent as its own message after it. Messenger would otherwise carry it as the
-    // recording's caption, which an encrypted Messenger audio message has nowhere to put.
-    public static bool UseCaption(bool isRecording, AttachmentCaptionSupport support) => !isRecording && support.Supported;
-
     public static string Clock(TimeSpan span)
     {
         if (span < TimeSpan.Zero) span = TimeSpan.Zero;
