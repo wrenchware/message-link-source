@@ -128,7 +128,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         OnPropertyChanged(nameof(HasRejectedMessage));
         OnPropertyChanged(nameof(HasInterruptedSend)); OnPropertyChanged(nameof(InterruptedSendText)); OnPropertyChanged(nameof(InterruptedSendTitle));
     }
-    public string LengthHint => TextFits ? "" : $"This message is longer than {ServiceScopes.Name(chatId) ?? "this conversation"} allows.";
+    public string LengthHint => TextFits ? "" : ServiceScopes.TooLong(chatId);
     // In UTF-8 bytes, as the helpers count a send (TextLimit).
     private bool TextFits => TextLimit.Fits(Text, maxLength);
     partial void OnTextChanged(string value)

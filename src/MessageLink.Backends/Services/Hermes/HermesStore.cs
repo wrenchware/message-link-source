@@ -153,6 +153,12 @@ public sealed class HermesStore(string root, IStateProtector protector)
         await ReplaceAsync(MediaPath(id), await protector.ProtectAsync(bytes));
     }
 
+    public void DeleteMedia(string id)
+    {
+        if (!ValidMediaId(id)) return;
+        try { File.Delete(MediaPath(id)); } catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+    }
+
     public async Task<byte[]?> ReadMediaAsync(string id)
     {
         if (!ValidMediaId(id) || !File.Exists(MediaPath(id))) return null;

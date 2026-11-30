@@ -444,7 +444,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
     public Task<SendReceipt> SendScheduledAsync(string chatId, string text, CancellationToken cancellationToken = default) =>
         SendAsync(chatId, text, [], "scheduled", cancellationToken);
 
-    private async Task<SendReceipt> SendAsync(string chatId, string? text, IReadOnlyList<(HermesStoredImage Image, string DataUrl)> images, string kind,
+    private async Task<SendReceipt> SendAsync(string chatId, string? text, IReadOnlyList<(HermesStoredImage Image, byte[] Bytes)> images, string kind,
         CancellationToken cancellationToken)
     {
         var profile = Profile(chatId);
@@ -470,11 +470,13 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         var outgoing = new HermesStoredMessage(NewMessageId(profile), clock.GetUtcNow(), true, string.IsNullOrEmpty(text) ? null : text, kind, HermesMessageState.Sent,
             images.Count > 0 ? [.. images.Select(i => i.Image)] : null, Run: new(null, NewMessageId(profile), Session: sessionId));
         var accepted = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Saved only once every check has passed and nothing left can be cancelled before the message names it, so a refused send leaves no picture behind.
+        foreach (var (image, bytes) in images) await store.SaveMediaAsync(image.Id, bytes).ConfigureAwait(false);
         // In the thread from the start, so the receipt resolves at once; taken out again if Hermes refuses before the send answers.
         await UpdateAsync(profile, outgoing).ConfigureAwait(false);
         // The turn outlives the caller: the reply streams in after the send has answered.
         var generation = Volatile.Read(ref this.generation);
-        _ = Task.Run(() => TurnAsync(profile, chatId, address, setting.Key, sessionId, outgoing, turn, [.. images.Select(i => i.DataUrl)], accepted, generation));
+        _ = Task.Run(() => TurnAsync(profile, chatId, address, setting.Key, sessionId, outgoing, turn, [.. images.Select(i => $"data:{i.Image.MimeType};base64,{Convert.ToBase64String(i.Bytes)}")], accepted, generation));
         try { await Task.WhenAny(accepted.Task, Task.Delay(AcceptWait, clock, cancellationToken)).ConfigureAwait(false); }
         finally
         {
@@ -484,6 +486,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         if (accepted.Task.Result is HermesException refused)
         {
             await RemoveAsync(profile, outgoing.Id).ConfigureAwait(false);
+            foreach (var (image, _) in images) store.DeleteMedia(image.Id);
             realtime.TryWrite(new(RealtimeKind.MessageDeleted, chatId, [outgoing.Id], false, clock.GetUtcNow()));
             throw new SendException(false, HermesTurn.Sentence(refused.Failure));
         }
@@ -634,11 +637,8 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
             if (copy.Length > MaxImageBytes) throw new SendException(false, "That picture is too large for Hermes.");
             bytes = copy.ToArray();
         }
-        var id = HermesStore.NewMediaId();
-        await store.SaveMediaAsync(id, bytes).ConfigureAwait(false);
-        var mime = file.MimeType.ToLowerInvariant();
-        var image = new HermesStoredImage(id, mime, bytes.Length);
-        return await SendAsync(chatId, caption, [(image, $"data:{mime};base64,{Convert.ToBase64String(bytes)}")], "message", cancellationToken).ConfigureAwait(false);
+        var image = new HermesStoredImage(HermesStore.NewMediaId(), file.MimeType.ToLowerInvariant(), bytes.Length);
+        return await SendAsync(chatId, caption, [(image, bytes)], "message", cancellationToken).ConfigureAwait(false);
     }
 
     public bool CanSave(MessageAttachment attachment) => MediaId(attachment) is not null;

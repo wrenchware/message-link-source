@@ -20,4 +20,7 @@ public static class ServiceScopes
         var end = id!.IndexOf(':', tag.Prefix.Length);
         return end >= 0 ? id[..(end + 1)] : null;
     }
+
+    /// <summary>What the composer says under words its conversation's service won't take, and what scheduling such words answers.</summary>
+    public static string TooLong(string? chatId) => $"This message is longer than {Name(chatId) ?? "this conversation"} allows.";
 }

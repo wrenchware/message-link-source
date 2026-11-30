@@ -31,8 +31,10 @@ public sealed class KeptCopies(ConversationCache cache, MergedConversations? mer
     public async Task BeforeWindowsAsync(IMessageSender lookup, IReadOnlyList<RealtimeEvent> events, bool full, CancellationToken token)
     {
         if (full) return;
-        await KeepReceiptsAsync(lookup, events, token);
+        var shown = await KeepReceiptsAsync(lookup, events, token);
         await KeepMergesAsync(lookup, events, token);
+        // And one that closed while the merges were looked up: the windows are taken after this half too.
+        await KeepClosedReceiptsAsync(lookup, shown, token);
     }
 
     /// <summary>
@@ -107,33 +109,53 @@ public sealed class KeptCopies(ConversationCache cache, MergedConversations? mer
     // not open takes the rows they name again from the service's own copy — Instagram answers from memory — instead of
     // being dropped, since dropped, its next opening read the newest page again, which for Instagram is a request. A row the
     // service cannot give drops the kept history as before, and one changed meanwhile, by a later batch, is left as it is.
-    private async Task KeepReceiptsAsync(IMessageSender lookup, IReadOnlyList<RealtimeEvent> events, CancellationToken token)
+    // A receipt for a conversation a window shows is that window's, but one whose window closed (or moved to another conversation) while another receipt
+    // was looked up is in no window the batch then goes to: the pass takes its windows after this half (SyncViewModel). Its copy takes the receipt here,
+    // once the others are done, or reopening drew the old receipt as current until the next update (2026-11-29). Returns those still shown.
+    private async Task<List<(RealtimeEvent Change, string Kept)>> KeepReceiptsAsync(IMessageSender lookup, IReadOnlyList<RealtimeEvent> events, CancellationToken token)
     {
+        var shown = new List<(RealtimeEvent Change, string Kept)>();
         foreach (var change in events.Where(IsReceipt))
-        {
-            var chat = change.ChatId!;
-            foreach (var kept in new[] { chat, merges?.DisplayId(chat) ?? chat }.Distinct(StringComparer.Ordinal))
+            foreach (var kept in new[] { change.ChatId!, merges?.DisplayId(change.ChatId!) ?? change.ChatId! }.Distinct(StringComparer.Ordinal))
             {
-                if (cache.IsShowing(kept) || cache.Peek(kept) is not { } snapshot) continue;
-                var rows = snapshot.Messages.ToArray();
-                var changed = false;
-                try
-                {
-                    foreach (var messageId in change.Ids!)
-                    {
-                        var index = Array.FindIndex(rows, m => m.ChatId == chat && m.Id == messageId);
-                        if (index < 0) continue;
-                        // Memory holding only part of it keeps the row as it was.
-                        if (await CopyAsync(lookup, chat, messageId, token) is not { } message) continue;
-                        if (message.ChatId != chat || message.Id != messageId) throw new InvalidDataException("A different message came back.");
-                        rows[index] = WithCard(rows[index], message); changed = true;
-                    }
-                }
-                catch (OperationCanceledException) { throw; }
-                catch (Exception) { cache.Remove(kept); continue; }
-                if (changed) cache.Replace(snapshot, snapshot with { Messages = rows });
+                if (cache.IsShowing(kept)) shown.Add((change, kept));
+                else await KeepReceiptAsync(lookup, change, kept, token);
+            }
+        await KeepClosedReceiptsAsync(lookup, shown, token);
+        return shown;
+    }
+
+    private async Task KeepClosedReceiptsAsync(IMessageSender lookup, List<(RealtimeEvent Change, string Kept)> shown, CancellationToken token)
+    {
+        while (shown.FindIndex(item => !cache.IsShowing(item.Kept)) is var closed and >= 0)
+        {
+            var (change, kept) = shown[closed];
+            shown.RemoveAt(closed);
+            await KeepReceiptAsync(lookup, change, kept, token);
+        }
+    }
+
+    private async Task KeepReceiptAsync(IMessageSender lookup, RealtimeEvent change, string kept, CancellationToken token)
+    {
+        var chat = change.ChatId!;
+        if (cache.IsShowing(kept) || cache.Peek(kept) is not { } snapshot) return;
+        var rows = snapshot.Messages.ToArray();
+        var changed = false;
+        try
+        {
+            foreach (var messageId in change.Ids!)
+            {
+                var index = Array.FindIndex(rows, m => m.ChatId == chat && m.Id == messageId);
+                if (index < 0) continue;
+                // Memory holding only part of it keeps the row as it was.
+                if (await CopyAsync(lookup, chat, messageId, token) is not { } message) continue;
+                if (message.ChatId != chat || message.Id != messageId) throw new InvalidDataException("A different message came back.");
+                rows[index] = WithCard(rows[index], message); changed = true;
             }
         }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception) { cache.Remove(kept); return; }
+        if (changed) cache.Replace(snapshot, snapshot with { Messages = rows });
     }
 
     // A merged conversation that is not open takes the messages its members' events name, from each service's own copy,

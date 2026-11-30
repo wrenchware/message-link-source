@@ -550,8 +550,10 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         var positions = ReadsOf(native);
         // The cursor is Instagram's own and is opaque, so it is qualified the same way a conversation is rather than
         // handed back raw where another provider's page could be mistaken for it.
-        var mapped = page.Messages.Select(message => known.WithReaders(known.Map(message), positions)).ToArray();
-        lock (receiptGate) seen.Remember(mapped, begun);
+        var read = page.Messages.Select(message => known.WithReaders(known.Map(message), positions)).ToArray();
+        // What an unsend since the read began took back is left out of what this read answers and holds, not only out of memory.
+        ChatMessage[] mapped;
+        lock (receiptGate) mapped = seen.Remember(read, begun);
         if (olderThan is null && answer != InstagramNewestAnswer.Held) heldPages.Record(started, chatId, mapped, page.HasMore, begun);
         // One line per request Instagram saw; the answers shared or reused are counted in the ledger (threadsReused=).
         if (answer == InstagramNewestAnswer.Asked)

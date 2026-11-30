@@ -446,7 +446,8 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
             return found;
         }
 
-        public bool IsConnected(string chatId) => sender is not IProviderConnectionState connections || connections.IsConnected(chatId);
+        // The router's state where the sender is the whole history, which has none: read as connected, a service away was asked for its permission all the same.
+        public bool IsConnected(string chatId) => (sender as IProviderConnectionState ?? chats as IProviderConnectionState) is not { } connections || connections.IsConnected(chatId);
 
         public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken) => sender.GetSendPermissionAsync(chatId, cancellationToken);
     }

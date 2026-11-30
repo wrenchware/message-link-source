@@ -1,4 +1,5 @@
 using MessageLink.Core.Backend;
+using MessageLink.Core.Services;
 
 namespace MessageLink.Presentation.Services;
 
@@ -169,8 +170,10 @@ public sealed class ScheduledSendEngine : IDisposable
     {
         await LoadAsync();
         if (id is not null && Find(id) is { } already) return already;
-        if (store is not null && profile is null) throw new InvalidOperationException("Sign in to a service before scheduling a message.");
         if (string.IsNullOrWhiteSpace(text) || string.IsNullOrEmpty(chatId)) throw new ArgumentException("There is nothing to schedule.");
+        // Asked before the checks below, which must hold when the message is added: the profile, the time and the count can all move while the service answers.
+        await RefuseTooLongAsync(chatId, text);
+        if (store is not null && profile is null) throw new InvalidOperationException("Sign in to a service before scheduling a message.");
         var now = clock.GetUtcNow();
         // Said in the composer as it is, so no parameter name is attached to it.
         if (due <= now) throw new ArgumentException("Choose a time that hasn't passed yet.");
@@ -508,6 +511,21 @@ public sealed class ScheduledSendEngine : IDisposable
     // Read from the clock each time, never from the pass's start: a pass can spend seconds per message.
     private bool IsLate(ScheduledSend item) => clock.GetUtcNow() - item.Due > SendWindow;
     private ScheduledSendReason LateReason(ScheduledSend item) => waited.Contains(item.Id) ? ScheduledSendReason.Offline : ScheduledSendReason.Late;
+
+    // Held to its conversation's length when it is scheduled, not only when due: a client that counts nothing itself (Android, an older window) is told while
+    // the words are still in its box. Only what the service answers now: a service away, or a check that fails, leaves it to the send at its time, which holds it.
+    private async Task RefuseTooLongAsync(string chatId, string text)
+    {
+        if (!conditions.IsConnected(chatId)) return;
+        SendPermission permission;
+        try
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            permission = await conditions.GetSendPermissionAsync(chatId, limit.Token);
+        }
+        catch (Exception) { return; }
+        if (permission.Allowed && !permission.TextFits(text)) throw new ArgumentException(ServiceScopes.TooLong(chatId));
+    }
 
     private enum Readiness { Ready, Wait, Refused, OtherAccount }
 

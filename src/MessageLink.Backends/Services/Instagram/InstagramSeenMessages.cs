@@ -23,11 +23,20 @@ internal sealed class InstagramSeenMessages
 
     public ChatMessage? Find(string messageId) => entries.TryGetValue(messageId, out var entry) ? entry.Message : null;
 
-    /// <summary>A page's messages, from a read that began at <paramref name="read"/>; none over a copy or an unsend known later.</summary>
-    public void Remember(IEnumerable<ChatMessage> messages, long read)
+    /// <summary>
+    /// A page's messages, from a read that began at <paramref name="read"/>; none over a copy or an unsend known later. Returns the page as it may be
+    /// answered and held: without a message taken back after the read began, which the read may have fetched before the unsend reached Instagram.
+    /// </summary>
+    public ChatMessage[] Remember(IReadOnlyList<ChatMessage> messages, long read)
     {
+        var shown = new List<ChatMessage>(messages.Count);
         foreach (var message in messages)
+        {
             if (!entries.TryGetValue(message.Id, out var kept) || kept.Read <= read) Put(message.Id, new(message, read));
+            else if (kept.Message is null) continue;
+            shown.Add(message);
+        }
+        return [.. shown];
     }
 
     /// <summary>The list's copy of a message that arrived; only where nothing is known of it, since a read's copy is the whole message.</summary>
