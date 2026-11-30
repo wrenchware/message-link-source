@@ -106,12 +106,15 @@ internal sealed class SharedListChanges : IDisposable
     /// The merges and labels the list draws, whose changes another device's left out are told (<see cref="ChangedElsewhereNotice"/>). A merge left
     /// out had taken the labels of its conversations (LabelStore.Merge, as the window merges): they are handed back to them, so none is left on a merge that
     /// was never made. The read-here marks are re-read here too when the replica could not bring them to the server's row; the redraw applies them.
+    /// <paramref name="mergedReads"/>: the reader that applies a merged row's own settings over the merges (the list's), which the open headers' copy of a
+    /// changed merge is applied through, as a read of it is.
     /// </summary>
-    public void Follows(MergedConversations merges, LabelStore labels, ReadHereMarks? marks = null)
+    public void Follows(MergedConversations merges, LabelStore labels, ReadHereMarks? marks = null, LocalPreferenceChatReader? mergedReads = null)
     {
         this.merges = merges;
         this.labels = labels;
         this.marks = marks;
+        this.mergedReads = mergedReads;
         merges.ChangedElsewhere += (_, dropped) =>
         {
             // Only a merge that does not exist: one this device's change made again turned out to hold already keeps its labels.
@@ -131,6 +134,7 @@ internal sealed class SharedListChanges : IDisposable
     private MergedConversations? merges;
     private LabelStore? labels;
     private ReadHereMarks? marks;
+    private LocalPreferenceChatReader? mergedReads;
 
     private void OnTold(object? sender, SharedRowTold what) =>
         Tell(what == SharedRowTold.Held ? HeldNotice : ChangedElsewhereNotice, what == SharedRowTold.Held ? "held" : "replaced");
@@ -219,8 +223,8 @@ internal sealed class SharedListChanges : IDisposable
         }
         var pinnedOrder = burst.Keys.Contains(PrivateState.KeyOf(profile, "preferences", "pinned-order"), StringComparer.Ordinal);
         // Another device's merges or labels: already held where the list reads them, so one redraw builds the merged rows and the pills again.
-        var regroup = burst.Keys.Contains(SharedCategories.KeyOf(profile, SharedCategories.Merges, SharedCategories.MergesRow), StringComparer.Ordinal)
-            || burst.Keys.Contains(SharedCategories.KeyOf(profile, SharedCategories.Labels, SharedCategories.LabelsRow), StringComparer.Ordinal);
+        var regrouped = burst.Keys.Contains(SharedCategories.KeyOf(profile, SharedCategories.Merges, SharedCategories.MergesRow), StringComparer.Ordinal);
+        var regroup = regrouped || burst.Keys.Contains(SharedCategories.KeyOf(profile, SharedCategories.Labels, SharedCategories.LabelsRow), StringComparer.Ordinal);
         // Another device's private reads: ReadHereMarks holds them (the replica hands them over first, as it does the merges and labels), and the
         // redraw applies them to every row (ChatListViewModel.Present), clearing the bold of a conversation read on another device. Nothing to read again.
         var readHere = burst.Keys.Contains(SharedCategories.ReadHereKey(profile), StringComparer.Ordinal);
@@ -281,6 +285,9 @@ internal sealed class SharedListChanges : IDisposable
             digests = kept;
         }
 
+        // The merges row names no conversation the list holds, so no row above carries a merge's own name, pin, mute, snooze or archive: each merge as a
+        // read of it gives it (no service asked) goes to the open headers too, which take only the one open (#229).
+        var mergedRows = regrouped && merges is { } held ? await MergedAsync(held, token).ConfigureAwait(false) : [];
         var changed = 0;
         var stale = 0;
         await shown.Ui.InvokeAsync(async () =>
@@ -293,7 +300,7 @@ internal sealed class SharedListChanges : IDisposable
                 var (count, taken) = await shown.List.ApplySharedAsync(rows, pinnedOrder, row => copies.CopyVersion(row.Chat.Id) == row.Version, regroup);
                 changed = count;
                 stale = rows.Count - taken.Count;
-                shown.Shown?.Invoke(taken);
+                shown.Shown?.Invoke(mergedRows.Count > 0 ? [.. taken, .. mergedRows] : taken);
             }
             if (stale > 0) Gather(burst.Keys, burst.Arrived, burst.All);
             // A load or an event batch under way read its rows before these changes reached the replica, and puts them back as it ends (or holds rows
@@ -315,6 +322,22 @@ internal sealed class SharedListChanges : IDisposable
             Gather(burst.Keys, burst.Arrived, burst.All);
         };
         list.PropertyChanged += idle;
+    }
+
+    // Each merge as the list's reader reads it (MergedChatReader's summary under its own settings), from the members already held.
+    private async Task<IReadOnlyList<ReappliedChat>> MergedAsync(MergedConversations merges, CancellationToken token)
+    {
+        var rows = new List<ReappliedChat>();
+        foreach (var id in merges.GroupIds)
+        {
+            if (merges.Members(id).Count == 0) continue;
+            ChatSummary chat;
+            // Unmerged since the ids were taken (Summary's "no longer exists"): nothing of it is open to follow.
+            try { chat = merges.Summary(id); }
+            catch (InvalidOperationException) { continue; }
+            rows.Add(new(mergedReads is { } reads ? await reads.AppliedAsync(chat, token).ConfigureAwait(false) : chat, 0, Names: true));
+        }
+        return rows;
     }
 
     private static string? Digest(string key, string category) =>

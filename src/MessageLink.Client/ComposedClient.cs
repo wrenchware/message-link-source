@@ -127,13 +127,14 @@ internal sealed class ComposedClient : IDisposable
         var tokens = ports.AccessTokens;
         var shared = followers?.Value;
         var sources = this.sources.Value;
-        // The merges, the labels and the read-here marks another device's changes reach, followed once the list reads: what it left out of this one's is said in
-        // the list's notice.
-        shared?.Follows(merges.Value, labels.Value, readHere?.Value);
         var searched = new LocalSearchChatReader(sources, catalog.Value, tokens);
         // The window's merged reads read ahead and are timed in its log; mlink's list reads only what it reads.
         var merged = new MergedChatReader(searched, merges.Value) { Timed = host.List.ReadsAhead ? host.Log : null, ReadsAhead = host.List.ReadsAhead };
-        return new LocalPreferenceChatReader(merged, preferences, tokens, names, observed, mergedOnly: true, clock: host.Clock);
+        var reader = new LocalPreferenceChatReader(merged, preferences, tokens, names, observed, mergedOnly: true, clock: host.Clock);
+        // The merges, the labels and the read-here marks another device's changes reach, followed once the list reads: what it left out of this one's is said in
+        // the list's notice. The merges' open headers take each merge as this reader reads it.
+        shared?.Follows(merges.Value, labels.Value, readHere?.Value, reader);
+        return reader;
     }
 
     /// <summary>The port set the client was composed over.</summary>

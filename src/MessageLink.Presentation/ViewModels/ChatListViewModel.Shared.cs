@@ -53,13 +53,13 @@ public sealed partial class ChatListViewModel
     /// participants' names. The open conversation's header takes the same (ConversationViewModel.ApplyShared).
     /// </summary>
     /// <remarks>
-    /// Any other conversation's archive is the service's alone, and <paramref name="from"/> was applied to the last copy the
+    /// A merged conversation's archive is its group's, which <paramref name="from"/> carries. Any other conversation's archive is the service's alone, and <paramref name="from"/> was applied to the last copy the
     /// service gave, which can be older than this row: an archive just made here is on the row before the service echoes it.
     /// </remarks>
     public static ChatSummary WithShared(ChatSummary chat, ChatSummary from, bool names = true) => chat with
     {
         IsPinned = from.IsPinned, IsMuted = from.IsMuted, MutedUntil = from.MutedUntil, IsMarkedUnread = from.IsMarkedUnread,
-        IsArchived = chat.Id.StartsWith("instagram:", StringComparison.Ordinal) ? from.IsArchived : chat.IsArchived,
+        IsArchived = chat.Id.StartsWith("instagram:", StringComparison.Ordinal) || MergedConversations.IsMerged(chat.Id) ? from.IsArchived : chat.IsArchived,
         SnoozedUntil = from.SnoozedUntil, Title = names ? from.Title : chat.Title, Participants = names ? from.Participants : chat.Participants,
     };
 

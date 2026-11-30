@@ -87,6 +87,10 @@ public sealed class LocalPreferenceChatReader(IChatReader source, ILocalChatPref
             : new(await ApplyAsync(shown, profile, cancellationToken, applied: true), 0, Names: false);
     }
 
+    /// <summary><paramref name="read"/> (what the source would give, read without it) as a read through this reader gives it.</summary>
+    public async Task<ChatSummary> AppliedAsync(ChatSummary read, CancellationToken cancellationToken = default) =>
+        await ApplyAsync(read, await NotificationIdentity.ProfileAsync(tokens, cancellationToken), cancellationToken);
+
     /// <summary>The copy <see cref="ReapplyAsync"/> would apply to now: its version, or 0 for none. A later read changes it.</summary>
     public long CopyVersion(string chatId)
     {
