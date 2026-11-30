@@ -6,7 +6,7 @@ namespace MessageLink.App.Services.Instagram;
 // Instagram's answers to the routers, on this account (IConversationService, IMediaService). Instagram sends, replies,
 // reacts, edits, takes back and marks read; changing a conversation's own settings and deleting one are not implemented,
 // and are refused by the shared words. It searches only what this session loaded, which paging back reaches; its newest
-// pages answer a held read (InstagramHeldPages).
+// pages answer a held read (InstagramSessionKnowledge.HeldHistory).
 internal sealed partial class InstagramBackend : IConversationService, IMediaService
 {
     public ServiceTag Tag => ServiceTags.Instagram;

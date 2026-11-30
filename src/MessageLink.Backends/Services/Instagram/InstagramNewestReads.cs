@@ -12,8 +12,9 @@ internal enum InstagramNewestAnswer { Asked, Shared, Held }
 /// <remarks>
 /// Only the page as the helper gave it is held; whoever is answered maps it with the read positions of that moment, so a reuse never shows older receipts.
 /// A read that began before an announcement is neither shared with a later asker nor held. Bounded, least recently read out first.
+/// Its gate is taken before the knowledge's, never after: the knowledge calls out to nothing.
 /// </remarks>
-internal sealed class InstagramNewestReads(Func<DateTimeOffset>? clock = null)
+internal sealed class InstagramNewestReads(InstagramSessionKnowledge knowledge, Func<DateTimeOffset>? clock = null)
 {
     public static readonly TimeSpan Reuse = TimeSpan.FromSeconds(5);
     private const int Limit = 64;
@@ -25,7 +26,7 @@ internal sealed class InstagramNewestReads(Func<DateTimeOffset>? clock = null)
         public object Connection { get; } = connection;
         // The announcement count when the read began: anything announced for its conversation after this makes the read too old to share or hold.
         public long Since { get; } = since;
-        // Which read began later, for whoever keeps a page from it (InstagramHeldPages): reads can finish in either order.
+        // Which read began later, in the session's order (InstagramSessionKnowledge.BeginRead): reads can finish in either order.
         public long Started { get; } = started;
         public TaskCompletionSource<InstagramMessagePage> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public CancellationTokenSource Cancel { get; } = new();
@@ -38,9 +39,7 @@ internal sealed class InstagramNewestReads(Func<DateTimeOffset>? clock = null)
     private readonly Dictionary<string, Held> held = new(StringComparer.Ordinal);
     // The announcement count at each conversation's last announcement. Bounded: one that falls out leaves its count as the floor every older read is judged by.
     private readonly Dictionary<string, long> announced = new(StringComparer.Ordinal);
-    // retired: the last read begun before the last Clear. Nothing from it or before is held, so a read answered after its helper was replaced can't stand in
-    // for the new connection's page (ROADMAP, 2026-11-29).
-    private long announcements, forgotten, order, started, retired;
+    private long announcements, forgotten, order;
 
     /// <summary>
     /// Something about the conversation was announced (a poll found it moved, an arrival, this app's own send or change in it): the next newest-page read of it
@@ -61,24 +60,17 @@ internal sealed class InstagramNewestReads(Func<DateTimeOffset>? clock = null)
         }
     }
 
-    /// <summary>Forgets every page held and retires every read begun so far: none is held when it is answered later.</summary>
-    /// <returns>The <c>Started</c> of the last read retired, for <see cref="InstagramHeldPages.Clear"/>.</returns>
-    public long Clear()
+    /// <summary>
+    /// The helper was replaced: forgets every page held here and in the knowledge, and retires every read begun so far, so none is held when it is
+    /// answered later. One step under this gate, so no read can be answered from a page held here once its stamp is retired.
+    /// </summary>
+    public void Clear()
     {
         lock (gate)
         {
+            knowledge.HelperReplaced();
             held.Clear();
-            return retired = started;
         }
-    }
-
-    /// <summary>
-    /// A place in the order <c>Started</c> gives, later than every read begun so far, for what is not a shared newest read: an older page's read as it
-    /// begins, or an unsend once it is made (InstagramSeenMessages).
-    /// </summary>
-    public long Stamp()
-    {
-        lock (gate) return ++started;
     }
 
     /// <summary>
@@ -99,7 +91,7 @@ internal sealed class InstagramNewestReads(Func<DateTimeOffset>? clock = null)
                 return (kept.Page, InstagramNewestAnswer.Held, kept.Started);
             if (!flights.TryGetValue(chatId, out flight!) || !ReferenceEquals(flight.Connection, connection) || LastAnnounced(chatId) > flight.Since)
             {
-                flight = new Flight(connection, announcements, ++started);
+                flight = new Flight(connection, announcements, knowledge.BeginRead());
                 flights[chatId] = flight;
                 asks = true;
             }
@@ -136,7 +128,7 @@ internal sealed class InstagramNewestReads(Func<DateTimeOffset>? clock = null)
             {
                 if (flights.TryGetValue(chatId, out var current) && ReferenceEquals(current, flight)) flights.Remove(chatId);
                 // Not over a page from a read that began later, whichever connection it was on: reads can finish in either order.
-                if (LastAnnounced(chatId) <= flight.Since && flight.Started > retired
+                if (LastAnnounced(chatId) <= flight.Since && !knowledge.Retired(flight.Started)
                     && !(held.TryGetValue(chatId, out var kept) && kept.Started > flight.Started))
                 {
                     held[chatId] = new(flight.Connection, page, now(), ++order, flight.Started);

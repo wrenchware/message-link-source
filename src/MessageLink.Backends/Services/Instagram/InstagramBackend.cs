@@ -51,10 +51,9 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     // The newest message the poll has already considered in each conversation. The poll's alone: the list's own reads
     // replace `chats`, and an arrival they absorbed was one the poll never saw move.
     private Dictionary<string, InstagramNewest> considered = new(StringComparer.Ordinal);
-    // The list's copies of arrivals that are not text, answered to whoever asks what came while nothing shows them.
-    private readonly InstagramGlimpses glimpses = new();
-    // Each conversation's newest page as this connection last read it, for an opening to draw at once (ReadHeldAsync).
-    private readonly InstagramHeldPages heldPages = new();
+    // What this session knows of its conversations: messages read, glimpses of arrivals, held newest pages, read positions,
+    // and the order reads began in. Every event is told to it once.
+    private readonly InstagramSessionKnowledge knowledge = new();
     // The code Instagram refused the session with, which stopped the poll. Cleared by the next connection.
     private volatile string? refused;
 
@@ -65,6 +64,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     public InstagramBackend(IStateProtector protector, IAppPresence appPresence, InstagramSessionStore? sessions = null, ProviderAccountSlot? accountSlot = null)
     {
         Slot = accountSlot ?? ProviderAccountSlot.Legacy;
+        newestReads = new(knowledge);
         presence = appPresence;
         store = sessions ?? new InstagramSessionStore(Slot.PathFor("Instagram"), protector);
         // The limits kept from earlier runs first: a session held after an account check is not reconnected by anything but a new sign-in.
@@ -241,7 +241,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             if (MayStart?.Invoke() == false) throw new InvalidOperationException("account_moved_away");
             await CloseCoreAsync();
             startResumed = false;
-            heldPages.Clear(newestReads.Clear());
+            newestReads.Clear();
             // The list as the app last held it: saved at the end of the last run, or this run's before a helper stopped.
             // What came after it is what the catch-up reads (InstagramBackend.CatchUp), and only for the same account.
             // The launch connects before anything has asked for the list (the app draws its own saved list), so the saved
@@ -518,7 +518,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     {
         // Before anything can fail, and whether or not Instagram is connected yet: a conversation that asked is one that
         // may be showing, whatever it got back.
-        glimpses.Opened(chatId);
+        knowledge.Opened(chatId);
         return ReadMessagesAsync(chatId, olderThan, cancellationToken);
     }
 
@@ -536,10 +536,10 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         }
         // The newest page is a GetThread on the real account each time: reads of it at the same moment share one, and one asked again a moment later
         // with nothing announced for the conversation since is answered with it (InstagramNewestReads). An older page is always read,
-        // stamped as it begins in the same order, so the copies each brings are judged by which read began later (InstagramSeenMessages).
+        // stamped as it begins in the same order, so the copies each brings are judged by which read began later (InstagramSessionKnowledge).
         var (page, answer, begun) = olderThan is null
             ? await newestReads.ReadAsync(started, chatId, AskAsync, cancellationToken)
-            : await AskOlderAsync(newestReads.Stamp());
+            : await AskOlderAsync(knowledge.BeginRead());
         async Task<(InstagramMessagePage, InstagramNewestAnswer, long)> AskOlderAsync(long stamp) =>
             (await AskAsync(cancellationToken), InstagramNewestAnswer.Asked, stamp);
         if (answer != InstagramNewestAnswer.Asked) Interlocked.Increment(ref threadsReused);
@@ -547,14 +547,13 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         // not announced as a change as well; asking again for it would be a second read of Instagram for nothing.
         var native = known.NativeChat(chatId);
         AdoptReads([(native, page.Reads)], announce: false);
-        var positions = ReadsOf(native);
+        var positions = knowledge.ReadsOf(native);
         // The cursor is Instagram's own and is opaque, so it is qualified the same way a conversation is rather than
         // handed back raw where another provider's page could be mistaken for it.
         var read = page.Messages.Select(message => known.WithReaders(known.Map(message), positions)).ToArray();
         // What an unsend since the read began took back is left out of what this read answers and holds, not only out of memory.
-        ChatMessage[] mapped;
-        lock (receiptGate) mapped = seen.Remember(read, begun);
-        if (olderThan is null && answer != InstagramNewestAnswer.Held) heldPages.Record(started, chatId, mapped, page.HasMore, begun);
+        // A reused page (Held) was kept as it was answered, when first read.
+        var mapped = knowledge.Answered(started, chatId, begun, read, page.HasMore, hold: olderThan is null && answer != InstagramNewestAnswer.Held);
         // One line per request Instagram saw; the answers shared or reused are counted in the ledger (threadsReused=).
         if (answer == InstagramNewestAnswer.Asked)
             InstagramLog.Write(InstagramLog.History(native, mapped.Length, olderThan is not null, positions?.Count ?? 0,
@@ -563,7 +562,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     }
 
     // Newest-page reads shared and reused, and how many were answered without asking Instagram since the last ledger line.
-    private readonly InstagramNewestReads newestReads = new();
+    private readonly InstagramNewestReads newestReads;
     private readonly InstagramAskedReads askedReads = new();
     private long threadsReused;
 
@@ -721,11 +720,10 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         considered = newest;
         if (arrived.Length == 0) return ([], []);
         var mapped = arrived.Select(message => (Whole: InstagramArrivals.Complete(message),
-            Message: known.WithReaders(known.Map(message), ReadsOf(message.ChatId)))).ToArray();
+            Message: known.WithReaders(known.Map(message), knowledge.ReadsOf(message.ChatId)))).ToArray();
         var complete = mapped.Where(item => item.Whole).Select(item => item.Message).ToArray();
-        foreach (var (_, message) in mapped.Where(item => !item.Whole)) glimpses.Keep(message);
         // Never over a copy a conversation read supplied, which is the whole message rather than the list's view of it.
-        lock (receiptGate) seen.Arrived(complete);
+        knowledge.Arrived(complete, mapped.Where(item => !item.Whole).Select(item => item.Message));
         InstagramLog.Write($"instagram arrivals announced={arrived.Length} complete={complete.Length}");
         var now = DateTimeOffset.UtcNow;
         return ([.. arrived.Select(message => new RealtimeEvent(RealtimeKind.MessageChanged, known.Chat(message.ChatId),
@@ -1067,7 +1065,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         // Instagram says nothing of an unsend but that the conversation moved, and that alone left the message drawn until the
         // conversation was opened again (2026-10-15). It is gone, so it is said so, as Messenger's helper does, and forgotten:
         // a receipt, a lookup answered from memory or a page read before the unsend would otherwise draw it back.
-        lock (receiptGate) seen.Forget(messageId, newestReads.Stamp());
+        knowledge.Unsent(messageId);
         realtime.Writer.TryWrite(new(RealtimeKind.MessageDeleted, chatId, [messageId], false, DateTimeOffset.UtcNow));
     }
 
@@ -1096,10 +1094,9 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     {
         // Anything already read stays known, so acting on a message further up the conversation does not depend on it
         // still being on the newest page.
-        lock (receiptGate) if (seen.Find(messageId) is { } remembered) return remembered;
         // An arrival that is not text, asked about by the notifier or the unarchiver, costs no conversation read while
         // nothing has asked for that conversation's messages. Reading it here does not count as asking.
-        var (copy, from) = glimpses.Answer(chatId, messageId);
+        var (copy, from) = knowledge.Answer(chatId, messageId);
         if (from is not null) InstagramLog.Write(InstagramLog.ArrivalResolved(chatId, from));
         if (copy is not null) return copy;
         var page = await ReadMessagesAsync(chatId, null, cancellationToken);
@@ -1110,23 +1107,14 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     // Memory only, for a display-only caller: what ResolveMessageAsync would answer without reading the conversation,
     // and the list's copy of an arrival even once its conversation has been opened, since a one-line mention of it does
     // not need the whole message. Never a request to Instagram, and no "arrival resolved" line.
-    internal ChatMessage? PeekMessage(string messageId)
-    {
-        lock (receiptGate) if (seen.Find(messageId) is { } remembered) return remembered;
-        return glimpses.Peek(messageId);
-    }
+    internal ChatMessage? PeekMessage(string messageId) => knowledge.Peek(messageId);
 
     // Memory only: whether ResolveMessageAsync would answer without reading the conversation. Narrower than PeekMessage,
     // whose list copy of an arrival stays usable once its conversation is opened while ResolveMessageAsync's does not;
     // Up-to-edit asks this before offering a message, because the options lookup it leads to must never read Instagram
     // on a key press.
-    internal bool AnswersFromMemory(string chatId, string messageId)
-    {
-        lock (receiptGate) if (seen.Find(messageId) is { } remembered) return remembered.ChatId == chatId;
-        return glimpses.Answer(chatId, messageId).Copy is { } copy && copy.ChatId == chatId;
-    }
-
-    private readonly InstagramSeenMessages seen = new();
+    internal bool AnswersFromMemory(string chatId, string messageId) =>
+        knowledge.Answer(chatId, messageId).Copy is { } copy && copy.ChatId == chatId;
 
     public Task<bool> CanMarkReadAsync(string chatId, CancellationToken cancellationToken = default) =>
         Task.FromResult(IsConnected && identity is { } known && known.Owns(chatId)
@@ -1155,9 +1143,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             throw Refused("Instagram doesn't mark message requests as read.");
         }
         // Instagram wants the message's own time alongside its id, as upstream sends it.
-        ChatMessage? remembered;
-        lock (receiptGate) remembered = seen.Find(messageId);
-        var (at, source) = InstagramMarkRead.Time(remembered, chat);
+        var (at, source) = InstagramMarkRead.Time(knowledge.Find(messageId), chat);
         if (at <= 0) throw Refused("Instagram can't mark this as read yet.");
         // A failed read is tried again on the next look at the conversation, and at most once every RetryAfterFailure for
         // one conversation (owner, 2026-10-22): a refusing or throttled Instagram is never asked faster than that.
@@ -1235,9 +1221,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             identity = null;
             AccountName = null;
             chats = [];
-            lock (receiptGate) readPositions.Clear();
-            glimpses.Clear();
-            heldPages.Clear(newestReads.Clear());
+            newestReads.Clear();
+            knowledge.SignedOut();
             restored = false;
             // Signed out: there is no session left for a hold to be about, and the next sign-in starts clean. The read budget is kept.
             refused = null;

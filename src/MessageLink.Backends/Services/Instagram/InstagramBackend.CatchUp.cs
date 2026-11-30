@@ -58,7 +58,7 @@ internal sealed partial class InstagramBackend
                 var chatId = known.Chat(native);
                 // Opened meanwhile, and so read already.
                 if (chats.FirstOrDefault(chat => chat.Id == native) is not { } listed ||
-                    heldPages.Current(started, chatId, listed.At, listed.Last?.Id)) { skipped++; continue; }
+                    knowledge.Current(started, chatId, listed.At, listed.Last?.Id)) { skipped++; continue; }
                 if (!ownReads.TryTake(DateTimeOffset.UtcNow)) { outcome = "budget"; break; }
                 if (read + failed > 0) await Task.Delay(OwnReadGap);
                 try
@@ -115,7 +115,7 @@ internal sealed partial class InstagramBackend
         if (!IsConnected || helper is not { } current || identity is not { } known || !known.Owns(chatId)) return Task.FromResult<HeldHistory?>(null);
         var native = known.NativeChat(chatId);
         var held = chats.FirstOrDefault(chat => chat.Id == native) is { } listed
-            ? heldPages.Answer(current, chatId, listed.At, listed.Last?.Id, after, limit) : null;
+            ? knowledge.HeldHistory(current, chatId, listed.At, listed.Last?.Id, after, limit) : null;
         InstagramLog.Write($"instagram held outcome={(held is null ? "none" : held.Complete ? "ok" : "partial")} " +
             $"newer={held?.Messages.Count ?? 0} chat={InstagramLog.Tag(chatId)}");
         return Task.FromResult(held);
