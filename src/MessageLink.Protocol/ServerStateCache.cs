@@ -277,9 +277,11 @@ public sealed class ServerStateCache
 
     public WindowReads WindowReadsFor(string chatId) => ScopeOf(chatId)?.WindowReads ?? WindowReads.Never;
 
-    /// <summary>Whether the attachment's own scope saves it now. A draft this client made itself is the caller's to know.</summary>
+    /// <summary>Whether the attachment's own scope saves it now. A draft this client made itself is the caller's to know. A scheduled message's file is the server's own
+    /// (protocol 37), saved from it whatever its service's scope says.</summary>
     public bool CanSave(MessageAttachment attachment) =>
-        !lost && ProviderScopes.OfAttachment(attachment) is { } scope && current is { } snapshot && snapshot.Scopes.TryGetValue(scope, out var found) && found.CanSave;
+        ScheduledFiles.TryParse(attachment.Id, out _, out _) ? !lost && current is not null
+        : !lost && ProviderScopes.OfAttachment(attachment) is { } scope && current is { } snapshot && snapshot.Scopes.TryGetValue(scope, out var found) && found.CanSave;
 
     /// <summary>
     /// The router's rule for drawing several photos at once: the conversation's scope allows it, and two to the batch limit of the

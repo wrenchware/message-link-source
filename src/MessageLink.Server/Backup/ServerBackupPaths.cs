@@ -20,6 +20,7 @@ internal sealed record ServerBackupPaths(string Data, string Keys)
     public bool TlsKeySealed { get; init; }
     public string Archive => Layout.Archive;
     public string Photos => Layout.SavedPhotos;
+    public string ScheduledFiles => Layout.ScheduledFiles;
     public string Devices => Path.Combine(Data, "devices.json");
     public string Push => Path.Combine(Data, "push.json");
     /// <summary>The record of the last restore (<see cref="RestoredMark"/>).</summary>

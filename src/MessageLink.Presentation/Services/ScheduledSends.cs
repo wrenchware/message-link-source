@@ -25,7 +25,25 @@ public sealed record ScheduledSend(string Id, string ChatId, string Text, DateTi
     // Which hand-over this is: a server that fires for its clients writes n here, in the same save that marks the row Sending, and
     // sends under the fixed id sched:<id>:<n>; a Send now of a not-sent row is attempt n + 1, a different id. 0 where nothing counts (the in-process app), and
     // then not written at all, so a row there is exactly the bytes it always was.
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Attempt = 0);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Attempt = 0,
+    // The photos and files it carries (protocol 37), kept sealed on the server that keeps the schedule (ScheduledFileStore), read by ScheduledFiles.IdOf. Only a server's
+    // schedule carries any; a row without is exactly the bytes it always was, as are the two below while nothing has gone.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ScheduledFile>? Files = null,
+    // How far a message with files has gone (owner, 2026-11-29: Send now sends only what did not go): the first SentFiles of Files, in order, and whether the words went.
+    // Written in the save that holds a partly sent message as not sent; a file whose send's outcome is unknown counts as gone, since it is never sent again.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int SentFiles = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool TextSent = false)
+{
+    /// <summary>The files still to go, each with its place in <see cref="Files"/> (which names it to the server).</summary>
+    [JsonIgnore] public IEnumerable<(int Place, ScheduledFile File)> FilesLeft =>
+        (Files ?? []).Select((file, place) => (place, file)).Skip(SentFiles);
+
+    /// <summary>The words still to go: none once they went, or when there were none.</summary>
+    [JsonIgnore] public string TextLeft => TextSent ? "" : Text;
+
+    /// <summary>The files left, as a conversation draws them (read from the server by id).</summary>
+    [JsonIgnore] public IReadOnlyList<MessageAttachment> Attachments => [.. FilesLeft.Select(left => ScheduledFiles.Attachment(Id, left.Place, left.File))];
+}
 
 /// <summary>What a scheduled row offers: Send now, Edit and Cancel.</summary>
 public enum ScheduledRowAction { SendNow, Edit, Cancel }

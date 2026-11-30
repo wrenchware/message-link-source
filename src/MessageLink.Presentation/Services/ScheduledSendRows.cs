@@ -31,9 +31,15 @@ public static class ScheduledSendRows
         _ => Scheduled,
     };
 
-    public static ChatMessage Row(ScheduledSend item, string? bubbleFamily = null) =>
-        new(item.Id, item.ChatId, "local:self", "You", item.Due, item.Id, item.Text, "text", true, false, false, null, item.ReplyToId,
-            [], [], new(SendState(item), null, null, null, new Dictionary<string, bool?>()), bubbleFamily);
+    // Drawn with what is still to go (protocol 37): its photos and files, read from the server by id as any attachment, and the words unless they went. A row of words alone is
+    // drawn as it always was.
+    public static ChatMessage Row(ScheduledSend item, string? bubbleFamily = null)
+    {
+        var files = item.Attachments;
+        var words = item.TextLeft;
+        return new(item.Id, item.ChatId, "local:self", "You", item.Due, item.Id, files.Count > 0 && words.Length == 0 ? null : words, files.Count > 0 ? "media" : "text",
+            true, false, false, null, item.ReplyToId, files, [], new(SendState(item), null, null, null, new Dictionary<string, bool?>()), bubbleFamily);
+    }
 
     /// <summary>The words beside the row's clock or alert: "Scheduled for 8:00 PM" or "Not sent — Messages was closed at 8:00 PM".</summary>
     public static string Describe(string? sendState, DateTimeOffset due, DateTimeOffset now)

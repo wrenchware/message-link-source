@@ -77,9 +77,13 @@ internal static class SharedBackup
     {
         var rows = new List<SharedStateStore.SealedRow>();
         var sizes = new Dictionary<string, int>(StringComparer.Ordinal);
+        // The files are read before the rows (ServerBackupExport): a message made between the two is in the rows without its files, and is left out, as it was only being made.
+        var files = ScheduledFilesBackup.Held(contents);
         foreach (var row in contents.ReadPart<PlainRow>(Parts.Shared).Where(row => Carries(row.Key)))
         {
             var value = row.Value;
+            if (ServerScheduledSends.FilePlacesOf(row.Key, value) is { Count: > 0 } places && !(files.TryGetValue(ServerScheduledSends.IdOf(row.Key, value)!, out var kept) && places.All(kept.Contains)))
+                continue;
             if (ServerScheduledSends.HeldByRestore(row.Key, value, staging.Now) is { } held) { value = held; staging.Held++; }
             rows.Add(new(row.Key, staging.Seal(value), row.Since));
             sizes[row.Key] = value.Length;
@@ -177,6 +181,70 @@ internal static class PhotosBackup
         foreach (var photo in contents.ReadPart<BackupPhoto>(Parts.Photos)) photos.Photo(photo.Key, staging.Seal(photo.Bytes), photo.Bytes.Length, photo.Kept);
         foreach (var reference in contents.ReadPart<BackupPhotoRef>(Parts.PhotoRefs)) photos.Reference(reference.Ref, reference.Photo, staging.Seal(Encoding.UTF8.GetBytes(reference.Owner)));
         photos.Complete();
+    }
+}
+
+/// <summary>
+/// The scheduled messages' files (owner, 2026-11-29: backups include them), unsealed; copied whole before it is read, as the saved photos are. A restore holds every scheduled
+/// message as not sent (HeldByRestore), and these come back beside it whole.
+/// </summary>
+internal static class ScheduledFilesBackup
+{
+    /// <summary>The most of a file one row of the part holds: a page then stays well under what a reader takes, its bytes being base64 in JSON. The harness sets it small.</summary>
+    internal static int Piece { get; set; } = ServerBackupArchive.PageBytes;
+
+    public static void Export(BackupWriting writing, string store, string snapshots)
+    {
+        var files = writing.Part<BackupScheduledFile>(Parts.ScheduledFiles);
+        ScheduledFileStore.ExportRaw(store, (id, place, sealedBytes, pending) =>
+        {
+            var bytes = writing.Open(sealedBytes);
+            for (var offset = 0; offset < bytes.Length || offset == 0; offset += Piece)
+            {
+                var piece = bytes.AsSpan(offset, Math.Min(Piece, bytes.Length - offset)).ToArray();
+                files.Add(new(id, place, offset, piece, pending), piece.Length);
+                if (bytes.Length == 0) break;
+            }
+        }, snapshots, writing.Token);
+        files.Complete();
+    }
+
+    /// <summary>Every message whose files the backup holds, and the places it holds for each.</summary>
+    public static Dictionary<string, HashSet<int>> Held(ServerBackupContents contents)
+    {
+        var held = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
+        foreach (var file in contents.ReadPart<BackupScheduledFile>(Parts.ScheduledFiles))
+            if (file.Offset == 0) (held.TryGetValue(file.Id, out var places) ? places : held[file.Id] = []).Add(file.Place);
+        return held;
+    }
+
+    // Pieces come in the order they were written (a file's in order of offset): each file is joined, then kept sealed. A piece out of its place is a damaged backup.
+    public static void Stage(ServerBackupContents contents, RestoreStaging staging, string store)
+    {
+        using var files = ScheduledFileStore.ImportRaw(staging.Stage(store, store: true));
+        (string Id, int Place, bool Pending)? current = null;
+        using var joined = new MemoryStream();
+        void Flush()
+        {
+            if (current is not { } done) return;
+            var bytes = joined.ToArray();
+            files.File(done.Id, done.Place, staging.Seal(bytes), bytes.LongLength, done.Pending);
+            joined.SetLength(0);
+            current = null;
+        }
+        foreach (var piece in contents.ReadPart<BackupScheduledFile>(Parts.ScheduledFiles))
+        {
+            if (current is not { } at || at.Id != piece.Id || at.Place != piece.Place)
+            {
+                Flush();
+                if (piece.Offset != 0) throw new InvalidDataException("The backup's scheduled files are damaged.");
+                current = (piece.Id, piece.Place, piece.Pending);
+            }
+            if (piece.Offset != joined.Length) throw new InvalidDataException("The backup's scheduled files are damaged.");
+            joined.Write(piece.Bytes);
+        }
+        Flush();
+        files.Complete();
     }
 }
 

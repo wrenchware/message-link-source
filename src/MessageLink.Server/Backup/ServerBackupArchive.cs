@@ -42,6 +42,9 @@ internal sealed record PlainRow(string Key, byte[] Value, int Since = 0);
 internal sealed record BackupDevice(string Id, string Name, DateTimeOffset Created, DateTimeOffset? LastSeen, string Hash);
 /// <summary>A saved photo, its bytes unsealed.</summary>
 internal sealed record BackupPhoto(string Key, byte[] Bytes, long Kept);
+/// <summary>A piece of a scheduled message's file (protocol 37), unsealed, by the message's id, the file's place in it and where in the file the piece starts: a file is cut into
+/// pieces of at most <see cref="ScheduledFilesBackup.Piece"/>, so no page passes what a reader takes (<see cref="ServerBackupArchive.MaxPage"/>) however large the file.</summary>
+internal sealed record BackupScheduledFile(string Id, int Place, long Offset, byte[] Bytes, bool Pending);
 /// <summary>A reference to a saved photo, with the conversation it came from (its owner) unsealed.</summary>
 internal sealed record BackupPhotoRef(string Ref, string Photo, string Owner);
 /// <summary>A profile of the search archive and its key, unsealed.</summary>
@@ -75,8 +78,10 @@ internal static class ServerBackupArchive
     public static class Parts
     {
         public const string State = "state", Shared = "shared", Retired = "retired", HistoryChats = "history-chats", HistoryMessages = "history-messages",
-            HistoryRows = "history-rows", Archive = "archive", Photos = "photos", PhotoRefs = "photo-refs", Messenger = "messenger";
-        public static IReadOnlyList<string> All { get; } = [State, Shared, Retired, HistoryChats, HistoryMessages, HistoryRows, Archive, Photos, PhotoRefs];
+            HistoryRows = "history-rows", Archive = "archive", Photos = "photos", PhotoRefs = "photo-refs", Messenger = "messenger",
+            ScheduledFiles = "scheduled-files";
+        // ScheduledFiles writes no page when nothing is scheduled with files, so such a backup is the entries it always was, and an older server still opens it.
+        public static IReadOnlyList<string> All { get; } = [State, Shared, Retired, HistoryChats, HistoryMessages, HistoryRows, Archive, Photos, PhotoRefs, ScheduledFiles];
     }
 
     internal const long MaxSmall = 4 << 20, MaxPage = 32 << 20;
@@ -257,6 +262,7 @@ internal sealed class ServerBackupContents : IDisposable
         Count<MessageLink.Storage.ArchiveRawRecord>(ServerBackupArchive.Parts.Archive);
         Count<BackupPhoto>(ServerBackupArchive.Parts.Photos);
         Count<BackupPhotoRef>(ServerBackupArchive.Parts.PhotoRefs);
+        Count<BackupScheduledFile>(ServerBackupArchive.Parts.ScheduledFiles);
         var pages = 0;
         foreach (var _ in ReadMessengerPages()) { pages++; cancellationToken.ThrowIfCancellationRequested(); }
         if (pages != (Manifest.Messenger?.Pages ?? 0)) throw Unreadable();

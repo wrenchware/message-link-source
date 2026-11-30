@@ -24,6 +24,8 @@ internal sealed record ServerLayout(string Root, string Keys, string History, bo
     public string Media => Path.Combine(Root, "media.db");
     public string Archive => Path.Combine(Root, "archive.db");
     public string SavedPhotos => Path.Combine(Root, "saved-photos.db");
+    /// <summary>The photos and files of the scheduled messages, sealed, until each message leaves the schedule (<see cref="MessageLink.Storage.ScheduledFileStore"/>).</summary>
+    public string ScheduledFiles => Path.Combine(Root, "scheduled-files.db");
     /// <summary>What the server knows of its clients (<see cref="ServerClientState"/>).</summary>
     public string ClientState => Path.Combine(Root, "LastKnownClient-v1", "state.protected");
     public string Shared => Path.Combine(Root, ServerFolder, SharedStateStore.FileName);

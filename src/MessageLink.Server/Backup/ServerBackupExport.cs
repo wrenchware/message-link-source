@@ -27,6 +27,9 @@ internal static class ServerBackupExport
             // The server's identity first: what lets every device come back to it.
             IdentityBackup.Export(writing, paths, protector, settings);
             StateBackup.Export(writing, paths.State);
+            // The scheduled messages' files before the rows that name them: a message made between the two is left out by the restore (SharedBackup.Stage), and one gone
+            // between them leaves files the restored server removes, as its id is retired with it.
+            ScheduledFilesBackup.Export(writing, paths.ScheduledFiles, paths.Snapshots);
             SharedBackup.Export(writing, paths.Shared);
             progress?.Enter(ServerBackupSteps.History);
             var epoch = HistoryBackup.Export(writing, paths.History);

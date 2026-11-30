@@ -45,16 +45,24 @@ public sealed partial class ComposerViewModel
         return true;
     }
 
-    /// <summary>Edit on a scheduled row: its words and reply come back here and it is no longer scheduled.</summary>
-    public async Task<bool> EditScheduledAsync(string id)
+    /// <summary>The photos and files a scheduled row still carries (protocol 37), which its Edit brings back too: read by the window before it asks, as the server keeps nothing of a
+    /// message taken back.</summary>
+    public (string ChatId, IReadOnlyList<MessageLink.Core.Messaging.MessageAttachment> Files)? ScheduledFilesOf(string id) =>
+        scheduledSends?.Find(id) is { } item && item.Attachments is { Count: > 0 } files ? (item.ChatId, files) : null;
+
+    /// <summary>
+    /// Edit on a scheduled row: its words and reply come back here and it is no longer scheduled. Null when nothing came back; otherwise how many of its files the server says
+    /// were still to go, for the window to join to the box: none when the outcome could not be told, as the words then come back only as a copy and the original may still send.
+    /// </summary>
+    public async Task<int?> EditScheduledAsync(string id)
     {
-        if (scheduledSends is null) return false;
+        if (scheduledSends is null) return null;
         ScheduledSend? taken; string? unresolved = null;
         // An edit whose outcome could not be told hands the words back as a copy (the server's original may still send); the box takes them, and says so, rather than
         // presenting it as an edit that worked.
         try { taken = await scheduledSends.TakeForEditAsync(id); }
         catch (ScheduledEditUnresolvedException copy) { taken = copy.Copy; unresolved = copy.Message; }
-        if (taken is not { } item) return false;
+        if (taken is not { } item) return null;
         // Its words are what was asked to come back to the box, so an edit of a sent message there ends first.
         if (item.ChatId == chatId && !IsSavingEdit) EndEdit();
         if (item.ReplyToId is not null && !replies.ContainsKey(item.ChatId))
@@ -62,6 +70,6 @@ public sealed partial class ComposerViewModel
         RestoreSubmittedText(item.ChatId, item.Text);
         if (item.ChatId == chatId) ScheduleDraftSave();
         if (unresolved is not null && item.ChatId == chatId) Status = unresolved;
-        return true;
+        return unresolved is null ? item.Files?.Count ?? 0 : 0;
     }
 }

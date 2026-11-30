@@ -163,7 +163,8 @@ internal sealed class ScheduledServerLink : IScheduledSendServerLink, IServerUns
         var request = new ScheduledCommandParams(ProtocolClient.NewOperationId(), id, ifRev);
         var answer = await AskAsync(request.ClientOpId, () => commands.EditAsync(request, cancellationToken), cancellationToken).ConfigureAwait(false);
         return Result(answer, _ => answer.Text is { } words
-            ? new ScheduledSend(id, words.ChatId, words.Text, words.Due, DateTimeOffset.UtcNow, words.ReplyToId, words.ReplyPreview) : null);
+            ? new ScheduledSend(id, words.ChatId, words.Text, words.Due, DateTimeOffset.UtcNow, words.ReplyToId, words.ReplyPreview,
+                Files: words.Files is { Count: > 0 } left ? [.. left.Select(file => file.File)] : null) : null);
     }
 
     public async Task<ScheduledCommandResult> CancelAsync(string id, long ifRev, CancellationToken cancellationToken = default)
@@ -185,7 +186,8 @@ internal sealed class ScheduledServerLink : IScheduledSendServerLink, IServerUns
         {
             var answer = await AskAsync(operationId, () => commands.EditAsync(request, cancellationToken), cancellationToken).ConfigureAwait(false);
             return Result(answer, _ => answer.Text is { } words
-                ? new ScheduledSend(id, words.ChatId, words.Text, words.Due, DateTimeOffset.UtcNow, words.ReplyToId, words.ReplyPreview) : null);
+                ? new ScheduledSend(id, words.ChatId, words.Text, words.Due, DateTimeOffset.UtcNow, words.ReplyToId, words.ReplyPreview,
+                Files: words.Files is { Count: > 0 } left ? [.. left.Select(file => file.File)] : null) : null);
         }
         return Result(await AskAsync(operationId, () => commands.CancelAsync(request, cancellationToken), cancellationToken).ConfigureAwait(false), _ => null);
     }

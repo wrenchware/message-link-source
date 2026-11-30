@@ -71,6 +71,9 @@ public sealed partial class ProtocolDispatcher
         await mediaFetches.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            // A scheduled message's file is the server's own, read from its schedule whichever way it is asked (drawn, opened or saved), never from a service.
+            if (ScheduledFiles.TryParse(parameters.Attachment.Id, out var message, out var place) && services.Scheduled is { } schedule)
+                return await schedule.ReadFileAsync(message, place, cancellationToken).ConfigureAwait(false) ?? throw new IOException("That file is no longer kept.");
             return await (parameters.Save ? CopyOutAsync(parameters.Attachment, cancellationToken)
                 : services.Media!.ReadImageAsync(parameters.Attachment, cancellationToken, parameters.Inline)).ConfigureAwait(false);
         }
@@ -82,7 +85,10 @@ public sealed partial class ProtocolDispatcher
         var parameters = ReadParams<MediaReadParams>(request);
         if (!ParamsShape.HasRequiredValues(typeof(MediaReadParams), request.Params) || parameters.Offset < 0 || parameters.Count < 1 || parameters.Count > UploadStore.MaxChunkBytes)
             throw Invalid();
-        if (parameters.Save ? services.Attachments is null : services.Media is null) throw new NotSupportedException();
+        // A scheduled message's file is read only from a schedule, never handed to a service's media as an id it does not know.
+        var scheduledFile = ScheduledFiles.TryParse(parameters.Attachment.Id, out _, out _);
+        if (scheduledFile && services.Scheduled is null) throw new NotSupportedException();
+        if (!scheduledFile && (parameters.Save ? services.Attachments is null : services.Media is null)) throw new NotSupportedException();
         // What one item is, however it is cut: its chunks all find the one fetch.
         var key = OperationJournal.Fingerprint(ProtocolMethods.MediaRead, ProtocolJson.ToElement(new MediaKey(parameters.Attachment, parameters.Inline, parameters.Save)));
         // A backend's "media_unavailable" is the word a picture's tile and the viewer decide on (MediaAnswers), so it crosses as the code word it is

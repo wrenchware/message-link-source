@@ -12,7 +12,15 @@ namespace MessageLink.Server;
 /// Whether this server holds the schedule. Null, as every server gives it: a server's is always its own, the only one that fires. The
 /// engine refuses to fire, hold or write without it.
 /// </param>
-internal sealed record ServerScheduled(TimeProvider? Clock = null, Func<ValueTask<bool>>? Custody = null);
+/// <param name="Files">Where the schedule keeps its messages' photos and files (protocol 37): the two servers give their own, beside their protected data. Null keeps none, and a
+/// create that names files is refused.</param>
+internal sealed record ServerScheduled(TimeProvider? Clock = null, Func<ValueTask<bool>>? Custody = null, MessageLink.Storage.ScheduledFileStore? Files = null);
+
+/// <summary>
+/// What a server needs to keep photos and files on its schedule (protocol 37, owner 2026-11-29): where they are kept, sealed, until their message leaves the schedule; the
+/// uploads a create claims; and the service ports they are checked and sent through at the time, as a send now goes.
+/// </summary>
+internal sealed record ScheduledFilePorts(MessageLink.Storage.ScheduledFileStore Store, UploadStore Uploads, IAttachmentBackend Attachments, IAttachmentBatchBackend? Batches);
 
 /// <summary>
 /// The server's scheduled sends (owner, 2026-10-09): the server keeps the schedule, fires it with every client closed, and answers its clients' four
@@ -61,7 +69,22 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         return RowValue(item with { State = ScheduledSendState.NotSent, Reason = reason, SendingAt = null });
     }
 
+    /// <summary>The places of the files a scheduled message's row still has to send, or null when the row is no message of the schedule or has none (a restore leaves out one whose
+    /// files the backup does not hold).</summary>
+    internal static IReadOnlyList<int>? FilePlacesOf(string key, byte[] value) =>
+        IsRowKey(key) && Read(value) is { Files: not null } item ? [.. item.FilesLeft.Select(left => left.Place)] : null;
+
+    /// <summary>The message id a scheduled row holds, or null.</summary>
+    internal static string? IdOf(string key, byte[] value) => IsRowKey(key) ? Read(value)?.Id : null;
+
+    private static ScheduledSend? Read(byte[] value)
+    {
+        try { return JsonSerializer.Deserialize<ScheduledSend>(value); }
+        catch (JsonException) { return null; }
+    }
+
     private readonly Rows rows;
+    private readonly ScheduledFilePorts? files;
     private readonly ServerUnsettledSends unsettled;
     private readonly ScheduledSendEngine engine;
     private readonly IScheduledSendCustody custody;
@@ -76,18 +99,22 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
 
     /// <param name="store">The server's shared state: the rows are filed under the profile it files the server's rows under (its space key's once pinned), read when asked.</param>
     public ServerScheduledSends(SharedStateStore store, IMessageSender sender, IMessageActions actions,
-        IChatReader chats, IServerIdentity? identity, OperationJournal journal, ServerUnsettledSends unsettled, ServerScheduled options, Action<string> log)
+        IChatReader chats, IServerIdentity? identity, OperationJournal journal, ServerUnsettledSends unsettled, ServerScheduled options, Action<string> log,
+        ScheduledFilePorts? files = null)
     {
         this.log = log;
+        this.files = files;
         var clock = options.Clock ?? TimeProvider.System;
-        rows = new Rows(store);
+        rows = new Rows(store, files?.Store, log);
         this.clock = clock;
         this.unsettled = unsettled;
-        outlet =new Outlet(sender, actions, journal, unsettled, clock, serial, log);
+        outlet = new Outlet(sender, actions, files, journal, unsettled, clock, serial, log);
         var conditions = new Conditions(sender, chats, identity);
         custody = new Custody(options.Custody);
         engine = new ScheduledSendEngine(rows, outlet, conditions, custody, clock, serial, log) { NumbersAttempts = true, KeepsRejected = true };
         engine.Held += Held;
+        outlet.SaveProgress = engine.SaveProgressAsync;
+        outlet.SameAccount = async item => !conditions.TracksAccounts || item.Scope is not { } expected || await conditions.AccountOfAsync(item.ChatId).ConfigureAwait(true) == expected;
     }
 
     /// <summary>
@@ -97,8 +124,36 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
     public Task StartAsync() => serial.Run(async () =>
     {
         await engine.StartAsync().ConfigureAwait(true);
+        if (files is not null && !filesSettled) await SettleFilesAsync(files.Store).ConfigureAwait(true);
         return true;
     });
+
+    // Once a run, after the first load: files a server left pending (kept, and stopped before their message's row was committed, or before it was confirmed after) are
+    // confirmed when their message is in the schedule and removed when it is not; those of a message that has gone for good (its id retired) are removed, as a removal
+    // that failed when the message left leaves them. Files of a message in another profile's rows are neither, and a create on its way is not looked at.
+    private bool filesSettled;
+    private readonly HashSet<string> creating = new(StringComparer.Ordinal);
+
+    private async Task SettleFilesAsync(MessageLink.Storage.ScheduledFileStore store)
+    {
+        try
+        {
+            List<string> confirmed = [], gone = [];
+            foreach (var (id, pending) in await store.HeldAsync().ConfigureAwait(true))
+            {
+                if (creating.Contains(id)) continue;
+                // By the stored row, not the list: a cancel on its way takes a message out of the list before its save, and puts it back if the save fails.
+                if (await rows.RevOfAsync(id).ConfigureAwait(true) > 0) { if (pending) confirmed.Add(id); }
+                else if (pending || await rows.IsRetiredAsync(id).ConfigureAwait(true)) gone.Add(id);
+            }
+            await store.ConfirmAsync(confirmed).ConfigureAwait(true);
+            await store.RemoveAsync(gone).ConfigureAwait(true);
+            filesSettled = true;
+            if (confirmed.Count + gone.Count > 0) log($"scheduled files settled confirmed={confirmed.Count} removed={gone.Count}");
+        }
+        // Tried again at the next start of a command; nothing is sent or lost meanwhile, as a message's files are read only when it goes.
+        catch (Exception failure) { log($"scheduled files settle failed error={failure.GetType().Name}"); }
+    }
 
     /// <summary>
     /// <see cref="StartAsync"/> until it has loaded: a start that fails (the key or the store could not be read yet) is tried again after 5 seconds, then 10, 20, 40 and every
@@ -173,10 +228,27 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
             // An id whose message has gone (cancelled, taken back, sent, interrupted) is not made again, whether or not the journal still remembers its create: two sends under one id,
             // with the attempt count starting over, is what that would be. The answer says so, so the client does not offer it again.
             if (await rows.IsRetiredAsync(id).ConfigureAwait(true)) return Gone("scheduled create");
-            try { await engine.ScheduleAsync(request.ChatId, request.Text, request.Due, request.ReplyToId, request.ReplyPreview, id).ConfigureAwait(true); }
-            catch (ScheduledIdRetiredException) { return Gone("scheduled create"); }
+            // Its files are kept (pending) before its row is made, so no row ever names a file the server does not hold; a message already made keeps the ones it has.
+            IReadOnlyList<ScheduledFile>? kept = null;
+            if (request.Files is { Count: > 0 } asked && engine.Find(id) is null)
+            {
+                creating.Add(id);
+                (ScheduledAnswer? Refusal, IReadOnlyList<ScheduledFile>? Files) answer;
+                try { answer = await KeepFilesAsync(id, request.ChatId, asked).ConfigureAwait(true); }
+                catch { creating.Remove(id); throw; }
+                var (refusal, described) = answer;
+                if (refusal is not null) { creating.Remove(id); return refusal; }
+                kept = described;
+            }
+            try { await engine.ScheduleAsync(request.ChatId, request.Text ?? "", request.Due, request.ReplyToId, request.ReplyPreview, id, kept).ConfigureAwait(true); }
+            catch (ScheduledIdRetiredException) { await DropFilesAsync(id, kept).ConfigureAwait(true); return Gone("scheduled create"); }
             // The engine's own sentences are written to be shown; a store that could not keep the message left nothing behind.
-            catch (Exception failure) when (failure is ArgumentException or InvalidOperationException or IOException) { return Refused("scheduled create", failure); }
+            catch (Exception failure) when (failure is ArgumentException or InvalidOperationException or IOException)
+            {
+                await DropFilesAsync(id, kept).ConfigureAwait(true);
+                return Refused("scheduled create", failure);
+            }
+            finally { creating.Remove(id); }
             // Kept. Nothing after this may refuse it, or the person schedules it again and both send; a rev that cannot be read now is 0, and the replica gives the client the real one.
             long rev;
             try { rev = await rows.RevOfAsync(id).ConfigureAwait(true); }
@@ -184,6 +256,73 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
             return new ScheduledAnswer(ScheduledStatuses.Done, id, rev);
         }).ConfigureAwait(true);
     }, cancellationToken);
+
+    /// <summary>The owner's sentence (2026-11-29) for a schedule whose files would pass <see cref="MessageLink.Storage.ScheduledFileStore.Capacity"/>.</summary>
+    internal const string FilesFullSentence = "The server can't hold more files for later. Send or cancel a scheduled message with files first.";
+
+    private ScheduledAnswer RefusedFiles(string reason, string sentence)
+    {
+        log($"scheduled create refused reason={reason}");
+        return new ScheduledAnswer(ScheduledStatuses.Refused, Message: sentence);
+    }
+
+    // A create's files, claimed from the uploads and kept pending under the message's id, each checked as Send checks it now: the composer's own limits (ten, 50 MB each,
+    // 100 MB a set, a set of photos only) and the service's file check, where it answers. A service that cannot be asked now is asked again when the message goes. The
+    // claimed uploads are let go however this ends, so a refused create is uploaded again if it is asked again.
+    private async Task<(ScheduledAnswer? Refusal, IReadOnlyList<ScheduledFile>? Files)> KeepFilesAsync(string id, string chatId, IReadOnlyList<ScheduledUpload> asked)
+    {
+        if (files is null) return (RefusedFiles("files", "This server can't keep photos or files for later."), null);
+        if (asked.Any(file => file?.Upload is not { UploadId.Length: > 0, FileName: not null, MimeType: not null, Length: >= 0 }))
+            throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, "The request's params are missing or not valid."));
+        var refs = asked.Select(file => file.Upload).ToArray();
+        if (AttachmentBatchRules.Validate(0, 0, 0, [.. refs.Select(upload => new AttachmentBatchItem(upload.MimeType, upload.Length))]) is { } limit)
+            return (RefusedFiles("limit", limit), null);
+        using var claim = files.Uploads.Claim(refs);
+        // Reserved before anything is awaited: two creates of other messages run between each other's awaits, and each must count the other's files.
+        var total = refs.Sum(upload => upload.Length);
+        if (await files.Store.UsedAsync().ConfigureAwait(true) + reservedFiles + total > files.Store.Capacity) return (RefusedFiles("full", FilesFullSentence), null);
+        reservedFiles += total;
+        try { return await ReadAndKeepAsync(id, chatId, asked, claim).ConfigureAwait(true); }
+        finally { reservedFiles -= total; }
+    }
+
+    // The bytes of files being kept by creates still on their way, which the store does not count yet. Only the schedule's thread touches it.
+    private long reservedFiles;
+
+    private async Task<(ScheduledAnswer? Refusal, IReadOnlyList<ScheduledFile>? Files)> ReadAndKeepAsync(string id, string chatId, IReadOnlyList<ScheduledUpload> asked, UploadStore.UploadClaim claim)
+    {
+        var refs = asked.Select(file => file.Upload).ToArray();
+        var bytes = new List<byte[]>(refs.Length);
+        for (var index = 0; index < refs.Length; index++)
+        {
+            var file = claim.FileAt(index);
+            SendPermission? permission = null;
+            try { permission = await files!.Attachments.GetFilePermissionAsync(chatId, file).ConfigureAwait(true); }
+            catch (Exception) { /* Not answered now: asked again by the send itself. */ }
+            if (permission is { Allowed: false, Pending: false })
+                return (RefusedFiles("permission", string.IsNullOrWhiteSpace(permission.Reason) ? "This file can't be sent in this conversation." : permission.Reason), null);
+            await using var source = await file.OpenRead(CancellationToken.None).ConfigureAwait(true);
+            using var copy = new MemoryStream(checked((int)file.Length));
+            await source.CopyToAsync(copy).ConfigureAwait(true);
+            bytes.Add(copy.ToArray());
+        }
+        try { await files!.Store.PutAsync(id, bytes).ConfigureAwait(true); }
+        catch (Exception failure)
+        {
+            log($"scheduled create refused reason=store error={failure.GetType().Name}");
+            return (new ScheduledAnswer(ScheduledStatuses.Refused, Message: "Couldn't schedule this message: the server couldn't keep its files."), null);
+        }
+        return (null, [.. asked.Select(file => new ScheduledFile(file.Upload.FileName, file.Upload.MimeType, file.Upload.Length, file.Upload.IsVoiceNote, file.Upload.DurationSeconds,
+            file.Width, file.Height))]);
+    }
+
+    // A create that kept files and then made no message: they go with it. A removal that fails leaves them pending, which the next start removes.
+    private async Task DropFilesAsync(string id, IReadOnlyList<ScheduledFile>? kept)
+    {
+        if (kept is null || files is null) return;
+        try { await files.Store.RemoveAsync([id]).ConfigureAwait(true); }
+        catch (Exception failure) { log($"scheduled files remove failed error={failure.GetType().Name}"); }
+    }
 
     private ScheduledAnswer Refused(string what, Exception failure)
     {
@@ -212,20 +351,23 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
     public Task<ScheduledAnswer> EditAsync(ScheduledCommandParams request, CancellationToken cancellationToken = default) =>
         request.IfRev == 0 ? DiscardAsync(request, TakeBack, cancellationToken) : CommandAsync(request, TakeBack, cancellationToken);
 
-    public Task<ScheduledAnswer> EditAsync(ScheduledCommandParams request, Func<string, bool> refuses, string refusal, CancellationToken cancellationToken = default)
+    public Task<ScheduledAnswer> EditAsync(ScheduledCommandParams request, ScheduledClientLimits limits, CancellationToken cancellationToken = default)
     {
-        var act = Unless(refuses, refusal, TakeBack);
+        var act = Unless(limits, TakeBack, edit: true);
         return request.IfRev == 0 ? DiscardAsync(request, act, cancellationToken) : CommandAsync(request, act, cancellationToken);
     }
 
     public Task<ScheduledAnswer> CancelAsync(ScheduledCommandParams request, CancellationToken cancellationToken = default) =>
         request.IfRev == 0 ? DiscardAsync(request, CancelIt, cancellationToken) : CommandAsync(request, CancelIt, cancellationToken);
 
-    // The dispatcher's line for a client that may not write to a conversation (Hermes, below 31), looked at once the message is found under its own gate: a
-    // look before the gate could miss a message a cancel had taken out while its save was pending, and that a failed save then put back (review, 2026-11-18).
-    private Func<ScheduledSend, Task<ScheduledAnswer>> Unless(Func<string, bool> refuses, string refusal, Func<ScheduledSend, Task<ScheduledAnswer>> act) => item =>
+    // The dispatcher's limits for an older client (ScheduledClientLimits), looked at once the message is found under its own gate: a look before the gate could miss a
+    // message a cancel had taken out while its save was pending, and that a failed save then put back (review, 2026-11-18). An edit of a message with files by a client that
+    // cannot hold them would lose them, so it is refused; its Send now sends them all the same.
+    private Func<ScheduledSend, Task<ScheduledAnswer>> Unless(ScheduledClientLimits limits, Func<ScheduledSend, Task<ScheduledAnswer>> act, bool edit) => item =>
     {
-        if (!refuses(item.ChatId)) return act(item);
+        var refusal = limits.RefusesChat(item.ChatId) ? limits.ChatRefusal
+            : edit && limits.RefusesFiles && item.FilesLeft.Any() ? ScheduledClientLimits.FilesRefusal : null;
+        if (refusal is null) return act(item);
         log("scheduled command outcome=refused reason=client");
         return Task.FromResult(new ScheduledAnswer(ScheduledStatuses.Refused, Message: refusal));
     };
@@ -233,7 +375,9 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
     private async Task<ScheduledAnswer> TakeBack(ScheduledSend item)
     {
         if (await engine.TakeForEditAsync(item.Id).ConfigureAwait(true) is not { } taken) return Sending();
-        return new ScheduledAnswer(ScheduledStatuses.Done, item.Id, 0, Text: new ScheduledText(taken.ChatId, taken.Text, taken.Due, taken.ReplyToId, taken.ReplyPreview));
+        // What is still to go: the words unless they went, and the files that did not, by their place (the client read them before it asked).
+        var left = taken.Files is null ? null : (IReadOnlyList<ScheduledPlacedFile>)[.. taken.FilesLeft.Select(file => new ScheduledPlacedFile(file.Place, file.File))];
+        return new ScheduledAnswer(ScheduledStatuses.Done, item.Id, 0, Text: new ScheduledText(taken.ChatId, taken.TextLeft, taken.Due, taken.ReplyToId, taken.ReplyPreview, left));
     }
 
     private async Task<ScheduledAnswer> CancelIt(ScheduledSend item) =>
@@ -282,8 +426,8 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
 
     public Task<ScheduledAnswer> SendNowAsync(ScheduledCommandParams request, CancellationToken cancellationToken = default) => CommandAsync(request, SendItNow, cancellationToken);
 
-    public Task<ScheduledAnswer> SendNowAsync(ScheduledCommandParams request, Func<string, bool> refuses, string refusal, CancellationToken cancellationToken = default) =>
-        CommandAsync(request, Unless(refuses, refusal, SendItNow), cancellationToken);
+    public Task<ScheduledAnswer> SendNowAsync(ScheduledCommandParams request, ScheduledClientLimits limits, CancellationToken cancellationToken = default) =>
+        CommandAsync(request, Unless(limits, SendItNow, edit: false), cancellationToken);
 
     private async Task<ScheduledAnswer> SendItNow(ScheduledSend item) =>
         await engine.SendNowAsync(item.Id).ConfigureAwait(true) ? new ScheduledAnswer(ScheduledStatuses.Done, item.Id, await rows.RevOfAsync(item.Id).ConfigureAwait(true)) : Sending();
@@ -299,6 +443,15 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         log("scheduled unsettled dismissed");
         return new Done();
     }, cancellationToken);
+
+    /// <summary>A file of a message in the schedule, by its place; null once the message has gone, or for a place it has none at.</summary>
+    public async Task<byte[]?> ReadFileAsync(string messageId, int place, CancellationToken cancellationToken = default)
+    {
+        if (files is null) return null;
+        // The list is the schedule thread's; the bytes are read off it.
+        var holds = await serial.Run(() => Task.FromResult(engine.Find(messageId) is { Files: { } kept } && place >= 0 && place < kept.Count), cancellationToken).ConfigureAwait(false);
+        return holds ? await files.Store.ReadAsync(messageId, place, cancellationToken).ConfigureAwait(false) : null;
+    }
 
     private static ScheduledAnswer Sending() => new(ScheduledStatuses.AlreadySending);
 
@@ -358,7 +511,9 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
     /// write, one that is gone a delete), in one commit, so the clients' replicas hear one change however many messages it touched. Only the rows that
     /// belong to the server's profile are its: a row of another profile in the space is neither read nor deleted.
     /// </summary>
-    private sealed class Rows(SharedStateStore store) : IScheduledSendStore
+    /// <remarks>A message's files (protocol 37) follow its row: confirmed in the files' store once the commit that makes the row is kept, and removed once the commit that removes
+    /// it is. A store that fails either leaves them for the next start to settle (SettleFilesAsync); the row is what counts.</remarks>
+    private sealed class Rows(SharedStateStore store, MessageLink.Storage.ScheduledFileStore? files, Action<string> log) : IScheduledSendStore
     {
         // The whole-list row the in-process app keeps (scheduled:<H(profile, "all")>) is an array, not a message: not one of these.
         private readonly SharedSpaceView<ScheduledSend> scheduled =
@@ -406,6 +561,13 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
             foreach (var (id, item) in writes)
                 if (item is null) known.Remove(id);
                 else known[id] = RowValue(item);
+            if (files is null) return;
+            try
+            {
+                await files.ConfirmAsync([.. items.Where(item => item.Files is not null && made.Contains(item.Id)).Select(item => item.Id)]).ConfigureAwait(false);
+                await files.RemoveAsync(retired).ConfigureAwait(false);
+            }
+            catch (Exception failure) { log($"scheduled files follow failed error={failure.GetType().Name}"); }
         }
 
         public Task<bool> IsRetiredAsync(string id) => store.IsRetiredAsync(id);
@@ -479,9 +641,18 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         private readonly Dictionary<string, OutgoingState> states = new(StringComparer.Ordinal);
         public event EventHandler<string>? Changed;
 
-        public Outlet(IMessageSender sender, IMessageActions actions, OperationJournal journal, ServerUnsettledSends unsettled, TimeProvider clock, ServerSerialContext serial, Action<string> log)
+        private readonly ScheduledFilePorts? files;
+        // How far a message sent in pieces has gone, while it is sent and until the engine asks (Left).
+        private readonly Dictionary<string, ScheduledSend> reached = new(StringComparer.Ordinal);
+        /// <summary>Saves how far a message sent in pieces has gone while it is still sending (the engine's SaveProgressAsync); set once the engine exists.</summary>
+        public Func<ScheduledSend, Task<bool>>? SaveProgress { get; set; }
+        /// <summary>Whether a message may still go from the account signed in now, asked before each piece after the first.</summary>
+        public Func<ScheduledSend, Task<bool>>? SameAccount { get; set; }
+
+        public Outlet(IMessageSender sender, IMessageActions actions, ScheduledFilePorts? files, OperationJournal journal, ServerUnsettledSends unsettled, TimeProvider clock,
+            ServerSerialContext serial, Action<string> log)
         {
-            this.sender = sender; this.actions = actions; this.journal = journal; this.unsettled = unsettled; this.clock = clock; this.serial = serial; this.log = log;
+            this.sender = sender; this.actions = actions; this.files = files; this.journal = journal; this.unsettled = unsettled; this.clock = clock; this.serial = serial; this.log = log;
         }
 
         public OutgoingState? StateOf(string id) => states.TryGetValue(id, out var found) ? found : null;
@@ -493,14 +664,14 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
             var id = OperationId(item.Id, item.Attempt);
             states[item.Id] = OutgoingState.Sending;
             log($"scheduled fire via=host id={ScheduledSendEngine.Tag(item.Id)} attempt={item.Attempt}");
+            if (item.Files is not null) { await SendPiecesAsync(item).ConfigureAwait(true); return; }
             SendReceipt receipt;
             try { receipt = await SubmitAsync(item, id).ConfigureAwait(true); }
             catch (Exception failure)
             {
                 // The same reading of the server's answer as a client's outbox makes: only what says plainly that nothing was done is a refusal; anything else,
                 // a cancellation included, is unknown.
-                var refused = failure is ProtocolException { Error: { } error } && ProtocolErrors.IsKnown(error.Code)
-                    && error.Code is not (ProtocolErrorCodes.Internal or ProtocolErrorCodes.OutcomeUnknown or ProtocolErrorCodes.Cancelled) && !error.OutcomeUnknown && !error.Done;
+                var refused = IsRefusal(failure);
                 // The provider did it and only what followed failed (SendException.Done): it went, so the row goes as an accepted send does, and it is neither kept to be sent
                 // again nor recorded as one that may not have gone.
                 if (failure is ProtocolException { Error.Done: true })
@@ -520,8 +691,14 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
                 Settle(item.Id, refused ? OutgoingState.Rejected : OutgoingState.Unknown);
                 return;
             }
-            // Accepted. The row stays as sending until the provider's copy is found under the receipt's id (or the lookups run out): the shared event that
-            // carries it draws it on every client as on its way, and the echo that follows is the message itself.
+            await ConfirmAsync(receipt).ConfigureAwait(true);
+            Settle(item.Id, OutgoingState.Pending);
+        }
+
+        // Accepted. The row stays as sending until the provider's copy is found under the receipt's id (or the lookups run out): the shared event that
+        // carries it draws it on every client as on its way, and the echo that follows is the message itself.
+        private async Task ConfirmAsync(SendReceipt receipt)
+        {
             for (var attempt = 0; attempt < ConfirmAttempts; attempt++)
             {
                 if (attempt > 0)
@@ -535,7 +712,157 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
                 // Not found yet, or not reachable now: accepted all the same, as the app's outbox treats it.
                 catch (Exception) { }
             }
+        }
+
+        // Only what says plainly that nothing was done is a refusal, as a client's outbox reads the server's answer; anything else, a cancellation included, is unknown.
+        private static bool IsRefusal(Exception failure) =>
+            failure is ProtocolException { Error: { } error } && ProtocolErrors.IsKnown(error.Code)
+            && error.Code is not (ProtocolErrorCodes.Internal or ProtocolErrorCodes.OutcomeUnknown or ProtocolErrorCodes.Cancelled) && !error.OutcomeUnknown && !error.Done;
+
+        /// <summary>The id one piece of a message with files goes under: the message, the attempt and the piece, so no piece is ever sent under another's id.</summary>
+        public static string PieceId(string id, int attempt, int piece) => $"sched:{id}:{attempt}:{piece}";
+
+        public ScheduledSend? Left(ScheduledSend item)
+        {
+            if (!reached.Remove(item.Id, out var now)) return null;
+            return now.FilesLeft.Any() || !string.IsNullOrWhiteSpace(now.TextLeft) ? now : null;
+        }
+
+        // One piece of a message with files: a file (with the words as its caption, where they go on it), an album of photos, or the words.
+        private sealed record Piece(IReadOnlyList<int> Places, string? Caption, bool Words);
+        private sealed record PieceRequest(string Message, IReadOnlyList<int> Places, string? Caption);
+
+        // As Send sends the same files and words now (AttachmentBatchRules, the composer's AttachmentSend): one file carries the words where the service takes a caption
+        // that long and the message replies to nothing; a set of photos goes as one album where the service makes one, else one by one; words that no file carried
+        // follow as their own message, a reply where the message is one.
+        private async Task<List<Piece>> PlanAsync(ScheduledSend item, IReadOnlyDictionary<int, AttachmentFile> held)
+        {
+            var places = item.FilesLeft.Select(left => left.Place).ToList();
+            var words = item.TextLeft;
+            var pieces = new List<Piece>();
+            var captioned = false;
+            if (places.Count == 1)
+            {
+                var caption = false;
+                if (!string.IsNullOrWhiteSpace(words) && item.ReplyToId is null)
+                    try
+                    {
+                        var support = await files!.Attachments.GetCaptionSupportAsync(item.ChatId, held[places[0]], lifetime.Token).ConfigureAwait(true);
+                        // As the composer's AttachmentSend: a recording takes no caption, and a caption is measured in UTF-8 bytes.
+                        caption = AttachmentBatchRules.Text(1, true, VoiceNoteRules.UseCaption(held[places[0]].IsVoiceNote, support)
+                            && TextLimit.Fits(words, Math.Min(support.MaxLength ?? TextLimit.Default, TextLimit.Default))).UseCaption;
+                    }
+                    catch (Exception failure) when (failure is not OperationCanceledException) { /* Not answered: the words go on their own. */ }
+                pieces.Add(new([places[0]], caption ? words : null, false));
+                captioned = caption;
+            }
+            else if (places.Count > 1)
+            {
+                var album = false;
+                if (files!.Batches is { } batches)
+                    try { album = await batches.CanSendBatchAsync(item.ChatId, [.. places.Select(place => held[place])], lifetime.Token).ConfigureAwait(true); }
+                    catch (Exception failure) when (failure is not OperationCanceledException) { /* Not answered: one by one, which every service takes. */ }
+                if (album) pieces.Add(new(places, null, false));
+                else pieces.AddRange(places.Select(place => new Piece([place], null, false)));
+            }
+            if (!captioned && !string.IsNullOrWhiteSpace(words)) pieces.Add(new([], null, true));
+            return pieces;
+        }
+
+        // A message with files, piece by piece, each under its own id through the journal. Each piece that goes is counted (reached) before the next is asked; one refused
+        // ends the send there, and one of unknown outcome is recorded as a send that may not have gone and counted as gone, never sent again. Either way what is left is the
+        // engine's to keep as not sent (Left). A message whose files are no longer all held is refused before anything is asked.
+        private async Task SendPiecesAsync(ScheduledSend item)
+        {
+            reached[item.Id] = item;
+            var held = new Dictionary<int, AttachmentFile>();
+            if (files is null) { Settle(item.Id, OutgoingState.Rejected); return; }
+            foreach (var (place, file) in item.FilesLeft)
+            {
+                byte[]? bytes;
+                try { bytes = await files.Store.ReadAsync(item.Id, place, lifetime.Token).ConfigureAwait(true); }
+                catch (Exception) { bytes = null; }
+                if (bytes is null)
+                {
+                    log($"scheduled fire outcome=refused reason=files id={ScheduledSendEngine.Tag(item.Id)}");
+                    Settle(item.Id, OutgoingState.Rejected);
+                    return;
+                }
+                held[place] = new AttachmentFile(file.Name, file.MimeType, bytes.LongLength, _ => Task.FromResult<Stream>(new MemoryStream(bytes, writable: false)),
+                    file.IsVoiceNote, file.DurationSeconds);
+            }
+            List<Piece> pieces;
+            try { pieces = await PlanAsync(item, held).ConfigureAwait(true); }
+            catch (OperationCanceledException) { Settle(item.Id, OutgoingState.Rejected); return; }
+            SendReceipt? last = null;
+            for (var number = 0; number < pieces.Count; number++)
+            {
+                var piece = pieces[number];
+                var id = PieceId(item.Id, item.Attempt, number);
+                // Asked again before each later piece, as the engine asked before the first: a message scheduled from one account never goes on from another signed in since.
+                if (number > 0 && SameAccount is { } same && !await same(item).ConfigureAwait(true))
+                {
+                    log($"scheduled fire outcome=refused reason=account id={ScheduledSendEngine.Tag(item.Id)} piece={number}");
+                    reached[item.Id] = reached[item.Id] with { Reason = ScheduledSendReason.Account };
+                    Settle(item.Id, OutgoingState.Rejected);
+                    return;
+                }
+                // Saved as gone before it is asked, so a server that stops while it is asked never sends it again, and finds what follows it still to go.
+                if (SaveProgress is { } save && !await save(Advance(reached[item.Id], piece)).ConfigureAwait(true))
+                {
+                    log($"scheduled fire outcome=held reason=unsaved id={ScheduledSendEngine.Tag(item.Id)} piece={number}");
+                    Settle(item.Id, OutgoingState.Rejected);
+                    return;
+                }
+                try { last = await SubmitPieceAsync(item, piece, held, id).ConfigureAwait(true); }
+                catch (Exception failure)
+                {
+                    if (failure is ProtocolException { Error.Done: true })
+                    {
+                        // The provider has it and only what followed failed: it went.
+                        reached[item.Id] = Advance(reached[item.Id], piece);
+                        continue;
+                    }
+                    var refused = IsRefusal(failure);
+                    log($"scheduled fire outcome={(refused ? "refused" : "unknown")} id={ScheduledSendEngine.Tag(item.Id)} piece={number} pieces={pieces.Count}");
+                    if (!refused)
+                    {
+                        // As a whole message's: recorded before the schedule lets go of the piece, or the message stays sending, carried at the next start and never sent again.
+                        if (!await CarryAsync(item, id).ConfigureAwait(true)) { log($"scheduled fire kept_sending id={ScheduledSendEngine.Tag(item.Id)}"); return; }
+                        reached[item.Id] = Advance(reached[item.Id], piece);
+                    }
+                    Settle(item.Id, refused ? OutgoingState.Rejected : OutgoingState.Unknown);
+                    return;
+                }
+                reached[item.Id] = Advance(reached[item.Id], piece);
+            }
+            reached.Remove(item.Id);
+            if (last is not null) await ConfirmAsync(last).ConfigureAwait(true);
             Settle(item.Id, OutgoingState.Pending);
+        }
+
+        private static ScheduledSend Advance(ScheduledSend item, Piece piece) => item with
+        {
+            SentFiles = item.SentFiles + piece.Places.Count,
+            TextSent = item.TextSent || piece.Words || piece.Caption is not null,
+        };
+
+        // One piece through the journal, as attachments.send, attachments.sendBatch or messages.send would be served under its id; the fingerprint names what the piece is
+        // (the message, its places and words), so the same id can never be asked for anything else.
+        private async Task<SendReceipt> SubmitPieceAsync(ScheduledSend item, Piece piece, IReadOnlyDictionary<int, AttachmentFile> held, string id)
+        {
+            if (piece.Words) return await SubmitAsync(item with { Text = item.TextLeft }, id).ConfigureAwait(true);
+            var request = ProtocolJson.ToElement(new PieceRequest(item.Id, piece.Places, piece.Caption));
+            var method = piece.Places.Count == 1 ? ProtocolMethods.AttachmentsSend : ProtocolMethods.AttachmentsSendBatch;
+            Func<CancellationToken, Task<SendReceipt>> call = piece.Places.Count == 1
+                ? token => files!.Attachments.SendAsync(item.ChatId, held[piece.Places[0]], token, piece.Caption)
+                : token => files!.Batches!.SendBatchAsync(item.ChatId, [.. piece.Places.Select(place => held[place])], token);
+            var answer = await journal.ExecuteAsync(id, OperationJournal.Fingerprint(method, request),
+                async token => JsonSerializer.SerializeToUtf8Bytes(await call(token).ConfigureAwait(false), ProtocolJson.Options), lifetime.Token).ConfigureAwait(true);
+            var receipt = JsonSerializer.Deserialize<SendReceipt>(answer, ProtocolJson.Options);
+            if (receipt is null || receipt.ChatId != item.ChatId || string.IsNullOrWhiteSpace(receipt.PendingMessageId))
+                throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.OutcomeUnknown, OperationJournal.UnknownSentence, OutcomeUnknown: true));
+            return receipt;
         }
 
         // The send through the server's journal, as messages.send (or messages.reply) would be served: the same params and fingerprint, one operation id for the

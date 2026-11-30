@@ -303,3 +303,44 @@ internal sealed class NoProtector : IStateProtector
     public Task<byte[]> ProtectAsync(byte[] plain) => throw new InvalidOperationException("A store made for a restore seals nothing itself.");
     public Task<byte[]> UnprotectAsync(byte[] protectedBytes) => throw new InvalidOperationException("A store made for a restore opens nothing itself.");
 }
+
+public sealed partial class ScheduledFileStore
+{
+    /// <summary>Every kept file (its bytes still sealed), its place, and whether it is still pending, in one read transaction. Nothing when there is no file.</summary>
+    public static void ExportRaw(string path, Action<string, int, byte[], bool> file, string? snapshotFolder = null, CancellationToken cancellationToken = default)
+    {
+        if (!File.Exists(path)) return;
+        using var snapshot = StoreSnapshot.Of(path, snapshotFolder);
+        using var connection = snapshot.Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT id, place, payload, pending FROM files ORDER BY id, place";
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            file(reader.GetString(0), reader.GetInt32(1), (byte[])reader[2], reader.GetInt64(3) != 0);
+        }
+    }
+
+    /// <summary>A new store of scheduled files at <paramref name="path"/>, whatever was there gone.</summary>
+    public static Import ImportRaw(string path) => new(path);
+
+    public sealed class Import : RawStoreImport
+    {
+        internal Import(string path) : base(Open(path)) { }
+
+        private static SqliteConnection Open(string path)
+        {
+            DeleteFile(path);
+            return new ScheduledFileStore(path, NoProtector.Instance).Open();
+        }
+
+        /// <summary><paramref name="bytes"/> is the file's own size (what the store's capacity counts), not its sealed size.</summary>
+        public void File(string id, int place, byte[] sealedBytes, long bytes, bool pending) => Run("INSERT INTO files(id, place, payload, bytes, pending) VALUES($id, $place, $payload, $bytes, $pending)",
+            ("$id", id), ("$place", place), ("$payload", sealedBytes), ("$bytes", bytes), ("$pending", pending ? 1 : 0));
+
+        public void Complete() => Commit();
+    }
+}

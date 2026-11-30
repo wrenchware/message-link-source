@@ -487,6 +487,7 @@ internal static class ServerRestore
         HistoryBackup.Stage(contents, staging, paths.History);
         ArchiveBackup.Stage(contents, staging, paths.Archive, ServerBackupArchive.Parts.Archive, contents.ReadArchiveKeys());
         PhotosBackup.Stage(contents, staging, paths.Photos);
+        ScheduledFilesBackup.Stage(contents, staging, paths.ScheduledFiles);
         // Messenger's history waits for Messenger to be signed in again.
         await MessengerBackup.StageAsync(staging, paths, contents.Manifest.Messenger, contents.ReadMessengerPages()).ConfigureAwait(false);
         await ServerBackupAccounts.StageAsync(contents, staging, paths).ConfigureAwait(false);

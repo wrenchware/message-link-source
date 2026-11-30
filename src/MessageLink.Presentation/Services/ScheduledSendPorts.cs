@@ -45,6 +45,12 @@ public interface IScheduledSendOutlet
     /// server's, whose record is shown to every client. The default is the one above, which is all the in-process outbox keeps.
     /// </summary>
     Task CarryInterruptedAsync(ScheduledSend item, InterruptedSend send) => CarryInterruptedAsync(send);
+    /// <summary>
+    /// For a message sent in pieces (its files, then its words) whose send ended refused or unknown: the message as what is still to go (<see cref="ScheduledSend.SentFiles"/>,
+    /// <see cref="ScheduledSend.TextSent"/>), a piece of unknown outcome counted as gone; null when nothing is left, or when this outlet sends a message whole. Asked once,
+    /// as the send's end is told.
+    /// </summary>
+    ScheduledSend? Left(ScheduledSend item) => null;
 }
 
 /// <summary>What is asked before a due message goes: its account, its service's connection and the service's send check.</summary>

@@ -99,7 +99,7 @@ internal static class ServerComposition
             // The originals of the clients' saved photos are the server's to keep: its own store, read through its own media router.
             SavedPhotos: services.GetRequiredService<SavedPhotos>(), SharedState: shared,
             // The scheduled sends are the server's too: kept as rows of the shared state, fired by this server with every client closed.
-            Scheduled: new ServerScheduled(),
+            Scheduled: new ServerScheduled(Files: new MessageLink.Storage.ScheduledFileStore(layout.ScheduledFiles, protector)),
             // Each provider's lifecycle lock in front of the ports the page and the clients sign in through, shared with the start's restore and a removal.
             AccountLocks: gates.For,
             RemoteSignIn: remoteSignIn.Messages, VoiceRemoteSignIn: remoteSignIn.Voice, MetaRemoteSignIn: remoteSignIn.Meta,

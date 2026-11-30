@@ -1,4 +1,5 @@
 using MessageLink.Core.Backend;
+using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
 
 namespace MessageLink.Presentation.Services;
@@ -143,6 +144,15 @@ public sealed class ScheduledSendEngine : IDisposable
                 try { await outlet.CarryInterruptedAsync(item, Carried(item)); }
                 catch (Exception) { loaded = false; throw; }
                 Log("interrupted", item);
+                // A message sent in pieces keeps what was never asked (its progress was saved before each piece, the piece counted as gone): held as not sent for Send now
+                // to send only that, or Cancel.
+                if (item.Files is not null && (item.FilesLeft.Any() || !string.IsNullOrWhiteSpace(item.TextLeft)))
+                {
+                    var rest = item with { State = ScheduledSendState.NotSent, Reason = ScheduledSendReason.Closed, SendingAt = null };
+                    items.Add(rest);
+                    Log("overdue_held", rest, "reason=closed partly=1");
+                    heldAtStart.Add(rest);
+                }
             }
             else if (item.State == ScheduledSendState.Waiting && now - item.Due > SendWindow)
             {
@@ -162,15 +172,18 @@ public sealed class ScheduledSendEngine : IDisposable
     /// caller has to know it before it is kept (a server makes it from the client's operation id, so a lost answer can be looked for); a message with that
     /// id already here is returned as it is, kept once.
     /// </summary>
-    public Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId = null, string? replyPreview = null, string? id = null) =>
-        ScheduleAsync(chatId, text, due, replyToId, replyPreview, id, null);
+    public Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId = null, string? replyPreview = null, string? id = null,
+        IReadOnlyList<ScheduledFile>? files = null) =>
+        ScheduleAsync(chatId, text, due, replyToId, replyPreview, id, null, files);
 
     // onlyFor: the profile a client's command started under (ScheduledSends); the server's own schedule passes none.
-    internal async Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId, string? replyPreview, string? id, string? onlyFor)
+    internal async Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId, string? replyPreview, string? id, string? onlyFor, IReadOnlyList<ScheduledFile>? files = null)
     {
         await LoadAsync();
         if (id is not null && Find(id) is { } already) return already;
-        if (string.IsNullOrWhiteSpace(text) || string.IsNullOrEmpty(chatId)) throw new ArgumentException("There is nothing to schedule.");
+        if (files is { Count: 0 }) files = null;
+        if (string.IsNullOrWhiteSpace(text) && files is null || string.IsNullOrEmpty(chatId)) throw new ArgumentException("There is nothing to schedule.");
+        if (files is { Count: > ScheduledFiles.MaxPerMessage }) throw new ArgumentException($"Attach up to {ScheduledFiles.MaxPerMessage} photos at a time.");
         // Asked before the checks below, which must hold when the message is added: the profile, the time and the count can all move while the service answers.
         await RefuseTooLongAsync(chatId, text);
         if (store is not null && profile is null) throw new InvalidOperationException("Sign in to a service before scheduling a message.");
@@ -185,7 +198,7 @@ public sealed class ScheduledSendEngine : IDisposable
         // profile's list never keeps the earlier one's message, and the box keeps the words.
         if (onlyFor is not null && profile != onlyFor) throw new InvalidOperationException(ScheduledSends.NotConnectedSentence);
         var item = new ScheduledSend(id ?? "local:scheduled:" + Guid.NewGuid().ToString("N"), chatId, text, due, now, replyToId,
-            replyToId is null ? null : replyPreview, Scope: scope);
+            replyToId is null ? null : replyPreview, Scope: scope, Files: files);
         items.Add(item);
         // Scheduled only once it is kept: the composer says it was not, so it must not stay queued for the alarm to send,
         // and a second try must not make two.
@@ -200,7 +213,7 @@ public sealed class ScheduledSendEngine : IDisposable
             try { await SaveAsync(); } catch (Exception) { /* The store failed already; it holds what it held before. */ }
             throw new ScheduledStoreException("Couldn't schedule this message: Message Link couldn't save it on this PC.");
         }
-        Log("scheduled", item, $"in_min={(long)Math.Ceiling((due - now).TotalMinutes)}{(replyToId is null ? "" : " reply=1")}");
+        Log("scheduled", item, $"in_min={(long)Math.Ceiling((due - now).TotalMinutes)}{(replyToId is null ? "" : " reply=1")}{(files is null ? "" : " files=" + files.Count)}");
         Changed?.Invoke(this, chatId);
         alarm.WakeAt(Next(now));
         return item;
@@ -313,6 +326,23 @@ public sealed class ScheduledSendEngine : IDisposable
         foreach (var item in gone) Log("cancelled", item, "by=reset");
         Changed?.Invoke(this, "");
         return gone.Length;
+    }
+
+    /// <summary>
+    /// For an outlet that sends a message in pieces (a server's, with files): saves how far it has gone (<see cref="ScheduledSend.SentFiles"/>, <see cref="ScheduledSend.TextSent"/>)
+    /// while the message is still sending, before it asks for the next piece, the piece itself counted as gone. A server that stops mid-message then finds what was never
+    /// asked still to go (LoadAsync), and nothing it may have sent is ever sent again. False, with nothing changed, when it was not kept: the piece is not asked.
+    /// </summary>
+    public async Task<bool> SaveProgressAsync(ScheduledSend progressed)
+    {
+        if (Find(progressed.Id) is not { State: ScheduledSendState.Sending } item) return false;
+        var now = item with { SentFiles = progressed.SentFiles, TextSent = progressed.TextSent };
+        Replace(now);
+        bool saved;
+        try { saved = await SaveAsync(); }
+        catch (Exception) { saved = false; }
+        if (!saved && Find(item.Id) == now) Replace(item);
+        return saved;
     }
 
     public bool IsSendingIn(Func<string, bool> chat) => items.Any(item => item.State == ScheduledSendState.Sending && chat(item.ChatId));
@@ -547,7 +577,7 @@ public sealed class ScheduledSendEngine : IDisposable
         {
             using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             var permission = await conditions.GetSendPermissionAsync(item.ChatId, limit.Token);
-            if (permission.Allowed) return permission.TextFits(item.Text) ? Readiness.Ready : Readiness.Refused;
+            if (permission.Allowed) return permission.TextFits(item.TextLeft) ? Readiness.Ready : Readiness.Refused;
             return permission.Pending ? Readiness.Wait : Readiness.Refused;
         }
         catch (BackendException ex) when (ex.Waits) { return Readiness.Wait; }
@@ -647,6 +677,17 @@ public sealed class ScheduledSendEngine : IDisposable
         if (Find(localId) is not { State: ScheduledSendState.Sending } item) return;
         var sent = outlet.StateOf(localId);
         if (sent is OutgoingState.Sending) return;
+        // Part of a message with files went (a piece refused, or one whose outcome is unknown, which is never sent again): what is left stays, as not sent, for Send now to send
+        // only that, or Cancel (owner, 2026-11-29).
+        if (KeepsRejected && sent is OutgoingState.Rejected or OutgoingState.Unknown && outlet.Left(item) is { } left)
+        {
+            Replace(left with { State = ScheduledSendState.NotSent, Reason = left.Reason == ScheduledSendReason.None ? ScheduledSendReason.Refused : left.Reason, SendingAt = null });
+            Log("partly_kept", item, $"files_sent={left.SentFiles} text_sent={(left.TextSent ? 1 : 0)}");
+            Changed?.Invoke(this, item.ChatId);
+            try { await SaveAsync(); }
+            catch (Exception) { /* As below: a restart finds it sending and carries it as interrupted, never sent. */ }
+            return;
+        }
         // Certainly refused, on a host: the words stay, as a message not sent for the user to send again (a new attempt) or cancel.
         if (sent is OutgoingState.Rejected && KeepsRejected)
         {

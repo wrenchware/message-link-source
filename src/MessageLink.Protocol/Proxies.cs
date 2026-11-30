@@ -509,8 +509,11 @@ public sealed class StateImportProxy(ProtocolClient client) : IStateImport
 /// </summary>
 public sealed class ScheduledProxy(ProtocolClient client) : IScheduledCommands
 {
+    // A server below 37 reads no files and would keep the words alone, answering done: files go only to one that keeps them.
     public Task<ScheduledAnswer> CreateAsync(ScheduledCreateParams request, CancellationToken cancellationToken = default) =>
-        client.MutateAsync<ScheduledCreateParams, ScheduledAnswer>(ProtocolMethods.ScheduledCreate, request, cancellationToken);
+        request.Files is { Count: > 0 } && client.Version is { } version && version < ProtocolVersion.ScheduledFiles
+            ? Task.FromResult(new ScheduledAnswer(ScheduledStatuses.Refused, Message: "Update the server to schedule photos and files."))
+            : client.MutateAsync<ScheduledCreateParams, ScheduledAnswer>(ProtocolMethods.ScheduledCreate, request, cancellationToken);
     public Task<ScheduledAnswer> EditAsync(ScheduledCommandParams request, CancellationToken cancellationToken = default) =>
         client.MutateAsync<ScheduledCommandParams, ScheduledAnswer>(ProtocolMethods.ScheduledEdit, request, cancellationToken);
     public Task<ScheduledAnswer> CancelAsync(ScheduledCommandParams request, CancellationToken cancellationToken = default) =>

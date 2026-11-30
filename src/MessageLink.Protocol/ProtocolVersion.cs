@@ -140,10 +140,17 @@ namespace MessageLink.Protocol;
 /// <para>36 (owner, 2026-11-29, #134) adds the heartbeat: a push of kind <c>heartbeat</c>, naming nothing, at normal priority, sent hourly and as the server's pushes
 /// start to each phone that registered with <see cref="PushRegisterParams.Heartbeat"/>, so a phone can tell a server gone quiet from one with nothing to say. Additive:
 /// no phone below 36 asks for it, and a phone of 36 keeps its deadline only on a server of 36, since an older one never sends it.</para>
+/// <para>37 (owner, 2026-11-29, #188) lets Send later carry photos and files: <see cref="ScheduledCreateParams.Files"/> names finished uploads, which the server keeps sealed until the
+/// message leaves its schedule, a row names them (<c>Files</c>, and how far a partly sent one went, <c>SentFiles</c> and <c>TextSent</c>), <c>media.read</c> reads each by
+/// <c>ScheduledFiles.IdOf</c>, and <see cref="ScheduledText.Files"/> says which an edit took back. A client below 37 never names files and skips the row fields it does not know, so it
+/// draws such a message's words alone; its edit of one with files is refused (<c>Update Message Link to edit this message.</c>), since it would lose them, and its Send now and
+/// Cancel act on the whole message. A client sends files only to a server of 37.</para>
 /// </remarks>
 public static class ProtocolVersion
 {
-    public const int Current = 36;
+    public const int Current = 37;
+    /// <summary>The first version whose scheduled messages carry photos and files (<see cref="ScheduledCreateParams.Files"/>).</summary>
+    public const int ScheduledFiles = 37;
     /// <summary>The first version that sends the hourly heartbeat push to a phone that asks for it (<see cref="PushRegisterParams.Heartbeat"/>).</summary>
     public const int Heartbeat = 36;
     /// <summary>The first version that files the refused sends under <c>refused:</c> rather than <c>outbox:</c> (<see cref="SharedCategories.Refused"/>).</summary>

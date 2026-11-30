@@ -1,3 +1,5 @@
+using MessageLink.Core.Messaging;
+
 namespace MessageLink.Protocol;
 
 // Scheduled sends on the server (protocol version 9). A server holds the
@@ -67,8 +69,15 @@ public static class ScheduledStatuses
 /// Keeps <paramref name="Text"/> for <paramref name="Due"/> in the conversation <paramref name="ChatId"/>, answering the quoted message's id and preview when it
 /// is a reply. The server checks the time, the text and the limit as the composer's own schedule does.
 /// </summary>
-public sealed record ScheduledCreateParams(string ClientOpId, string ChatId, string Text, DateTimeOffset Due, string? ReplyToId = null, string? ReplyPreview = null)
+public sealed record ScheduledCreateParams(string ClientOpId, string ChatId, string Text, DateTimeOffset Due, string? ReplyToId = null, string? ReplyPreview = null,
+    IReadOnlyList<ScheduledUpload>? Files = null)
     : MutationParams(ClientOpId);
+
+/// <summary>
+/// A file a scheduled message carries (protocol 37): a finished upload (<c>media.upload*</c>), which the create claims and the server keeps until the message leaves its schedule,
+/// and the photo's size as the sender measured it, so other devices draw its tile in shape before reading it.
+/// </summary>
+public sealed record ScheduledUpload(UploadRef Upload, int? Width = null, int? Height = null);
 
 /// <summary>
 /// Edit, cancel or send now for the row <paramref name="Id"/>, which the client drew at <paramref name="IfRev"/>. An edit or cancel with <paramref name="IfRev"/> 0 is for a row the client
@@ -80,8 +89,14 @@ public sealed record ScheduledCommandParams(string ClientOpId, string Id, long I
 /// <summary>Dismisses the unsettled send the operation <paramref name="OperationId"/> (the server's name for the attempt, <c>sched:&lt;id&gt;:&lt;n&gt;</c>) left.</summary>
 public sealed record RefusedDismissParams(string ClientOpId, string OperationId) : MutationParams(ClientOpId);
 
-/// <summary>What <c>scheduled.edit</c> hands back: the row's words, for the composer.</summary>
-public sealed record ScheduledText(string ChatId, string Text, DateTimeOffset Due, string? ReplyToId = null, string? ReplyPreview = null);
+/// <summary>
+/// What <c>scheduled.edit</c> hands back for the composer: the words still to go, and (protocol 37) the files still to go by their place in the row's <c>Files</c>. The server keeps
+/// nothing of a message taken back, so a client reads the files (<c>media.read</c> by <c>ScheduledFiles.IdOf</c>) before it asks for the edit.
+/// </summary>
+public sealed record ScheduledText(string ChatId, string Text, DateTimeOffset Due, string? ReplyToId = null, string? ReplyPreview = null, IReadOnlyList<ScheduledPlacedFile>? Files = null);
+
+/// <summary>A file of a scheduled message and its place in the row's <c>Files</c> (the place names it to <c>media.read</c>).</summary>
+public sealed record ScheduledPlacedFile(int Place, ScheduledFile File);
 
 /// <summary>
 /// The result of a command. <paramref name="Id"/> and <paramref name="Rev"/> name the row and its rev after a <c>done</c> (a create's id is how the client
@@ -102,13 +117,27 @@ public interface IScheduledCommands
     /// <summary>Removes the shared record of a send of unknown outcome. Idempotent: one already gone is done. Never sends.</summary>
     Task<Done> DismissAsync(RefusedDismissParams request, CancellationToken cancellationToken = default);
     /// <summary>
-    /// <see cref="EditAsync(ScheduledCommandParams, CancellationToken)"/> for a client that may not write to some conversations (below 31: Hermes's): a message
-    /// in a conversation <paramref name="refuses"/> names is answered refused with <paramref name="refusal"/>. Looked at under the message's own gate, so no
-    /// other command on it (a cancel whose failed save puts it back) runs between the look and the act. A schedule that cannot look there refuses every one.
+    /// A scheduled message's file (protocol 37), for <c>media.read</c> of <see cref="ScheduledFiles.IdOf"/>: its bytes while the message is in the schedule, null once it is not (or the
+    /// schedule keeps no files). Reads nothing from a service and changes nothing.
     /// </summary>
-    Task<ScheduledAnswer> EditAsync(ScheduledCommandParams request, Func<string, bool> refuses, string refusal, CancellationToken cancellationToken = default) =>
-        Task.FromResult(new ScheduledAnswer(ScheduledStatuses.Refused, Message: refusal));
-    /// <summary><see cref="SendNowAsync(ScheduledCommandParams, CancellationToken)"/> with the same line as the refusing <c>EditAsync</c>.</summary>
-    Task<ScheduledAnswer> SendNowAsync(ScheduledCommandParams request, Func<string, bool> refuses, string refusal, CancellationToken cancellationToken = default) =>
-        Task.FromResult(new ScheduledAnswer(ScheduledStatuses.Refused, Message: refusal));
+    Task<byte[]?> ReadFileAsync(string messageId, int place, CancellationToken cancellationToken = default) => Task.FromResult<byte[]?>(null);
+    /// <summary>
+    /// <see cref="EditAsync(ScheduledCommandParams, CancellationToken)"/> for a client of an older version (<see cref="ScheduledClientLimits"/>): a message in a conversation it may not write to
+    /// (below 31: Hermes's), or one with files (below 37, which would lose them), is answered refused with the limit's sentence. Looked at under the message's own gate, so no other
+    /// command on it (a cancel whose failed save puts it back) runs between the look and the act. A schedule that cannot look there refuses every one.
+    /// </summary>
+    Task<ScheduledAnswer> EditAsync(ScheduledCommandParams request, ScheduledClientLimits limits, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new ScheduledAnswer(ScheduledStatuses.Refused, Message: limits.ChatRefusal));
+    /// <summary><see cref="SendNowAsync(ScheduledCommandParams, CancellationToken)"/> under the conversations line alone: the server sends a message with files, files and all, whichever client asks.</summary>
+    Task<ScheduledAnswer> SendNowAsync(ScheduledCommandParams request, ScheduledClientLimits limits, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new ScheduledAnswer(ScheduledStatuses.Refused, Message: limits.ChatRefusal));
+}
+
+/// <summary>
+/// What a client of an older version may not do to the schedule: write to a conversation <see cref="RefusesChat"/> names (below 31, Hermes's), answered <see cref="ChatRefusal"/>; and,
+/// with <see cref="RefusesFiles"/> (below 37), take back a message with files, which it has no way to hold, answered <see cref="FilesRefusal"/>.
+/// </summary>
+public sealed record ScheduledClientLimits(Func<string, bool> RefusesChat, string ChatRefusal, bool RefusesFiles)
+{
+    public const string FilesRefusal = "Update Message Link to edit this message.";
 }

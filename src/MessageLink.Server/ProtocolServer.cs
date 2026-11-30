@@ -210,6 +210,12 @@ internal sealed class ProtocolServer : IDisposable
             unsettled = new ServerUnsettledSends(unsettledRows, log: log);
             unsettled.Serve(journal);
         }
+        // Files on their way to a send wait here, in memory only unless the server gives a folder: everything else this app keeps on disk is
+        // protected, and an in-process server has no reason to write a plaintext copy. A separate server process spills under a per-run key (UploadCipher).
+        var uploads = new UploadStore(folder: options.UploadFolder, log: log);
+        // With a whole history, the reads it can answer (pages, held messages, resolves, peeks, windows) and the changes it reads back go through it.
+        // Files and a first message go around the history's own ports, so they are read back into it.
+        var readBack = history is null ? null : new HistoryReadBack(media, media, directory, history);
         // A server keeps and fires its clients' scheduled sends: the rows are its shared state's, filed under the key it serves, and a send goes
         // through its one journal. Started below, once the services stand.
         ServerScheduledSends? scheduled = null;
@@ -217,7 +223,8 @@ internal sealed class ProtocolServer : IDisposable
         {
             // Through the whole history, so a scheduled send is read back into the copy as one sent now is.
             scheduled = new ServerScheduledSends(rowsStore,
-                history is null ? messaging : history, history is null ? messaging : history, messaging, scheduledIdentity, journal, unsettled, scheduledOptions, log);
+                history is null ? messaging : history, history is null ? messaging : history, messaging, scheduledIdentity, journal, unsettled, scheduledOptions, log,
+                scheduledOptions.Files is { } scheduledFiles ? new ScheduledFilePorts(scheduledFiles, uploads, readBack ?? (IAttachmentBackend)media, readBack ?? (IAttachmentBatchBackend)media) : null);
             log("scheduled sends via=host");
         }
         // Hermes (protocol 31): its account as clients see it. A server takes the address and keys on its own page (CanConfigure false), as every account; an app
@@ -242,17 +249,11 @@ internal sealed class ProtocolServer : IDisposable
         var step = new StepClock(log);
         statePublisher.Start();
         step.Took("host.first_state");
-        // Files on their way to a send wait here, in memory only unless the server gives a folder: everything else this app keeps on disk is
-        // protected, and an in-process server has no reason to write a plaintext copy. A separate server process spills under a per-run key (UploadCipher).
-        var uploads = new UploadStore(folder: options.UploadFolder, log: log);
         // A read marker and a typing start arrive with the client's private-reading admission as an argument, since the gate's AsyncLocal cannot
         // cross; the server applies it around the router, which still refuses what is unadmitted.
         var typingHub = new TypingHub(options.Typing, log);
         // Made below, once the services exist; a sign-out tells it which account went.
         ServerSavedPhotos? savedPhotos = null;
-        // With a whole history, the reads it can answer (pages, held messages, resolves, peeks, windows) and the changes it reads back go through it.
-        // Files and a first message go around the history's own ports, so they are read back into it.
-        var readBack = history is null ? null : new HistoryReadBack(media, media, directory, history);
         // chats.sync lists the rows as the history builds them, their last message from its copy, as chats.list does.
         var multiAdmin = accounts is not null && options.Admin is not null ? new MultipleAccountAdmin(options.Admin, accounts) : null;
         if (options.IncomingCards is IncomingCardRequester incomingCards) incomingCards.Accounts = accounts;
