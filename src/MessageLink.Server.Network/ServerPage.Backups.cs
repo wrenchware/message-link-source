@@ -11,7 +11,7 @@ namespace MessageLink.Server.Network;
 /// <summary>
 /// What the page needs for the server's backup and restore: the backup itself, how many accounts are signed in on the server
 /// (a restore goes only onto a server with none), signing every account out (Reset server), and a start again of the server, which applies a restore or a reset
-/// before anything opens (<see cref="ServerRestore.ApplyPendingAsync"/>). <paramref name="Restart"/> answers false when the server cannot start itself again.
+/// before anything opens (<see cref="ServerRestore.StartAsync"/>). <paramref name="Restart"/> answers false when the server cannot start itself again.
 /// </summary>
 internal sealed record ServerPageBackups(ServerBackupService Service, Func<CancellationToken, Task<int>> SignedIn,
     Func<CancellationToken, Task<(int SignedOut, int Left, bool Failed)>> SignOutAll, Func<string, bool> Restart);
@@ -120,8 +120,8 @@ internal sealed partial class ServerPage
         if (ServerRestore.LastOutcome(service.Paths) is { } outcome && time.GetUtcNow() - outcome.At < TimeSpan.FromDays(2))
             body.Append(Notice(OutcomeWords(outcome)));
         // A reset or a restore chosen while the server could not start again by itself waits for the next start; it can be called off until then.
-        if (ServerRestore.ResetPlanned(service.Paths) || ServerRestore.Planned(service.Paths) && !ServerRestore.IsUnfinished(service.Paths))
-            body.Append(Notice(ServerRestore.ResetPlanned(service.Paths) ? "A reset waits for the server to start again." : "A restore waits for the server to start again."))
+        if (ServerRestore.Pending(service.Paths) is var waiting and (PendingRestore.ResetWaiting or PendingRestore.PlanWaiting))
+            body.Append(Notice(waiting == PendingRestore.ResetWaiting ? "A reset waits for the server to start again." : "A restore waits for the server to start again."))
                 .Append(PendingCancel(token));
         if (!status.HasFolder)
         {

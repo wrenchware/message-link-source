@@ -32,8 +32,51 @@ internal static class RestoreOutcomes
 /// <summary>A restore's moves failed part way: the list of moves stays, the server must not open, and the next start finishes them.</summary>
 internal sealed class RestoreUnfinishedException(Exception inner) : Exception("The restore did not finish its moves.", inner);
 
-/// <summary>A move listed with neither its staged file nor its target: a stop lost the file between the two (<see cref="ServerRestore.ApplyPendingAsync"/> makes the restore again).</summary>
+/// <summary>A move listed with neither its staged file nor its target: a stop lost the file between the two (<see cref="ServerRestore.StartAsync"/> makes the restore again).</summary>
 internal sealed class RestoreLostException() : IOException("A restore move has neither its staged file nor its target.");
+
+/// <summary>
+/// What waits in <c>Restore/</c> for the next start (<see cref="ServerRestore.Pending"/>). Its files are the restore's whole journal, so this is read from which of
+/// them are there, in the order a start takes them: a reset outranks a restore chosen beside it, and a rerun's mark outranks its list of moves.
+/// </summary>
+internal enum PendingRestore
+{
+    /// <summary>Nothing waits.</summary>
+    None,
+    /// <summary>Reset server was chosen (<c>reset.plan</c>). It can be called off until a start applies it, and one that stops part way keeps the server shut.</summary>
+    ResetWaiting,
+    /// <summary>A restore was chosen (<c>plan.protected</c>) and nothing of it has moved: it can still be called off.</summary>
+    PlanWaiting,
+    /// <summary>A restore's moves began (<c>commit.json</c>): only ever finished, and the server must not open until a start has.</summary>
+    MovesUnfinished,
+    /// <summary>A move lost its file (<c>rerun</c>): the restore is made again from its backup, and the server stays shut while that backup can't be opened.</summary>
+    WaitsForBackup,
+}
+
+/// <summary>How a start may go once what waited is applied (<see cref="ServerRestore.StartAsync"/>).</summary>
+internal abstract record RestoreStart
+{
+    private RestoreStart() { }
+
+    /// <summary>The server may open. <paramref name="Outcome"/>: how what this start applied ended; null when nothing waited or nothing was recorded.</summary>
+    public sealed record Open(RestoreOutcome? Outcome) : RestoreStart;
+
+    /// <summary>The server must not open: a later start finishes what stopped part way.</summary>
+    public sealed record Refused(RestoreRefusal Reason) : RestoreStart
+    {
+        /// <summary>The fixed word a host logs and explains (<c>server start refused reason=...</c>).</summary>
+        public string Word => Reason == RestoreRefusal.BackupUnreachable ? "restore_backup_unreachable" : "restore_unfinished";
+    }
+}
+
+/// <summary>Why a start refuses to open (<see cref="RestoreStart.Refused"/>).</summary>
+internal enum RestoreRefusal
+{
+    /// <summary>A reset, or a restore's moves, stopped part way.</summary>
+    Unfinished,
+    /// <summary>A restore that lost a file waits to be made again from its backup, which this start couldn't open.</summary>
+    BackupUnreachable,
+}
 
 /// <summary>
 /// Restore, applied only at a start of the server, before any store is open, and only onto a server with no service signed in.
@@ -44,7 +87,7 @@ internal sealed class RestoreLostException() : IOException("A restore move has n
 /// server's keys (never the backup's: a master key is never replaced), and only when all are whole and on the disk writes the list of moves (<c>Restore/commit.json</c>)
 /// and makes them. A stop before that list leaves the old stores as they were and the staged ones swept at the next start, which starts the restore again from its plan;
 /// a stop after it finishes the moves at the next start. A move that lost its file on the way makes the restore again from the same backup, kept until the restore
-/// finishes; while that backup can't be opened the server does not start (<see cref="WaitsForBackup"/>). The server opens nothing in between.</para>
+/// finishes; while that backup can't be opened the server does not start (<see cref="RestoreRefusal.BackupUnreachable"/>). The server opens nothing in between.</para>
 /// <para><b>Every copy starts over.</b> The shared state and the whole history are made anew under new epochs, and the list's revisions are not carried: every client's
 /// copy from before the restore names an epoch the server no longer has, so it is read again whole (the history's start-over). Every scheduled send that has not gone
 /// is held as not sent for the person to send or drop (owner, 2026-11-01); the refused sends are never carried, so no send is repeated.</para>
@@ -120,7 +163,7 @@ internal static class ServerRestore
         }
     }
 
-    /// <summary>Keeps the person's choice of restore, sealed, for the next start (<see cref="ApplyPendingAsync"/>). Replaces an earlier one not yet applied.</summary>
+    /// <summary>Keeps the person's choice of restore, sealed, for the next start (<see cref="StartAsync"/>). Replaces an earlier one not yet applied.</summary>
     public static async Task StageAsync(ServerBackupPaths paths, IStateProtector protector, RestorePlan plan)
     {
         Directory.CreateDirectory(paths.Restore);
@@ -130,8 +173,26 @@ internal static class ServerRestore
         finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(plain); }
     }
 
-    /// <summary>Whether a restore is chosen and waits for the next start.</summary>
-    public static bool Planned(ServerBackupPaths paths) => File.Exists(Path.Combine(paths.Restore, PlanFile)) || File.Exists(Path.Combine(paths.Restore, CommitFile));
+    /// <summary>What waits for the next start, read from the journal's files alone.</summary>
+    public static PendingRestore Pending(ServerBackupPaths paths) =>
+        Has(paths, ResetFile) ? PendingRestore.ResetWaiting
+        : Has(paths, RerunFile) ? PendingRestore.WaitsForBackup
+        : Has(paths, CommitFile) ? PendingRestore.MovesUnfinished
+        : Has(paths, PlanFile) ? PendingRestore.PlanWaiting
+        : PendingRestore.None;
+
+    private static bool Has(ServerBackupPaths paths, string name) => File.Exists(Path.Combine(paths.Restore, name));
+
+    /// <summary>
+    /// The copies the page prepared to restore from (<c>Restore/downloads</c>) older than <paramref name="age"/>, by name: none while a restore is chosen, at any
+    /// stage, as its plan may name one and a rerun reads it again; a reset chosen beside that restore may yet be refused, leaving the restore to go.
+    /// </summary>
+    public static IReadOnlyList<string> StalePrepared(ServerBackupPaths paths, DateTime nowUtc, TimeSpan age)
+    {
+        var downloads = Path.Combine(paths.Restore, "downloads");
+        if (Has(paths, PlanFile) || Has(paths, CommitFile) || !Directory.Exists(downloads)) return [];
+        return [.. Directory.GetFiles(downloads).Where(file => nowUtc - File.GetLastWriteTimeUtc(file) > age).Select(file => Path.GetFileName(file))];
+    }
 
     /// <summary>How the last restore ended, once it has (the page says so until a backup or another restore replaces it); null when none is recorded.</summary>
     public static RestoreOutcome? LastOutcome(ServerBackupPaths paths)
@@ -151,61 +212,87 @@ internal static class ServerRestore
     }
 
     /// <summary>
-    /// The restore chosen before this start, if any, applied before anything opens a store: a commit a stop left is finished, staged files a stop left are swept, and a plan
-    /// is applied from the beginning. <paramref name="signedIn"/> says whether any service is signed in on this server, which refuses the restore. Returns how it ended,
-    /// or null when there was nothing to do. Anything that fails before the list of moves is written ends the plan as failed, with nothing changed; a failure while the moves
-    /// are made is thrown (<see cref="RestoreUnfinishedException"/>), the list stays, and the caller must not open the server: the next start finishes the moves.
+    /// What waits for this start (<see cref="Pending"/>), applied before anything opens a store, and whether the server may open after it. Nothing is touched when nothing
+    /// waits. A reset is applied whole; a list of moves a stop left is finished; a restore lost part way is made again from its backup; staged files a stop left are swept,
+    /// and a plan is applied from the beginning. <paramref name="signedIn"/> says whether any service is signed in on this server, which refuses the restore.
     /// <paramref name="signedInForReset"/> says whether an account Reset server signs out (Messenger, Instagram, Google Voice) is still signed in at the reset's start, which
-    /// refuses the reset; Google Messages is unpaired here by the reset itself.
+    /// refuses the reset; Google Messages is unpaired here by the reset itself. Anything that fails before the list of moves is written ends the plan as failed, with nothing
+    /// changed, and the server opens. A reset or the moves stopped part way refuse it (<see cref="RestoreStart.Refused"/>): the journal stays, and a later start finishes it.
     /// </summary>
-    public static async Task<RestoreOutcome?> ApplyPendingAsync(ServerBackupPaths paths, IStateProtector protector, string? folder, Func<bool> signedIn, Action<string> log,
+    public static async Task<RestoreStart> StartAsync(ServerBackupPaths paths, IStateProtector protector, string? folder, Func<bool> signedIn, Action<string> log,
         TimeProvider? time = null, IReadOnlySet<string>? keep = null, Func<bool>? signedInForReset = null, bool restorePagePassword = true, CancellationToken cancellationToken = default)
     {
-        time ??= TimeProvider.System;
-        if (File.Exists(Path.Combine(paths.Restore, ResetFile)))
+        var pending = Pending(paths);
+        if (pending == PendingRestore.None) return new RestoreStart.Open(null);
+        RestoreOutcome? outcome = null;
+        var movesStopped = false;
+        try
         {
-            // Reset removes Google sessions itself, including added slots; the other services must sign out first.
-            if (signedInForReset?.Invoke() == true || ServerBackupAccounts.HasSessions(paths, includeGoogle: false))
-            {
-                File.Delete(Path.Combine(paths.Restore, ResetFile));
-                var refused = new RestoreOutcome(RestoreOutcomes.ResetInUse, null, time.GetUtcNow());
-                WriteOutcome(paths, refused);
-                log("server reset refused outcome=in_use");
-                return refused;
-            }
-            return Reset(paths, keep ?? new HashSet<string>(StringComparer.Ordinal), time, log);
+            outcome = await ApplyAsync(paths, pending, protector, folder, signedIn, log, time ?? TimeProvider.System, keep, signedInForReset, restorePagePassword, cancellationToken)
+                .ConfigureAwait(false);
         }
+        // Whatever stopped it, the journal says what is left (read below): a failure before the list of moves has already ended the plan. Moves that stopped refuse
+        // whatever the files read now: a list File.Exists can't see for an I/O error must not open stores that are part replaced (review, 2026-11-30).
+        catch (Exception failure)
+        {
+            log($"server restore failed type={failure.GetType().Name}");
+            movesStopped = failure is RestoreUnfinishedException;
+        }
+        if (!movesStopped && Pending(paths) is PendingRestore.None or PendingRestore.PlanWaiting) return new RestoreStart.Open(outcome);
+        // The rerun's mark says why, even beside a reset that stopped too (review, 2026-11-30): the backup is still wanted.
+        return new RestoreStart.Refused(Has(paths, RerunFile) ? RestoreRefusal.BackupUnreachable : RestoreRefusal.Unfinished);
+    }
+
+    // Returns how what waited ended, or null when nothing was recorded. A failure while the moves are made is thrown (RestoreUnfinishedException) with the list kept.
+    private static async Task<RestoreOutcome?> ApplyAsync(ServerBackupPaths paths, PendingRestore pending, IStateProtector protector, string? folder, Func<bool> signedIn,
+        Action<string> log, TimeProvider time, IReadOnlySet<string>? keep, Func<bool>? signedInForReset, bool restorePagePassword, CancellationToken cancellationToken)
+    {
         var commitPath = Path.Combine(paths.Restore, CommitFile);
         var planPath = Path.Combine(paths.Restore, PlanFile);
-        // A rerun once begun is made whatever its list says: stores were part replaced before it, so the plain path (refused when in use, ended when the backup is gone)
-        // must never run in its place (review, 2026-11-29).
-        if (WaitsForBackup(paths)) return await RerunAsync(paths, protector, folder, planPath, commitPath, log, time, restorePagePassword, cancellationToken).ConfigureAwait(false);
-        if (File.Exists(commitPath))
+        switch (pending)
         {
-            RestoreCommit? left = null;
-            try { left = JsonSerializer.Deserialize<RestoreCommit>(await File.ReadAllBytesAsync(commitPath, cancellationToken).ConfigureAwait(false)); }
-            catch (JsonException) { }
-            if (left is not null)
-            {
-                try
+            case PendingRestore.ResetWaiting:
+                // Reset removes Google sessions itself, including added slots; the other services must sign out first.
+                if (signedInForReset?.Invoke() == true || ServerBackupAccounts.HasSessions(paths, includeGoogle: false))
                 {
-                    Finish(paths, protector, left);
-                    log($"server restore finished resumed=yes moves={left.Moves.Count}");
-                    return left.Outcome;
+                    File.Delete(Path.Combine(paths.Restore, ResetFile));
+                    var refused = new RestoreOutcome(RestoreOutcomes.ResetInUse, null, time.GetUtcNow());
+                    WriteOutcome(paths, refused);
+                    log("server reset refused outcome=in_use");
+                    return refused;
                 }
-                // A file a stop lost on its way, the staged copy gone and its place without it: the restore is made again from its backup (owner, 2026-11-29),
-                // which the plan still names. Recorded first, so a stop during the rerun reruns again rather than finishing a list that lost a file.
-                catch (RestoreLostException)
-                {
-                    await WriteWholeAsync(Path.Combine(paths.Restore, RerunFile), "rerun"u8.ToArray()).ConfigureAwait(false);
-                    DiskFlush.Folders([paths.Restore]);
-                    log($"server restore lost moves={left.Moves.Count} action=rerun");
-                }
-                catch (Exception failure) { throw Unfinished(log, failure); }
+                return Reset(paths, keep ?? new HashSet<string>(StringComparer.Ordinal), time, log);
+            // A rerun once begun is made whatever its list says: stores were part replaced before it, so the plain path (refused when in use, ended when the backup is gone)
+            // must never run in its place (review, 2026-11-29).
+            case PendingRestore.WaitsForBackup:
                 return await RerunAsync(paths, protector, folder, planPath, commitPath, log, time, restorePagePassword, cancellationToken).ConfigureAwait(false);
-            }
-            // Written whole and flushed before any move, and again so after the deletions, so one that cannot be read was never begun: nothing has moved.
-            File.Delete(commitPath);
+            case PendingRestore.MovesUnfinished:
+                RestoreCommit? left = null;
+                try { left = JsonSerializer.Deserialize<RestoreCommit>(await File.ReadAllBytesAsync(commitPath, cancellationToken).ConfigureAwait(false)); }
+                catch (JsonException) { }
+                if (left is not null)
+                {
+                    try
+                    {
+                        Finish(paths, protector, left);
+                        log($"server restore finished resumed=yes moves={left.Moves.Count}");
+                        return left.Outcome;
+                    }
+                    // A file a stop lost on its way, the staged copy gone and its place without it: the restore is made again from its backup (owner, 2026-11-29),
+                    // which the plan still names. Recorded first, so a stop during the rerun reruns again rather than finishing a list that lost a file.
+                    catch (RestoreLostException)
+                    {
+                        await WriteWholeAsync(Path.Combine(paths.Restore, RerunFile), "rerun"u8.ToArray()).ConfigureAwait(false);
+                        DiskFlush.Folders([paths.Restore]);
+                        log($"server restore lost moves={left.Moves.Count} action=rerun");
+                    }
+                    catch (Exception failure) { throw Unfinished(log, failure); }
+                    return await RerunAsync(paths, protector, folder, planPath, commitPath, log, time, restorePagePassword, cancellationToken).ConfigureAwait(false);
+                }
+                // Written whole and flushed before any move, and again so after the deletions, so one that cannot be read was never begun: nothing has moved, and a
+                // plan beside it is applied from the start below.
+                File.Delete(commitPath);
+                break;
         }
         foreach (var staged in RestoreStaging.Folders(paths).Where(Directory.Exists))
         {
@@ -256,12 +343,6 @@ internal static class ServerRestore
             $"messenger_pages={o.MessengerPages} pc_rows={o.PcRows} ms={clock.ElapsedMilliseconds}");
         return o;
     }
-
-    /// <summary>
-    /// Whether a restore whose moves began lost a file and must be made again from its backup, which this start could not open: the server refuses to start until
-    /// the backups folder is reachable again (owner, 2026-11-29).
-    /// </summary>
-    public static bool WaitsForBackup(ServerBackupPaths paths) => File.Exists(Path.Combine(paths.Restore, RerunFile));
 
     // The restore made again from the start, over stores its moves had begun to replace: never refused as in use (what stood before is part gone), never ended as
     // failed. A backup this start can't open, or anything else that stops it, leaves the list and the mark, and the server does not open; the next start tries
@@ -361,9 +442,6 @@ internal static class ServerRestore
         return new RestoreUnfinishedException(failure);
     }
 
-    /// <summary>Whether a restore's moves were begun and not finished: the server must not open until a start finishes them.</summary>
-    public static bool IsUnfinished(ServerBackupPaths paths) => File.Exists(Path.Combine(paths.Restore, CommitFile)) || WaitsForBackup(paths);
-
     /// <summary>Asks the next start to reset the server (<see cref="ResetAsync"/>): the page's Reset server, once every account it could sign out is signed out.</summary>
     public static async Task StageResetAsync(ServerBackupPaths paths)
     {
@@ -373,16 +451,15 @@ internal static class ServerRestore
 
     private const string ResetFile = "reset.plan";
 
-    /// <summary>Whether a reset waits for the next start.</summary>
-    public static bool ResetPlanned(ServerBackupPaths paths) => File.Exists(Path.Combine(paths.Restore, ResetFile));
-
     /// <summary>
     /// Drops a reset or a restore that waits for the next start (the page's Cancel, when the server could not start again by itself). False when a restore's moves have begun:
     /// those are only ever finished.
     /// </summary>
     public static bool CancelPending(ServerBackupPaths paths)
     {
-        if (IsUnfinished(paths)) return false;
+        // By the files, not Pending: a reset chosen beside moves that began (a PC server that stopped waiting for the window's restore) outranks them there, and
+        // calling it off would take the plan a rerun needs with it (review, 2026-11-30).
+        if (Has(paths, CommitFile) || Has(paths, RerunFile)) return false;
         foreach (var name in new[] { ResetFile, PlanFile })
             if (File.Exists(Path.Combine(paths.Restore, name))) File.Delete(Path.Combine(paths.Restore, name));
         return true;

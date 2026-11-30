@@ -90,12 +90,12 @@ public static class Program
             }
             else
             {
-                bool applied;
-                try { applied = MessageLink.Server.Backup.PcServerRestore.Apply(AppPaths.DataRoot, new MessageLink.WindowsPlatform.WindowsStateProtector(), AppLog.Write); }
+                MessageLink.Server.Backup.RestoreStart start;
+                try { start = MessageLink.Server.Backup.PcServerRestore.Apply(AppPaths.DataRoot, new MessageLink.WindowsPlatform.WindowsStateProtector(), AppLog.Write); }
                 finally { window.ReleaseMutex(); }
-                if (!applied)
+                if (start is MessageLink.Server.Backup.RestoreStart.Refused refused)
                 {
-                    AppLog.Write($"server start refused reason={(MessageLink.Server.Backup.PcServerRestore.WaitsForBackup(AppPaths.DataRoot) ? "restore_backup_unreachable" : "restore_unfinished")}");
+                    AppLog.Write($"server start refused reason={refused.Word}");
                     FlushLogs();
                     return 3;
                 }

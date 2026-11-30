@@ -1,7 +1,4 @@
 using MessageLink.App.Services;
-using MessageLink.App.Services.GoogleMessages;
-using MessageLink.App.Services.GoogleVoice;
-using MessageLink.App.Services.Messenger;
 using MessageLink.Core.Services;
 
 namespace MessageLink.Server.Backup;
@@ -24,15 +21,8 @@ internal static class PcServerRestore
     public static ServerBackupPaths Paths(string root) =>
         ServerLayout.Windows(root).BackupPaths;
 
-    /// <summary>Whether a reset or a restore waits for a start, or a restore's moves were begun and not finished.</summary>
-    public static bool Pending(string root)
-    {
-        var paths = Paths(root);
-        return ServerRestore.ResetPlanned(paths) || ServerRestore.Planned(paths) || ServerRestore.IsUnfinished(paths);
-    }
-
-    /// <summary>Whether a restore lost a file part way and waits to be made again from a backup it can't open now (<see cref="ServerRestore.WaitsForBackup"/>).</summary>
-    public static bool WaitsForBackup(string root) => ServerRestore.WaitsForBackup(Paths(root));
+    /// <summary>Whether anything waits for a start (<see cref="ServerRestore.Pending"/>): a reset, a restore, or a restore's moves begun and not finished.</summary>
+    public static bool Pending(string root) => ServerRestore.Pending(Paths(root)) != PendingRestore.None;
 
     /// <summary>
     /// The app's server page window's browser profile (ServerPageWindow), kept by a reset: it holds no sign-in (each opening signs in afresh with a one-time code), and
@@ -50,17 +40,17 @@ internal static class PcServerRestore
 
     /// <summary>
     /// Applies what waits, if anything, on a root that runs its own server (read again here, under the caller's locks: a root switched to a server elsewhere is never
-    /// touched). The caller holds the window's data lock, and no other server is running. False when a reset or a restore's moves stopped part way: nothing may open the root
-    /// until a later start finishes them.
+    /// touched). The caller holds the window's data lock, and no other server is running. Refused when a reset or a restore's moves stopped part way: nothing may open
+    /// the root until a later start finishes them.
     /// </summary>
-    public static bool Apply(string root, IStateProtector protector, Action<string> log)
+    public static RestoreStart Apply(string root, IStateProtector protector, Action<string> log)
     {
         var paths = Paths(root);
-        if (!Pending(root)) return true;
+        if (ServerRestore.Pending(paths) == PendingRestore.None) return new RestoreStart.Open(null);
         if (!MoveMarker.ServerMayOpen(root))
         {
             log("server restore skipped reason=not_own_server");
-            return true;
+            return new RestoreStart.Open(null);
         }
         var folder = ServerBackupService.ReadFolderChoice(Path.Combine(paths.Backup, "folder.txt"));
         var keep = Keep();
@@ -68,22 +58,7 @@ internal static class PcServerRestore
         if (folder is not null && Path.GetRelativePath(Path.GetFullPath(root), Path.GetFullPath(folder)) is var inside
             && !inside.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(inside) && inside != ".")
             keep.Add(inside.Replace('\\', '/'));
-        try
-        {
-            ServerRestore.ApplyPendingAsync(paths, protector, folder, SignedIn, log, keep: keep, signedInForReset: SignedInForReset).GetAwaiter().GetResult();
-        }
-        catch (Exception failure)
-        {
-            log($"server restore failed type={failure.GetType().Name}");
-            // A reset or a restore's moves that threw stopped part way, whatever is left of the plan.
-            return false;
-        }
-        return !ServerRestore.IsUnfinished(paths) && !ServerRestore.ResetPlanned(paths);
+        return ServerRestore.StartAsync(paths, protector, folder, SavedSessions.SignedIn, log, keep: keep, signedInForReset: SavedSessions.SignedInForReset)
+            .GetAwaiter().GetResult();
     }
-
-    // What Reset server signs out before it is applied; Google Messages is unpaired by the reset itself.
-    private static bool SignedInForReset() => MessengerBackend.HasSavedSession || GoogleVoiceAccounts.HasSavedSessions
-        || MessageLink.Storage.InstagramSessionStore.Exists(AppPaths.Combine("Instagram"));
-
-    private static bool SignedIn() => SignedInForReset() || GoogleSessionProfile.HasSavedSession;
 }

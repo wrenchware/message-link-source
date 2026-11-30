@@ -1,5 +1,6 @@
 using System.Globalization;
 using MessageLink.App.Services.Backup;
+using MessageLink.Server.Backup;
 using MessageLink.Protocol;
 
 namespace MessageLink.Server.Network;
@@ -37,11 +38,8 @@ internal sealed record AttentionFacts
     /// <summary>How the backup stands; null on a server that has no backups.</summary>
     public ServerBackupStatus? Backup { get; init; }
 
-    /// <summary>A reset chosen while the server couldn't start again by itself waits for the next start.</summary>
-    public bool ResetPlanned { get; init; }
-
-    /// <summary>A restore chosen the same way waits for the next start (and isn't one left unfinished).</summary>
-    public bool RestorePlanned { get; init; }
+    /// <summary>What waits for the next start: a reset or a restore chosen while the server couldn't start again by itself.</summary>
+    public PendingRestore Waiting { get; init; }
 
     /// <summary>The front page's setup list is showing and still has its backup line.</summary>
     public bool ChecklistHasBackups { get; init; }
@@ -149,8 +147,8 @@ internal sealed class ServerAttention(AttentionFacts facts, DateTimeOffset now)
     {
         if (facts.Backup is not { } status) return null;
         // A reset outranks a restore, and either outranks how the backup stands: it's what happens next.
-        if (facts.ResetPlanned) return new(AttentionKinds.Backup, "A reset waits for the server to start again", Href: "/manage/backups");
-        if (facts.RestorePlanned) return new(AttentionKinds.Backup, "A restore waits for the server to start again", Href: "/manage/backups");
+        if (facts.Waiting == PendingRestore.ResetWaiting) return new(AttentionKinds.Backup, "A reset waits for the server to start again", Href: "/manage/backups");
+        if (facts.Waiting == PendingRestore.PlanWaiting) return new(AttentionKinds.Backup, "A restore waits for the server to start again", Href: "/manage/backups");
         if (!ServerBackupStanding.WantsALook(status)) return null;
         var title = status switch
         {

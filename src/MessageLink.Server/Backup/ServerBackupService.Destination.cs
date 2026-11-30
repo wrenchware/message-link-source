@@ -243,10 +243,7 @@ internal sealed partial class ServerBackupService
                     if (Guid.TryParseExact(Path.GetFileName(directory)["transfer-".Length..], "N", out _) &&
                         (File.GetAttributes(directory) & FileAttributes.ReparsePoint) == 0 && Directory.GetDirectories(directory).Length == 0)
                         ShareBackupLocation.RemoveScratch(directory);
-            var downloads = Path.Combine(paths.Restore, "downloads");
-            if (!ServerRestore.Planned(paths) && Directory.Exists(downloads))
-                foreach (var file in Directory.GetFiles(downloads))
-                    if (time.GetUtcNow().UtcDateTime - File.GetLastWriteTimeUtc(file) > TimeSpan.FromDays(1)) DiscardPrepared(Path.GetFileName(file));
+            foreach (var name in ServerRestore.StalePrepared(paths, time.GetUtcNow().UtcDateTime, TimeSpan.FromDays(1))) DiscardPrepared(name);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log("server backup temporary outcome=unswept"); }
     }

@@ -305,8 +305,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')shut(null)})
             PhonesNotified = progress.PhonesNotified,
             Phones = pushes is { Switch.Current: not null } card ? card.Health.Status(true, card.Registry, devices.List(null)).Phones ?? [] : [],
             Backup = backups?.Service.Status(),
-            ResetPlanned = backups is not null && ServerRestore.ResetPlanned(backups.Service.Paths),
-            RestorePlanned = backups is not null && ServerRestore.Planned(backups.Service.Paths) && !ServerRestore.IsUnfinished(backups.Service.Paths),
+            Waiting = backups is null ? PendingRestore.None : ServerRestore.Pending(backups.Service.Paths),
             // The setup list says a missing folder itself while it shows (Checklist), so Needs attention doesn't say it twice (owner, 2026-11-26).
             ChecklistHasBackups = !File.Exists(Path.Combine(keysFolder, ChecklistFile)) && progress.Resume(lastStep) is not null && progress.ChecklistLeft.Any(item => item.Step == "backups"),
             ChromeSandboxInactive = status?.ChromeSandbox is ChromeSandboxWords.Inactive,

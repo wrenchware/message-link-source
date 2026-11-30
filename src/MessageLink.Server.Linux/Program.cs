@@ -152,34 +152,17 @@ public static class Program
     // pagePasswordFromBackup: the page's password hash comes back from the backup only when this server has none in its environment.
     private static bool ApplyRestore(MessageLink.Server.Backup.ServerBackupPaths paths, FileKeyStateProtector protector, LinuxServerOptions options, bool pagePasswordFromBackup)
     {
-        if (!MessageLink.Server.Backup.ServerRestore.Planned(paths) && !MessageLink.Server.Backup.ServerRestore.ResetPlanned(paths)) return true;
         var keep = new HashSet<string>(StringComparer.Ordinal)
         {
             "server.log", LogRotation.PreviousPath("server.log"), ServerLease.FileName, "server-run.marker", RunMarker.VersionPath("server-run.marker"),
         };
-        try
-        {
-            MessageLink.Server.Backup.ServerRestore.ApplyPendingAsync(paths, protector, options.Backups(Directory.Exists), SignedIn, AppLog.Write, keep: keep,
-                signedInForReset: SignedInForReset, restorePagePassword: pagePasswordFromBackup).GetAwaiter().GetResult();
-        }
-        catch (Exception failure)
-        {
-            // A failure before the list of moves ends the plan inside (said on the page); one here is a reset or a finish that stopped part way.
-            AppLog.Write($"server restore failed type={failure.GetType().Name}");
-        }
-        if (!MessageLink.Server.Backup.ServerRestore.IsUnfinished(paths) && !MessageLink.Server.Backup.ServerRestore.ResetPlanned(paths)) return true;
-        var reason = MessageLink.Server.Backup.ServerRestore.WaitsForBackup(paths) ? "restore_backup_unreachable" : "restore_unfinished";
-        AppLog.Write($"server start refused reason={reason}");
-        Console.Error.WriteLine("Message Link Server didn't start: " + Explain(reason));
+        var start = MessageLink.Server.Backup.ServerRestore.StartAsync(paths, protector, options.Backups(Directory.Exists), MessageLink.Server.Backup.SavedSessions.SignedIn,
+            AppLog.Write, keep: keep, signedInForReset: MessageLink.Server.Backup.SavedSessions.SignedInForReset, restorePagePassword: pagePasswordFromBackup).GetAwaiter().GetResult();
+        if (start is not MessageLink.Server.Backup.RestoreStart.Refused refused) return true;
+        AppLog.Write($"server start refused reason={refused.Word}");
+        Console.Error.WriteLine("Message Link Server didn't start: " + Explain(refused.Word));
         return false;
     }
-
-    // What Reset server signs out before it is applied; Google Messages is unpaired here by the reset itself.
-    private static bool SignedInForReset() => MessengerBackend.HasSavedSession || GoogleVoiceAccounts.HasSavedSessions
-        || MessageLink.Storage.InstagramSessionStore.Exists(AppPaths.Combine("Instagram"));
-
-    private static bool SignedIn() => MessengerBackend.HasSavedSession || GoogleSessionProfile.HasSavedSession || GoogleVoiceAccounts.HasSavedSessions
-        || MessageLink.Storage.InstagramSessionStore.Exists(AppPaths.Combine("Instagram"));
 
     private static string RunMarkerPath => AppPaths.Combine("server-run.marker");
 
