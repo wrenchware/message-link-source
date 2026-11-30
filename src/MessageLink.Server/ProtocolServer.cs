@@ -275,6 +275,7 @@ internal sealed class ProtocolServer : IDisposable
             {
                 savedPhotos?.Ended(account, key);
                 history?.Ended(account, key);
+                scheduled?.Ended(account, key);
             },
             // A PC's choices taken into the shared state once: only a server with a shared state and an identity, and a key it adopts is put in its state.
             Imports: options.SharedState is { } importing && identity is not null
