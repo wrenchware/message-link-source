@@ -95,7 +95,7 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
         // Words sent as their own message after the photos (no caption here): out of the box as the first photo is drawn
         // and drawn under the photos, then submitted once they are accepted. Left in the box through the upload, they were
         // typed onto, and a box that no longer matched kept a second copy of words already sent (2026-10-03).
-        var separate = false; var separateTaken = false; var separateSent = false; TaskCompletionSource<bool>? separateReady = null;
+        var separate = false; var separateTaken = false; var separateSent = false; TaskCompletionSource<bool>? separateReady = null; string? separateId = null;
         // allAccepted is set only where the send reached its end without a failure.
         var allAccepted = false; Task<bool>? separateAccepted = null;
         try
@@ -154,42 +154,40 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
                     }, index => SendOne(backend, target, files[index], null));
                 // The words are drawn under the photos now and sent once every photo has been accepted, so the other
                 // person still gets them last. Sending them first would put them first: each is its own message there.
-                TaskCompletionSource<bool>? ready = null;
-                if (textPlan.SendSeparately && !sending.IsFaulted)
+                // Held in the same separate-words state as the other paths, so the finally gives them back on any way out
+                // that didn't let them go, a throw included: a failed account read after the photos once left them gated
+                // forever, neither sent nor in the box (2026-11-29).
+                if (!sending.IsFaulted)
                 {
-                    ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                    view.TextLeaving();
-                    try { separateAccepted = outbox.SendAfter(target, text, ready.Task).Accepted; }
-                    catch (InvalidOperationException) { ready = null; view.TextReturned(); NoteCaption("separate", "unsubmitted"); }
+                    DrawSeparateText();
+                    // Refused when a hundred sends are pending: back in the box now rather than after the photos.
+                    if (separateTaken && separateReady is null) { separateTaken = false; view.TextReturned(); NoteCaption("separate", "unsubmitted"); }
                 }
-                PhotoSetOutcome outcome;
-                try { outcome = await sending; }
-                catch { ready?.TrySetResult(false); if (ready is not null) { view.TextReturned(); NoteCaption("separate", "withheld"); } throw; }
+                var outcome = await sending;
                 if (outcome.Handled > 0) view.Submitted(Ids(batch.Take(outcome.Handled)));
                 var allSent = outcome.Handled == files.Length && outcome.Failed is null;
                 log($"photo set sent path=each count={files.Length} handled={outcome.Handled} " +
-                    $"failed={outcome.Failed?.ToString().ToLowerInvariant() ?? "none"} text={(ready is null ? "none" : "after")} " +
+                    $"failed={outcome.Failed?.ToString().ToLowerInvariant() ?? "none"} text={(separateReady is null ? "none" : "after")} " +
                     $"ms={(long)System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds}");
                 if (outcome.Failed is { } failed) { if (outcome.Explanation is { } problem && AttachmentBatchRules.NoticeAfter(failed)) view.Notice(problem); }
                 else if (!allSent) view.Notice("Connection changed. Unsent attachments were kept in this conversation.");
-                if (ready is not null)
+                if (separateReady is not null)
                 {
-                    var same = allSent && profile == await ProfileAsync();
-                    ready.TrySetResult(same);
-                    if (!same)
-                    {
-                        // Not sent: back in the composer, beside any photos that are back there too.
-                        view.TextReturned(); NoteCaption("separate", "withheld");
-                        if (allSent) view.Notice("The connection changed after the photos went, so the text wasn't sent. It's still in the message box.");
-                        return false;
-                    }
+                    // Not let go (a photo not sent, a changed connection): the finally withholds them and puts them back in
+                    // the composer, beside any photos that are back there too.
+                    if (!allSent) return false;
+                    if (profile != await ProfileAsync())
+                    { view.Notice("The connection changed after the photos went, so the text wasn't sent. It's still in the message box."); return false; }
+                    if (!WordsHeld()) return false;
+                    separateSent = true; separateReady.TrySetResult(true);
                     NoteCaption("separate", "submitted");
                     allAccepted = true;
                     view.Advise("Photos and text submitted. Check their delivery states in the conversation.");
                     return true;
                 }
                 if (!allSent) return false;
-                allAccepted = true;
+                // Words the outbox refused to hold went back to the box: not accepted, so nothing queued behind this upload goes ahead of them.
+                allAccepted = !separate;
                 view.Advise("Photos submitted. Check their delivery status in the conversation.");
                 return false;
             }
@@ -242,6 +240,7 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
                 { view.Notice("The send didn't finish. Check the conversation: anything that wasn't sent is still in the message box."); return false; }
                 if (profile != await ProfileAsync())
                 { view.Notice("The connection changed after the photos went, so the text wasn't sent. It's still in the message box."); return false; }
+                if (!WordsHeld()) return false;
                 separateSent = true; separateReady.TrySetResult(true);
                 NoteCaption("separate", "submitted");
                 textHandled = true;
@@ -261,12 +260,17 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
             // from the conversation and back in the box, after anything typed meanwhile.
             if (separateTaken && !separateSent)
             {
+                var held = WordsHeld();
                 separateReady?.TrySetResult(false);
-                view.TextReturned(); NoteCaption("separate", separateReady is null ? "unsubmitted" : "withheld");
+                if (held) { view.TextReturned(); NoteCaption("separate", separateReady is null ? "unsubmitted" : "withheld"); }
+                else NoteCaption("separate", "taken");
             }
         }
         return textHandled;
 
+        // Words the outbox no longer holds were dealt with elsewhere: taken back to their draft for quitting (HeldSends), or removed
+        // from the conversation. Given back again they were in the draft twice, and counted as sent the view cleared them from it.
+        bool WordsHeld() => separateId is null || outbox.Find(separateId) is not null;
         void TakeSeparateText()
         {
             if (!separate || separateTaken) return;
@@ -278,7 +282,7 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
             if (!separate || separateReady is not null) return;
             var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             // Refused when a hundred sends are pending: still out of the box, so the finally gives it back.
-            try { separateAccepted = outbox.SendAfter(target, text, ready.Task).Accepted; separateReady = ready; }
+            try { (separateId, separateAccepted) = outbox.SendAfter(target, text, ready.Task); separateReady = ready; }
             catch (InvalidOperationException) { }
         }
     }

@@ -353,9 +353,56 @@ public sealed class MediaProxy(ProtocolClient client, ServerStateCache state, Fu
         }
     }
 
-    public bool CanSave(MessageAttachment attachment) => savedLocally?.Invoke(attachment) == true || state.CanSave(attachment);
-    public Task CopyToAsync(MessageAttachment attachment, Stream destination, CancellationToken cancellationToken = default) =>
-        draftBytes?.Invoke(attachment) is { } draft ? WriteDraftAsync(draft, destination, cancellationToken) : MediaTransfer.CopyAsync(client, attachment, destination, cancellationToken);
+    public bool CanSave(MessageAttachment attachment) =>
+        savedLocally?.Invoke(attachment) == true || state.CanSave(attachment) || (!state.IsLost && played.Holds(attachment));
+
+    public async Task CopyToAsync(MessageAttachment attachment, Stream destination, CancellationToken cancellationToken = default)
+    {
+        if (draftBytes?.Invoke(attachment) is { } draft) { await WriteDraftAsync(draft, destination, cancellationToken).ConfigureAwait(false); return; }
+        try { await MediaTransfer.CopyAsync(client, attachment, destination, cancellationToken).ConfigureAwait(false); }
+        // A clip the host answers it cannot give (its copy let go, or never written) saves no longer: its Save is offered by what
+        // plays. Only the host's own answer, and not one to wait out: a destination that fills up, a lost connection or a provider
+        // still connecting say nothing of the host's copy.
+        catch (Exception failure) when (failure is BackendException { Waits: false } or InvalidOperationException { Message: "media_unavailable" })
+        { played.Forget(attachment); throw; }
+        played.Note(attachment);
+    }
+
+    // A GIF clip plays by being read whole, as a save reads it, and the host keeps the clips it serves on disk (thirty days from
+    // the last read) under the clip's own key, which asks no account (MediaRouter.ClipKey). So one this client was served saves
+    // from that copy, though its scope says no: an added account since removed has no scope at all, and one not connected saves
+    // nothing else (2026-11-29).
+    private readonly PlayedClips played = new();
+    private sealed class PlayedClips
+    {
+        private const int Limit = 256;
+        // The most recently played first to stay: a clip still looping is played again each time its row is drawn.
+        private readonly Dictionary<string, LinkedListNode<string>> ids = new(StringComparer.Ordinal);
+        private readonly LinkedList<string> order = new();
+
+        // As IncomingPhotos.IsClip (Presentation, which Protocol does not reference) says it: a GIF delivered as a video, with an id.
+        private static string? IdOf(MessageAttachment a) =>
+            a.IsGif && (a.Type == "video" || a.MimeType?.StartsWith("video/", StringComparison.OrdinalIgnoreCase) == true) && !string.IsNullOrEmpty(a.Id) ? a.Id : null;
+
+        public bool Holds(MessageAttachment attachment) { if (IdOf(attachment) is not { } id) return false; lock (ids) return ids.ContainsKey(id); }
+
+        public void Forget(MessageAttachment attachment)
+        {
+            if (IdOf(attachment) is not { } id) return;
+            lock (ids) if (ids.Remove(id, out var node)) order.Remove(node);
+        }
+
+        public void Note(MessageAttachment attachment)
+        {
+            if (IdOf(attachment) is not { } id) return;
+            lock (ids)
+            {
+                if (ids.Remove(id, out var known)) order.Remove(known);
+                ids[id] = order.AddLast(id);
+                if (order.Count > Limit) { ids.Remove(order.First!.Value); order.RemoveFirst(); }
+            }
+        }
+    }
 
     private static async Task WriteDraftAsync(byte[] draft, Stream destination, CancellationToken cancellationToken) =>
         await destination.WriteAsync(draft, cancellationToken).ConfigureAwait(false);

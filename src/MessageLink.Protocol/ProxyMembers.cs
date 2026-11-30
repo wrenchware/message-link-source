@@ -45,7 +45,7 @@ public static class ProxyMembers
         ["IFirstMessageStarter.MaxFirstMessageLength"] = new(SyncAnswer.Pushed, "A constant of the host."),
         ["IGroupManagement.GroupNameMaximum"] = new(SyncAnswer.Pushed, "A constant of the host."),
         ["IGroupManagement.AddMaximum"] = new(SyncAnswer.Pushed, "A constant of the host."),
-        ["IAttachmentBackend.CanSave"] = new(SyncAnswer.Pushed, "A flag per scope, found by the scope the attachment id names; a draft made on the client is its own."),
+        ["IAttachmentBackend.CanSave"] = new(SyncAnswer.Pushed, "A flag per scope, found by the scope the attachment id names; a draft made on the client is its own, and a GIF clip it was served whole saves from the host's copy."),
         ["IAttachmentBatchBackend.DrawsPhotosAtOnce"] = new(SyncAnswer.Pushed, "A flag of the Google scope, and the shape of the files (the host's batch limit is a constant)."),
         ["IHistoryWindowReader.CanReadWindow"] = new(SyncAnswer.PushedAndPrefetched, "Messenger always, Instagram and Voice never; Google's depends on which conversations its archive has crawled: a copy of history.canReadWindow, asked for when the conversation is opened."),
         ["IAttachmentBatchBackend.CanSendBatch"] = new(SyncAnswer.Prefetched, "Needs the conversation's own send permission (read-only, encrypted and not registered): a copy of attachments.canSendBatch for the same conversation and files, kept when CanSendBatchAsync (what the window asks) gets its answer; no until the host has been asked."),

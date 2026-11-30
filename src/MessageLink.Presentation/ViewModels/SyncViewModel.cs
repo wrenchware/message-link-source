@@ -274,10 +274,7 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
                 IReadOnlyList<RealtimeEvent> history = historyCarried.Count == 0 ? batch : [.. historyCarried, .. batch];
                 var historyFull = pass.Full || historyResync;
                 var passResync = pass.Full;
-                // A window opened or closed meanwhile is picked up by the next batch; one closed is forgotten.
                 pass.Stage = "conversations";
-                var conversations = sync.Conversations();
-                caughtUp.IntersectWith(conversations.Select(window => window.History));
                 // The copies of conversations open nowhere are marked with everything still held for the windows (marking again changes nothing),
                 // and take the batch's messages once, in two halves around the windows (KeptCopies).
                 sync.keptCopies?.Invalidate(history, historyFull);
@@ -285,6 +282,11 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
                 var closedFull = closedCaughtUp ? passResync : historyFull;
                 var keeping = sync.keptCopies is not null && (closed.Count > 0 || closedFull);
                 if (keeping) await sync.keptCopies!.BeforeWindowsAsync(Sender, closed, closedFull, token);
+                // The windows are taken once the first half is done: a window that opened a conversation during its lookups drew a copy a
+                // receipt there had not reached yet, which no later batch names again (2026-11-29). One opened or closed after this is picked
+                // up by the next batch; one closed is forgotten.
+                var conversations = sync.Conversations();
+                caughtUp.IntersectWith(conversations.Select(window => window.History));
                 foreach (var (open, _) in conversations)
                 {
                     // Its open conversation waits for its service; it forgets the copy the batch names, once per batch like the others
