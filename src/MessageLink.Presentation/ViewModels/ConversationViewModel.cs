@@ -41,6 +41,13 @@ public sealed record ConversationMember(string Id, string Label, string Network 
     /// <summary>Whether another of these routes has the same name.</summary>
     public bool IsAmbiguous(IEnumerable<ConversationMember> routes) => Twins(routes).Length > 0;
 
+    /// <summary>
+    /// "Always use for Alex": the pin's words in Send using and on Send's change-of-service card. The number in place of the person's name
+    /// when another route has the same service, so the pin says which number it keeps.
+    /// </summary>
+    public string AlwaysUseFor(IEnumerable<ConversationMember> routes, string person) =>
+        NumberApart(routes) is { } number ? $"Always use for {number}" : $"Always use for {person}";
+
     /// <summary>The number or handle telling this route from others of the same name; null when the name is unique or they share it.</summary>
     public string? NumberApart(IEnumerable<ConversationMember> routes) => DistinctNumber(Twins(routes));
 

@@ -162,6 +162,18 @@ public sealed partial class ConversationViewModel
     }
     public void RefreshAutomaticSendRoute() => RefreshMergedRoutes();
 
+    /// <summary>
+    /// What Send asks before this conversation's next message goes by the selected route (<see cref="RouteConfirmation"/>); null sends at once.
+    /// Single conversations never ask: they have one route.
+    /// </summary>
+    /// <param name="transport">The composer's expected route label (RCS, SMS, MMS), or empty.</param>
+    /// <param name="reminderSeen">This device's record of reminders confirmed.</param>
+    public RouteAsk? AskBeforeSend(bool replying, string transport, Func<string, bool> reminderSeen) =>
+        // Every member's loaded rows, whatever one service the history is filtered to or which earlier stretch it shows, the rows drawn (a send
+        // confirmed here a moment ago), and the outbox's own sends, drawn or filtered out.
+        !IsMerged || ActiveChatId is not { } id || current is not { } snapshot ? null
+            : RouteConfirmation.Ask(Members, sendChatId, transport, snapshot.Messages.Concat(Messages.Select(row => row.Message)),
+                outbox is null ? [] : Members.SelectMany(member => outbox.ForChat(member.Id)), replying, id, merges?.PinnedRoute(id), reminderSeen);
     /// <summary>What Details offers to add to the open merged conversation ("Also on Instagram"); empty for anything else.</summary>
     public IReadOnlyList<MergeSuggestion> AlsoOn(IEnumerable<ChatSummary> loaded, DateTimeOffset now) =>
         IsMerged && merges is not null && ActiveChatId is { } id ? merges.AlsoOn(id, loaded, now) : [];
