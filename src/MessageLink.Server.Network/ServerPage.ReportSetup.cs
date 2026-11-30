@@ -168,7 +168,7 @@ internal sealed partial class ServerPage
             .Append(Row("Waiting for the command", "This page shows the result when the command is done.", null, null, id: "setup-state"))
             .Append("</div>")
             .Append(TurnOffForm(token, profile, name, "danger", "setup-off"))
-            .Append("<p><a href=\"").Append(Html(ReportCodePath + "?profile=" + Uri.EscapeDataString(profile))).Append("\">Set up by hand instead</a></p>")
+            .Append("<p><a href=\"").Append(Html(ReportCodePath + "?profile=" + Uri.EscapeDataString(profile))).Append("\">Set up manually instead</a></p>")
             .Append("<p><a href=\"/manage/hermes\">Done</a></p></section>")
             .Append("<script>").Append(SetupScript).Append("</script>").ToString();
     }

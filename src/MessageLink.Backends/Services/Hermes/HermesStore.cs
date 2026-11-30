@@ -28,9 +28,25 @@ public sealed record HermesStoredMessage(string Id, DateTimeOffset At, bool Outg
     string? Origin = null, string? ReportKey = null, string? ReportDigest = null,
     // A report's place in the thread's own sequence (HermesThread.NextReportSeq): the next turn carries the unanswered ones by it, never by time.
     long ReportSeq = 0,
-    // Kind "approval": the command Hermes holds and how the request stands. What it takes to answer it (the run and request ids) is kept in memory only,
-    // since Hermes stops waiting when the turn's stream ends; a request still pending at load is closed.
-    MessageLink.Core.Messaging.AgentApproval? Approval = null);
+    // Kind "approval": the command Hermes holds and how the request stands, and what it takes to answer it (Hold), so a request whose run is still open
+    // stays answerable across a restart of the server; a pending one whose run has settled is closed at load.
+    MessageLink.Core.Messaging.AgentApproval? Approval = null, HermesHold? Hold = null,
+    // An outgoing message whose Hermes run hasn't settled: what it takes to follow the run again after a restart. Cleared once the run settles.
+    HermesRunState? Run = null);
+
+/// <summary>What answers a held command: Hermes's run, its prompt id and the execution generation the answer must name.</summary>
+public sealed record HermesHold(string RunId, string RequestId, long? Generation);
+
+/// <summary>
+/// The run carrying an outgoing message, saved before Hermes is asked so a server start can follow it again (<c>HermesBackend.Runs</c>). <see cref="Id"/>:
+/// null until Hermes answered the start, so one still null at load may or may not have reached Hermes. <see cref="Seq"/>: the last event read (Hermes numbers
+/// them from 0; -1 before any), where its events resume. <see cref="ReplyId"/>: the id the reply takes, kept from the first piece to the whole. <see cref="Through"/> and <see cref="Handoff"/>: what the turn
+/// carried (the reports up to that sequence, the thread's pending handoff), answered once Hermes takes it. <see cref="Retry"/>: the turn's one resend into a new
+/// session. <see cref="StopAsked"/>: the owner asked Hermes to stop it on the server's page. <see cref="Session"/>: the session it was sent in, which the
+/// thread may since have left (New conversation): a run followed again moves or restarts nothing past it.
+/// </summary>
+public sealed record HermesRunState(string? Id, string ReplyId, long Seq = -1, long? Through = null, bool Handoff = false, bool Retry = false, bool StopAsked = false,
+    string? Session = null);
 /// <summary>
 /// How a stored message stands. Outgoing: <see cref="Sent"/>, <see cref="Failed"/> (Hermes refused it), <see cref="Unknown"/> (it may have reached Hermes,
 /// and is never sent again by itself). Incoming, notes, approvals and reports: <see cref="Streaming"/> while a reply still fills in, <see cref="Done"/>,

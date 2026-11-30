@@ -89,8 +89,8 @@ internal sealed partial class HermesBackend
     /// was sent (<paramref name="generation"/>), the profile is gone, or the thread already left that session. Otherwise the new session and what a turn
     /// sent there carries.
     /// </summary>
-    private async Task<(string SessionId, TurnReports Turn)?> RestartAsync(string profile, string chatId, string failed, HermesStoredMessage outgoing, int status,
-        int generation, bool marked, bool retry)
+    private async Task<(string SessionId, TurnReports Turn)?> RestartAsync(string profile, string chatId, string failed, string outgoingId, string kind, string? text,
+        int status, int generation, bool marked, bool retry)
     {
         string? noteId = null;
         (string, TurnReports) next;
@@ -107,10 +107,10 @@ internal sealed partial class HermesBackend
                 noteId = note.Id;
                 messages = [.. messages, note];
             }
-            thread = thread with { SessionId = NewSessionId(), Messages = messages, Handoff = Handoff(thread, outgoing.Id) };
+            thread = thread with { SessionId = NewSessionId(), Messages = messages, Handoff = Handoff(thread, outgoingId) };
             await store.SaveThreadAsync(thread).ConfigureAwait(false);
             threads[profile] = thread;
-            next = (thread.SessionId, retry ? Carry(thread, outgoing.Kind, outgoing.Text) : new(null, null));
+            next = (thread.SessionId, retry ? Carry(thread, kind, text) : new(null, null));
         }
         finally { gate.Release(); }
         log($"hermes session_restarted profile={Tag(profile)} status={status.ToString(CultureInfo.InvariantCulture)} retry={(retry ? "yes" : "no")}");

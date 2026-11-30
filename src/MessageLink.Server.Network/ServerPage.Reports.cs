@@ -109,7 +109,7 @@ internal sealed partial class ServerPage
             await SetupAsync(context, form, token, profile, state, agent).ConfigureAwait(false);
             return;
         }
-        var title = "Set up by hand";
+        var title = "Set up manually";
         // The Windows server listens on this PC only (ServerNetwork) and reports never come through Tailscale, so its code always names 127.0.0.1 and the
         // listener's own port, whatever address the page was opened by (a tailnet name would make a code every report to is refused). Elsewhere a new code
         // starts from the address the current one names: the page's own address is how a browser reaches the server, which for Hermes in a container beside it

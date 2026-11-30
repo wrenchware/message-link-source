@@ -85,6 +85,7 @@ internal sealed partial class ServerPage
         "desktop_sign_in_failed" => "Message Link couldn't be opened on this PC to sign in. Open it from the Start menu and connect the account in Settings.",
         "hermes_saved" => "Saved. Each assistant is checked now.",
         "reports_off" => "Turned off. That assistant can no longer message you first.",
+        "stop_failed" => "Hermes isn't reachable, so the reply wasn't stopped. Try again.",
         _ => TailnetNotice(done),
     };
 
@@ -140,7 +141,7 @@ internal sealed partial class ServerPage
             case "/manage/hermes" when Hermes is not null:
                 // Beta here and in the guide only, never in the apps (owner, 2026-11-29).
                 title = "Hermes (beta)";
-                if (HermesCard(card, token)) refresh = 5;
+                refresh = await HermesCardAsync(card, token, context.RequestAborted).ConfigureAwait(false);
                 break;
             default:
                 Redirect(context.Response, "/");

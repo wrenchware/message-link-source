@@ -3,29 +3,34 @@ using System.Text;
 namespace MessageLink.App.Services.Hermes;
 
 /// <summary>
-/// One Hermes turn's stream folded into what the thread does: pure, no I/O, so every way a turn can end is a row of a table test (HermesTurnChecks).
+/// One Hermes turn's run folded into what the thread does: pure, no I/O, so every way a turn can end is a row of a table test (HermesTurnChecks).
 /// <see cref="Take"/> says, piece by piece, what to show now; <see cref="Restart"/> asks, when the end blames the session, whether to move it and send again;
 /// <see cref="End"/> gives the reply's last words and state, the prompt's state and the line the thread says. The backend only applies them.
 /// </summary>
 /// <remarks>
-/// The reports and the handoff a turn carried count as answered (<see cref="TurnStep.Took"/>, <see cref="TurnOutcome.Took"/>) on the stream's first
-/// evidence that Hermes took it: more than one piece of text, tool progress, an approval request or a finished reply. The send's own answer is no evidence:
-/// it comes after AcceptWait whether Hermes confirmed or not. A lone first piece of text waits for the end, since a Hermes without the failure line writes
-/// its failure message that way. A refusal, a failure before any evidence or an uncertain end answers nothing, so the next message carries them again.
+/// The reports and the handoff a turn carried count as answered (<see cref="TurnStep.Took"/>, <see cref="TurnOutcome.Took"/>) on the run's first evidence that
+/// Hermes took it: its text, tool progress, an approval request or a finished reply. A refusal, a failure before any evidence or an uncertain end answers
+/// nothing, so the next message carries them again.
 /// </remarks>
-internal sealed class HermesTurn(bool carried, bool retrying)
+/// <param name="soFar">A run followed again after this side restarted: the reply as it showed then (empty when none had), or null for a run followed from
+/// its start. Such a run is <see cref="Quiet"/> from the start, since the words it streamed meanwhile are not all here.</param>
+internal sealed class HermesTurn(bool carried, bool retrying, string? soFar = null)
 {
-    private readonly StringBuilder words = new(), failureText = new();
-    private bool carried = carried, replyOpen, acted, failing;
+    private readonly StringBuilder words = new(soFar ?? "");
+    private bool carried = carried, replyOpen = !string.IsNullOrEmpty(soFar), acted, quiet = soFar is not null;
     private int deltas, approvals;
     // Null until Restart is asked: then whether the turn ran a tool, or may have.
     private bool? ran;
     private bool ended;
 
-    /// <summary>How the stream ended, for the log: "stop", "length", "cancelled", "error", or "interrupted" when it was cut off with no end.</summary>
-    public string Finish { get; private set; } = "interrupted";
+    /// <summary>How the run ended, for the log: a <see cref="HermesFinished.Reason"/>; <c>lost</c> until an end came.</summary>
+    public string Finish { get; private set; } = "lost";
     public string? Error { get; private set; }
     public int? ProviderStatus { get; private set; }
+    /// <summary>The whole reply as Hermes kept it, when the end said: it replaces the words that streamed, which a gap or a restart of this side left short.</summary>
+    public string? Output { get; private set; }
+    /// <summary>The session Hermes ran the turn in, when the end said.</summary>
+    public string? Session { get; private set; }
     /// <summary>The reply's characters across every part of it, for the log.</summary>
     public int Chars { get; private set; }
 
@@ -36,7 +41,7 @@ internal sealed class HermesTurn(bool carried, bool retrying)
     /// <summary>The end blames the session's own history (<see cref="SessionFault"/>): <see cref="Restart"/> decides what happens to it.</summary>
     public bool Faulted => SessionFault(Finish, ProviderStatus);
 
-    /// <summary>Whether only Hermes's own record of the session can say if the turn ran a tool: the end blames the session and the stream showed none.</summary>
+    /// <summary>Whether only Hermes's own record of the session can say if the turn ran a tool: the end blames the session and the run showed none.</summary>
     public bool AsksRecord => Faulted && !acted && approvals == 0;
 
     /// <summary>
@@ -69,31 +74,30 @@ internal sealed class HermesTurn(bool carried, bool retrying)
                 }
                 return new(took, TurnAction.Approval, closed);
             }
-            case HermesTurnFailing:
-                // After Hermes said the turn failed, text is its own failure message: held, and shown at the end only if the session stays.
-                failing = true;
-                return default;
-            case HermesDelta delta when failing:
-                failureText.Append(delta.Text);
-                return default;
             case HermesDelta delta:
             {
-                var took = ++deltas > 1 && Took();
+                deltas++;
+                var took = Took();
+                // Quiet, the words stop where they were shown, and the end's output replaces them: added to, they'd read as a reply with a hole in it.
+                if (quiet) return new(took, TurnAction.None);
                 words.Append(delta.Text);
                 var opened = !replyOpen;
                 replyOpen = true;
                 return new(took, opened ? TurnAction.ReplyStarted : TurnAction.ReplyGrew);
             }
             case HermesFinished end:
-                (Finish, Error, ProviderStatus) = (end.Reason, end.Error, end.ProviderStatus);
+                (Finish, Error, ProviderStatus, Output, Session) = (end.Reason, end.Error, end.ProviderStatus, end.Output, end.Session);
                 return default;
             default:
                 return default;
         }
     }
 
+    /// <summary>Some of the run's words are no longer to be had (<see cref="HermesEventsGap"/>): the reply stays as it showed until the end's whole output.</summary>
+    public void Quiet() => quiet = true;
+
     /// <summary>
-    /// After the stream, when it <see cref="Faulted"/>: <paramref name="recordRanTools"/> is Hermes's own record of the session when <see cref="AsksRecord"/>
+    /// After the run, when it <see cref="Faulted"/>: <paramref name="recordRanTools"/> is Hermes's own record of the session when <see cref="AsksRecord"/>
     /// (null when it couldn't say). The thread moves to a new session; the turn is sent there once more only when it certainly ran no tool and is not
     /// already the retry. Null when the end doesn't blame the session.
     /// </summary>
@@ -107,34 +111,26 @@ internal sealed class HermesTurn(bool carried, bool retrying)
 
     /// <summary>
     /// The turn's outcome. <paramref name="restarted"/>: the thread did move to a new session (the backend's restart can find the turn no longer speaks for
-    /// the thread, and then nothing moved).
+    /// the thread, and then nothing moved). <paramref name="stopAsked"/>: the owner asked Hermes to stop this run.
     /// </summary>
-    public TurnOutcome End(bool restarted)
+    public TurnOutcome End(bool restarted, bool stopAsked = false)
     {
         if (ended) throw new InvalidOperationException("The turn has ended.");
         if (restarted && ran is null) throw new InvalidOperationException("Restart was not asked.");
         ended = true;
         // A turn whose end doesn't blame the session ran, as far as anything here goes.
         var ranTools = ran ?? true;
-        var drop = false;
-        // Hermes's failure message shows when the session stays; when it restarts, the thread's own lines say what happened instead.
-        if (!restarted) words.Append(failureText);
-        else if (!failing && !ranTools && replyOpen && deltas == 1)
-        {
-            // Without the failure line (an older Hermes), the failure message streamed as a reply: it goes, as the restart replaces it.
-            drop = true;
-            replyOpen = false;
-            words.Clear();
-        }
+        // Hermes's own copy of the reply is whole: what streamed may be short of it (a gap in the events, or this side restarted mid-reply).
+        if (Output is { } output && !string.IsNullOrWhiteSpace(output)) { words.Clear().Append(output); replyOpen = true; }
         Chars += words.Length;
-        // A reply that reached the model's output limit ("length") was taken but is not whole: kept, and the thread says it was cut off. A turn that ran
-        // a tool was taken too, however it ended.
+        // A reply that ended early ("partial": a length limit, the iteration budget) was taken but is not whole: kept, and the thread says so. A turn that
+        // ran a tool was taken too, however it ended.
         var complete = Finish == "stop";
-        var took = (Finish is "stop" or "length" || (restarted ? ranTools : deltas > 0)) && Took();
+        var took = (Finish is "stop" or "partial" || (restarted ? ranTools : deltas > 0)) && Took();
         var reply = replyOpen || words.Length > 0
             ? new TurnReply(words.ToString().Trim(), complete ? HermesMessageState.Done : HermesMessageState.Interrupted)
             : null;
-        var outcome = new TurnOutcome(drop, took, reply, null, null, Retry: false);
+        var outcome = new TurnOutcome(took, reply, null, null, Retry: false);
         if (restarted)
             return !ranTools && !retrying ? outcome with { Retry = true }
                 // Hermes took it and may have done part of it: the message stays sent, and the owner decides whether to send it again.
@@ -144,31 +140,37 @@ internal sealed class HermesTurn(bool carried, bool retrying)
         var conflict = Finish == "error" && Error == "admission_conflict";
         return outcome with
         {
-            // Hermes said in the stream that it did not take this turn: the prompt is marked not sent, as a refusal before the stream would be.
-            Prompt = conflict ? HermesMessageState.Failed : null,
+            // Hermes said in the run that it did not take this turn: the prompt is marked not sent, as a refusal of its start would be. A run this side
+            // lost track of may or may not have done what was asked: uncertain, never sent again.
+            Prompt = conflict ? HermesMessageState.Failed : Finish == "lost" ? HermesMessageState.Unknown : null,
             Note = complete ? null : Finish switch
             {
-                "cancelled" => "Hermes stopped this reply.",
-                "length" => "Hermes's reply was cut off at the model's length limit.",
+                "cancelled" => stopAsked ? StoppedByYou : "Hermes stopped this reply.",
+                "partial" => "Hermes stopped before finishing its reply.",
+                "restarted" => Restarted,
                 "error" when conflict => "Hermes was busy with another message in this conversation. Send it again.",
                 "error" => "Hermes couldn't finish its reply.",
-                _ => reply is null ? "Hermes stopped answering before it replied." : "Hermes stopped before finishing its reply.",
+                _ => Lost,
             },
         };
     }
 
+    internal const string StoppedByYou = "You stopped this reply.";
+    internal const string Restarted = "Hermes restarted before it finished this reply.";
+    internal const string Lost = "Message Link couldn't get Hermes's answer.";
+
     /// <summary>
-    /// Hermes refused the turn before any stream. <paramref name="answered"/>: the send had already answered (after AcceptWait), so the prompt stays in
-    /// the thread, marked not sent; before that the composer keeps it, the thread is told why and the backend takes the prompt out. An unknown outcome
-    /// (the request may have reached Hermes, and a turn can run tools) is <see cref="Uncertain"/>: never sent again by itself.
+    /// Hermes refused the turn's start. <paramref name="answered"/>: the send had already answered (after AcceptWait), so the prompt stays in the thread,
+    /// marked not sent; before that the composer keeps it, the thread is told why and the backend takes the prompt out. An unknown outcome (the start may
+    /// have reached Hermes, and a turn can run tools) is <see cref="Uncertain"/>: never sent again by itself, past the one keyed repeat HermesBackend makes.
     /// </summary>
     public static TurnOutcome Refused(HermesFailure failure, bool answered) =>
         failure == HermesFailure.Unknown ? Uncertain
-        : answered ? new(false, false, null, HermesMessageState.Failed, Sentence(failure) + " Your message wasn't delivered.", false)
-        : new(false, false, null, null, Sentence(failure), false);
+        : answered ? new(false, null, HermesMessageState.Failed, Sentence(failure) + " Your message wasn't delivered.", false)
+        : new(false, null, null, Sentence(failure), false);
 
     /// <summary>Whatever broke may have come after Hermes took the turn: the prompt stays, said as uncertain, and is never sent again.</summary>
-    public static TurnOutcome Uncertain { get; } = new(false, false, null, HermesMessageState.Unknown, Sentence(HermesFailure.Unknown), false);
+    public static TurnOutcome Uncertain { get; } = new(false, null, HermesMessageState.Unknown, Sentence(HermesFailure.Unknown), false);
 
     internal static string Sentence(HermesFailure failure) => failure switch
     {
@@ -191,7 +193,7 @@ internal sealed class HermesTurn(bool carried, bool retrying)
     }
 }
 
-/// <summary>What one piece of the stream asks for now. <see cref="Took"/>: answer what the turn carried first.</summary>
+/// <summary>What one piece of the run asks for now. <see cref="Took"/>: answer what the turn carried first.</summary>
 internal readonly record struct TurnStep(bool Took, TurnAction Action, string? Text = null);
 
 internal enum TurnAction
@@ -214,8 +216,8 @@ internal readonly record struct TurnRestart(bool Marked, bool Retry);
 internal sealed record TurnReply(string Text, HermesMessageState State);
 
 /// <summary>
-/// How a turn ends, applied in this order: <see cref="DropReply"/> takes out the reply that streamed (an older Hermes's failure message), <see cref="Took"/>
-/// answers what the turn carried, <see cref="Reply"/> is saved, <see cref="Prompt"/> (null: unchanged) is the owner's message's new state, then
-/// <see cref="Note"/> is said. <see cref="Retry"/>: the turn goes once more, in the new session, and nothing else is said.
+/// How a turn ends, applied in this order: <see cref="Took"/> answers what the turn carried, <see cref="Reply"/> is saved, <see cref="Prompt"/> (null:
+/// unchanged) is the owner's message's new state, then <see cref="Note"/> is said. <see cref="Retry"/>: the turn goes once more, in the new session, and
+/// nothing else is said.
 /// </summary>
-internal sealed record TurnOutcome(bool DropReply, bool Took, TurnReply? Reply, HermesMessageState? Prompt, string? Note, bool Retry);
+internal sealed record TurnOutcome(bool Took, TurnReply? Reply, HermesMessageState? Prompt, string? Note, bool Retry);

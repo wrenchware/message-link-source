@@ -5,13 +5,14 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services.Hermes;
 
-// Hermes's approvals (owner, 2026-11-16). A terminal command Hermes's approvals hold arrives in the turn's own stream as approval.request, and Hermes waits
-// (approvals.timeout, 300 s by default) for POST runs/{run}/approval before it refuses the command itself. Until protocol 32 the stream's reader dropped the
-// event, so every held command waited out its time unseen. Now it is a message in the thread, answered from any of the owner's devices: Approve runs it once,
-// Deny refuses it. "For this session" and "always" are never offered: they reach past the one command shown (owner, 2026-11-16). The command never enters a log.
+// Hermes's approvals (owner, 2026-11-16). A terminal command Hermes's approvals hold arrives in the run's events as approval.request, and Hermes waits
+// (approvals.timeout, 300 s by default) for POST runs/{run}/approval before it refuses the command itself. It is a message in the thread, answered from any of
+// the owner's devices: Approve runs it once, Deny refuses it. "For this session" and "always" are never offered: they reach past the one command shown (owner,
+// 2026-11-16). The command never enters a log. What answers it is saved with it, so one still pending when the server restarts is answerable again once its
+// run is followed again (owner, 2026-11-29), and Hermes's own list of what it holds (a run's pending_controls) settles what was missed meanwhile.
 //
-// A request ends in one place, SettleAsync, from an answer, Hermes's deadline, the turn's end or a restart. Only an answer Hermes confirmed says approved or
-// denied; an answer of unknown outcome that Hermes then stops waiting on is closed, never "didn't run" (code review, 2026-11-16).
+// A request ends in one place, SettleAsync, from an answer, Hermes's deadline, Hermes no longer holding it, or the turn's end. Only an answer Hermes confirmed
+// says approved or denied; an answer of unknown outcome that Hermes then stops waiting on is closed, never "didn't run" (code review, 2026-11-16).
 internal sealed partial class HermesBackend
 {
     internal const string ApprovalText = "Hermes needs your approval to run a command.";
@@ -22,11 +23,11 @@ internal sealed partial class HermesBackend
     /// <summary>How often the typing line is said again while a request waits: a client drops it after two minutes.</summary>
     internal TimeSpan WaitingRefresh { get; init; } = TimeSpan.FromSeconds(60);
 
-    // Only while Hermes waits: what it takes to answer, by the request's message id. Never saved: Hermes stops waiting when the turn's stream ends.
+    // Only while Hermes waits and its run is followed: what it takes to answer, by the request's message id.
     private readonly ConcurrentDictionary<string, Held> held = new(StringComparer.Ordinal);
 
     // Expires: when Hermes said it stops waiting; null when it didn't say (session authority leaves timeout_s out of an API turn's request, and its
-    // approvals.timeout may be anything), and then only the turn's end closes it.
+    // approvals.timeout may be anything), and then only Hermes letting it go or the turn's end closes it.
     private sealed class Held(string profile, string chatId, string messageId, HermesApprovalRequest request, DateTimeOffset? expires)
     {
         public string Profile { get; } = profile;
@@ -37,26 +38,63 @@ internal sealed partial class HermesBackend
         public readonly CancellationTokenSource Done = new();
         public int Answering;
         public volatile bool TurnOpen = true;
+        // False once Hermes said it no longer holds it (approval.settled, or its run's pending_controls without it).
+        public volatile bool Waiting = true;
         public bool Past(DateTimeOffset now) => Expires is { } until && now >= until;
     }
 
-    // A request in the stream: a message in the thread, told as new so it notifies, and a clock that closes it when Hermes stops waiting.
-    private async Task<Held> HoldAsync(string profile, string chatId, HermesApprovalRequest request)
+    // A request in the run: a message in the thread, told as new so it notifies, and a clock that closes it when Hermes stops waiting. One already in the
+    // thread (its event read again from an earlier cursor, or listed in the run's status after a restart) is held as it is, never shown twice; one already
+    // settled there is not held again (null).
+    private async Task<Held?> HoldAsync(string profile, string chatId, HermesApprovalRequest request)
     {
         var now = clock.GetUtcNow();
-        DateTimeOffset? expires = request.Wait is { } wait ? now + wait : null;
-        var message = new HermesStoredMessage(NewMessageId(profile), now, false, ApprovalText, Kind: "approval", State: HermesMessageState.Done,
-            Approval: new(request.Command, request.Description, AgentApprovalStates.Pending, expires, request.Advised, request.Cut));
-        var entry = new Held(profile, chatId, message.Id, request, expires);
-        held[message.Id] = entry;
-        await UpdateAsync(profile, message).ConfigureAwait(false);
-        log($"hermes approval held profile={Tag(profile)} wait_s={(expires is { } e ? ((long)(e - now).TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture) : "unsaid")}"
+        HermesStoredMessage? message;
+        Held? entry;
+        await gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            message = Thread(profile).Messages.FirstOrDefault(m => m.Hold is { } hold && hold.RunId == request.RunId && hold.RequestId == request.RequestId);
+            if (message is not null)
+            {
+                if (held.TryGetValue(message.Id, out var known)) return known;
+                return message.Approval is { Pending: true } ? Track(profile, chatId, message) : null;
+            }
+            DateTimeOffset? expires = request.Wait is { } wait ? now + wait : null;
+            message = new HermesStoredMessage(NewMessageId(profile), now, false, ApprovalText, Kind: "approval", State: HermesMessageState.Done,
+                Approval: new(request.Command, request.Description, AgentApprovalStates.Pending, expires, request.Advised, request.Cut),
+                Hold: new(request.RunId, request.RequestId, request.Generation));
+            var thread = Thread(profile);
+            threads[profile] = thread with { Messages = [.. thread.Messages, message] };
+            await store.SaveThreadAsync(threads[profile]).ConfigureAwait(false);
+            entry = Track(profile, chatId, message);
+        }
+        finally { gate.Release(); }
+        log($"hermes approval held profile={Tag(profile)} wait_s={(entry.Expires is { } e ? ((long)(e - now).TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture) : "unsaid")}"
             + $" advised={(request.Advised ? 1 : 0)} cut={(request.Cut ? 1 : 0)} generation={(request.Generation is null ? 0 : 1)}");
         realtime.TryWrite(new(RealtimeKind.MessageChanged, chatId, [message.Id], true, clock.GetUtcNow()));
         realtime.TryWrite(new(RealtimeKind.ChatChanged, null, [chatId], null, clock.GetUtcNow()));
         Typing(chatId, WaitingStatus, stopped: false);
+        return entry;
+    }
+
+    // Under the gate: a saved request held again, answerable by what was saved with it, with its clock running from the deadline saved.
+    private Held Track(string profile, string chatId, HermesStoredMessage message)
+    {
+        var approval = message.Approval!;
+        var hold = message.Hold!;
+        var entry = new Held(profile, chatId, message.Id,
+            new(hold.RunId, hold.RequestId, hold.Generation, approval.Command, approval.Description, null, approval.Advised, approval.Cut), approval.Expires);
+        held[message.Id] = entry;
         _ = Task.Run(() => WaitOutAsync(entry));
         return entry;
+    }
+
+    // Hermes no longer holds the request: answered somewhere else, timed out on its side, or its run moved on.
+    private async Task LetGoAsync(Held entry)
+    {
+        entry.Waiting = false;
+        await ReconcileAsync(entry).ConfigureAwait(false);
     }
 
     private async Task WaitOutAsync(Held entry)
@@ -78,7 +116,7 @@ internal sealed partial class HermesBackend
         catch (Exception failure) { log($"hermes approval wait failed error={failure.GetType().Name}"); }
     }
 
-    // The turn's stream ended: Hermes waits for nothing it held in it.
+    // The turn's run ended: Hermes waits for nothing it held in it.
     private async Task TurnEndedAsync(IReadOnlyList<Held> turn)
     {
         foreach (var entry in turn)
@@ -88,14 +126,14 @@ internal sealed partial class HermesBackend
         }
     }
 
-    // Closes a request Hermes no longer waits on (its deadline passed, or its turn ended), unless an answer is on its way: that answer's own end comes
-    // back here, so whichever of the two finishes last settles it.
+    // Closes a request Hermes no longer waits on (its deadline passed, Hermes let it go, or its turn ended), unless an answer is on its way: that answer's
+    // own end comes back here, so whichever of the two finishes last settles it.
     private async Task ReconcileAsync(Held entry)
     {
         if (!held.ContainsKey(entry.MessageId) || Volatile.Read(ref entry.Answering) != 0) return;
         var now = clock.GetUtcNow();
         if (entry.Past(now)) await SettleAsync(entry, AgentApprovalStates.Expired, answered: false).ConfigureAwait(false);
-        else if (!entry.TurnOpen) await SettleAsync(entry, AgentApprovalStates.Closed, answered: false).ConfigureAwait(false);
+        else if (!entry.TurnOpen || !entry.Waiting) await SettleAsync(entry, AgentApprovalStates.Closed, answered: false).ConfigureAwait(false);
     }
 
     public async Task<string> AnswerApprovalAsync(string chatId, string messageId, bool approve, CancellationToken cancellationToken = default)
@@ -104,13 +142,22 @@ internal sealed partial class HermesBackend
         await LoadAsync().ConfigureAwait(false);
         if (HermesIds.ProfileOf(messageId) != profile) throw new ArgumentException("That request isn't in this conversation.");
         AgentApproval? stored;
+        bool runOpen;
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try { stored = Thread(profile).Messages.FirstOrDefault(m => m.Id == messageId)?.Approval; }
+        try
+        {
+            var messages = Thread(profile).Messages;
+            var message = messages.FirstOrDefault(m => m.Id == messageId);
+            stored = message?.Approval;
+            runOpen = message?.Hold is { } hold && messages.Any(m => m.Run?.Id == hold.RunId);
+        }
         finally { gate.Release(); }
         if (stored is null) throw new ArgumentException("That request isn't in this conversation.");
         if (!stored.Pending) return stored.State;
         if (!held.TryGetValue(messageId, out var entry))
         {
+            // Its run is being followed again after a restart and holds it again in a moment: left as it stands.
+            if (runOpen) return stored.State;
             // Pending in the thread with nothing to answer it by: Hermes's turn ended without the thread being told. Said as it stands.
             await SettleAsync(new(profile, chatId, messageId, new("", "", null, "", null, null, false), null), AgentApprovalStates.Closed, answered: false).ConfigureAwait(false);
             return AgentApprovalStates.Closed;
@@ -123,7 +170,7 @@ internal sealed partial class HermesBackend
         try
         {
             // Hermes may have stopped waiting while this answer was being asked for: nothing is sent then.
-            if (entry.Past(clock.GetUtcNow()) || !entry.TurnOpen)
+            if (entry.Past(clock.GetUtcNow()) || !entry.TurnOpen || !entry.Waiting)
             {
                 await SettleAsync(entry, entry.Past(clock.GetUtcNow()) ? AgentApprovalStates.Expired : AgentApprovalStates.Closed, answered: false).ConfigureAwait(false);
                 return await HeldStateAsync(entry).ConfigureAwait(false);
@@ -212,20 +259,5 @@ internal sealed partial class HermesBackend
         realtime.TryWrite(new(RealtimeKind.ChatChanged, null, [entry.ChatId], null, clock.GetUtcNow()));
         // Hermes works on (or says why it didn't run it) while its turn lasts.
         if (state != AgentApprovalStates.Unknown && entry.TurnOpen && !held.Values.Any(h => h.ChatId == entry.ChatId)) Typing(entry.ChatId, null, stopped: false);
-    }
-
-    // A request still pending in a saved thread outlived its turn (the server stopped while Hermes waited): closed, and the server's history told.
-    private HermesThread CloseStale(HermesThread thread, List<string> closed)
-    {
-        if (!thread.Messages.Any(m => m.Approval?.Pending == true)) return thread;
-        return thread with
-        {
-            Messages = [.. thread.Messages.Select(m =>
-            {
-                if (m.Approval is not { Pending: true } approval) return m;
-                closed.Add(m.Id);
-                return m with { Approval = approval with { State = AgentApprovalStates.Closed } };
-            })],
-        };
     }
 }

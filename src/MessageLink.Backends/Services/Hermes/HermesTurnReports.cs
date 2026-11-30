@@ -90,17 +90,24 @@ internal sealed partial class HermesBackend
         try
         {
             var thread = Thread(profile);
-            var reports = turn.Through is { } through && through > thread.ReportsAckedThrough;
-            var handoff = turn.Handoff is not null && thread.Handoff == turn.Handoff;
-            if (!reports && !handoff) return;
-            var next = thread with
-            {
-                ReportsAckedThrough = reports ? turn.Through!.Value : thread.ReportsAckedThrough,
-                Handoff = handoff ? null : thread.Handoff,
-            };
+            var next = Answered(thread, turn);
+            if (ReferenceEquals(next, thread)) return;
             await store.SaveThreadAsync(next).ConfigureAwait(false);
             threads[profile] = next;
         }
         finally { gate.Release(); }
+    }
+
+    // The thread with what the turn carried answered; the same thread when that changes nothing.
+    private static HermesThread Answered(HermesThread thread, TurnReports turn)
+    {
+        var reports = turn.Through is { } through && through > thread.ReportsAckedThrough;
+        var handoff = turn.Handoff is not null && thread.Handoff == turn.Handoff;
+        if (!reports && !handoff) return thread;
+        return thread with
+        {
+            ReportsAckedThrough = reports ? turn.Through!.Value : thread.ReportsAckedThrough,
+            Handoff = handoff ? null : thread.Handoff,
+        };
     }
 }

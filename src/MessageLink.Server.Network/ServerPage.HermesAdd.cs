@@ -11,7 +11,7 @@ namespace MessageLink.Server.Network;
 // gives the profile an API key when it has none (a key it has is kept, owner 2026-11-16, so other clients of the profile keep working), checks it with Hermes,
 // and sends it with the one-time code over the connection pinned to this server; the server adds the profile once Hermes takes the key at an address the
 // server reaches, then reports are turned on in the same run. The key never shows on a page or in a command line. Typing the address and key stays, as
-// "Set up by hand instead" (/hermes).
+// "Set up manually instead" (/hermes).
 internal sealed partial class ServerPage
 {
     internal const string AddPath = "/hermes/add", AddWatchPath = "/hermes/add/setup";
@@ -79,7 +79,7 @@ internal sealed partial class ServerPage
         if (DesktopTrust) fields.Append(WhereField(where));
         return AskBody(context, "hermes_add", AddPath, token, "Chat with a Hermes profile in Message Link. You run one command where Hermes runs, and the assistant gets its own conversation.",
             "Show the command", problem, before: fields.ToString())
-            .Replace("</section>", "<p><a href=\"/hermes\">Set up by hand instead</a></p></section>", StringComparison.Ordinal);
+            .Replace("</section>", "<p><a href=\"/hermes\">Set up manually instead</a></p></section>", StringComparison.Ordinal);
     }
 
     private string AddBody(string command, string where, string profile, string name, string id)
@@ -93,7 +93,7 @@ internal sealed partial class ServerPage
             .Append("<div class=\"box\" id=\"setup\" data-watch=\"").Append(Html(AddWatchPath + "?profile=" + Uri.EscapeDataString(profile) + "&id=" + Uri.EscapeDataString(id))).Append("\">")
             .Append(Row("Waiting for the command", "This page shows the result when the command is done.", null, null, id: "setup-state"))
             .Append("</div>")
-            .Append("<p><a href=\"/hermes\">Set up by hand instead</a></p>")
+            .Append("<p><a href=\"/hermes\">Set up manually instead</a></p>")
             .Append("<p><a href=\"/manage/hermes\">Done</a></p></section>")
             .Append("<script>").Append(SetupScript).Append("</script>").ToString();
     }

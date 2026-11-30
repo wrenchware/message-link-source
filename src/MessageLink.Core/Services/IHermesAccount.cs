@@ -1,7 +1,7 @@
 namespace MessageLink.Core.Services;
 
 /// <summary>
-/// Hermes Agent (Nous Research), reached by the server over Hermes's own chat-completions API server: one thread a Hermes
+/// Hermes Agent (Nous Research), reached by the server over Hermes's own API server: one thread a Hermes
 /// profile, each profile with its own key. There is no sign-in; the key is static.
 /// </summary>
 /// <remarks>
@@ -64,6 +64,22 @@ public interface IHermesAccount
     /// (<see cref="MessageLink.Core.Messaging.AgentApprovalStates"/>); throws <see cref="ArgumentException"/> with a sentence for a person when it can't be sent.
     /// </summary>
     Task<string> AnswerApprovalAsync(string chatId, string messageId, bool approve, CancellationToken cancellationToken = default);
+}
+
+/// <summary>A Hermes reply being worked on now: the profile, Hermes's run, since when (the message's time) and whether the owner asked Hermes to stop it.</summary>
+public sealed record HermesReplyState(string Profile, string RunId, DateTimeOffset Since, bool Stopping);
+
+/// <summary>
+/// The replies Hermes is working on and Stop, on the server's own page only (owner, 2026-11-29): not in the apps or mlink, so no protocol carries it.
+/// </summary>
+public interface IHermesReplies
+{
+    Task<IReadOnlyList<HermesReplyState>> RepliesAsync(CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Asks Hermes to stop that run, when it is still a reply this profile's conversation waits for; false when it isn't (it ended, or the page showing it
+    /// was older than it). Hermes then ends it, and the conversation says so. Throws <see cref="ArgumentException"/> with a sentence when Hermes couldn't be asked.
+    /// </summary>
+    Task<bool> StopReplyAsync(string profile, string runId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>The server's repeats (<c>ServerRepeats</c>) send their prompt this way, so the thread shows it as a small "Scheduled" label.</summary>

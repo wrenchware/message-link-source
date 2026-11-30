@@ -24,7 +24,14 @@ internal sealed partial class ServerPage
     private static IEnumerable<Route> HermesRoutes =>
     [
         new("/hermes", Verbs.Both, (page, call) => page.HermesAsync(call.Context, call.Form, call.Token)) { Body = MaxHermesForm, Present = page => page.Hermes is not null },
+        new(StopPath, Verbs.Post, (page, call) => page.StopReplyAsync(call.Context, call.Form!)) { Present = page => page.Replies is not null },
+        new(ConnectPath, Verbs.Get, (page, call) => PageAsync(call.Context, StatusCodes.Status200OK, "Connect Hermes", page.ConnectBody())) { Present = HasHermesReports },
     ];
+
+    internal const string StopPath = "/hermes/stop", ConnectPath = "/hermes/connect";
+
+    // The replies Hermes is working on and Stop: this page's alone (owner, 2026-11-29), so the server's Hermes is asked for them as itself, not through a protocol.
+    private IHermesReplies? Replies => parts.Hermes as IHermesReplies;
 
     // Reports and adding an assistant need both of Hermes's parts.
     private static bool HasHermesReports(ServerPage page) => page.Hermes is not null && page.Reports is not null;
@@ -40,6 +47,8 @@ internal sealed partial class ServerPage
         + "form.hermes>.sec{margin:0 0 24px}form.hermes>.lead{color:var(--soft);margin:0 2px 20px}.hf{padding:14px 16px}.hf input{max-width:420px;margin:0}.hf .hint{margin:6px 0 0}"
         + "details.how{margin:0;padding:0 16px}details.how>summary{display:flex;align-items:center;gap:10px;min-height:44px;color:var(--soft);font-size:13px;list-style:none}details.how>summary::-webkit-details-marker{display:none}"
         + "details.how>summary:hover{color:var(--fg)}details.how>summary .chev{transform:rotate(45deg);margin-left:auto}details.how[open]>summary .chev{transform:rotate(135deg)}details.how ol.steps{margin:0 0 14px}"
+        // Connect Hermes's folded step: its rows as wide as the box's own, each set off as they are.
+        + "details.how>.row{margin:0 -16px;border-top:1px solid var(--hair)}"
         // The profiles: one line each under the columns' names, the name of a saved one as text (its key is kept under it), a blank line to add one.
         + ".hgrid{display:grid;grid-template-columns:150px minmax(0,1fr) minmax(0,1fr) 84px;gap:10px;align-items:center;padding:10px 16px}.hgrid.hhead{padding:9px 16px;font-size:12.5px;font-weight:500;color:var(--muted)}"
         + ".hgrid input{max-width:none;margin:0}.hgrid .pn{font-weight:600;overflow-wrap:anywhere}.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;margin:0}"
@@ -92,8 +101,9 @@ internal sealed partial class ServerPage
 
     internal const string BetaLine = "Beta. How it works may change between versions.";
 
-    // /manage/hermes: each assistant's state, and the way to change them. Whether a profile is still being checked, so the page looks again soon.
-    private bool HermesCard(StringBuilder body, string token)
+    // /manage/hermes: each assistant's state, the reply it is working on, and the way to change them. How soon the page looks again by itself: while a profile
+    // is still being checked or a reply is open, so a finished one leaves the page (null: it doesn't).
+    private async Task<int?> HermesCardAsync(StringBuilder body, string token, CancellationToken cancellationToken)
     {
         var state = Hermes!.State;
         body.Append(Para(BetaLine)).Append("<section id=\"hermes\"><h2>Assistants</h2>");
@@ -101,24 +111,88 @@ internal sealed partial class ServerPage
         {
             body.Append("<div class=\"box\">").Append(Row("Set up Hermes", "Chat with your Hermes assistants in Message Link. Each assistant gets its own conversation.", "Not set up",
                 Reports is null ? "<a class=\"button\" href=\"/hermes\">Set up…</a>" : "<a class=\"button\" href=\"" + AddPath + "\">Add an assistant…</a>")).Append("</div>")
-                .Append(Reports is null ? "" : "<p><a href=\"/hermes\">Set up by hand instead</a></p>").Append("</section>");
-            return false;
+                .Append(Reports is null ? "" : "<p><a href=\"" + ConnectPath + "\">Connect Hermes step by step</a></p><p><a href=\"/hermes\">Set up manually instead</a></p>")
+                .Append("</section>");
+            return null;
         }
-        // A box for each assistant, its "can message you first" line set in under it, so with several each one's lines read as its own; then one row to
-        // change them. The address is only in the form (owner, 2026-11-16: the plumbing stays out of the way).
+        var replies = Replies is { } working ? await working.RepliesAsync(cancellationToken).ConfigureAwait(false) : [];
+        // A box for each assistant, its reply in progress and its "can message you first" line set in under it, so with several each one's lines read as its
+        // own; then the rows to change them. The address is only in the form (owner, 2026-11-16: the plumbing stays out of the way).
         foreach (var agent in state.Agents)
         {
             var (name, under) = HermesNames(agent);
             body.Append("<div class=\"box\">").Append(Row(name, under, HermesWord(agent.Status), null, HermesMark, warn: HermesWarns(agent.Status)));
+            // The oldest open run is the one Hermes is on; one sent after it waits its turn in the session.
+            if (replies.Where(reply => reply.Profile == agent.Name).OrderBy(reply => reply.Since).FirstOrDefault() is { } reply) WorkingRow(body, reply, name, token);
             ReportsRow(body, agent, token);
             body.Append("</div>");
         }
         body.Append("<div class=\"box settings\">")
             .Append(Reports is null ? "" : Row("Add an assistant", "Chat with another Hermes profile. You run one command where Hermes runs.", null, "<a class=\"button quiet\" href=\"" + AddPath + "\">Add…</a>"))
-            .Append(Row("Change assistants", "Rename or remove an assistant, change an API key or where Hermes runs, or add one by hand.", null,
+            .Append(Row("Change assistants", "Rename or remove an assistant, change an API key or where Hermes runs, or add one manually.", null,
                 "<a class=\"button quiet\" href=\"/hermes\">Change…</a>"))
+            .Append(Reports is null ? "" : Row("Connect Hermes step by step", "Install Hermes, choose where it runs and add an assistant, or set it up manually.", null,
+                "<a class=\"button quiet\" href=\"" + ConnectPath + "\">Steps…</a>"))
             .Append("</div></section>");
-        return state.Agents.Any(agent => agent.Status == "unchecked");
+        return replies.Any(reply => reply.Stopping) ? 2 : replies.Count > 0 || state.Agents.Any(agent => agent.Status == "unchecked") ? 5 : null;
+    }
+
+    // While Hermes works on a reply (owner, 2026-11-29): Stop, with no confirmation, then Stopping… until Hermes says it stopped. The form names the run shown, so
+    // a page older than the reply stops nothing else.
+    private void WorkingRow(StringBuilder body, HermesReplyState reply, string name, string token)
+    {
+        var at = reply.Since.ToLocalTime();
+        // The server's own short time, 24-hour where it is set so: no clock is hard-coded (FirstUseChecks).
+        var clockTime = at.ToString("t", System.Globalization.CultureInfo.CurrentCulture);
+        var since = "Since " + (at.Date == time.GetUtcNow().ToLocalTime().Date ? clockTime
+            : at.ToString("MMM d", System.Globalization.CultureInfo.InvariantCulture) + ", " + clockTime) + ".";
+        body.Append(reply.Stopping
+            ? Row("Stopping…", since, null, null, kind: "sub")
+            : Row("Working on a reply", since, null, "<form method=\"post\" action=\"" + StopPath + "\"><input type=\"hidden\" name=\"form\" value=\"" + Html(token)
+                + "\"><input type=\"hidden\" name=\"profile\" value=\"" + Html(reply.Profile) + "\"><input type=\"hidden\" name=\"run\" value=\"" + Html(reply.RunId)
+                + "\"><button type=\"submit\" class=\"quiet small\" aria-label=\"" + Html("Stop " + name + "'s reply") + "\">Stop</button></form>", kind: "sub"));
+    }
+
+    private async Task StopReplyAsync(HttpContext context, IFormCollection form)
+    {
+        var profile = form["profile"].ToString();
+        var run = form["run"].ToString();
+        try
+        {
+            var asked = await Replies!.StopReplyAsync(profile, run, context.RequestAborted).ConfigureAwait(false);
+            log($"server page hermes outcome={(asked ? "stop_asked" : "stop_ended")}");
+            Redirect(context.Response, "/manage/hermes");
+        }
+        catch (ArgumentException)
+        {
+            log("server page hermes outcome=stop_failed");
+            Redirect(context.Response, "/manage/hermes?done=stop_failed");
+        }
+    }
+
+    private const string HermesInstallDocs = "https://hermes-agent.nousresearch.com/docs/getting-started/installation";
+
+    // Connect Hermes (owner, 2026-11-29): the steps from nothing to a conversation, by the server's kind, and the downloads whose only home is this page.
+    private string ConnectBody()
+    {
+        var where = DesktopTrust
+            ? "On this PC, nothing more is needed. On another computer, turn on Tailscale for this PC and sign in to Tailscale on that computer with the same account. "
+                + "That computer can then reach your other devices on Tailscale."
+            : "On another computer on your home network, nothing more is needed. In Docker on this server's computer, put both containers on one Docker network "
+                + "so Hermes reaches this server by its name.";
+        return new StringBuilder("<section>").Append(Para("Chat with your Hermes assistants in Message Link. Each assistant gets its own conversation.")).Append("<div class=\"box\">")
+            .Append(Row("1. Install Hermes Agent", "Install Hermes Agent and create a profile for each assistant you want to chat with.", null,
+                "<a href=\"" + HermesInstallDocs + "\" target=\"_blank\" rel=\"noopener noreferrer\">Learn more</a>"))
+            .Append(Row("2. Choose where Hermes runs", where, null,
+                DesktopTrust && tailnet is not null ? "<a class=\"button quiet\" href=\"/manage/tailscale\">Remote access…</a>" : null))
+            .Append(Row("3. Add the assistant", "Run the command Add an assistant shows on the computer that runs Hermes. It gives the profile an API key, connects it to "
+                + "this server and lets it message you first.", null, "<a class=\"button\" href=\"" + AddPath + "\">Add an assistant…</a>"))
+            .Append("</div><div class=\"box settings\"><details class=\"how\"><summary>4. Set up manually<span class=\"chev\" aria-hidden=\"true\"></span></summary>")
+            .Append(Row("Enter the address and API keys yourself", null, null, "<a class=\"button quiet\" href=\"/hermes\">Enter…</a>"))
+            .Append(Row("Download the Message Link plugin for Hermes", "Lets scheduled jobs and hermes send deliver here.", null,
+                "<a class=\"button quiet\" href=\"" + PluginPath + "\" download>Download</a>"))
+            .Append(Row("Download ml-report", "For commands and scripts.", null, "<a class=\"button quiet\" href=\"" + ReportScriptPath + "\" download>Download</a>"))
+            .Append("</details></div><p><a href=\"/manage/hermes\">Done</a></p></section>").ToString();
     }
 
     // One profile row of the form as typed or saved: its name, whether a key is saved for it (shown only as a placeholder), and the conversation's name given here.
