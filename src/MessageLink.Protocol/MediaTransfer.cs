@@ -11,7 +11,7 @@ namespace MessageLink.Protocol;
 /// time, each a round trip; a transport that makes that slow has a better way to move bytes (ranged HTTP), and these methods
 /// stay for a pipe or a loopback.
 /// </summary>
-internal static class MediaTransfer
+public static class MediaTransfer
 {
     /// <summary>The sentence for a file that could not be handed to the server: nothing was sent.</summary>
     public const string UploadFailedSentence = "The file could not be handed to the server. It wasn't sent.";

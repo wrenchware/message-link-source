@@ -35,11 +35,10 @@ public readonly record struct ComposerKeyRoute(ComposerKeyAction Action)
 /// <param name="HasMembers">A merged conversation, whose service picker Alt+Down opens.</param>
 /// <param name="Ready">False while a draft is being restored: the box stays enabled (for its focus and look) but read-only.</param>
 /// <param name="SendLaterMenu">Scheduled sends are available here, so the send button carries the Send later menu.</param>
-/// <param name="CanSchedule">Asked only for a first Ctrl+Shift+Enter with the Send later menu: it reads the whole draft.</param>
-/// <param name="PhotoWaiting">Asked only for a first Ctrl+Shift+Enter with the Send later menu, once the message can be scheduled.</param>
+/// <param name="CanSchedule">Asked only for a first Ctrl+Shift+Enter with the Send later menu: it reads the whole draft, staged photos and files included.</param>
 /// <param name="ClipboardMayHoldPhoto">Asked only for Ctrl+V outside an edit.</param>
 public sealed record ComposerKeyFacts(bool HasMembers, bool Editing, bool HasReply, bool Ready, bool SavingEdit, Func<bool> CanSchedule,
-    Func<bool> PhotoWaiting, bool SendLaterMenu, Func<bool> ClipboardMayHoldPhoto);
+    bool SendLaterMenu, Func<bool> ClipboardMayHoldPhoto);
 
 public readonly record struct ComposerKeyInput(ComposerKey Key, KeyModifiers Modifiers, bool Repeat, ComposerKeyFacts Facts);
 
@@ -68,9 +67,9 @@ public static class ComposerKeys
             return To(!repeat && modifiers == KeyModifiers.None
                 ? ComposerKeyAction.AskUpToEdit : ComposerKeyAction.LeaveToBox);
         if (key == ComposerKey.V && !facts.Editing && Held(KeyModifiers.Control) && facts.ClipboardMayHoldPhoto()) return Once(ComposerKeyAction.PastePhoto);
-        // Send later is text only, and not offered while editing.
+        // Send later, not offered while editing.
         if (key == ComposerKey.Enter && facts.SendLaterMenu && Held(KeyModifiers.Control) && Held(KeyModifiers.Shift))
-            return To(!repeat && facts.CanSchedule() && !facts.PhotoWaiting() ? ComposerKeyAction.SendLater : ComposerKeyAction.Swallow);
+            return To(!repeat && facts.CanSchedule() ? ComposerKeyAction.SendLater : ComposerKeyAction.Swallow);
         // Taken before the multiline box turns Enter into a new line.
         if (key == ComposerKey.Enter && !Held(KeyModifiers.Shift)) return Once(ComposerKeyAction.Send);
         return To(ComposerKeyAction.LeaveToBox);

@@ -1,3 +1,5 @@
+using MessageLink.Core.Messaging;
+
 namespace MessageLink.Presentation.Services;
 
 /// <summary>
@@ -63,7 +65,10 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
     // A create whose outcome could not be told: a stand-in under the id the server would have made, drawn as scheduling for a while and then as not sent (unconfirmed), until the
     // replica shows the message (the server made it after all) or the person edits or cancels it. The words are kept here, in memory; the operation id asks again for the same create.
     private readonly Dictionary<string, Placeholder> placeholders = new(StringComparer.Ordinal);
-    private sealed record Placeholder(ScheduledSend Item, string OperationId, DateTimeOffset Until);
+    // Held: the files of a create with photos or files, while this run has their bytes, for Edit to bring back (HeldFiles) when the server never made the message and has none
+    // to read. Never uploaded again under the same operation: the journal holds the first create's upload ids and refuses a repeat named otherwise. A stand-in
+    // read back after a restart has none.
+    private sealed record Placeholder(ScheduledSend Item, string OperationId, DateTimeOffset Until, IReadOnlyList<ScheduledAttachment>? Held = null);
     private static readonly TimeSpan Unconfirming = TimeSpan.FromSeconds(15);
     private readonly object gate = new();
     private bool loaded, listening, disposed;
@@ -248,30 +253,33 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
     }
 
     /// <summary>Keeps this text for <paramref name="due"/> on the server. Throws, with the words safe to show, when it was not kept.</summary>
-    public async Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId = null, string? replyPreview = null)
+    public async Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId = null, string? replyPreview = null,
+        IReadOnlyList<ScheduledAttachment>? files = null)
     {
         var at = await GenerationAsync().ConfigureAwait(false);
         if (!Loaded) await RefreshAsync().ConfigureAwait(false);
         // The profile changed while the replica was read: nothing is asked of the server for the earlier one.
         if (!Still(at)) throw new InvalidOperationException(ScheduledSends.NotConnectedSentence);
-        if (string.IsNullOrWhiteSpace(text) || string.IsNullOrEmpty(chatId)) throw new ArgumentException("There is nothing to schedule.");
+        if (files is { Count: 0 }) files = null;
+        if (string.IsNullOrWhiteSpace(text) && files is null || string.IsNullOrEmpty(chatId)) throw new ArgumentException("There is nothing to schedule.");
+        if (files is { Count: > ScheduledFiles.MaxPerMessage }) throw new ArgumentException($"Attach up to {ScheduledFiles.MaxPerMessage} photos at a time.");
         var now = clock.GetUtcNow();
         // Said in the composer as it is, so no parameter name is attached to it.
         if (due <= now) throw new ArgumentException("Choose a time that hasn't passed yet.");
         if (Rows().Count >= ScheduledSendEngine.Limit) throw new InvalidOperationException("Too many messages are scheduled. Send or cancel some first.");
         var drawing = new ScheduledSend("scheduling:" + Guid.NewGuid().ToString("N"), chatId, text, due, now, replyToId, replyToId is null ? null : replyPreview,
-            Reason: ScheduledSendReason.Scheduling);
+            Reason: ScheduledSendReason.Scheduling, Files: files is null ? null : [.. files.Select(file => file.Described)]);
         // Named here rather than by the link, so the message is known by its server id while it is drawn as being scheduled (the same form the link would make).
         var operationId = Guid.NewGuid().ToString("N");
         lock (gate) { if (generation == at) scheduling[drawing.Id] = (drawing, ScheduledIdPrefix + operationId); }
         Raise(chatId);
         ScheduledCommandResult result;
-        try { result = await link.CreateAsync(chatId, text, due, replyToId, replyToId is null ? null : replyPreview, operationId).ConfigureAwait(false); }
+        try { result = await link.CreateAsync(chatId, text, due, replyToId, replyToId is null ? null : replyPreview, operationId, files).ConfigureAwait(false); }
         // Handed over and never answered, and the server's journal cannot say: the box must not keep the words (a second press would make a second message, and it
         // would be the person's mistake only because nobody told them). A stand-in row under the id the server would have made keeps them, and the replica settles it.
         catch (ScheduledOutcomeUnknownException unknown)
         {
-            var stand = new Placeholder(drawing with { Id = unknown.ItemId, Reason = ScheduledSendReason.Scheduling }, unknown.OperationId, clock.GetUtcNow() + Unconfirming);
+            var stand = new Placeholder(drawing with { Id = unknown.ItemId, Reason = ScheduledSendReason.Scheduling }, unknown.OperationId, clock.GetUtcNow() + Unconfirming, files);
             // The profile read again just before the stand-in is kept: one asked for an earlier profile keeps no stand-in of its words under this one, and is not drawn.
             // Not a success either, so the box keeps the words.
             await follow().ConfigureAwait(false);
@@ -390,6 +398,10 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
         Raise(chatId);
     }
 
+    public const string FilesAskAgainSentence = "Choose Edit to schedule this message again, or cancel it.";
+    // After a restart the PC holds none of its files, and Edit can bring them back only once the server shows it has the message.
+    public const string FilesGoneSentence = "This message's files are no longer on this PC. Edit it once the server confirms it, or cancel it.";
+
     public const string EditUnresolvedSentence = "This edit may not have applied. The original may still send, so what you see here is a copy: check the conversation before scheduling it again.";
 
     // The create asked again under the operation id it was first asked under, with the words and the time it had. Journaled, so the server makes the message once whichever of
@@ -397,6 +409,9 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
     // (it refused, or the id has since gone from it). With no connection, or no answer, it throws and the stand-in stays: nothing is guessed about what the server has.
     private async Task<(HostedScheduledRow? Row, bool Retired)> AskAgainAsync(Placeholder stand, string verb)
     {
+        // With files it is never asked again: without them a server that never saw the first create would keep the words alone, and with new uploads a server that did would
+        // refuse the repeat as a different request. Edit gives the words and files back to schedule again; its discard closes the id, so nothing can send twice.
+        if (stand.Item.Files is { Count: > 0 }) throw new InvalidOperationException(stand.Held is null ? FilesGoneSentence : FilesAskAgainSentence);
         try
         {
             var created = await link.CreateAsync(stand.Item.ChatId, stand.Item.Text, stand.Item.Due, stand.Item.ReplyToId, stand.Item.ReplyPreview, stand.OperationId).ConfigureAwait(false);
@@ -417,6 +432,9 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
             return (null, false);
         }
     }
+
+    /// <summary>The files of a stand-in as this run staged them, for its Edit; null for any other row, or one read back after a restart.</summary>
+    public IReadOnlyList<ScheduledAttachment>? HeldFiles(string id) => TryStand(id, out var stand) ? stand.Held : null;
 
     private bool TryStand(string id, out Placeholder stand)
     {

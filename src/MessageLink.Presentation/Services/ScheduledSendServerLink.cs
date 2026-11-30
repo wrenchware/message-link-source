@@ -1,3 +1,6 @@
+using MessageLink.Core.Messaging;
+using MessageLink.Core.Services;
+
 namespace MessageLink.Presentation.Services;
 
 // What a client of a Messages Server schedules through. The server holds the schedule and fires it; the client draws
@@ -46,6 +49,16 @@ public sealed class ScheduledOfflineException(string message) : InvalidOperation
 public sealed class ScheduledEditUnresolvedException(ScheduledSend copy, string message) : IOException(message)
 {
     public ScheduledSend Copy { get; } = copy;
+}
+
+/// <summary>
+/// A photo or file a message is scheduled with (protocol 37, #206): the composer's staged bytes, uploaded when the message is scheduled, and the photo's size as the sender measured
+/// it, so every device draws its tile in shape before reading it.
+/// </summary>
+public sealed record ScheduledAttachment(AttachmentFile File, int? Width = null, int? Height = null)
+{
+    /// <summary>How the server's row describes it.</summary>
+    public ScheduledFile Described => new(File.Name, File.MimeType, File.Length, File.IsVoiceNote, File.DurationSeconds, Width, Height);
 }
 
 /// <summary>A stand-in for a create of unknown outcome, as a device keeps it until its replica settles it: the words, and the operation id that asks for the same create again.</summary>
@@ -98,8 +111,10 @@ public interface IScheduledSendServerLink
     /// Names the create when the caller must be able to ask again for the same one (an unconfirmed create, a message moved from the PC): the server makes the message once for one operation id, and answers
     /// the first answer to a repeat. Left out, a new one is made. A repeat must carry the same words and time.
     /// </param>
+    /// <param name="files">Uploaded first, then named by the create; a server below protocol 37 refuses them in words. Left as uploads when the outcome is unknown (the server may hold them).</param>
     /// <exception cref="ScheduledOutcomeUnknownException">The request was handed over and its answer lost, and the server's journal could not say what became of it.</exception>
-    Task<ScheduledCommandResult> CreateAsync(string chatId, string text, DateTimeOffset due, string? replyToId, string? replyPreview, string? operationId = null, CancellationToken cancellationToken = default);
+    Task<ScheduledCommandResult> CreateAsync(string chatId, string text, DateTimeOffset due, string? replyToId, string? replyPreview, string? operationId = null,
+        IReadOnlyList<ScheduledAttachment>? files = null, CancellationToken cancellationToken = default);
     Task<ScheduledCommandResult> EditAsync(string id, long ifRev, CancellationToken cancellationToken = default);
     Task<ScheduledCommandResult> CancelAsync(string id, long ifRev, CancellationToken cancellationToken = default);
     Task<ScheduledCommandResult> SendNowAsync(string id, long ifRev, CancellationToken cancellationToken = default);

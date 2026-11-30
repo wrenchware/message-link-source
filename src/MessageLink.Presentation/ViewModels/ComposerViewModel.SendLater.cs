@@ -2,7 +2,7 @@ using MessageLink.Presentation.Services;
 
 namespace MessageLink.Presentation.ViewModels;
 
-// Send later from the composer: the text in the box, and the message it replies to, kept for a chosen time instead of
+// Send later from the composer: the text in the box, the message it replies to and the photos and files staged with it, kept for a chosen time instead of
 // sent now (ScheduledSends). Nothing is sent from here; the words leave the box as the scheduled row appears.
 public sealed partial class ComposerViewModel
 {
@@ -10,7 +10,11 @@ public sealed partial class ComposerViewModel
 
     // What the flyout needs: a conversation, words within its limit, and a schedule to keep them in. The send check is not
     // needed now; it is asked when the time comes.
-    public bool CanSchedule => !SchedulingHere && scheduledSends is not null && IsReady && editing is null && chatId is not null && !string.IsNullOrWhiteSpace(Text) && TextFits;
+    public bool CanSchedule => CanScheduleWith(files: false);
+
+    /// <summary>As <see cref="CanSchedule"/>, for a message with photos or files when <paramref name="files"/>: its words may then be empty, as a send's may.</summary>
+    public bool CanScheduleWith(bool files) =>
+        !SchedulingHere && scheduledSends is not null && IsReady && editing is null && chatId is not null && (files || !string.IsNullOrWhiteSpace(Text)) && TextFits;
 
     // The words stay in the box until the schedule is kept, so a refusal has nothing to give back. Until then they are not
     // offered again: a second pick of a time made a second scheduled message (a client's create takes no name to match the
@@ -24,16 +28,19 @@ public sealed partial class ComposerViewModel
         OnPropertyChanged(nameof(CanSchedule)); OnPropertyChanged(nameof(CanSendOrQueue)); SendCommand.NotifyCanExecuteChanged();
     }
 
-    /// <summary>Schedules the box's text for <paramref name="due"/>. False, with the reason in Status, when it could not.</summary>
-    public async Task<bool> ScheduleAsync(DateTimeOffset due)
+    /// <summary>
+    /// Schedules the box's text for <paramref name="due"/>, with <paramref name="files"/> (the window's staged photos and files, which it lets go of on true). False, with
+    /// the reason in Status, when it could not.
+    /// </summary>
+    public async Task<bool> ScheduleAsync(DateTimeOffset due, IReadOnlyList<ScheduledAttachment>? files = null)
     {
-        if (!CanSchedule || scheduledSends is null || chatId is null) return false;
+        if (!CanScheduleWith(files is { Count: > 0 }) || scheduledSends is null || chatId is null) return false;
         var target = chatId; var body = Text;
         var reply = replies.TryGetValue(target, out var selectedReply) ? selectedReply : default;
         SetScheduling(target, true);
         try
         {
-            try { await scheduledSends.ScheduleAsync(target, body, due, reply.Id, reply.Preview); }
+            try { await scheduledSends.ScheduleAsync(target, body, due, reply.Id, reply.Preview, files); }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { Status = ex.Message; return false; }
             catch (Exception) { Status = "Couldn't schedule this message: Message Link couldn't save it."; return false; }
             // The words go only once they are kept; typing that happened meanwhile stays, as it does for a send.
@@ -46,9 +53,10 @@ public sealed partial class ComposerViewModel
     }
 
     /// <summary>The photos and files a scheduled row still carries (protocol 37), which its Edit brings back too: read by the window before it asks, as the server keeps nothing of a
-    /// message taken back.</summary>
-    public (string ChatId, IReadOnlyList<MessageLink.Core.Messaging.MessageAttachment> Files)? ScheduledFilesOf(string id) =>
-        scheduledSends?.Find(id) is { } item && item.Attachments is { Count: > 0 } files ? (item.ChatId, files) : null;
+    /// message taken back. Held: the same files as this run staged them, for a stand-in whose create may never have reached the server (none to read there).</summary>
+    public (string ChatId, IReadOnlyList<MessageLink.Core.Messaging.MessageAttachment> Files, IReadOnlyList<ScheduledAttachment>? Held)? ScheduledFilesOf(string id) =>
+        scheduledSends?.Find(id) is { } item && item.Attachments is { Count: > 0 } files
+            ? (item.ChatId, files, scheduledSends.HeldFilesOf(id) is { } held && held.Count == files.Count ? held : null) : null;
 
     /// <summary>
     /// Edit on a scheduled row: its words and reply come back here and it is no longer scheduled. Null when nothing came back; otherwise how many of its files the server says

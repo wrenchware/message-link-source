@@ -54,7 +54,8 @@ internal interface IScheduledSchedule
     IReadOnlyList<ScheduledSend> All { get; }
     ScheduledSend? Find(string id);
     bool IsSendingIn(Func<string, bool> chat);
-    Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId = null, string? replyPreview = null);
+    Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId = null, string? replyPreview = null,
+        IReadOnlyList<ScheduledAttachment>? files = null);
     Task<bool> CancelAsync(string id);
     Task<ScheduledSend?> TakeForEditAsync(string id);
     Task<bool> SendNowAsync(string id);
@@ -85,6 +86,8 @@ internal interface IScheduledSchedule
 public sealed class ScheduledSends : IDisposable
 {
     internal const string NotConnectedSentence = "Message Link isn't connected to its server yet. Try again in a moment.";
+    // The words ScheduledProxy answers for a server below protocol 37, which this library cannot name.
+    public const string FilesNeedServerSentence = "Update the server to schedule photos and files.";
     private const string Category = "scheduled", Key = "all";
     private readonly ScheduledSendEngine engine;
     private readonly PcSchedule pc;
@@ -383,6 +386,10 @@ public sealed class ScheduledSends : IDisposable
     public IReadOnlyList<ScheduledSend> ForChat(string chatId) => server is null ? engine.ForChat(chatId) : [.. Rows(Read().Drawn).Where(item => item.ChatId == chatId).OrderBy(item => item.Due)];
     public IReadOnlyList<ScheduledSend> All => server is null ? pc.All : [.. Rows(Read().Drawn).OrderBy(item => item.Due)];
     public ScheduledSend? Find(string id) => server is null ? pc.Find(id) : Rows(Read().Drawn).FirstOrDefault(item => item.Id == id);
+
+    /// <summary>The photos and files a stand-in (a create whose outcome is unknown) was scheduled with, as this run staged them: its Edit brings them back from here, as a
+    /// server that never made the message has none to read. Null for any other row.</summary>
+    public IReadOnlyList<ScheduledAttachment>? HeldFilesOf(string id) => server?.HeldFiles(id);
     // A moved send under way counts: its Send now is on its way.
     public bool IsSendingIn(Func<string, bool> chat) => server?.IsSendingIn(chat) == true || pc.IsSendingIn(chat) || MovingIn(chat);
     private bool MovingIn(Func<string, bool> chat) { lock (moving) return moving.Values.Any(chat); }
@@ -454,16 +461,20 @@ public sealed class ScheduledSends : IDisposable
     /// Keeps this text for <paramref name="due"/> in the schedule custody names now: the server's, or this PC's. With custody not known (no server heard yet, or an answer
     /// on its way) nothing is kept. Throws, with words safe to show, when it was not kept.
     /// </summary>
-    public async Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId = null, string? replyPreview = null)
+    public async Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId = null, string? replyPreview = null,
+        IReadOnlyList<ScheduledAttachment>? files = null)
     {
         // With no profile there is nowhere to keep it, whichever schedule holds custody.
         if (await FollowAsync() is not { } started) throw new InvalidOperationException(SignInSentence);
-        return await (Current switch
+        var custody = Current;
+        // Photos and files are kept only by a server (protocol 37, #188): this PC's own schedule has nowhere to keep their bytes.
+        if (files is { Count: > 0 } && custody == Custody.Pc) throw new InvalidOperationException(FilesNeedServerSentence);
+        return await (custody switch
         {
             // Kept only in the list of the profile it was asked under: B's list loaded while the account was looked up refuses A's message.
             Custody.Pc when link is not null => engine.ScheduleAsync(chatId, text, due, replyToId, replyPreview, null, started),
             Custody.Pc => pc.ScheduleAsync(chatId, text, due, replyToId, replyPreview),
-            Custody.Server => server!.ScheduleAsync(chatId, text, due, replyToId, replyPreview),
+            Custody.Server => server!.ScheduleAsync(chatId, text, due, replyToId, replyPreview, files),
             // The server that may hold the schedule is the one thing this must not guess at.
             _ => Task.FromException<ScheduledSend>(new InvalidOperationException(NotConnectedSentence)),
         });
@@ -603,8 +614,10 @@ public sealed class ScheduledSends : IDisposable
         public IReadOnlyList<ScheduledSend> All => engine.All;
         public ScheduledSend? Find(string id) => engine.Find(id);
         public bool IsSendingIn(Func<string, bool> chat) => engine.IsSendingIn(chat);
-        public Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId = null, string? replyPreview = null) =>
-            engine.ScheduleAsync(chatId, text, due, replyToId, replyPreview);
+        public Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId = null, string? replyPreview = null,
+            IReadOnlyList<ScheduledAttachment>? files = null) =>
+            // ScheduledSends refuses files under this PC's custody before asking: it has nowhere to keep their bytes.
+            files is { Count: > 0 } ? throw new InvalidOperationException(FilesNeedServerSentence) : engine.ScheduleAsync(chatId, text, due, replyToId, replyPreview);
         public Task<bool> CancelAsync(string id) => engine.CancelAsync(id);
         public Task<ScheduledSend?> TakeForEditAsync(string id) => engine.TakeForEditAsync(id);
         public Task<bool> SendNowAsync(string id) => engine.SendNowAsync(id);

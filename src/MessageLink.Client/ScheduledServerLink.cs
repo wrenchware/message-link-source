@@ -151,11 +151,51 @@ internal sealed class ScheduledServerLink : IScheduledSendServerLink, IServerUns
     // ---- The four commands ----
 
     public async Task<ScheduledCommandResult> CreateAsync(string chatId, string text, DateTimeOffset due, string? replyToId, string? replyPreview, string? operationId = null,
-        CancellationToken cancellationToken = default)
+        IReadOnlyList<ScheduledAttachment>? files = null, CancellationToken cancellationToken = default)
     {
-        var request = new ScheduledCreateParams(operationId ?? ProtocolClient.NewOperationId(), chatId, text, due, replyToId, replyPreview);
-        var answer = await AskAsync(request.ClientOpId, () => commands.CreateAsync(request, cancellationToken), cancellationToken, ScheduledIds.Of(request.ClientOpId)).ConfigureAwait(false);
-        return Result(answer, id => new ScheduledSend(id, chatId, text, due, DateTimeOffset.UtcNow, replyToId, replyPreview));
+        // The files go up first, and the create names them; nothing is kept or sent until it does. Uploads no create claimed are dropped (best effort: the server expires
+        // them too), except when its outcome is unknown, as the server may hold them then.
+        // A server below 37 would refuse them only after every byte went up.
+        if (files is { Count: > 0 } && client.Version is { } version && version < ProtocolVersion.ScheduledFiles) throw new InvalidOperationException(ScheduledSends.FilesNeedServerSentence);
+        var uploads = files is { Count: > 0 } ? await UploadAsync(files, cancellationToken).ConfigureAwait(false) : null;
+        var request = new ScheduledCreateParams(operationId ?? ProtocolClient.NewOperationId(), chatId, text, due, replyToId, replyPreview, uploads);
+        var kept = false;
+        try
+        {
+            var answer = await AskAsync(request.ClientOpId, () => commands.CreateAsync(request, cancellationToken), cancellationToken, ScheduledIds.Of(request.ClientOpId)).ConfigureAwait(false);
+            kept = answer.Status == ScheduledStatuses.Done;
+            return Result(answer, id => new ScheduledSend(id, chatId, text, due, DateTimeOffset.UtcNow, replyToId, replyPreview,
+                Files: files is { Count: > 0 } ? [.. files.Select(file => file.Described)] : null));
+        }
+        catch (ScheduledOutcomeUnknownException) { kept = true; throw; }
+        finally
+        {
+            if (!kept && uploads is not null) await MediaTransfer.AbortAsync(client, uploads.Select(upload => upload.Upload.UploadId)).ConfigureAwait(false);
+        }
+    }
+
+    public const string UploadFailedSentence = "Couldn't schedule this message: its files couldn't be handed to the server. Try again.";
+
+    // Each file up in order; one that fails drops those already up, and nothing was scheduled.
+    private async Task<IReadOnlyList<ScheduledUpload>> UploadAsync(IReadOnlyList<ScheduledAttachment> files, CancellationToken cancellationToken)
+    {
+        var uploads = new List<ScheduledUpload>(files.Count);
+        try
+        {
+            foreach (var file in files)
+                uploads.Add(new ScheduledUpload(await MediaTransfer.UploadAsync(client, file.File, cancellationToken).ConfigureAwait(false), file.Width, file.Height));
+            return uploads;
+        }
+        catch (Exception failure)
+        {
+            await MediaTransfer.AbortAsync(client, uploads.Select(upload => upload.Upload.UploadId)).ConfigureAwait(false);
+            log?.Invoke($"scheduled create outcome=upload_failed error={failure.GetType().Name}");
+            if (failure is OperationCanceledException) throw;
+            if (failure is BackendException { Failure: BackendFailure.Unavailable }) throw new ScheduledOfflineException(OfflineSentence);
+            // The server's own words (it is full) are safe to show, as a send's are; anything else is the fixed sentence.
+            if (failure is BackendException { Failure: not BackendFailure.InvalidResponse } backend) throw new InvalidOperationException(backend.Message);
+            throw new InvalidOperationException(UploadFailedSentence);
+        }
     }
 
     public async Task<ScheduledCommandResult> EditAsync(string id, long ifRev, CancellationToken cancellationToken = default)
