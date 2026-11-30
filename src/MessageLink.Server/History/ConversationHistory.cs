@@ -75,6 +75,7 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
     public int DeepListPages { get => timings.DeepListPages; init => timings.DeepListPages = value; }
     public TimeSpan DeepListEvery { get => timings.DeepListEvery; init => timings.DeepListEvery = value; }
     public TimeSpan ListPagePace { get => timings.ListPagePace; init => timings.ListPagePace = value; }
+    public TimeSpan StaleRowAfter { get => timings.StaleRowAfter; init => timings.StaleRowAfter = value; }
     public TimeSpan OpenRefreshAfter { get => timings.OpenRefreshAfter; init => timings.OpenRefreshAfter = value; }
     public int SyncRefreshesPerMinute { get => timings.SyncRefreshesPerMinute; init => timings.SyncRefreshesPerMinute = value; }
     public IReadOnlyList<TimeSpan> ConfirmAfter { get => timings.ConfirmAfter; init => timings.ConfirmAfter = value; }

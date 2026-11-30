@@ -21,6 +21,11 @@ internal sealed class HistoryTimings
     public int DeepListPages { get; set; } = 200;
     public TimeSpan DeepListEvery { get; set; } = TimeSpan.FromHours(24);
     public TimeSpan ListPagePace { get; set; } = TimeSpan.FromMilliseconds(500);
+    /// <summary>
+    /// How long a Voice or Instagram row the list's reads leave out stays before it leaves (HistoryRows.LeaveAsync): missed by a read at least this long after the
+    /// first that missed it. Twice Instagram's ten-minute sweep, so a list read before the helper's first sweep after it connects (its first page alone) can't remove anything.
+    /// </summary>
+    public TimeSpan StaleRowAfter { get; set; } = TimeSpan.FromMinutes(20);
     /// <summary>A conversation opened after this long without a read of its newest page has it read again behind the answer.</summary>
     public TimeSpan OpenRefreshAfter { get; set; } = TimeSpan.FromMinutes(10);
     /// <summary>

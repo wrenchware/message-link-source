@@ -338,9 +338,10 @@ that broke out of a renderer would reach every sign-in on the server.
 (`cat /proc/sys/user/max_user_namespaces` must be above 0, as it is on Unraid's stock kernel). If it
 says they are off, enable them, or run it with `--no-chrome-sandbox` to keep Chrome without its sandbox.
 
-**Docker Compose** (`compose.yaml`) still runs Chrome without its sandbox (`MESSAGES_CHROMIUM_NO_SANDBOX: "1"`). To turn it
-on, remove that line and add `security_opt: ["seccomp=./chrome-seccomp.json"]` beside the other `security_opt` lines,
-with `chrome-seccomp.json` from this folder next to `compose.yaml`.
+**Docker Compose** (`compose.yaml`) runs Chrome with its sandbox too (since 2026-11-30): its `security_opt` names
+`chrome-seccomp.json` beside it, so keep the two files together. On a kernel without unprivileged user namespaces, or
+Ubuntu 24.04's AppArmor rule that confines them, the log says `sandbox_unavailable` and Chrome doesn't start; set
+`MESSAGES_CHROMIUM_NO_SANDBOX=1` in `.env` to run it without its sandbox.
 
 **To check it**: install as above; the install output shows the
 `server google` lines. Wait about a minute after Chrome starts and look for `google chrome sandbox=active` in

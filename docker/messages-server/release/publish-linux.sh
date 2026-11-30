@@ -8,9 +8,11 @@
 #   publish-linux.sh check                                      before anything moves: the token is there and can write releases
 #   publish-linux.sh publish --tag src-<12 hex> --version <version> --image <name>@sha256:<64 hex> --assets <folder from package-linux.sh>
 #
-# Publishing makes the release when there is none, adds any of its files it lacks (a run stopped half way, run again) and marks it
-# latest; files it has are never replaced, so a release promoted again, or rolled back to, keeps its bytes and servers comparing
-# the .sha256 do not reinstall. The release is marked latest only once it holds every file.
+# Publishing makes the release as a draft when there is none, adds to the draft any of its files it lacks (a run stopped half
+# way, run again), and only then publishes it as latest. The repository's immutable releases (2026-11-30) let nothing be added to
+# a published release, and nobody sees a draft, so a published release always holds every file. Files are never replaced: a
+# release promoted again, or rolled back to, is only marked latest, keeping its bytes so servers comparing the .sha256 do not
+# reinstall.
 #
 # Needs gh, GH_TOKEN (MESSAGES_SOURCE_RELEASE_TOKEN: Contents read and write on that repository only) and SOURCE_REPOSITORY.
 set -euo pipefail
@@ -58,43 +60,73 @@ publish() {
     local file
     for file in "${files[@]}"; do [ -s "$assets/$file" ] || fail "$assets has no $file."; done
 
-    # The release at the tag, when there is one: its files and GitHub's digest of each.
-    if gh api "repos/$repo/releases/tags/$tag" --jq '.assets[] | .name + " " + (.digest // "")' >"$work/existing" 2>"$work/error"; then
-        say "the release at $tag exists."
-    elif grep -q 'HTTP 404' "$work/error"; then
-        local notes="The Linux package of Message Link Server $version (linux-x64), for install-proxmox.sh and the nightly update."$'\n'"Made from $image, promoted to stable."
-        gh release create "$tag" --repo "$repo" --verify-tag --title "Message Link Server $version" --notes "$notes" --latest=false >/dev/null
-        : > "$work/existing"
-        say "made the release at $tag."
-    else
-        fail "could not read the release at $tag ($(tail -n 1 "$work/error"))."
-    fi
+    # The release at the tag, published or a draft. GitHub's lookup by tag finds only a published one (2026-11-30), so the list is searched.
+    gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.tag_name == "'"$tag"'") | "\(.id) \(.draft)"' >"$work/found" 2>"$work/error" \
+        || fail "could not list the releases of $repo ($(tail -n 1 "$work/error"))."
+    local id="" draft=""
+    case "$(wc -l < "$work/found" | tr -d ' ')" in
+        0)
+            gh api "repos/$repo/git/ref/tags/$tag" --jq .ref >/dev/null 2>"$work/error" || fail "$repo has no tag $tag ($(tail -n 1 "$work/error"))."
+            local notes="The Linux package of Message Link Server $version (linux-x64), for install-proxmox.sh and the nightly update."$'\n'"Made from $image, promoted to stable."
+            id=$(gh api -X POST "repos/$repo/releases" -f tag_name="$tag" -f name="Message Link Server $version" -f body="$notes" -F draft=true \
+                 -f make_latest=false --jq .id 2>"$work/error") || fail "could not make the draft release at $tag ($(tail -n 1 "$work/error"))."
+            draft=true
+            say "made the draft release at $tag." ;;
+        1)
+            read -r id draft < "$work/found"
+            say "the release at $tag exists$([ "$draft" = true ] && echo ", as a draft")." ;;
+        *) fail "$repo has more than one release at $tag. Delete the drafts on GitHub and run this again." ;;
+    esac
+    [[ "$id" =~ ^[0-9]+$ ]] || fail "the release at $tag has no id."
+    # Each file the release holds: its name, GitHub's state for it (an upload that failed part way stays as a "starter" with nothing in it), its digest and id.
+    assets_of() {
+        gh api "repos/$repo/releases/$id" --jq '.assets[] | "\(.name) \(.state) \(.digest // "-") \(.id)"' >"$work/existing" 2>"$work/error" \
+            || fail "could not read the release at $tag ($(tail -n 1 "$work/error"))."
+    }
+    assets_of
 
-    local missing=() name digest have
-    for file in "${files[@]}"; do
-        if ! awk -v want="$file" '$1 == want { found = 1 } END { exit !found }' "$work/existing"; then missing+=("$file"); fi
-    done
-    if [ ${#missing[@]} -gt 0 ]; then
-        # Files an earlier attempt left must be these same bytes (the package is reproducible), or the release would pair one
-        # attempt's package with another's .sha256.
-        while read -r name digest; do
+    local missing=() name state digest asset
+    if [ "$draft" != true ]; then
+        for file in "${files[@]}"; do
+            awk -v want="$file" '$1 == want && $2 == "uploaded" { found = 1 } END { exit !found }' "$work/existing" || missing+=("$file")
+        done
+        [ ${#missing[@]} -eq 0 ] || fail "the published release at $tag lacks ${missing[*]}, which can't be added to a published release; promote a newer build."
+        say "the release holds every file; nothing was added."
+    else
+        # What an earlier attempt left: a failed upload is removed and made again; a whole file must be these same bytes (the package is reproducible), or
+        # the release would pair one attempt's package with another's .sha256.
+        local whole=()
+        while read -r name state digest asset; do
             for file in "${files[@]}"; do
                 [ "$name" = "$file" ] || continue
-                [ -n "$digest" ] || continue
-                have="sha256:$(sha256sum "$assets/$file" | cut -d ' ' -f 1)"
-                [ "$digest" = "$have" ] || fail "the release at $tag already holds a different $file. Delete the release's files on GitHub and run this again."
+                if [ "$state" != uploaded ]; then
+                    gh api -X DELETE "repos/$repo/releases/assets/$asset" >/dev/null 2>"$work/error" \
+                        || fail "could not remove the failed upload of $file from the draft at $tag ($(tail -n 1 "$work/error"))."
+                    say "removed a failed upload of $file."
+                    continue
+                fi
+                [ "$digest" = "sha256:$(sha256sum "$assets/$file" | cut -d ' ' -f 1)" ] \
+                    || fail "the draft release at $tag already holds a different $file. Delete the draft on GitHub and run this again."
+                whole+=("$file")
             done
         done < "$work/existing"
-        # The packages and their signatures before their .sha256, so a .sha256 (what the nightly update looks at first) never
-        # names a file, or a signature, not yet there.
-        local ordered=()
-        for file in "${missing[@]}"; do case "$file" in *.sha256|*.sig) ;; *) ordered+=("$assets/$file") ;; esac; done
-        for file in "${missing[@]}"; do case "$file" in *.sig) ordered+=("$assets/$file") ;; esac; done
-        for file in "${missing[@]}"; do case "$file" in *.sha256) ordered+=("$assets/$file") ;; esac; done
-        gh release upload "$tag" --repo "$repo" "${ordered[@]}"
-        say "added ${missing[*]}."
-    else
-        say "the release holds every file; nothing was added."
+        for file in "${files[@]}"; do
+            printf '%s\n' "${whole[@]}" | grep -qxF "$file" || missing+=("$file")
+        done
+        if [ ${#missing[@]} -gt 0 ]; then
+            local paths=()
+            for file in "${missing[@]}"; do paths+=("$assets/$file"); done
+            gh release upload "$tag" --repo "$repo" "${paths[@]}"
+            say "added ${missing[*]}."
+        fi
+        # Published only as the bytes made here: once published, nothing in it can change.
+        assets_of
+        for file in "${files[@]}"; do
+            awk -v want="$file" -v digest="sha256:$(sha256sum "$assets/$file" | cut -d ' ' -f 1)" '$1 == want && $2 == "uploaded" && $3 == digest { found = 1 } END { exit !found }' \
+                "$work/existing" || fail "the draft release at $tag doesn't hold this $file whole; nothing was published."
+        done
+        gh api -X PATCH "repos/$repo/releases/$id" -F draft=false -f make_latest=true >/dev/null
+        say "published the release at $tag."
     fi
 
     gh release edit "$tag" --repo "$repo" --latest >/dev/null

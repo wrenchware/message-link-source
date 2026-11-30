@@ -38,9 +38,10 @@ internal sealed partial class HistoryRows(HistoryCopy copy, HistoryDatabase db, 
     private long listReadAt;
     // Completed while no row waits to be built: a feed read waits for it (a little), so a row asked for by an event just before is in what it hands out.
     private TaskCompletionSource idle = CompletedSource();
-    // Rows a whole read did not list, and the read before it did not either: only those leave. A service can hand back a part of its list as if whole
-    // right after it connects (its restored rows), and one read alone would drop the rest for every client until the next (review, 2026-10-30).
-    private HashSet<string> missingOnce = new(StringComparer.Ordinal);
+    // Rows a read's window says left their service's list, each with when a read first missed it (LeaveAsync). In memory: a restart starts the wait again.
+    private Dictionary<string, long> missingSince = new(StringComparer.Ordinal);
+    // When an event last had each row built (RunAsync), so a list read under way when it was says nothing of it (LeaveAsync). One per conversation at most.
+    private readonly ConcurrentDictionary<string, long> builtAt = new(StringComparer.Ordinal);
     private int deepReading;
 
     /// <summary>The log the row changes go into.</summary>
@@ -126,7 +127,7 @@ internal sealed partial class HistoryRows(HistoryCopy copy, HistoryDatabase db, 
     /// <summary>An account's rows leave the feed, the conversations never filled among them; returns how many left.</summary>
     public async Task<int> ForgetWhereAsync(Func<string, bool> matches)
     {
-        var rows = (await db.ReadListedAsync(stop).ConfigureAwait(false)).Where(matches).ToArray();
+        var rows = (await db.ReadListedAsync(stop).ConfigureAwait(false)).Select(row => row.ChatId).Where(matches).ToArray();
         foreach (var id in rows) listed.TryRemove(id, out _);
         return (await db.WriteRowsAsync([.. rows.Select(id => new HistoryListRow(id, null))], stop).ConfigureAwait(false)).Count;
     }
@@ -168,6 +169,8 @@ internal sealed partial class HistoryRows(HistoryCopy copy, HistoryDatabase db, 
                         }
                         if ((row ?? listed.GetValueOrDefault(id)) is { } known) rows.Add(known);
                     }
+                    var at = Environment.TickCount64;
+                    foreach (var row in rows) builtAt[row.Id] = at;
                     await StoreAsync(rows, stop, announce: true).ConfigureAwait(false);
                 }
                 finally { gate.Release(); }
@@ -209,19 +212,19 @@ internal sealed partial class HistoryRows(HistoryCopy copy, HistoryDatabase db, 
 
     /// <summary>
     /// Reads the services' list, its newest <see cref="HistoryTimings.ListPages"/> pages or with <paramref name="deep"/> up to <see cref="HistoryTimings.DeepListPages"/>, keeps
-    /// every row for the feed, and lets go of rows no longer on it (only when the whole list was read, only for a service that answered with some rows, and only those two whole
-    /// reads in a row left out). Null when it could not be read.
+    /// every row for the feed, and lets go of the Voice and Instagram rows that left their service's list (<see cref="LeaveAsync"/>). Null when it could not be read.
     /// </summary>
     public async Task<IReadOnlyList<ChatSummary>?> ReadListAsync(CancellationToken cancellationToken) => await ReadListAsync(cancellationToken, deep: false, null).ConfigureAwait(false);
 
     private async Task<IReadOnlyList<ChatSummary>?> ReadListAsync(CancellationToken cancellationToken, bool deep, ListCoverage? coverage)
     {
         var clock = Stopwatch.GetTimestamp();
+        var began = Environment.TickCount64;
         var most = deep ? timings.DeepListPages : timings.ListPages;
         string? cursor = null;
         var rows = new Dictionary<string, ChatSummary>(StringComparer.Ordinal);
         var unavailable = new HashSet<string>(StringComparer.Ordinal);
-        var (whole, done, pages, changed, gone) = (false, false, 0, 0, 0);
+        var (whole, done, pages, changed, gone, waiting) = (false, false, 0, 0, 0, 0);
         try
         {
             Interlocked.Exchange(ref listReadAt, Environment.TickCount64);
@@ -248,22 +251,13 @@ internal sealed partial class HistoryRows(HistoryCopy copy, HistoryDatabase db, 
                     }
                     foreach (var row in stretch) listed[row.Id] = row;
                     changed += await StoreAsync(stretch, cancellationToken, announceIf: rowsDue.ContainsKey).ConfigureAwait(false);
-                    if (whole)
-                    {
-                        var answered = rows.Keys.Select(Service).ToHashSet(StringComparer.Ordinal);
-                        var missing = (await db.ReadListedAsync(cancellationToken).ConfigureAwait(false))
-                            .Where(id => !rows.ContainsKey(id) && answered.Contains(Service(id)) && !unavailable.Any(scope => id.StartsWith(scope, StringComparison.Ordinal)))
-                            .ToHashSet(StringComparer.Ordinal);
-                        var left = missing.Where(missingOnce.Contains).ToArray();
-                        missingOnce = missing;
-                        foreach (var id in left) listed.TryRemove(id, out _);
-                        gone = (await db.WriteRowsAsync([.. left.Select(id => new HistoryListRow(id, null))], cancellationToken).ConfigureAwait(false)).Count;
-                    }
+                    // Under the gate with the last stretch: a row an event writes meanwhile is either in the store before this compares or waits behind it.
+                    if (done) (gone, waiting) = await LeaveAsync(rows, unavailable, began, cancellationToken).ConfigureAwait(false);
                 }
                 finally { gate.Release(); }
             }
             if (coverage is not null) coverage.Covered = unavailable.Count == 0 && (whole || pages >= most);
-            log($"history rows listed={rows.Count} changed={changed} gone={gone} whole={(whole ? 1 : 0)} unavailable={unavailable.Count} pages={pages} deep={(deep ? 1 : 0)} ms={Ms(clock)}");
+            log($"history rows listed={rows.Count} changed={changed} gone={gone} missing={waiting} whole={(whole ? 1 : 0)} unavailable={unavailable.Count} pages={pages} deep={(deep ? 1 : 0)} ms={Ms(clock)}");
             return [.. rows.Values];
         }
         catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -273,6 +267,58 @@ internal sealed partial class HistoryRows(HistoryCopy copy, HistoryDatabase db, 
         }
         // Not a short read while a first deep one is still going: that one is what the first client waits for.
         finally { if (deep || Volatile.Read(ref deepReading) == 0) ready.TrySetResult(); }
+    }
+
+    /// <summary>
+    /// Lets go of the rows a read shows have left their service's list, for the two services that say nothing when a conversation leaves it elsewhere (#192,
+    /// docs/research/server-mirror-paths.md): Google Voice's main list for each number (a conversation deleted, archived or marked spam elsewhere) and each Instagram
+    /// account's inbox and spam (one deleted elsewhere). Each list is read newest first, so a read is complete down to the oldest row it returned of that list: a row
+    /// held from before, newer than that and not returned, is no longer on it. Only one missed again <see cref="HistoryTimings.StaleRowAfter"/> after the first read
+    /// that missed it leaves, and only its row: the conversation's messages stay, and its row comes back with them if the service lists it again (owner, 2026-11-30).
+    /// Messenger's and Google Messages' lists stop at a count, and their deletions come as events, so absence there proves nothing. Before this a row left only when one
+    /// read reached the end of every service's list at once, which Voice's never did on the owner's server (200 pages, 4,466 rows, 2026-11-29), and where it could, rows
+    /// past Messenger's newest 200 and Google's newest 100 in spam would have left.
+    /// </summary>
+    private async Task<(int Gone, int Waiting)> LeaveAsync(IReadOnlyDictionary<string, ChatSummary> read, IReadOnlySet<string> unavailable, long began,
+        CancellationToken cancellationToken)
+    {
+        var floors = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
+        foreach (var row in read.Values)
+            if (ListOf(row) is { } list && row.LastActivity is { } at && (!floors.TryGetValue(list, out var floor) || at < floor)) floors[list] = at;
+        var now = Environment.TickCount64;
+        var missing = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var held in await db.ReadListedAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (read.ContainsKey(held.ChatId) || held.Payload is not { Length: > 0 } payload || unavailable.Any(scope => held.ChatId.StartsWith(scope, StringComparison.Ordinal))) continue;
+            ChatSummary? row;
+            try { row = JsonSerializer.Deserialize<ChatSummary>(payload, ProtocolJson.Options); }
+            catch (JsonException) { continue; }
+            // The held row's time is the service's own: a row is built with the copy's last message, never its time. One an event had built since the read began (between
+            // two stretches of a deep read) can be newer than the pages that were read, so the read says nothing of it.
+            if (builtAt.TryGetValue(held.ChatId, out var built) && built >= began) continue;
+            if (row is null || ListOf(row) is not { } list || !floors.TryGetValue(list, out var floor) || row.LastActivity is not { } at || at <= floor) continue;
+            missing[held.ChatId] = missingSince.TryGetValue(held.ChatId, out var since) ? since : now;
+        }
+        var earlier = missingSince;
+        var after = (long)timings.StaleRowAfter.TotalMilliseconds;
+        var left = missing.Keys.Where(id => earlier.ContainsKey(id) && now - missing[id] >= after).ToArray();
+        foreach (var id in left) { listed.TryRemove(id, out _); missing.Remove(id); }
+        missingSince = missing;
+        // Not announced: a client takes it from the feed at its next read, as it does a deletion's. Android drops an open conversation's copy on a row event with no row,
+        // where the feed's removal keeps it until the conversation is left (review, 2026-11-30).
+        var gone = (await db.WriteRowsAsync([.. left.Select(id => new HistoryListRow(id, null))], cancellationToken).ConfigureAwait(false)).Count;
+        return (gone, missingSince.Count);
+    }
+
+    // The list a row is read from in order, newest first, whose absences LeaveAsync trusts; null for any other. Voice's archived and spam rows come from those folders'
+    // first pages alone, so they neither set its main list's oldest row nor are taken as gone from it. Instagram's inbox and spam are two lists: a helper whose spam
+    // folder failed to load right after it started hands back the inbox alone (it has no spam rows of its own to carry over), and the spam rows must not leave for it.
+    private static string? ListOf(ChatSummary row)
+    {
+        if (GoogleVoiceIds.Parse(row.Id) is { Key: var key }) return row.IsArchived || row.IsSpam ? null : GoogleVoiceIds.Account(key);
+        if (!ServiceTags.Instagram.Owns(row.Id)) return null;
+        try { return ServiceTags.Instagram.Prefix + AccountNamespace.KeyOf(row.Id) + (row.IsSpam ? ":spam" : ":inbox"); }
+        catch (ArgumentException) { return null; }
     }
 
     // Keeps rows as built, and with [announce] puts each that changed in the event sequence for clients of 25 (EventKinds.Row): what a row did by itself (its

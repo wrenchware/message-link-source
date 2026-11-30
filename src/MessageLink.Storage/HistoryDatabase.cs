@@ -345,7 +345,7 @@ public sealed partial class HistoryDatabase(string path, IStateProtector protect
     }
 
     /// <summary>The ids of every row on the list now (not those that left it), so a whole read of the list can say which left it.</summary>
-    public async Task<IReadOnlyList<string>> ReadListedAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<HistoryListRow>> ReadListedAsync(CancellationToken cancellationToken = default)
     {
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -353,13 +353,13 @@ public sealed partial class HistoryDatabase(string path, IStateProtector protect
             Ready();
             return await Task.Run(() =>
             {
-                var ids = new List<string>();
+                var rows = new List<HistoryListRow>();
                 using var command = connection!.CreateCommand();
                 command.CommandText = "SELECT id, payload FROM rows WHERE removed=0";
                 using var reader = command.ExecuteReader();
                 while (reader.Read())
-                    if (Open(reader.GetString(0), (byte[])reader[1]) is { } plain && ReadRowPayload(plain, out _) is { } chatId) ids.Add(chatId);
-                return (IReadOnlyList<string>)ids;
+                    if (Open(reader.GetString(0), (byte[])reader[1]) is { } plain && ReadRowPayload(plain, out var bytes) is { } chatId) rows.Add(new(chatId, bytes));
+                return (IReadOnlyList<HistoryListRow>)rows;
             }, cancellationToken).ConfigureAwait(false);
         }
         finally { gate.Release(); }

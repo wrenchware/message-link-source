@@ -740,23 +740,39 @@ else:
     sys.exit('unexpected docker ' + ' '.join(a))
 '''
 
-# The publish script's gh, over a JSON file standing in for the public repository's releases.
+# The publish script's gh, over a JSON file standing in for the public repository's releases. They are immutable once published, as the
+# repository's are (2026-11-30): nothing is uploaded to a published release, and GitHub's lookup by tag finds only a published one.
 PUBLISH_GH = r'''#!/usr/bin/env python3
-import hashlib, json, os, sys
+import hashlib, json, os, re, sys
 a = sys.argv[1:]
 with open(os.environ['CALLS'], 'a') as log:
     log.write(json.dumps(a) + '\n')
 path = os.environ['RELEASES']
 state = json.load(open(path))
+releases = state['releases']
 def save():
     json.dump(state, open(path, 'w'))
 def fail(text):
     sys.stderr.write('gh: ' + text + '\n')
     sys.exit(1)
+def by_id(number):
+    found = [release for release in releases if release['id'] == number]
+    if not found:
+        fail('Not Found (HTTP 404)')
+    return found[0]
+def starter_id(name):
+    return str(2000000 + int(hashlib.sha256(name.encode()).hexdigest()[:8], 16) % 1000000)
+def field(name):
+    for flag in ('-f', '-F'):
+        for index, word in enumerate(a[:-1]):
+            if word == flag and a[index + 1].startswith(name + '='):
+                return a[index + 1][len(name) + 1:]
+    return None
 repo = 'repos/example/source'
 if a[0] == 'api':
     method = a[a.index('-X') + 1] if '-X' in a else 'GET'
     target = [word for word in a[1:] if word.startswith('repos/')][0]
+    jq = a[a.index('--jq') + 1] if '--jq' in a else ''
     if state.get('auth') == 'expired':
         fail('Bad credentials (HTTP 401)')
     if target == repo and method == 'GET':
@@ -764,42 +780,79 @@ if a[0] == 'api':
     elif target == repo + '/releases' and method == 'POST':
         if not state.get('write', True):
             fail('Resource not accessible by personal access token (HTTP 403)')
-        assert 'draft=true' in a, a
-        state['drafts'] = state.get('drafts', 0) + 1
-        save()
-        print(77)
+        assert field('draft') == 'true', a
+        tag = field('tag_name')
+        if tag.startswith('release-write-check-'):
+            state['drafts'] = state.get('drafts', 0) + 1
+            save()
+            print(77)
+        else:
+            assert field('make_latest') == 'false', a
+            number = 100 + len(releases)
+            releases.append({'tag': tag, 'id': number, 'draft': True, 'assets': {}, 'title': field('name'), 'notes': field('body')})
+            save()
+            print(number)
     elif target == repo + '/releases/77' and method == 'DELETE':
         state['drafts'] -= 1
         save()
-    elif target.startswith(repo + '/releases/tags/'):
-        release = state['releases'].get(target.rsplit('/', 1)[1])
-        if release is None:
+    elif target.startswith(repo + '/releases?') and method == 'GET':
+        assert '--paginate' in a, a
+        tag = re.search(r'tag_name == "([^"]+)"', jq).group(1)
+        for release in releases:
+            if release['tag'] == tag:
+                print(str(release['id']) + ' ' + ('true' if release['draft'] else 'false'))
+    elif target.startswith(repo + '/git/ref/tags/'):
+        if target.rsplit('/', 1)[1] not in state['tags']:
             fail('Not Found (HTTP 404)')
-        for name, digest in release['assets'].items():
-            print(name + ' ' + digest)
+        print('refs/tags/' + target.rsplit('/', 1)[1])
+    elif target.startswith(repo + '/releases/tags/'):
+        fail('unexpected lookup by tag, which finds no draft')
     elif target == repo + '/releases/latest':
         print(state.get('latest') or '')
+    elif re.fullmatch(repo + r'/releases/\d+', target) and method == 'GET':
+        release = by_id(int(target.rsplit('/', 1)[1]))
+        for index, (name, digest) in enumerate(release['assets'].items()):
+            print(name + ' uploaded ' + digest + ' ' + str(1000 + index))
+        # An upload that failed part way, as GitHub leaves it: a starter with no digest, under an id of its own that removing another leaves as it is.
+        for name in release.get('starters', []):
+            print(name + ' starter - ' + starter_id(name))
+    elif re.fullmatch(repo + r'/releases/assets/2\d{6}', target) and method == 'DELETE':
+        asset = target.rsplit('/', 1)[1]
+        holder = [release for release in releases if any(starter_id(name) == asset for name in release.get('starters', []))][0]
+        assert holder['draft'], a
+        holder['starters'] = [name for name in holder['starters'] if starter_id(name) != asset]
+        save()
+    elif re.fullmatch(repo + r'/releases/\d+', target) and method == 'PATCH':
+        release = by_id(int(target.rsplit('/', 1)[1]))
+        assert release['draft'] and field('draft') == 'false' and field('make_latest') == 'true', a
+        release['draft'] = False
+        state['latest'] = release['tag']
+        save()
     else:
         fail('unexpected ' + method + ' ' + target)
 elif a[0] == 'release':
     tag = a[2]
     assert a[a.index('--repo') + 1] == 'example/source', a
-    if a[1] == 'create':
-        assert tag in state['tags'] and tag not in state['releases'] and '--verify-tag' in a and '--latest=false' in a, a
-        state['releases'][tag] = {'assets': {}, 'title': a[a.index('--title') + 1], 'notes': a[a.index('--notes') + 1]}
-    elif a[1] == 'upload':
+    found = [release for release in releases if release['tag'] == tag]
+    if len(found) != 1:
+        fail('release not found')
+    release = found[0]
+    if a[1] == 'upload':
         assert '--clobber' not in a, a
         for file in a[5:]:
             name = os.path.basename(file)
-            if name in state['releases'][tag]['assets']:
+            if not release['draft']:
+                fail('Cannot upload assets to an immutable release (HTTP 422)')
+            if name in release['assets'] or name in release.get('starters', []):
                 fail('asset under the same name already exists: ' + name)
             if state.get('upload_fails_at') == name:
+                release.setdefault('starters', []).append(name)
                 save()
                 fail('upload failed (HTTP 502)')
-            state['releases'][tag]['assets'][name] = 'sha256:' + hashlib.sha256(open(file, 'rb').read()).hexdigest()
+            release['assets'][name] = 'sha256:' + hashlib.sha256(open(file, 'rb').read()).hexdigest()
             save()
     elif a[1] == 'edit':
-        assert a[5:] == ['--latest'], a
+        assert a[5:] == ['--latest'] and not release['draft'], a
         state['latest'] = tag
     else:
         fail('unexpected release ' + a[1])
@@ -1038,15 +1091,15 @@ class LinuxPackageChecks(unittest.TestCase):
     def test_the_token_is_checked_by_a_draft_made_and_removed_before_anything_moves(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
-            result, after, calls = self.gh(folder, {'releases': {}, 'tags': []}, ['check'])
+            result, after, calls = self.gh(folder, {'releases': [], 'tags': []}, ['check'])
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(after.get('drafts'), 0)
             post = next(call for call in calls if 'POST' in call)
             self.assertIn('tag_name=release-write-check-555', post)
             self.assertNotIn('synthetic', json.dumps(calls) + result.stdout + result.stderr)
-            for label, state, token in [('missing', {'releases': {}, 'tags': []}, ''),
-                                        ('expired', {'releases': {}, 'tags': [], 'auth': 'expired'}, 'synthetic'),
-                                        ('read only', {'releases': {}, 'tags': [], 'write': False}, 'synthetic')]:
+            for label, state, token in [('missing', {'releases': [], 'tags': []}, ''),
+                                        ('expired', {'releases': [], 'tags': [], 'auth': 'expired'}, 'synthetic'),
+                                        ('read only', {'releases': [], 'tags': [], 'write': False}, 'synthetic')]:
                 with self.subTest(label):
                     result, after, calls = self.gh(folder, state, ['check'], token)
                     self.assertNotEqual(result.returncode, 0)
@@ -1056,15 +1109,19 @@ class LinuxPackageChecks(unittest.TestCase):
                     if not token:
                         self.assertEqual(calls, [])
 
-    def test_a_first_promotion_makes_the_release_and_marks_it_latest_last(self):
+    def release(self, tag, assets, draft=False, number=50):
+        return {'tag': tag, 'id': number, 'draft': draft, 'assets': assets, 'title': 'Message Link Server 0.1.453', 'notes': ''}
+
+    def test_a_first_promotion_fills_a_draft_then_publishes_it_as_latest(self):
         tag = 'src-' + COMMIT[:12]
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
             assets = self.built_assets(folder)
-            result, after, calls = self.gh(folder, {'releases': {'src-older': {'assets': {'x': 'sha256:1'}}}, 'tags': [tag], 'latest': 'src-older'},
+            result, after, calls = self.gh(folder, {'releases': [self.release('src-older', {'x': 'sha256:1'})], 'tags': [tag], 'latest': 'src-older'},
                                           self.publish_arguments(assets))
             self.assertEqual(result.returncode, 0, result.stderr)
-            release = after['releases'][tag]
+            release = next(release for release in after['releases'] if release['tag'] == tag)
+            self.assertFalse(release['draft'])
             self.assertEqual(release['title'], 'Message Link Server 0.1.453')
             self.assertIn(PACKAGE_IMAGE, release['notes'])
             self.assertLessEqual(len(release['notes'].splitlines()), 2)
@@ -1072,14 +1129,17 @@ class LinuxPackageChecks(unittest.TestCase):
                                                       'messages-server-0.1.453-linux-x64.tar.gz.sig', 'messages-server-linux-x64.tar.gz',
                                                       'messages-server-linux-x64.tar.gz.sha256', 'messages-server-linux-x64.tar.gz.sig', 'install-proxmox.sh'})
             self.assertEqual(after['latest'], tag)
-            kinds = [call[1] if call[0] == 'release' else 'api' for call in calls]
-            self.assertLess(kinds.index('create'), kinds.index('upload'))
-            self.assertLess(kinds.index('upload'), kinds.index('edit'))
-            upload = next(call for call in calls if call[:2] == ['release', 'upload'])
-            files = [os.path.basename(file) for file in upload[5:]]
-            self.assertEqual([file.endswith('.sha256') for file in files], sorted(file.endswith('.sha256') for file in files))
+            # Made as a draft, every file added to it, and only then published: a published release can't be added to.
+            def at(test):
+                return next(index for index, call in enumerate(calls) if test(call))
+            made = at(lambda call: call[0] == 'api' and 'POST' in call)
+            uploaded = at(lambda call: call[:2] == ['release', 'upload'])
+            published = at(lambda call: call[0] == 'api' and 'PATCH' in call)
+            self.assertLess(made, uploaded)
+            self.assertLess(uploaded, published)
+            self.assertFalse([call for call in calls if call[:2] == ['release', 'create']])
 
-    def test_a_release_promoted_again_keeps_its_files_and_a_stopped_one_is_finished(self):
+    def test_a_release_promoted_again_keeps_its_files_and_a_stopped_draft_is_finished(self):
         tag = 'src-' + COMMIT[:12]
         import hashlib
         with tempfile.TemporaryDirectory() as temp:
@@ -1090,29 +1150,61 @@ class LinuxPackageChecks(unittest.TestCase):
                 return 'sha256:' + hashlib.sha256((assets / name).read_bytes()).hexdigest()
             # Promoted again or rolled back to: nothing is added or replaced, it only becomes latest.
             old = {name: 'sha256:' + '0' * 64 for name in names}
-            result, after, calls = self.gh(folder, {'releases': {tag: {'assets': old}}, 'tags': [tag], 'latest': 'src-newer'}, self.publish_arguments(assets))
+            result, after, calls = self.gh(folder, {'releases': [self.release(tag, old)], 'tags': [tag], 'latest': 'src-newer'}, self.publish_arguments(assets))
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(after['releases'][tag]['assets'], old)
+            self.assertEqual(after['releases'][0]['assets'], old)
             self.assertEqual(after['latest'], tag)
-            self.assertFalse([call for call in calls if call[:2] in (['release', 'upload'], ['release', 'create'])])
-            # A run stopped during its upload: the run again adds what is missing, then marks it latest.
-            state = {'releases': {}, 'tags': [tag], 'latest': 'src-older', 'upload_fails_at': 'messages-server-linux-x64.tar.gz'}
+            self.assertFalse([call for call in calls if call[:2] == ['release', 'upload'] or 'POST' in call or 'PATCH' in call])
+            # A run stopped during its upload leaves a draft nobody sees; the run again finds it, adds what is missing, then publishes it.
+            state = {'releases': [], 'tags': [tag], 'latest': 'src-older', 'upload_fails_at': 'messages-server-linux-x64.tar.gz'}
             result, after, _ = self.gh(folder, state, self.publish_arguments(assets))
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(after['latest'], 'src-older')
+            self.assertTrue(after['releases'][0]['draft'])
             after.pop('upload_fails_at')
             result, after, calls = self.gh(folder, after, self.publish_arguments(assets))
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(after['releases'][tag]['assets'], {name: digest(name) for name in names})
+            self.assertEqual(len(after['releases']), 1)
+            self.assertFalse(after['releases'][0]['draft'])
+            self.assertEqual(after['releases'][0]['assets'], {name: digest(name) for name in names})
             self.assertEqual(after['latest'], tag)
-            # A file an earlier attempt left with other bytes stops the run: no upload, not latest.
+            self.assertFalse([call for call in calls if 'POST' in call])
+            # The failed upload GitHub left (a starter) was removed and that file uploaded again.
+            self.assertEqual(after['releases'][0].get('starters'), [])
+            self.assertTrue([call for call in calls if 'DELETE' in call and '/releases/assets/2' in call[-1]])
+            # A draft holding every file, one of them other bytes, is not published either.
+            whole = {name: digest(name) for name in names}
+            whole['messages-server-linux-x64.tar.gz.sha256'] = 'sha256:' + '3' * 64
+            result, after, calls = self.gh(folder, {'releases': [self.release(tag, whole, draft=True)], 'tags': [tag], 'latest': 'src-older'},
+                                          self.publish_arguments(assets))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('different messages-server-linux-x64.tar.gz.sha256', result.stderr)
+            self.assertTrue(after['releases'][0]['draft'])
+            self.assertEqual(after['latest'], 'src-older')
+            # A file an earlier attempt left in the draft with other bytes stops the run: no upload, not published, not latest.
             partial = {'messages-server-linux-x64.tar.gz': 'sha256:' + '1' * 64}
-            result, after, calls = self.gh(folder, {'releases': {tag: {'assets': partial}}, 'tags': [tag], 'latest': 'src-older'},
+            result, after, calls = self.gh(folder, {'releases': [self.release(tag, partial, draft=True)], 'tags': [tag], 'latest': 'src-older'},
                                           self.publish_arguments(assets))
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('different messages-server-linux-x64.tar.gz', result.stderr)
-            self.assertEqual(after['releases'][tag]['assets'], partial)
+            self.assertEqual(after['releases'][0]['assets'], partial)
+            self.assertTrue(after['releases'][0]['draft'])
             self.assertEqual(after['latest'], 'src-older')
+
+    def test_a_published_release_that_lacks_a_file_or_two_at_one_tag_stop_the_run(self):
+        tag = 'src-' + COMMIT[:12]
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            assets = self.built_assets(folder)
+            for label, releases, words in [('published without a file', [self.release(tag, {'install-proxmox.sh': 'sha256:' + '2' * 64})], 'lacks'),
+                                           ('two at one tag', [self.release(tag, {}, draft=True), self.release(tag, {}, draft=True, number=51)], 'more than one')]:
+                with self.subTest(label):
+                    result, after, calls = self.gh(folder, {'releases': releases, 'tags': [tag], 'latest': 'src-older'}, self.publish_arguments(assets))
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(words, result.stderr)
+                    self.assertEqual(after['releases'], releases)
+                    self.assertEqual(after['latest'], 'src-older')
+                    self.assertFalse([call for call in calls if call[:2] == ['release', 'upload'] or 'PATCH' in call])
 
     def test_publish_refuses_what_is_not_a_package(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -1121,11 +1213,16 @@ class LinuxPackageChecks(unittest.TestCase):
             for label, arguments in [('a tag that is not src-', self.publish_arguments(assets, tag='v0.1.453')),
                                      ('a missing file', self.publish_arguments(folder / 'nowhere'))]:
                 with self.subTest(label):
-                    result, after, calls = self.gh(folder, {'releases': {}, 'tags': ['v0.1.453']}, arguments)
+                    result, after, calls = self.gh(folder, {'releases': [], 'tags': ['v0.1.453']}, arguments)
                     self.assertNotEqual(result.returncode, 0)
-                    self.assertEqual(after['releases'], {})
+                    self.assertEqual(after['releases'], [])
+            # A commit the source repository has no tag for: no release is made (a draft's publication would make the tag at the default branch).
+            result, after, calls = self.gh(folder, {'releases': [], 'tags': []}, self.publish_arguments(assets))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('no tag', result.stderr)
+            self.assertEqual(after['releases'], [])
             (assets / 'install-proxmox.sh').unlink()
-            result, after, calls = self.gh(folder, {'releases': {}, 'tags': ['src-' + COMMIT[:12]]}, self.publish_arguments(assets))
+            result, after, calls = self.gh(folder, {'releases': [], 'tags': ['src-' + COMMIT[:12]]}, self.publish_arguments(assets))
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(calls, [])
 
