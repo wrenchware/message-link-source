@@ -27,7 +27,7 @@ public sealed partial class ProtocolDispatcher
             var port = connection.BackupPort();
             var parameters = ReadParams<ServerBackupPasswordParams>(request);
             if (parameters.Password is not { Length: >= ServerBackupLimits.MinPassword and <= ServerBackupLimits.MaxPassword })
-                throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, "The password must be 8 to 256 characters."));
+                throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, $"The password must be {ServerBackupLimits.MinPassword} to {ServerBackupLimits.MaxPassword} characters."));
             connection.RefuseOnServer("server backup", BackupRefusal);
             await port.SetPasswordAsync(parameters.Password, ct).ConfigureAwait(false);
             return JsonSerializer.SerializeToUtf8Bytes(new Done(), ProtocolJson.Options);

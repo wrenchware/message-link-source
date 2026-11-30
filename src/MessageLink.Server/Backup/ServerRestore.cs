@@ -32,15 +32,19 @@ internal static class RestoreOutcomes
 /// <summary>A restore's moves failed part way: the list of moves stays, the server must not open, and the next start finishes them.</summary>
 internal sealed class RestoreUnfinishedException(Exception inner) : Exception("The restore did not finish its moves.", inner);
 
+/// <summary>A move listed with neither its staged file nor its target: a stop lost the file between the two (<see cref="ServerRestore.ApplyPendingAsync"/> makes the restore again).</summary>
+internal sealed class RestoreLostException() : IOException("A restore move has neither its staged file nor its target.");
+
 /// <summary>
 /// Restore, applied only at a start of the server, before any store is open, and only onto a server with no service signed in.
 /// </summary>
 /// <remarks>
 /// <para><b>Plan, stage, commit.</b> The page checks the file and its password and writes the person's choices as a plan, sealed with the server's own key, then the
-/// server stops and starts again. At the start, the restore builds every new store beside the old ones (<c>Restore/staged</c>), each sealed with this server's keys
-/// (never the backup's: a master key is never replaced), and only when all are whole writes the list of moves (<c>Restore/commit.json</c>) and makes them. A stop
-/// before that list leaves the old stores as they were and the staged ones swept at the next start, which starts the restore again from its plan; a stop after it
-/// finishes the moves at the next start. The server opens nothing in between.</para>
+/// server stops and starts again. At the start, the restore builds every new store on the disk it goes to (<see cref="RestoreStaging.Folders"/>), each sealed with this
+/// server's keys (never the backup's: a master key is never replaced), and only when all are whole and on the disk writes the list of moves (<c>Restore/commit.json</c>)
+/// and makes them. A stop before that list leaves the old stores as they were and the staged ones swept at the next start, which starts the restore again from its plan;
+/// a stop after it finishes the moves at the next start. A move that lost its file on the way makes the restore again from the same backup, kept until the restore
+/// finishes; while that backup can't be opened the server does not start (<see cref="WaitsForBackup"/>). The server opens nothing in between.</para>
 /// <para><b>Every copy starts over.</b> The shared state and the whole history are made anew under new epochs, and the list's revisions are not carried: every client's
 /// copy from before the restore names an epoch the server no longer has, so it is read again whole (the history's start-over). Every scheduled send that has not gone
 /// is held as not sent for the person to send or drop (owner, 2026-11-01); the refused sends are never carried, so no send is repeated.</para>
@@ -50,7 +54,7 @@ internal sealed class RestoreUnfinishedException(Exception inner) : Exception("T
 /// </remarks>
 internal static class ServerRestore
 {
-    private const string PlanFile = "plan.protected", CommitFile = "commit.json", OutcomeFile = "outcome.json", StagedFolder = "staged";
+    private const string PlanFile = "plan.protected", CommitFile = "commit.json", OutcomeFile = "outcome.json", RerunFile = "rerun";
     public const string PendingFolder = "pending";
 
     /// <summary>The backup files in <paramref name="folder"/>, newest first; none when it cannot be read.</summary>
@@ -172,6 +176,10 @@ internal static class ServerRestore
             return Reset(paths, keep ?? new HashSet<string>(StringComparer.Ordinal), time, log);
         }
         var commitPath = Path.Combine(paths.Restore, CommitFile);
+        var planPath = Path.Combine(paths.Restore, PlanFile);
+        // A rerun once begun is made whatever its list says: stores were part replaced before it, so the plain path (refused when in use, ended when the backup is gone)
+        // must never run in its place (review, 2026-11-29).
+        if (WaitsForBackup(paths)) return await RerunAsync(paths, protector, folder, planPath, commitPath, log, time, restorePagePassword, cancellationToken).ConfigureAwait(false);
         if (File.Exists(commitPath))
         {
             RestoreCommit? left = null;
@@ -179,17 +187,27 @@ internal static class ServerRestore
             catch (JsonException) { }
             if (left is not null)
             {
-                try { Finish(paths, protector, left); }
+                try
+                {
+                    Finish(paths, protector, left);
+                    log($"server restore finished resumed=yes moves={left.Moves.Count}");
+                    return left.Outcome;
+                }
+                // A file a stop lost on its way, the staged copy gone and its place without it: the restore is made again from its backup (owner, 2026-11-29),
+                // which the plan still names. Recorded first, so a stop during the rerun reruns again rather than finishing a list that lost a file.
+                catch (RestoreLostException)
+                {
+                    await WriteWholeAsync(Path.Combine(paths.Restore, RerunFile), "rerun"u8.ToArray()).ConfigureAwait(false);
+                    DiskFlush.Folders([paths.Restore]);
+                    log($"server restore lost moves={left.Moves.Count} action=rerun");
+                }
                 catch (Exception failure) { throw Unfinished(log, failure); }
-                log($"server restore finished resumed=yes moves={left.Moves.Count}");
-                return left.Outcome;
+                return await RerunAsync(paths, protector, folder, planPath, commitPath, log, time, restorePagePassword, cancellationToken).ConfigureAwait(false);
             }
             // Written whole and flushed before any move, and again so after the deletions, so one that cannot be read was never begun: nothing has moved.
             File.Delete(commitPath);
         }
-        var staged = Path.Combine(paths.Restore, StagedFolder);
-        var planPath = Path.Combine(paths.Restore, PlanFile);
-        if (Directory.Exists(staged))
+        foreach (var staged in RestoreStaging.Folders(paths).Where(Directory.Exists))
         {
             try { Directory.Delete(staged, recursive: true); }
             // Left as it is, and the plan ends: a sweep that keeps failing must not make every start try the restore again.
@@ -202,22 +220,19 @@ internal static class ServerRestore
         }
         if (!File.Exists(planPath)) return null;
         var clock = Stopwatch.StartNew();
-        RestorePlan? plan = null;
-        try { plan = JsonSerializer.Deserialize<RestorePlan>(await protector.UnprotectAsync(await File.ReadAllBytesAsync(planPath, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false)); }
-        catch (Exception failure) when (failure is IOException or JsonException or System.Security.Cryptography.CryptographicException or InvalidDataException) { }
-        if (plan is not { Version: 1, File.Length: > 0, Password.Length: > 0 }) return Ended(paths, planPath, new(RestoreOutcomes.PlanUnreadable, null, time.GetUtcNow()), log);
+        var plan = await ReadPlanAsync(protector, planPath, cancellationToken).ConfigureAwait(false);
+        if (plan is null) return Ended(paths, planPath, new(RestoreOutcomes.PlanUnreadable, null, time.GetUtcNow()), log);
         if (signedIn() || ServerBackupAccounts.HasSessions(paths)) return Ended(paths, planPath, new(RestoreOutcomes.InUse, null, time.GetUtcNow()), log);
-        var file = plan.PreparedFile is { } prepared ? PathOf(Path.Combine(paths.Restore, "downloads"), prepared) : PathOf(folder, plan.File);
+        var file = BackupOf(paths, folder, plan);
         if (file is null) return Ended(paths, planPath, new(RestoreOutcomes.Missing, null, time.GetUtcNow()), log);
         RestoreCommit built;
         try
         {
-            built = OnlyStaged(await BuildAsync(paths, protector, file, plan, staged, time, restorePagePassword, cancellationToken).ConfigureAwait(false));
-            await WriteWholeAsync(commitPath, JsonSerializer.SerializeToUtf8Bytes(built)).ConfigureAwait(false);
+            built = await CommitAsync(paths, protector, file, plan, commitPath, time, restorePagePassword, cancellationToken).ConfigureAwait(false);
         }
         catch (BackupFileException failure)
         {
-            TrySweep(staged);
+            TrySweep(paths);
             return Ended(paths, planPath, new(failure.Failure switch
             {
                 BackupFileFailure.Unsupported => RestoreOutcomes.Unsupported,
@@ -229,7 +244,7 @@ internal static class ServerRestore
         // Never left to be tried again at every start.
         catch (Exception failure)
         {
-            TrySweep(staged);
+            TrySweep(paths);
             try { File.Delete(commitPath); } catch (Exception) { }
             log($"server restore failed type={failure.GetType().Name}");
             return Ended(paths, planPath, new(RestoreOutcomes.Failed, null, time.GetUtcNow()), log);
@@ -241,6 +256,90 @@ internal static class ServerRestore
             $"messenger_pages={o.MessengerPages} pc_rows={o.PcRows} ms={clock.ElapsedMilliseconds}");
         return o;
     }
+
+    /// <summary>
+    /// Whether a restore whose moves began lost a file and must be made again from its backup, which this start could not open: the server refuses to start until
+    /// the backups folder is reachable again (owner, 2026-11-29).
+    /// </summary>
+    public static bool WaitsForBackup(ServerBackupPaths paths) => File.Exists(Path.Combine(paths.Restore, RerunFile));
+
+    // The restore made again from the start, over stores its moves had begun to replace: never refused as in use (what stood before is part gone), never ended as
+    // failed. A backup this start can't open, or anything else that stops it, leaves the list and the mark, and the server does not open; the next start tries
+    // again. The plan and a prepared download stay until a finish (ServerBackupService.SweepTransfers keeps one while a restore is planned).
+    private static async Task<RestoreOutcome> RerunAsync(ServerBackupPaths paths, IStateProtector protector, string? folder, string planPath, string commitPath,
+        Action<string> log, TimeProvider time, bool restorePagePassword, CancellationToken cancellationToken)
+    {
+        var plan = File.Exists(planPath) ? await ReadPlanAsync(protector, planPath, cancellationToken).ConfigureAwait(false) : null;
+        if (plan is null) throw Unfinished(log, new InvalidDataException("The restore's plan can't be read."));
+        if (BackupOf(paths, folder, plan) is not { } file)
+        {
+            log("server restore rerun refused reason=backup_unreachable");
+            throw new RestoreUnfinishedException(new FileNotFoundException());
+        }
+        TrySweep(paths);
+        RestoreCommit built;
+        try { built = await CommitAsync(paths, protector, file, plan, commitPath, time, restorePagePassword, cancellationToken).ConfigureAwait(false); }
+        catch (BackupFileException failure)
+        {
+            log($"server restore rerun refused reason=backup_unreadable failure={failure.Failure}");
+            throw new RestoreUnfinishedException(failure);
+        }
+        catch (Exception failure) { throw Unfinished(log, failure); }
+        File.Delete(Path.Combine(paths.Restore, RerunFile));
+        DiskFlush.Folders([paths.Restore]);
+        try { Finish(paths, protector, built); }
+        catch (Exception failure) { throw Unfinished(log, failure); }
+        log($"server restore rerun outcome={built.Outcome.Outcome} moves={built.Moves.Count}");
+        return built.Outcome;
+    }
+
+    private static async Task<RestorePlan?> ReadPlanAsync(IStateProtector protector, string planPath, CancellationToken cancellationToken)
+    {
+        RestorePlan? plan = null;
+        try { plan = JsonSerializer.Deserialize<RestorePlan>(await protector.UnprotectAsync(await File.ReadAllBytesAsync(planPath, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false)); }
+        catch (Exception failure) when (failure is IOException or JsonException or System.Security.Cryptography.CryptographicException or InvalidDataException) { }
+        return plan is { Version: 1, File.Length: > 0, Password.Length: > 0 } ? plan : null;
+    }
+
+    // The copy the page prepared, or the backup itself in the backups folder when that copy is gone (review, 2026-11-29): the same file, as a share's is copied whole.
+    private static string? BackupOf(ServerBackupPaths paths, string? folder, RestorePlan plan) =>
+        (plan.PreparedFile is { } prepared ? PathOf(Path.Combine(paths.Restore, "downloads"), prepared) : null) ?? PathOf(folder, plan.File);
+
+    // Builds every new file, puts each and its folder on the disk, then writes the list of moves and puts that there too: a list on the disk names only files that are.
+    private static async Task<RestoreCommit> CommitAsync(ServerBackupPaths paths, IStateProtector protector, string file, RestorePlan plan, string commitPath, TimeProvider time,
+        bool restorePagePassword, CancellationToken cancellationToken)
+    {
+        var built = OnlyStaged(await BuildAsync(paths, protector, file, plan, time, restorePagePassword, cancellationToken).ConfigureAwait(false));
+        foreach (var move in built.Moves) DiskFlush.File(move.From);
+        // Each staged folder with every folder above it: a folder made for the restore (the keys volume's restore-staged) is an entry in its parent.
+        DiskFlush.Folders(RestoreStaging.Folders(paths).Where(Directory.Exists));
+        // What each place holds once its move is made, so a move found made at a later start is one whose place holds the backup's file, not one a stop lost while
+        // the old file stayed there (review, 2026-11-29).
+        var moves = new List<RestoreMove>();
+        foreach (var move in built.Moves) moves.Add(move with { Digest = await DigestAsync(protector, move).ConfigureAwait(false) });
+        built = built with { Moves = moves };
+        await WriteWholeAsync(commitPath, JsonSerializer.SerializeToUtf8Bytes(built)).ConfigureAwait(false);
+        DiskFlush.Folders([paths.Restore]);
+        return built;
+    }
+
+    private static async Task<string> DigestAsync(IStateProtector protector, RestoreMove move)
+    {
+        if (!move.Sealed) return Digest(move.From);
+        var plain = await protector.UnprotectAsync(await File.ReadAllBytesAsync(move.From).ConfigureAwait(false)).ConfigureAwait(false);
+        try { return Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(plain)); }
+        finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(plain); }
+    }
+
+    private static string Digest(string path)
+    {
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 16);
+        return Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(file));
+    }
+
+    // Made: the staged copy gone and its place holding what it held. A list from before digests (an earlier build's) takes a place that is there as made.
+    private static bool Made(RestoreMove move) =>
+        !File.Exists(move.From) && File.Exists(move.To) && (move.Digest is null || Digest(move.To) == move.Digest);
 
     // Only what was written is listed. A store the backup held nothing for is never made (state.db with no rows), and its move, listed with no staged file, read
     // on a replay as a move already made (review, 2026-11-18): such a store is emptied instead, as the backup's was. Any other file missing is a staging that
@@ -263,7 +362,7 @@ internal static class ServerRestore
     }
 
     /// <summary>Whether a restore's moves were begun and not finished: the server must not open until a start finishes them.</summary>
-    public static bool IsUnfinished(ServerBackupPaths paths) => File.Exists(Path.Combine(paths.Restore, CommitFile));
+    public static bool IsUnfinished(ServerBackupPaths paths) => File.Exists(Path.Combine(paths.Restore, CommitFile)) || WaitsForBackup(paths);
 
     /// <summary>Asks the next start to reset the server (<see cref="ResetAsync"/>): the page's Reset server, once every account it could sign out is signed out.</summary>
     public static async Task StageResetAsync(ServerBackupPaths paths)
@@ -360,18 +459,19 @@ internal static class ServerRestore
         return outcome;
     }
 
-    private static void TrySweep(string staged)
+    private static void TrySweep(ServerBackupPaths paths)
     {
-        try { if (Directory.Exists(staged)) Directory.Delete(staged, recursive: true); } catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { }
+        foreach (var staged in RestoreStaging.Folders(paths))
+            try { if (Directory.Exists(staged)) Directory.Delete(staged, recursive: true); } catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { }
     }
 
     // Every new file in the staged folder, sealed with this server's protector, each store through its own part (ServerBackupParts.cs); nothing outside it is
     // touched. Returns the moves that put them in place.
-    private static async Task<RestoreCommit> BuildAsync(ServerBackupPaths paths, IStateProtector protector, string file, RestorePlan plan, string staged, TimeProvider time,
+    private static async Task<RestoreCommit> BuildAsync(ServerBackupPaths paths, IStateProtector protector, string file, RestorePlan plan, TimeProvider time,
         bool restorePagePassword, CancellationToken cancellationToken)
     {
-        Directory.CreateDirectory(staged);
-        var staging = new RestoreStaging(protector, staged, time.GetUtcNow());
+        foreach (var staged in RestoreStaging.Folders(paths)) Directory.CreateDirectory(staged);
+        var staging = new RestoreStaging(protector, paths, time.GetUtcNow());
         using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
         using var reader = BackupFile.Open(stream, plan.Password);
         var format = ServerBackupContents.FormatOf(reader);
@@ -418,10 +518,9 @@ internal static class ServerRestore
     // never swept or called "nothing was changed": the list stays, and the next start finishes it.
     private static void Finish(ServerBackupPaths paths, IStateProtector protector, RestoreCommit commit)
     {
-        // Every move listed was staged (OnlyStaged), so one with neither its staged file nor its target has lost the file: the list stays, and the server does not
-        // open on it.
-        if (commit.Moves.FirstOrDefault(move => !File.Exists(move.From) && !File.Exists(move.To)) is not null)
-            throw new IOException("A restore move has neither its staged file nor its target.");
+        // Every move listed was staged (OnlyStaged), so one whose staged file is gone and whose place doesn't hold it has lost the file: the restore is made again.
+        if (commit.Moves.Any(move => !File.Exists(move.From) && !Made(move)))
+            throw new RestoreLostException();
         // A move whose staged file is gone was made, and moves come only after the deletes: those were done, and done again they would delete what the move put
         // there (the pending folder's pages). The rewritten list's rename is not on the disk until its folder is, and a power cut can lose it while a later move
         // stays (review, 2026-11-18).
@@ -433,8 +532,10 @@ internal static class ServerRestore
                     if (File.Exists(file)) File.Delete(file);
                 if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
             }
+            DiskFlush.Folders(commit.Deletes.Select(path => Path.GetDirectoryName(path)!).Where(Directory.Exists));
             // On the disk before the rename, as the first write was: a list lost to a power cut after the deletions would read as never begun.
             WritePrivateAsync(Path.Combine(paths.Restore, CommitFile), JsonSerializer.SerializeToUtf8Bytes(commit with { Deletes = [] })).GetAwaiter().GetResult();
+            DiskFlush.Folders([paths.Restore]);
         }
         foreach (var move in commit.Moves)
         {
@@ -447,6 +548,8 @@ internal static class ServerRestore
                     var plain = protector.UnprotectAsync(File.ReadAllBytes(move.From)).GetAwaiter().GetResult();
                     try { WritePrivateAsync(move.To, plain).GetAwaiter().GetResult(); }
                     finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(plain); }
+                    // The target on the disk before its staged copy goes: the two are in different folders.
+                    DiskFlush.Folder(Path.GetDirectoryName(move.To)!);
                     File.Delete(move.From);
                 }
                 else File.Move(move.From, move.To, overwrite: true);
@@ -455,9 +558,11 @@ internal static class ServerRestore
                 foreach (var leftover in new[] { move.To + "-wal", move.To + "-shm", move.To + "-journal" })
                     if (File.Exists(leftover)) File.Delete(leftover);
         }
+        // Every move on the disk before the list goes: a list gone with a move still only in memory would read as a restore finished.
+        DiskFlush.Folders(commit.Moves.Select(move => Path.GetDirectoryName(move.To)!));
         WriteOutcome(paths, commit.Outcome);
-        TrySweep(Path.Combine(paths.Restore, StagedFolder));
-        foreach (var name in new[] { PlanFile, CommitFile })
+        TrySweep(paths);
+        foreach (var name in new[] { RerunFile, PlanFile, CommitFile })
             if (File.Exists(Path.Combine(paths.Restore, name))) File.Delete(Path.Combine(paths.Restore, name));
     }
 

@@ -220,6 +220,8 @@ internal sealed partial class ServerBackupService
             using var output = new FileStream(local, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             source.Download(name, output, token);
             output.Flush(true);
+            // The copy's name on the disk too: a restore that has to start again reads it at a later start.
+            DiskFlush.Folders([downloads]);
             return local;
         }
         catch { try { File.Delete(local); } catch (IOException) { } throw; }

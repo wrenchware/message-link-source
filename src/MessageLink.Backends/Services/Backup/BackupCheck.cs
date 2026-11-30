@@ -77,7 +77,7 @@ internal static class BackupCheck
             if ((attributes(path) & (FileAttributes.Offline | RecallOnDataAccess | RecallOnOpen)) != 0) return new("online_only", name, 0, 0, 0);
             var info = new FileInfo(path);
             bytes = info.Length;
-            // Written after the password changed means sealed under the new one (BackupService moves PasswordSetAt past
+            // Written after the password changed means sealed under the new one (ServerBackupService moves PasswordSetAt past
             // a backup that read the old password before the change and finished after it).
             if (passwordSetAt is { } changed && new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero) < changed) return new("old_password", name, 0, 0, bytes);
         }

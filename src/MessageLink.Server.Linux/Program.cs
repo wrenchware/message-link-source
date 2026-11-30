@@ -168,8 +168,9 @@ public static class Program
             AppLog.Write($"server restore failed type={failure.GetType().Name}");
         }
         if (!MessageLink.Server.Backup.ServerRestore.IsUnfinished(paths) && !MessageLink.Server.Backup.ServerRestore.ResetPlanned(paths)) return true;
-        AppLog.Write("server start refused reason=restore_unfinished");
-        Console.Error.WriteLine("Message Link Server didn't start: " + Explain("restore_unfinished"));
+        var reason = MessageLink.Server.Backup.ServerRestore.WaitsForBackup(paths) ? "restore_backup_unreachable" : "restore_unfinished";
+        AppLog.Write($"server start refused reason={reason}");
+        Console.Error.WriteLine("Message Link Server didn't start: " + Explain(reason));
         return false;
     }
 
@@ -209,6 +210,8 @@ public static class Program
         "key_mismatch" => "The keys folder belongs to a different server's data.",
         "key_invalid" => "The key in the keys folder can't be read.",
         "restore_unfinished" => "A restore or a reset stopped part way. Start the server again to finish it; it opens nothing until then. The log says what failed.",
+        "restore_backup_unreachable" => "A restore stopped part way and must start again from the backup it was restoring, which the server can't open. "
+            + "Make the backups folder available again (with Docker, its mapped folder), then start the server. It opens nothing until then.",
         _ => "The server couldn't start.",
     };
 

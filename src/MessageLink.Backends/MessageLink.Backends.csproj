@@ -19,6 +19,8 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.15" />
+    <!-- Argon2id for the backup file's key (BackupFile.cs): .NET has none. -->
+    <PackageReference Include="Konscious.Security.Cryptography.Argon2" Version="1.3.1" />
     <ProjectReference Include="../MessageLink.Core/MessageLink.Core.csproj" />
     <ProjectReference Include="../MessageLink.Presentation/MessageLink.Presentation.csproj" />
     <ProjectReference Include="../MessageLink.Storage/MessageLink.Storage.csproj" />

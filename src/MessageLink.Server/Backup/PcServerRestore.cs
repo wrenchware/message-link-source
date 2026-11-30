@@ -31,6 +31,9 @@ internal static class PcServerRestore
         return ServerRestore.ResetPlanned(paths) || ServerRestore.Planned(paths) || ServerRestore.IsUnfinished(paths);
     }
 
+    /// <summary>Whether a restore lost a file part way and waits to be made again from a backup it can't open now (<see cref="ServerRestore.WaitsForBackup"/>).</summary>
+    public static bool WaitsForBackup(string root) => ServerRestore.WaitsForBackup(Paths(root));
+
     /// <summary>
     /// The app's server page window's browser profile (ServerPageWindow), kept by a reset: it holds no sign-in (each opening signs in afresh with a one-time code), and
     /// the browser of the window that chose the reset may still hold files in it when the next launch applies it.

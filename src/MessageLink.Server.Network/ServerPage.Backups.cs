@@ -292,8 +292,8 @@ internal sealed partial class ServerPage
             body.Append(Para("Backups are sealed with this password. Without it nobody can read them, the server included: if it's lost, the backups are lost. Keep it somewhere safe, away from the server."))
                 .Append(Para("A new password is used from the next backup on; the backups made before stay sealed with the old one."))
                 .Append("<form method=\"post\" action=\"/backups/password\"><input type=\"hidden\" name=\"form\" value=\"").Append(Html(token)).Append("\">")
-                .Append("<label for=\"backup\">Backup password (at least 8 characters)</label><input id=\"backup\" name=\"backup\" type=\"password\" autocomplete=\"new-password\" required minlength=\"8\"" + Invalid(field, "backup") + ">")
-                .Append("<label for=\"again\">The backup password again</label><input id=\"again\" name=\"again\" type=\"password\" autocomplete=\"new-password\" required minlength=\"8\"" + Invalid(field, "again") + ">")
+                .Append("<label for=\"backup\">Backup password (at least " + ServerBackupLimits.MinPassword + " characters)</label><input id=\"backup\" name=\"backup\" type=\"password\" autocomplete=\"new-password\" required minlength=\"" + ServerBackupLimits.MinPassword + "\"" + Invalid(field, "backup") + ">")
+                .Append("<label for=\"again\">The backup password again</label><input id=\"again\" name=\"again\" type=\"password\" autocomplete=\"new-password\" required minlength=\"" + ServerBackupLimits.MinPassword + "\"" + Invalid(field, "again") + ">")
                 .Append(PasswordAgainField(context, "backup_password", invalid: field == "password"))
                 .Append("<button type=\"submit\">Set the password</button><a class=\"cancel\" href=\"/\">Cancel</a></form>");
             return body.Append("</section>").ToString();
@@ -306,7 +306,7 @@ internal sealed partial class ServerPage
         var chosen = form["backup"].ToString();
         if (chosen.Length is < ServerBackupLimits.MinPassword or > ServerBackupLimits.MaxPassword)
         {
-            await PageAsync(context, StatusCodes.Status400BadRequest, title, Ask("Choose a password of 8 to 256 characters.", "backup")).ConfigureAwait(false);
+            await PageAsync(context, StatusCodes.Status400BadRequest, title, Ask($"Choose a password of {ServerBackupLimits.MinPassword} to {ServerBackupLimits.MaxPassword} characters.", "backup")).ConfigureAwait(false);
             return;
         }
         if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(chosen), Encoding.UTF8.GetBytes(form["again"].ToString())))

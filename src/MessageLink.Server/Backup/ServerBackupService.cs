@@ -9,6 +9,9 @@ using MessageLink.Protocol;
 
 namespace MessageLink.Server.Backup;
 
+/// <summary>How one backup run ended: whether it was written, the failure word if not, its size and what it holds.</summary>
+internal sealed record BackupRun(bool Succeeded, string? Failure, long Bytes, BackupManifest? Manifest);
+
 /// <summary>
 /// The server's own backup: one encrypted file a day into a local folder or SMB share chosen on the page, with
 /// the server's data and identity and never a service's sign-in, on the PC backup's rules (<see cref="BackupSettings"/>): every 24 hours, an hour after a failure, the
@@ -205,7 +208,7 @@ internal sealed partial class ServerBackupService : IServerBackup
 
     public async Task SetPasswordAsync(string password, CancellationToken cancellationToken = default)
     {
-        if (password is not { Length: >= ServerBackupLimits.MinPassword and <= ServerBackupLimits.MaxPassword }) throw new ArgumentException("The password must be 8 to 256 characters.", nameof(password));
+        if (password is not { Length: >= ServerBackupLimits.MinPassword and <= ServerBackupLimits.MaxPassword }) throw new ArgumentException($"The password must be {ServerBackupLimits.MinPassword} to {ServerBackupLimits.MaxPassword} characters.", nameof(password));
         var at = time.GetUtcNow();
         var payload = JsonSerializer.SerializeToUtf8Bytes(new SavedBackupPassword(password, at));
         byte[] plain = [.. PasswordHeader, .. payload];

@@ -95,7 +95,7 @@ public static class Program
                 finally { window.ReleaseMutex(); }
                 if (!applied)
                 {
-                    AppLog.Write("server start refused reason=restore_unfinished");
+                    AppLog.Write($"server start refused reason={(MessageLink.Server.Backup.PcServerRestore.WaitsForBackup(AppPaths.DataRoot) ? "restore_backup_unreachable" : "restore_unfinished")}");
                     FlushLogs();
                     return 3;
                 }

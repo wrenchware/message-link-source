@@ -37,15 +37,77 @@ internal sealed class BackupFileException(BackupFileFailure failure) : Exception
 }
 
 /// <summary>
-/// The backup file: a short fixed header, then the payload sealed with AES-256-GCM in chunks under a key derived from
-/// the user's password.
+/// How a backup's key is made from its password, as its header names it: one id byte, then that function's own costs. A reader takes any cost from the
+/// floor this build writes (<see cref="BackupFile.Kdf"/>) up to a bound that keeps a damaged header from stalling it, and never less.
+/// </summary>
+internal abstract record BackupKdf
+{
+    public abstract byte Id { get; }
+    internal abstract int ParameterSize { get; }
+    internal abstract void WriteParameters(Span<byte> span);
+    internal abstract byte[] Derive(byte[] secret, byte[] salt, int size);
+}
+
+/// <summary>Backups made before 2026-11-29 (owner): PBKDF2-HMAC-SHA256 at OWASP's 2023 figure. Still read; only the harness writes one now, to prove that.</summary>
+internal sealed record Pbkdf2Kdf(int Iterations) : BackupKdf
+{
+    public const byte Code = 1;
+    public const int Floor = 600_000, Ceiling = 10_000_000;
+    public override byte Id => Code;
+    internal override int ParameterSize => 4;
+    internal override void WriteParameters(Span<byte> span) => BinaryPrimitives.WriteInt32LittleEndian(span, Iterations);
+    internal override byte[] Derive(byte[] secret, byte[] salt, int size) => Rfc2898DeriveBytes.Pbkdf2(secret, salt, Iterations, HashAlgorithmName.SHA256, size);
+
+    internal static Pbkdf2Kdf? Read(ReadOnlySpan<byte> span) =>
+        BinaryPrimitives.ReadInt32LittleEndian(span) is >= Floor and <= Ceiling and var iterations ? new(iterations) : null;
+}
+
+/// <summary>
+/// Argon2id (RFC 9106), what new backups are made with (owner, 2026-11-29): memory-hard, so a stolen backup costs a guesser memory on every try, not only time.
+/// Memory in KiB, passes and lanes, each written into the header.
+/// </summary>
+internal sealed record Argon2idKdf(int MemoryKiB, int Passes, int Lanes) : BackupKdf
+{
+    public const byte Code = 2;
+    /// <summary>RFC 9106's second recommended option, 64 MiB and three passes, with four lanes.</summary>
+    public static readonly Argon2idKdf Recommended = new(64 << 10, 3, 4);
+    // Bounds a damaged header can ask for before anything is authenticated: four times the memory and passes made now, so it can't exhaust a small server.
+    private const int MaxMemoryKiB = 256 << 10, MaxPasses = 12, MaxLanes = 16;
+    public override byte Id => Code;
+    internal override int ParameterSize => 12;
+
+    internal override void WriteParameters(Span<byte> span)
+    {
+        BinaryPrimitives.WriteInt32LittleEndian(span, MemoryKiB);
+        BinaryPrimitives.WriteInt32LittleEndian(span[4..], Passes);
+        BinaryPrimitives.WriteInt32LittleEndian(span[8..], Lanes);
+    }
+
+    internal override byte[] Derive(byte[] secret, byte[] salt, int size)
+    {
+        using var argon = new Konscious.Security.Cryptography.Argon2id(secret) { Salt = salt, MemorySize = MemoryKiB, Iterations = Passes, DegreeOfParallelism = Lanes };
+        return argon.GetBytes(size);
+    }
+
+    internal static Argon2idKdf? Read(ReadOnlySpan<byte> span, Argon2idKdf floor)
+    {
+        var memory = BinaryPrimitives.ReadInt32LittleEndian(span);
+        var passes = BinaryPrimitives.ReadInt32LittleEndian(span[4..]);
+        var lanes = BinaryPrimitives.ReadInt32LittleEndian(span[8..]);
+        return memory >= floor.MemoryKiB && memory <= MaxMemoryKiB && passes >= floor.Passes && passes <= MaxPasses && lanes is >= 1 and <= MaxLanes && memory >= 8 * lanes
+            ? new(memory, passes, lanes) : null;
+    }
+}
+
+/// <summary>
+/// The backup file: a short header, then the payload sealed with AES-256-GCM in chunks under a key derived from the user's password.
 /// </summary>
 /// <remarks>
 /// Everything on this PC is sealed to this Windows user, so a copy of the data folder is unreadable anywhere else. A
 /// backup is the one thing meant to be read elsewhere, so it carries the content itself, re-sealed under a password.
 ///
-/// Layout, little-endian: magic (8) · format version (2) · KDF id (1) · iterations (4) · salt (16) · chunk size (4) ·
-/// nonce prefix (8), then records. Every record but the last holds exactly one chunk of payload plus its 16-byte tag;
+/// Layout, little-endian: magic (8) · format version (2) · KDF id (1) · the KDF's costs (PBKDF2: iterations, 4; Argon2id: memory in KiB, passes and lanes, 4
+/// each) · salt (16) · chunk size (4) · nonce prefix (8), then records. Every record but the last holds exactly one chunk of payload plus its 16-byte tag;
 /// the last holds what is left (possibly nothing) plus its tag, so the file's length says where the last record is.
 /// Each chunk's nonce is the prefix and its index; its associated data is the header's SHA-256, its index and whether
 /// it is the last. Changing any byte, reordering records, dropping the end or adding to it all fail authentication.
@@ -55,38 +117,47 @@ internal static class BackupFile
 {
     public const string Extension = ".msgbackup";
     public const ushort FormatVersion = 1;
-    public const byte Pbkdf2Sha256 = 1;
-    // OWASP's 2023 figure for PBKDF2-HMAC-SHA256. A reader accepts more, up to a bound that keeps a damaged header
-    // from stalling the app, and never fewer.
-    public const int Iterations = 600_000;
-    private const int MaxIterations = 10_000_000;
     public const int ChunkSize = 1 << 20;
     private const int MinChunkSize = 4 << 10, MaxChunkSize = 4 << 20;
     public const int SaltSize = 16;
     private const int PrefixSize = 8, TagSize = 16, KeySize = 32;
     // "MSGBKUP" and a byte a text viewer stops at.
     private static readonly byte[] Magic = [0x4D, 0x53, 0x47, 0x42, 0x4B, 0x55, 0x50, 0x1A];
-    public const int HeaderSize = 8 + 2 + 1 + 4 + SaltSize + 4 + PrefixSize;
+    private const int FixedSize = 8 + 2 + 1 + SaltSize + 4 + PrefixSize;
 
-    internal sealed record Header(ushort Version, byte Kdf, int Iterations, byte[] Salt, int ChunkSize, byte[] NoncePrefix, byte[] Hash);
+    /// <summary>
+    /// What new backups are made with, and the least an Argon2id backup is read with. The harness lowers it so that its checks don't each spend the real cost; a
+    /// backup made with more is still read.
+    /// </summary>
+    internal static Argon2idKdf Kdf { get; set; } = Argon2idKdf.Recommended;
+
+    /// <summary>The header's length in a backup made now.</summary>
+    public static int HeaderSize => FixedSize + Kdf.ParameterSize;
+
+    internal sealed record Header(ushort Version, BackupKdf Kdf, byte[] Salt, int ChunkSize, byte[] NoncePrefix, byte[] Hash)
+    {
+        public int Size => FixedSize + Kdf.ParameterSize;
+    }
 
     /// <summary>A stream the payload is written into. <see cref="BackupWriter.Complete"/> seals the last record;
-    /// disposing without it leaves the file without an end, which no reader accepts.</summary>
-    public static BackupWriter Create(Stream output, string password, int chunkSize = ChunkSize)
+    /// disposing without it leaves the file without an end, which no reader accepts. <paramref name="kdf"/>: <see cref="Kdf"/> unless the harness says.</summary>
+    public static BackupWriter Create(Stream output, string password, int chunkSize = ChunkSize, BackupKdf? kdf = null)
     {
         if (chunkSize is < MinChunkSize or > MaxChunkSize) throw new ArgumentOutOfRangeException(nameof(chunkSize));
+        kdf ??= Kdf;
         var salt = RandomNumberGenerator.GetBytes(SaltSize);
         var prefix = RandomNumberGenerator.GetBytes(PrefixSize);
-        var bytes = new byte[HeaderSize];
+        var bytes = new byte[FixedSize + kdf.ParameterSize];
         var span = bytes.AsSpan();
         Magic.CopyTo(span);
         BinaryPrimitives.WriteUInt16LittleEndian(span[8..], FormatVersion);
-        span[10] = Pbkdf2Sha256;
-        BinaryPrimitives.WriteInt32LittleEndian(span[11..], Iterations);
-        salt.CopyTo(span[15..]);
-        BinaryPrimitives.WriteInt32LittleEndian(span[(15 + SaltSize)..], chunkSize);
-        prefix.CopyTo(span[(19 + SaltSize)..]);
-        var header = new Header(FormatVersion, Pbkdf2Sha256, Iterations, salt, chunkSize, prefix, SHA256.HashData(bytes));
+        span[10] = kdf.Id;
+        kdf.WriteParameters(span[11..]);
+        var at = 11 + kdf.ParameterSize;
+        salt.CopyTo(span[at..]);
+        BinaryPrimitives.WriteInt32LittleEndian(span[(at + SaltSize)..], chunkSize);
+        prefix.CopyTo(span[(at + SaltSize + 4)..]);
+        var header = new Header(FormatVersion, kdf, salt, chunkSize, prefix, SHA256.HashData(bytes));
         output.Write(bytes);
         return new BackupWriter(output, header, DeriveKey(password, header));
     }
@@ -99,6 +170,8 @@ internal static class BackupFile
     public static BackupReader Open(Stream source, string password)
     {
         var header = ReadHeader(source);
+        // Not a key's worth of work for a file with no record after its header.
+        if (source.Length < header.Size + Tag) throw new BackupFileException(BackupFileFailure.Unreadable);
         var reader = new BackupReader(source, header, DeriveKey(password, header));
         try { reader.Verify(); return reader; }
         catch { reader.Dispose(); throw; }
@@ -107,26 +180,30 @@ internal static class BackupFile
     internal static Header ReadHeader(Stream source)
     {
         if (!source.CanSeek) throw new ArgumentException("A backup is read from a seekable stream.", nameof(source));
-        var bytes = new byte[HeaderSize];
+        var start = new byte[11];
         source.Position = 0;
-        if (source.ReadAtLeast(bytes, HeaderSize, throwOnEndOfStream: false) < HeaderSize || !bytes.AsSpan(0, 8).SequenceEqual(Magic))
+        // Shorter than the shortest header (PBKDF2's) is not a backup, whatever its first bytes say.
+        if (source.Length < FixedSize + 4 || source.ReadAtLeast(start, start.Length, throwOnEndOfStream: false) < start.Length || !start.AsSpan(0, 8).SequenceEqual(Magic))
+            throw new BackupFileException(BackupFileFailure.NotABackup);
+        var version = BinaryPrimitives.ReadUInt16LittleEndian(start.AsSpan(8));
+        var parameters = start[10] switch { Pbkdf2Kdf.Code => 4, Argon2idKdf.Code => 12, _ => -1 };
+        if (version != FormatVersion || parameters < 0) throw new BackupFileException(BackupFileFailure.Unsupported);
+        var bytes = new byte[FixedSize + parameters];
+        start.CopyTo(bytes, 0);
+        if (source.ReadAtLeast(bytes.AsSpan(start.Length), bytes.Length - start.Length, throwOnEndOfStream: false) < bytes.Length - start.Length)
             throw new BackupFileException(BackupFileFailure.NotABackup);
         var span = bytes.AsSpan();
-        var version = BinaryPrimitives.ReadUInt16LittleEndian(span[8..]);
-        var kdf = span[10];
-        if (version != FormatVersion || kdf != Pbkdf2Sha256) throw new BackupFileException(BackupFileFailure.Unsupported);
-        var iterations = BinaryPrimitives.ReadInt32LittleEndian(span[11..]);
-        var chunk = BinaryPrimitives.ReadInt32LittleEndian(span[(15 + SaltSize)..]);
-        if (iterations is < Iterations or > MaxIterations || chunk is < MinChunkSize or > MaxChunkSize)
-            throw new BackupFileException(BackupFileFailure.Unreadable);
-        return new(version, kdf, iterations, span.Slice(15, SaltSize).ToArray(), chunk,
-            span.Slice(19 + SaltSize, PrefixSize).ToArray(), SHA256.HashData(bytes));
+        BackupKdf? kdf = start[10] == Pbkdf2Kdf.Code ? Pbkdf2Kdf.Read(span[11..]) : Argon2idKdf.Read(span[11..], Kdf);
+        var at = 11 + parameters;
+        var chunk = BinaryPrimitives.ReadInt32LittleEndian(span[(at + SaltSize)..]);
+        if (kdf is null || chunk is < MinChunkSize or > MaxChunkSize) throw new BackupFileException(BackupFileFailure.Unreadable);
+        return new(version, kdf, span.Slice(at, SaltSize).ToArray(), chunk, span.Slice(at + SaltSize + 4, PrefixSize).ToArray(), SHA256.HashData(bytes));
     }
 
     private static byte[] DeriveKey(string password, Header header)
     {
         var secret = Encoding.UTF8.GetBytes(password);
-        try { return Rfc2898DeriveBytes.Pbkdf2(secret, header.Salt, header.Iterations, HashAlgorithmName.SHA256, KeySize); }
+        try { return header.Kdf.Derive(secret, header.Salt, KeySize); }
         finally { CryptographicOperations.ZeroMemory(secret); }
     }
 
@@ -249,7 +326,7 @@ internal sealed class BackupReader : Stream
         try { aes = new AesGcm(key, BackupFile.Tag); }
         finally { CryptographicOperations.ZeroMemory(key); }
         var recordSize = (long)header.ChunkSize + BackupFile.Tag;
-        var body = source.Length - BackupFile.HeaderSize;
+        var body = source.Length - header.Size;
         fullRecords = body / recordSize;
         lastRecord = (int)(body % recordSize);
         record = new byte[recordSize];
@@ -274,7 +351,7 @@ internal sealed class BackupReader : Stream
         if (cached == chunk) return;
         var final = chunk == fullRecords;
         var size = final ? lastRecord : header.ChunkSize + BackupFile.Tag;
-        source.Position = BackupFile.HeaderSize + chunk * ((long)header.ChunkSize + BackupFile.Tag);
+        source.Position = header.Size + chunk * ((long)header.ChunkSize + BackupFile.Tag);
         if (source.ReadAtLeast(record.AsSpan(0, size), size, throwOnEndOfStream: false) < size)
             throw new BackupFileException(BackupFileFailure.Unreadable);
         Span<byte> nonce = stackalloc byte[BackupFile.NonceSize];

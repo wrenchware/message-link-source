@@ -222,7 +222,7 @@ internal sealed partial class ServerPage
 
     private static string SetupPasswordBody(string token, string? problem) =>
         "<section>" + (problem is null ? "" : Notice(problem))
-        + Para($"Choose the password for this page: at least {MinimumPassword} characters, used nowhere else. Keep it somewhere safe: the server keeps only a scrambled form of it, so it can't tell it to you again.")
+        + Para($"Choose the password for this page: at least {MinimumPassword} characters, not one you use on other sites. Keep it somewhere safe: the server keeps only a scrambled form of it, so it can't tell it to you again.")
         + "<form method=\"post\" action=\"/setup/password\"><input type=\"hidden\" name=\"form\" value=\"" + Html(token) + "\">"
         + "<label for=\"password\">Password</label><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"new-password\" minlength=\"" + MinimumPassword + "\" required autofocus>"
         + "<label for=\"again\">The same again</label><input id=\"again\" name=\"again\" type=\"password\" autocomplete=\"new-password\" required>"

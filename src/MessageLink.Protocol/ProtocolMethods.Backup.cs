@@ -102,7 +102,8 @@ public sealed record ServerBackupPasswordParams(string Password);
 
 public static class ServerBackupLimits
 {
-    public const int MinPassword = 8, MaxPassword = 256;
+    // 12 since 2026-11-29 (owner): a password saved before with 8 to 11 still seals backups and opens them; only a new one needs 12.
+    public const int MinPassword = 12, MaxPassword = 256;
 }
 
 /// <summary>

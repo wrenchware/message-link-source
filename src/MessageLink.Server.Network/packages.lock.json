@@ -12,6 +12,19 @@
         "resolved": "1.13.1",
         "contentHash": "wkKKu0oltLJQRBf862+O0yqBAvo+RVisLXFFTlThWCuw1gjATkna1ZKQBcwHUyJUUZhkPUvyxFJcyqXSAvNkag=="
       },
+      "Konscious.Security.Cryptography.Argon2": {
+        "type": "Transitive",
+        "resolved": "1.3.1",
+        "contentHash": "T+OAGwzYYXftahpOxO7J4xA5K6urxwGnWQf3M+Jpi+76Azv/0T3M5SuN+h7/QvXuiqNw3ZEZ5QqVLI5ygDAylw==",
+        "dependencies": {
+          "Konscious.Security.Cryptography.Blake2": "1.1.1"
+        }
+      },
+      "Konscious.Security.Cryptography.Blake2": {
+        "type": "Transitive",
+        "resolved": "1.1.1",
+        "contentHash": "odwOyzj/J/lHJZNwFWJGU/LRecBShupAJ2S8TQqZfhUe9niHzu/voBYK5wuVKsvSpzbfupKQYZguVyIk1sgOkQ=="
+      },
       "Microsoft.Data.Sqlite": {
         "type": "Transitive",
         "resolved": "10.0.15",
@@ -65,6 +78,7 @@
       "messagelink.backends": {
         "type": "Project",
         "dependencies": {
+          "Konscious.Security.Cryptography.Argon2": "[1.3.1, )",
           "MessageLink.Core": "[1.0.0, )",
           "MessageLink.Presentation": "[1.0.0, )",
           "MessageLink.Storage": "[1.0.0, )"
@@ -72,17 +86,6 @@
       },
       "messagelink.core": {
         "type": "Project"
-      },
-      "messagelink.server": {
-        "type": "Project",
-        "dependencies": {
-          "MessageLink.Backends": "[1.0.0, )",
-          "MessageLink.Core": "[1.0.0, )",
-          "MessageLink.Presentation": "[1.0.0, )",
-          "MessageLink.Protocol": "[1.0.0, )",
-          "MessageLink.Storage": "[1.0.0, )",
-          "SMBLibrary": "[1.5.8.1, )"
-        }
       },
       "messagelink.presentation": {
         "type": "Project",
@@ -98,11 +101,22 @@
           "MessageLink.Core": "[1.0.0, )"
         }
       },
+      "messagelink.server": {
+        "type": "Project",
+        "dependencies": {
+          "MessageLink.Backends": "[1.0.0, )",
+          "MessageLink.Core": "[1.0.0, )",
+          "MessageLink.Presentation": "[1.0.0, )",
+          "MessageLink.Protocol": "[1.0.0, )",
+          "MessageLink.Storage": "[1.0.0, )",
+          "SMBLibrary": "[1.5.8.1, )"
+        }
+      },
       "messagelink.storage": {
         "type": "Project",
         "dependencies": {
-          "Microsoft.Data.Sqlite": "[10.0.15, )",
-          "MessageLink.Core": "[1.0.0, )"
+          "MessageLink.Core": "[1.0.0, )",
+          "Microsoft.Data.Sqlite": "[10.0.15, )"
         }
       }
     }
