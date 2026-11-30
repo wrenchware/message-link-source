@@ -303,7 +303,9 @@ public sealed partial class MergedConversations
     {
         var id = group.Id;
         var members = known.Select(m => overrides?.GetValueOrDefault(m.Id) ?? present?.Invoke(m) ?? m).ToArray();
-        var newest = members.OrderByDescending(m => m.LastActivity).ThenBy(m => m.Id, StringComparer.Ordinal).First();
+        // The row's preview and time come from the newest member with something to show. Messenger dates a thread with no
+        // messages by its activity and gives it no snippet, so a newer empty member blanked a Voice member's last text (#234).
+        var newest = members.OrderByDescending(Shows).ThenByDescending(m => m.LastActivity).ThenBy(m => m.Id, StringComparer.Ordinal).First();
         var first = members.FirstOrDefault(m => !IsCall(m)) ?? members[0];
         var through = ReadThrough(members, overrides);
         var unread = 0;
@@ -319,6 +321,12 @@ public sealed partial class MergedConversations
             Participants = [], ParticipantCount = 1, SnoozedUntil = group.SnoozedUntil, IsCallHistory = false
         };
     }
+
+    // Something to show: a preview the row can draw (Meta AI's blank reply draws as its notice), or unread a service gave
+    // no snippet for, whose message is newer than any preview and is what a snooze reminder reads the history for.
+    private static bool Shows(ChatSummary member) => member.UnreadCount > 0 || member.Preview is { } message && (message.IsDeleted ||
+        message.IsHidden || !string.IsNullOrWhiteSpace(MetaAiMessages.Text(message)) || message.Attachments.Count > 0 ||
+        message.CallKind is not null || message.Approval is not null);
 
     // Whose unread a merged row counts. Not a member its service files as spam (Instagram's hidden message requests): it is
     // never marked read from here. Not a call record (a missed call, a voicemail) older than what the conversation has
