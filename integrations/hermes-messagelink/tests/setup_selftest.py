@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 FOLDER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # No __pycache__ beside the published installer.
@@ -220,6 +221,64 @@ class ApiKey(unittest.TestCase):
         self.assertTrue(setup.usable_key("has space in it 0123"))
         self.assertFalse(setup.sendable_key("has space in it 0123"))
         self.assertTrue(setup.sendable_key("a" * 64))
+
+
+def without_interop():
+    """The environment as it is, less WSL_INTEROP (clearing it all would take what Python needs on Windows)."""
+    return mock.patch.dict(os.environ, {name: value for name, value in os.environ.items() if name != "WSL_INTEROP"},
+                           clear=True)
+
+
+class Wsl(unittest.TestCase):
+    """Adding an assistant from WSL in its default (NAT) networking: the server can't reach Hermes there, and the
+    installer names mirrored networking instead of the generic fix. Stand-ins for the kernel's name, a container's
+    marker and wslinfo."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.saved = setup.OSRELEASE, setup.CONTAINER_MARKERS, setup.WSLINFO
+        setup.CONTAINER_MARKERS = (os.path.join(self.folder, ".dockerenv"),)
+
+    def tearDown(self):
+        setup.OSRELEASE, setup.CONTAINER_MARKERS, setup.WSLINFO = self.saved
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+    def computer(self, kernel, mode=None, container=False):
+        setup.OSRELEASE = os.path.join(self.folder, "osrelease")
+        with open(setup.OSRELEASE, "w", encoding="ascii") as file:
+            file.write(kernel + "\n")
+        setup.WSLINFO = [sys.executable, "-c", "print(%r)" % mode] if mode else [os.path.join(self.folder, "no-wslinfo")]
+        if container:
+            open(setup.CONTAINER_MARKERS[0], "w").close()
+
+    def refused(self, published=8642):
+        return setup.hermes_refused(b'{"error":"hermes_unreachable","tried":["192.168.1.20:8642"]}', ("key", (), published))
+
+    def test_nat_names_mirrored_networking(self):
+        for mode in ("nat", None):
+            with self.subTest(mode=mode):
+                self.computer("6.6.87.2-microsoft-standard-WSL2", mode)
+                self.assertTrue(setup.wsl_nat())
+                self.assertEqual(self.refused(), "Message Link's server couldn't reach Hermes's API server at "
+                                 "192.168.1.20:8642. In WSL, turn on mirrored networking: in WSL Settings, under "
+                                 "Networking, choose Mirrored. Then run the command again.")
+
+    def test_a_custom_wsl_kernel_is_known_by_wsl_interop(self):
+        self.computer("6.12.0-custom", "nat")
+        with mock.patch.dict(os.environ, {"WSL_INTEROP": "/run/WSL/1_interop"}):
+            self.assertTrue(setup.wsl_nat())
+        with without_interop():
+            self.assertFalse(setup.wsl_nat())
+
+    def test_mirrored_a_container_and_linux_get_the_usual_fix(self):
+        for kernel, mode, container in (("6.6.87.2-microsoft-standard-WSL2", "mirrored", False),
+                                        ("6.6.87.2-microsoft-standard-WSL2", "virtioproxy", False),
+                                        ("6.6.87.2-microsoft-standard-WSL2", "nat", True),
+                                        ("6.12.0-generic", None, False)):
+            with self.subTest(kernel=kernel, mode=mode, container=container), without_interop():
+                self.computer(kernel, mode, container)
+                self.assertFalse(setup.wsl_nat())
+                self.assertIn("Check that this computer lets Message Link's server connect to port 8642", self.refused())
 
 
 class Shells(unittest.TestCase):

@@ -453,7 +453,7 @@ internal sealed partial class ServerBackupService : IServerBackup
             }
             Update(settingsNow =>
             {
-                var succeeded = settingsNow.Succeeded(time.GetUtcNow(), written.Bytes, written.Name, Summary(written.Manifest)) with { LastCompleteName = written.Name, MessengerKept = written.Manifest.KeptAfter(settingsNow.MessengerKept, written.Name) };
+                var succeeded = settingsNow.Succeeded(time.GetUtcNow(), written.Bytes, written.Name, written.Manifest.LeftOut) with { LastCompleteName = written.Name, MessengerKept = written.Manifest.KeptAfter(settingsNow.MessengerKept, written.Name) };
                 return succeeded.PasswordSetAt > passwordRead ? succeeded with { PasswordSetAt = time.GetUtcNow() } : succeeded;
             });
             var m = written.Manifest;
@@ -490,10 +490,6 @@ internal sealed partial class ServerBackupService : IServerBackup
         }
     }
 
-    // What BackupSettings keeps of a manifest: Messenger's part, by the same record the PC's uses.
-    private static BackupManifest Summary(ServerBackupManifest manifest) =>
-        new(manifest.Format, manifest.Version, manifest.Created, manifest.App, manifest.Messenger, manifest.LeftOut, []);
-
     // On the quiet thread, into the folder the location gives (BackupLocation.Write): under a temporary name beside the final one, then moved into place, as a PC
     // backup is; Messenger's history failing to read leaves it out rather than failing the rest.
     private WrittenArchive Archive(string target, BackupSettings current, string password, bool includeMessenger, string? leftOut, CancellationToken token)
@@ -513,14 +509,14 @@ internal sealed partial class ServerBackupService : IServerBackup
             }
             return new(written.Manifest, written.Path, written.Bytes);
         }
-        catch (Exception e) when (e is not (BackupFailedException or OperationCanceledException)) { throw new BackupFailedException(NewBackupFile.Classify(e, "write"), e); }
+        catch (Exception e) when (e is not (BackupFailedException or OperationCanceledException)) { throw BackupFailedException.From(e, "write"); }
         finally { EndExport(); }
 
         (ServerBackupManifest, string, long) Once(IEnumerable<MessengerHistoryPage>? pages, string? without)
         {
             string final, temporary;
             try { final = BackupFolder.NextPath(target, time.GetUtcNow().ToLocalTime().DateTime, install); temporary = BackupFolder.TemporaryPath(final); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new BackupFailedException(NewBackupFile.Classify(e, "folder"), e); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw BackupFailedException.From(e, "folder"); }
             try
             {
                 ServerBackupManifest manifest;

@@ -27,7 +27,7 @@ internal sealed partial class ServerPage
         {
             ("/hermes/reports", Verbs.Both), ("/hermes/reports/off", Verbs.Post), (ReportCodePath, Verbs.Both), (SetupWatchPath, Verbs.Get), (ReportScriptPath, Verbs.Get), (PluginPath, Verbs.Get),
         }.Select(route => new Route(route.Path, route.Verbs, (page, call) => page.ReportsAsync(call.Context, call.Path, call.Form, call.Token))
-            { Body = MaxHermesForm, Present = HasHermesReports })];
+            { Body = MaxHermesForm, Present = HasHermesReports, Place = AssistantsPlace })];
 
     // The files of integrations/hermes-messagelink, embedded under "hermes-messagelink/" (MessageLink.Server.Network.csproj), in the ml-report download.
     internal static readonly string[] ReportScriptFiles = ["ml-report", "mlreport_client.py", "SKILL.md", "README.md", "LICENSE"];

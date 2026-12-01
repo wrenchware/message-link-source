@@ -58,7 +58,7 @@ public sealed class InterruptedSends : IDisposable
         if (outcomes is not null && dispatcher is null)
             throw new ArgumentException("Outcomes are applied on the interface thread: a dispatcher is required with them.", nameof(dispatcher));
         this.outbox = outbox; this.sender = sender; this.state = state; this.outcomes = outcomes; this.dispatcher = dispatcher; this.host = host;
-        if (host is not null) host.UnsettledChanged += (_, _) => _ = RefreshServerQuietAsync();
+        if (host is not null) host.UnsettledChanged += HostChanged;
         outbox.Changed += OutboxChanged;
         if (host is not null) outbox.RefusalSettled += RefusalSettled;
         if (outcomes is not null) outcomes.Reconciled += OperationReconciled;
@@ -252,6 +252,7 @@ public sealed class InterruptedSends : IDisposable
         }
     }
 
+    private void HostChanged(object? source, EventArgs e) => _ = RefreshServerQuietAsync();
     private async Task RefreshServerQuietAsync()
     {
         try { await (dispatcher is null ? RefreshServerAsync() : dispatcher.InvokeAsync(RefreshServerAsync)); }
@@ -285,7 +286,7 @@ public sealed class InterruptedSends : IDisposable
     public void Dispose()
     {
         outbox.Changed -= OutboxChanged;
-        if (host is not null) outbox.RefusalSettled -= RefusalSettled;
+        if (host is not null) { outbox.RefusalSettled -= RefusalSettled; host.UnsettledChanged -= HostChanged; }
         if (outcomes is not null) outcomes.Reconciled -= OperationReconciled;
         writing.Dispose();
     }

@@ -6,7 +6,8 @@ using MessageLink.Core.Services;
 namespace MessageLink.Server.Backup;
 
 /// <summary>A backup file in the backups folder, as the restore lists it: its name, size and when it was written.</summary>
-internal sealed record BackupListing(string Name, long Bytes, DateTimeOffset Written);
+/// <summary>A backup file at a location. OnlineOnly: its host keeps it online only (BackupReadBack.IsOnlineOnly), so reading it would download it first.</summary>
+internal sealed record BackupListing(string Name, long Bytes, DateTimeOffset Written, bool OnlineOnly = false);
 
 /// <summary>
 /// What a backup holds, read before anything is restored: a server's (<c>server</c>) or a PC's (<c>pc</c>), when it was made, the devices it would bring back (a server's

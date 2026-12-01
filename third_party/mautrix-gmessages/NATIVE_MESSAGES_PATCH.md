@@ -1,12 +1,24 @@
 # Pinned Google Messages library source
 
-This is `pkg/libgm` of `go.mau.fi/mautrix-gmessages v0.2611.1-0.20261129001336-5dee8050c9ec` (upstream `main` at
-`5dee805`, 2026-11-29, 23 commits after the `v0.2611.0` tag), with that module's `go.mod`, `go.sum`, `LICENSE` and
+This is `pkg/libgm` of `go.mau.fi/mautrix-gmessages v0.2611.1-0.20261201164416-5c40ab94f31f` (upstream `main` at
+`5c40ab9`, 2026-12-01, 29 commits after the `v0.2611.0` tag), with that module's `go.mod`, `go.sum`, `LICENSE` and
 `LICENSE.exceptions`, exported from the upstream repository at that commit. It remains AGPL-3.0. The bridge's
 `pkg/connector` is left out because the helper does not import it. The helper's `go.mod` requires that version and
 replaces the module with this directory so fresh clones build the same patched source.
 
-Synced 2026-11-29 (before that 2026-11-26 at `6d8ba56`, and 2026-11-22 at `ed5dc19`). Upstream's `MarkRead` no longer waits for the phone's answer (`5dee805`): it returns once the relay has taken the request, so the helper's `read_failed` now means only that the post failed. Before 2026-11-22 the copy took upstream's `pkg/libgm`
+Synced 2026-12-01 (before that 2026-11-29 at `5dee805`, 2026-11-26 at `6d8ba56`, and 2026-11-22 at `ed5dc19`). The
+2026-12-01 sync touched only Google-account pairing (`pair_google.go`, `authentication.proto`): the phone is now picked
+from the device list's Android entries first (`35e8ebc`), a finished pairing may name the phone by its device id, and
+`CancelGaiaPairing` (exported, `6efd9a9`) sends its cancel, once, on a context of its own with a 5 s limit. In the
+helper it runs when `pair.start`'s first exchange with the phone times out or answers something unreadable, as it did
+before on the request's context; the cancel after a cancelled wait, which used to go out on the already cancelled
+context, never runs here, because `pair.finish` is a lifecycle request the app cannot cancel: it ends at the phone's
+answer or its 6-minute budget (a deadline, which libgm does not answer with a cancel), after Google's 5-minute
+challenge has lapsed on the phone anyway. The helper discards `FinishGaiaPairing`'s phone id. In the new device
+selection a phone listed in the Android list (`UnknownItems3`) is judged there alone: an entry there without the
+pairing fields is skipped and not taken again from the older list (`UnknownItems2`). That is upstream's rule; if a
+Google-account pairing that worked before answers `pair_no_devices`, look there first. Upstream's
+`go.mod` moved only `maunium.net/go/mautrix`. Upstream's `MarkRead` no longer waits for the phone's answer (`5dee805`): it returns once the relay has taken the request, so the helper's `read_failed` now means only that the post failed. Before 2026-11-22 the copy took upstream's `pkg/libgm`
 changes without moving the pin (from `186284e` up to `d49e4d7`, then `b580a1a` and `ec50396`), because upstream's
 `go.mod` also moves `maunium.net/go/mautrix` and `go.mau.fi/util`. That reason no longer holds: `pkg/libgm` imports
 nothing from `maunium.net/go/mautrix`, so the pin follows upstream and the helper takes `go.mau.fi/util` from it (now a
@@ -59,4 +71,4 @@ upstream gains equivalents. Check any action upstream added against the list abo
 helper's `go.mod` require line, its hello `library` string (`main.go`, `main_test.go`) and the mautrix-gmessages
 paragraph in `THIRD_PARTY_NOTICES.md`.
 
-Source: https://github.com/mautrix/gmessages/tree/5dee8050c9ec
+Source: https://github.com/mautrix/gmessages/tree/5c40ab94f31f

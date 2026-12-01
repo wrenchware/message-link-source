@@ -100,9 +100,12 @@ public sealed record ScheduledPlacedFile(int Place, ScheduledFile File);
 
 /// <summary>
 /// The result of a command. <paramref name="Id"/> and <paramref name="Rev"/> name the row and its rev after a <c>done</c> (a create's id is how the client
-/// finds its row in the replica; a cancel or edit leaves no row, so no rev). <paramref name="Text"/> comes with a <c>done</c> edit.
+/// finds its row in the replica; a cancel or edit leaves no row, so no rev). <paramref name="Text"/> comes with a <c>done</c> edit that took back a message the server made, and
+/// <paramref name="TextLost"/> instead when the answer is the server's journal's after a restart, which keeps no words: the message was made and taken back, and what of it was
+/// still to go can't be told. A <c>done</c> edit with neither made nothing (a stand-in's discard that closed an id the server never made).
 /// </summary>
-public sealed record ScheduledAnswer(string Status, string? Id = null, long Rev = 0, string? Message = null, ScheduledText? Text = null);
+public sealed record ScheduledAnswer(string Status, string? Id = null, long Rev = 0, string? Message = null, ScheduledText? Text = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool TextLost = false);
 
 /// <summary>
 /// The server's schedule as the dispatcher serves it: the host's own, or a client's proxy. A host without one (the app's in-process host and the loopback,

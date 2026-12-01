@@ -273,7 +273,8 @@ public sealed class ScheduledSends : IDisposable
         bool reload;
         lock (profileGate)
         {
-            reload = (pcFor is { } loaded && loaded != profile.Current || pcUnread) && !reloading;
+            // Not once stopped (Quit): the engine loads nothing then, and the load would only read the server again.
+            reload = (pcFor is { } loaded && loaded != profile.Current || pcUnread) && !reloading && !stopped;
             if (reload) reloading = true;
         }
         // Counted before anything is told, so an Idle awaited from a listener includes the load.
@@ -320,8 +321,9 @@ public sealed class ScheduledSends : IDisposable
             }
         }
         finally { lock (profileGate) reloading = false; }
-        // A newer profile came while this one loaded: that one's load runs now.
-        if (!current) await FollowAsync().ConfigureAwait(false);
+        // A newer profile came while this one loaded: that one's load runs now. Also one read after the list was marked current (a listener told it is drawn can
+        // change it): that read found this load still on its way and started none (#265).
+        if (!current || PcStale) await FollowAsync().ConfigureAwait(false);
     }
 
     // The PC's list is an earlier profile's until the engine has loaded the one there is now: not drawn, so not commanded, meanwhile.

@@ -25,7 +25,7 @@ import (
 )
 
 const protocolVersion = 1
-const libraryVersion = "mautrix-gvoice 271aee5e06bc"
+const libraryVersion = "mautrix-gvoice 7747ee7b207e"
 
 // Upstream's bridge refreshes on realtime hints no more than this often, and in the background at the longer interval.
 const minRefreshInterval = 10 * time.Second

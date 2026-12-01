@@ -362,7 +362,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         var pinned = merges.PinnedRoute(id) is not null;
         try
         {
-            await merges.RememberSendingRouteAsync(id, member.Id);
+            await merges.RememberSendingRouteAsync(id, member.Id, current?.Messages);
             if (choiceVersion == generation && ActiveChatId == id) SetSendChat(member.Id);
             // Choosing another service ended a pin: the picker's pin mark goes with it.
             if (pinned && choiceVersion == generation && ActiveChatId == id && merges.PinnedRoute(id) is null) RefreshMergedRoutes();

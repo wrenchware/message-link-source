@@ -55,10 +55,11 @@ public sealed partial class MergedConversations
     /// Clears the pin. The service it named stays the choice as if chosen now, so nothing moves at the moment it is cleared;
     /// the next incoming message decides after that, as it always did.
     /// </summary>
-    public Task UnpinSendingRouteAsync(string id)
+    /// <param name="shown">The messages the window shows for the merge: the choice counts from past them (MergedRoute.ChoiceTime).</param>
+    public Task UnpinSendingRouteAsync(string id, IEnumerable<ChatMessage>? shown = null)
     {
         if (Find(id)?.PinnedRoute is null) return Task.CompletedTask;
-        var now = Now();
+        var now = ChoiceTime(id, shown);
         return SetAsync(id, group => group.PinnedRoute is { } pin ? group with { PinnedRoute = null, SendingRoute = new(pin.ChatId, now) } : group);
     }
 

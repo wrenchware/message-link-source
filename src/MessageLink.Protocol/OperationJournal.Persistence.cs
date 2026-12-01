@@ -176,12 +176,15 @@ public sealed partial class OperationJournal
         catch (JsonException) { return false; }
     }
 
-    private static readonly HashSet<string> ScheduledAnswerMembers = new(StringComparer.Ordinal) { "status", "id", "rev", "message", "text" };
+    // textLost is this filter's own (ScheduledAnswer.TextLost): a loaded answer comes through here again at the next write, so it must pass as written.
+    private static readonly HashSet<string> ScheduledAnswerMembers = new(StringComparer.Ordinal) { "status", "id", "rev", "message", "text", "textLost" };
     private static readonly HashSet<string> ScheduledStatusWords = new(StringComparer.Ordinal)
         { ScheduledStatuses.Done, ScheduledStatuses.Conflict, ScheduledStatuses.AlreadySending, ScheduledStatuses.Refused, ScheduledStatuses.Retired };
 
     // A scheduled command's answer, kept as its status word, id and rev without its sentence or words: dropped whole, a `refused` create whose answer was lost
-    // read after a restart as done without a result, which a phone takes as kept and clears the draft for (review, 2026-11-18). Null for anything else.
+    // read after a restart as done without a result, which a phone takes as kept and clears the draft for (review, 2026-11-18). Words dropped from a done edit leave
+    // textLost: without it, a stand-in's discard that took back a message the server made read as one that closed an id it never made, and a phone asked for all of the
+    // message again, sending twice what another device had already sent (#251). Null for anything else.
     private static byte[]? ScheduledOutcome(byte[] result)
     {
         try
@@ -198,6 +201,9 @@ public sealed partial class OperationJournal
                 json.WriteString("status", status.GetString());
                 if (root.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String) json.WriteString("id", id.GetString());
                 if (root.TryGetProperty("rev", out var rev) && rev.ValueKind == JsonValueKind.Number) json.WriteNumber("rev", rev.GetInt64());
+                if (root.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.Object
+                    || root.TryGetProperty("textLost", out var lost) && lost.ValueKind == JsonValueKind.True)
+                    json.WriteBoolean("textLost", true);
                 json.WriteEndObject();
             }
             return buffer.WrittenSpan.ToArray();

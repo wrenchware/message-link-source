@@ -12,15 +12,16 @@ github.com/mattn/go-isatty
 github.com/rs/zerolog
 github.com/rs/zerolog/internal/cbor
 github.com/rs/zerolog/internal/json
-# go.mau.fi/mautrix-gvoice v0.2611.1-0.20261127144151-271aee5e06bc
+# go.mau.fi/mautrix-gvoice v0.2611.1-0.20261201164430-7747ee7b207e
 ## explicit; go 1.26.0
 go.mau.fi/mautrix-gvoice/pkg/libgv
 go.mau.fi/mautrix-gvoice/pkg/libgv/gvproto
 go.mau.fi/mautrix-gvoice/pkg/libgv/utf16chunk
-# go.mau.fi/util v0.11.2-0.20261123232031-42f343a1bef8
+# go.mau.fi/util v0.11.2-0.20261126214929-418b22083626
 ## explicit; go 1.26.0
 go.mau.fi/util/exhttp
 go.mau.fi/util/pblite
+go.mau.fi/util/shape
 # golang.org/x/net v0.62.0
 ## explicit; go 1.26.0
 golang.org/x/net/http/httpguts

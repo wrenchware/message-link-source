@@ -159,8 +159,9 @@ func refusalReason(err error) string {
 	if !errors.As(err, &refused) {
 		return "none"
 	}
-	if refused.VoiceError != nil {
-		return "voice_" + strings.ToLower(refused.VoiceError.GetCode().String())
+	// libgv hands back a decoded VoiceError even when it carries no code; UNKNOWN_CODE names nothing (upstream 97ac45a).
+	if code := refused.VoiceError.GetCode(); code != gvproto.VoiceError_UNKNOWN_CODE {
+		return "voice_" + strings.ToLower(code.String())
 	}
 	for _, reason := range refusalReasons {
 		if bytes.Contains(refused.Body, []byte(reason)) {

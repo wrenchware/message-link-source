@@ -205,4 +205,10 @@ func TestFirstMessageToANewNumberGoesToTheNumber(t *testing.T) {
 	if reason := refusalReason(tooMany); reason != "voice_too_many_messages" {
 		t.Fatalf("a voice_error refusal is named by its code: %s", reason)
 	}
+	// libgv returns a VoiceError whenever the proto decodes, an empty one included (upstream 97ac45a). Its code is then
+	// UNKNOWN_CODE, which names nothing, so Google's word in the body still does.
+	uncoded := &libgv.ResponseError{Resp: &http.Response{StatusCode: 400}, VoiceError: &gvproto.VoiceError{}, Body: []byte(`voice_error: {"status":"RESOURCE_EXHAUSTED"}`)}
+	if reason := refusalReason(uncoded); reason != "RESOURCE_EXHAUSTED" {
+		t.Fatalf("an empty voice_error code names nothing: %s", reason)
+	}
 }

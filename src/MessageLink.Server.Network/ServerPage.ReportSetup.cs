@@ -36,16 +36,14 @@ internal sealed partial class ServerPage
             (state.On ? "A new setup command for " + name + ". Once it runs, the earlier setup stops working. "
                 : name + " can start a conversation when a task finishes or needs your answer. You run one command where Hermes runs. ")
             + "Enter the server's password again, since this lets Hermes send messages to this conversation.", "Show the command", problem,
-            before: "<input type=\"hidden\" name=\"profile\" value=\"" + Html(profile) + "\">" + (DesktopTrust ? WhereField(form?["where"]) : ""));
+            before: "<input type=\"hidden\" name=\"profile\" value=\"" + Html(profile) + "\">" + SetupFields(form?["where"], form?["system"]));
         if (form is null)
         {
             await PageAsync(context, StatusCodes.Status200OK, title, Ask(null)).ConfigureAwait(false);
             return;
         }
         if (!await PasswordAgainAsync(context, form, "reports_setup", title, Ask).ConfigureAwait(false)) return;
-        // Read once: the command names the addresses that were checked here.
-        var elsewhere = Elsewhere(form);
-        if (elsewhere is { Count: 0 })
+        if (AnswerOf(form) is not { } answer)
         {
             await PageAsync(context, StatusCodes.Status400BadRequest, title, Ask(TailnetFirst)).ConfigureAwait(false);
             return;
@@ -57,37 +55,34 @@ internal sealed partial class ServerPage
             Redirect(context.Response, "/manage/hermes");
             return;
         }
-        var (command, where) = SetupCommand(context.Request, issued.Code, profile, state.Address, add: false, elsewhere);
+        var (command, where) = SetupCommand(context.Request, issued.Code, profile, state.Address, add: false, answer);
         log("server page reports outcome=setup_shown");
         context.Response.Headers.CacheControl = "no-store";
         await PageAsync(context, StatusCodes.Status200OK, title, SetupBody(command, where, token, profile, name, issued.Id)).ConfigureAwait(false);
     }
 
     // The addresses Hermes may reach this server at, tried in this order after the one the profile's current code names: the address kept from the last code,
-    // this server's container name when it runs in one, and the address this page was opened at.
-    private IReadOnlyList<string> SetupAddresses(string? kept, HttpRequest request)
+    // this server's container name when it runs in one, and the address this page was opened at. Hermes in a container beside it reaches it by that name; a
+    // Hermes on Windows never does, even when the last code named it.
+    private IReadOnlyList<string> SetupAddresses(string? kept, HttpRequest request, bool containerName)
     {
         var found = new List<string>();
         void Add(string? typed)
         {
-            if (AgentReportCode.Url(typed) is not { } url) return;
+            if (AgentReportCode.Url(typed) is not { } url || !containerName && url.Host == ContainerName) return;
             var address = url.Host + ":" + url.Port;
             if (CommandSafe.IsMatch(address) && !found.Contains(address)) found.Add(address);
         }
         Add(kept);
-        if (InContainer && ListenPort?.Invoke() is { } port and > 0) Add(ContainerName + ":" + port);
+        if (containerName && InContainer && ListenPort?.Invoke() is { } port and > 0) Add(ContainerName + ":" + port);
         Add(Address(request));
         return found;
     }
 
-    // POSIX sh with curl, for Linux and macOS: the code in the environment only; the file saved, checked and then run, and removed afterwards.
-    private string ShellCommand(string code, string profile, string? kept, HttpRequest request, bool add = false)
-    {
-        var addresses = SetupAddresses(kept, request);
-        var page = AgentReportCode.Url(Address(request)) is { } url && CommandSafe.IsMatch(url.Host + ":" + url.Port) ? url.Host + ":" + url.Port : addresses.LastOrDefault() ?? "";
-        var port = ListenPort?.Invoke() is { } listening and > 0 ? " --port " + listening : "";
-        return Shell(code, profile, page, addresses, port, add);
-    }
+    // Where the installer is downloaded from: the address this page was opened at, which the browser reached, when it is one of the addresses given (a Hermes on
+    // Windows is never given the container name, even when the page was opened at it), else the last of them.
+    private string PageAddress(HttpRequest request, IReadOnlyList<string> addresses) =>
+        AgentReportCode.Url(Address(request)) is { } url && addresses.Contains(url.Host + ":" + url.Port) ? url.Host + ":" + url.Port : addresses.LastOrDefault() ?? "";
 
     // This PC on the tailnet, for a command run on another computer: its tailnet address, then its MagicDNS name, on the door's port. None while the door
     // isn't running signed in, untagged.
@@ -100,40 +95,104 @@ internal sealed partial class ServerPage
         return [.. found.Where(candidate => CommandSafe.IsMatch(candidate))];
     }
 
-    // Where does Hermes run? on the Windows server's setup forms: this PC, or another computer through this PC's tailnet door, which is offered only while the
-    // door runs signed in. Another computer joins the owner's tailnet, so the choice says what that exposes.
-    private string WhereField(string? chosen)
+    /// <summary>What Hermes runs on, asked on both servers' setup forms (owner, 2026-12-01, #280): it picks PowerShell or sh.</summary>
+    private enum HermesSystem { Windows, Unix }
+
+    /// <summary>Where the command has Hermes reach this server: the Linux server's own addresses, the Windows server's loopback (This PC), or its tailnet
+    /// addresses (Another computer).</summary>
+    private abstract record SetupReach
     {
-        var other = TailnetSetupAddresses() is { Count: > 0 };
-        var elsewhere = other && chosen == "other";
-        return new StringBuilder("<fieldset class=\"where\"><legend>Where does Hermes run?</legend>")
-            .Append("<label><input type=\"radio\" name=\"where\" value=\"pc\"").Append(elsewhere ? "" : " checked").Append("> This PC</label>")
-            .Append("<label><input type=\"radio\" name=\"where\" value=\"other\"").Append(other ? elsewhere ? " checked" : "" : " disabled").Append("> Another computer</label>")
-            .Append(other
-                ? "<p class=\"hint\">Hermes connects to this PC through Tailscale. Turn on Tailscale on this PC and sign in to Tailscale on that computer with the same account. "
-                    + "That computer can then reach your other devices on Tailscale. Messages from Hermes arrive only while this PC is on and Message Link is running.</p>"
-                : "<p class=\"hint\"><a href=\"/manage/tailscale\">Turn on Tailscale for this PC first</a></p>")
-            .Append("</fieldset>").ToString();
+        public sealed record Server : SetupReach;
+        public sealed record ThisPc : SetupReach;
+        public sealed record Tailnet(IReadOnlyList<string> Addresses) : SetupReach;
     }
 
-    // The command for where the form said Hermes runs, and what its page says of where to run it: on the Windows server, this PC, or another computer reaching
-    // this PC at its tailnet address through its door (owner, 2026-11-29), whose token is then taken from that computer alone (AgentReportPlace); on Linux, the
-    // shell command.
-    private (string Command, string Where) SetupCommand(HttpRequest request, string code, string profile, string? kept, bool add, IReadOnlyList<string>? elsewhere)
-    {
-        const string There = "Run this on the computer that runs Hermes. If Hermes runs in Docker, run it in that computer's terminal, not in the container's console.";
-        if (!DesktopTrust) return (ShellCommand(code, profile, kept, request, add), There);
-        if (elsewhere is [var first, ..]) return (Shell(code, profile, first, elsewhere, "", add), There);
-        return (WindowsCommand(code, profile, add), "Run this in PowerShell on this PC, where Hermes runs.");
-    }
+    /// <summary>A setup form's answer, read once when it is posted.</summary>
+    private sealed record SetupAnswer(SetupReach Reach, HermesSystem System);
 
-    // The Windows server's tailnet addresses when its form chose Another computer: null for This PC (or on Linux), and none when Tailscale stopped since
-    // the form was shown, which the form then says before any code is made (a new code would replace a waiting one; review of #183).
-    private IReadOnlyList<string>? Elsewhere(IFormCollection form) =>
-        DesktopTrust && form["where"] == "other" ? TailnetSetupAddresses() ?? [] : null;
+    // Each server's default (owner, 2026-12-01): Hermes on Windows beside the Windows server; otherwise Linux, macOS or WSL.
+    private HermesSystem DefaultSystem => DesktopTrust ? HermesSystem.Windows : HermesSystem.Unix;
+
+    private HermesSystem SystemOf(string? chosen) => chosen switch
+    {
+        "windows" => HermesSystem.Windows,
+        "unix" => HermesSystem.Unix,
+        _ => DefaultSystem,
+    };
+
+    // The form's answer: the command names the addresses checked here. Null when it chose Another computer but Tailscale stopped since the form was shown,
+    // which the form then says before any code is made (a new code would replace a waiting one; review of #183).
+    private SetupAnswer? AnswerOf(IFormCollection form)
+    {
+        var system = SystemOf(form["system"]);
+        if (!DesktopTrust) return new(new SetupReach.Server(), system);
+        if (form["where"] != "other") return new(new SetupReach.ThisPc(), system);
+        return TailnetSetupAddresses() is { Count: > 0 } addresses ? new(new SetupReach.Tailnet(addresses), system) : null;
+    }
 
     private const string TailnetFirst = "Turn on Tailscale for this PC first.";
 
+    // The setup forms' questions. On the Windows server, where Hermes runs: this PC, or another computer through this PC's tailnet door, which is offered only
+    // while the door runs signed in (another computer joins the owner's tailnet, so the choice says what that exposes). On both, what Hermes runs on.
+    private string SetupFields(string? where, string? system)
+    {
+        var fields = new StringBuilder();
+        if (DesktopTrust)
+        {
+            var other = TailnetSetupAddresses() is { Count: > 0 };
+            var elsewhere = other && where == "other";
+            fields.Append("<fieldset class=\"where\"><legend>Where does Hermes run?</legend>")
+                .Append("<label><input type=\"radio\" name=\"where\" value=\"pc\"").Append(elsewhere ? "" : " checked").Append("> This PC</label>")
+                .Append("<label><input type=\"radio\" name=\"where\" value=\"other\"").Append(other ? elsewhere ? " checked" : "" : " disabled").Append("> Another computer</label>")
+                .Append(other
+                    ? "<p class=\"hint\">Hermes connects to this PC through Tailscale. Turn on Tailscale on this PC and sign in to Tailscale on that computer with the same account. "
+                        + "That computer can then reach your other devices on Tailscale. Messages from Hermes arrive only while this PC is on and Message Link is running.</p>"
+                    : "<p class=\"hint\"><a href=\"/manage/tailscale\">Turn on Tailscale for this PC first</a></p>")
+                .Append("</fieldset>");
+        }
+        var chosen = SystemOf(system);
+        (HermesSystem System, string Value, string Label)[] options = [(HermesSystem.Windows, "windows", "Windows"), (HermesSystem.Unix, "unix", "Linux, macOS or WSL")];
+        fields.Append("<fieldset class=\"where\"><legend>What does Hermes run on?</legend>");
+        // The server's default first.
+        foreach (var (each, value, label) in options.OrderBy(option => option.System != DefaultSystem))
+            fields.Append("<label><input type=\"radio\" name=\"system\" value=\"").Append(value).Append('"').Append(each == chosen ? " checked" : "").Append("> ").Append(label).Append("</label>");
+        return fields.Append("</fieldset>").ToString();
+    }
+
+    // The command for the form's answer and what its page says of where to run it (owner, 2026-12-01, #280). Hermes on Windows gets PowerShell at the server's
+    // addresses, Linux, macOS and WSL get sh. The Windows server's This PC is its loopback: WSL shares it only with mirrored networking, and a Docker Desktop
+    // container reaches it at host.docker.internal, arriving from 127.0.0.1 (measured 2026-12-01; PROVIDERS.md, Hermes). Another computer reaches this PC at its
+    // tailnet address through its door (owner, 2026-11-29), whose token is then taken from that computer alone (AgentReportPlace). Adding an assistant also has
+    // the server reach Hermes, which WSL's default networking blocks from outside it.
+    private (string Command, string Where) SetupCommand(HttpRequest request, string code, string profile, string? kept, bool add, SetupAnswer answer)
+    {
+        const string There = "Run this on the computer that runs Hermes. If Hermes runs in Docker, run it in that computer's terminal, not in the container's console.";
+        const string DockerDesktop = " If Hermes runs in Docker Desktop, run this in a WSL terminal.";
+        const string Mirrored = " In WSL, turn on mirrored networking: in WSL Settings, under Networking, choose Mirrored.";
+        const string InPowerShell = "Run this in PowerShell on the computer that runs Hermes.";
+        var listening = ListenPort?.Invoke() is { } listen and > 0 ? listen : MessageLink.Protocol.NetworkEndpoint.DefaultPort;
+        var loopback = "127.0.0.1:" + listening;
+        switch (answer.Reach)
+        {
+            case SetupReach.Server:
+                var own = SetupAddresses(kept, request, containerName: answer.System == HermesSystem.Unix);
+                return answer.System == HermesSystem.Windows
+                    ? (WindowsCommand(code, profile, PageAddress(request, own), own, add), InPowerShell)
+                    : (Shell(code, profile, PageAddress(request, own), own, ListenPort?.Invoke() is > 0 ? " --port " + listening : "", add), There + DockerDesktop + (add ? Mirrored : ""));
+            case SetupReach.ThisPc:
+                return answer.System == HermesSystem.Windows
+                    ? (WindowsCommand(code, profile, loopback, [loopback], add), InPowerShell)
+                    : (Shell(code, profile, loopback, [loopback, "host.docker.internal:" + listening], "", add), There + DockerDesktop + Mirrored);
+            case SetupReach.Tailnet { Addresses: var tailnetAddresses }:
+                return answer.System == HermesSystem.Windows
+                    ? (WindowsCommand(code, profile, tailnetAddresses[0], tailnetAddresses, add), InPowerShell)
+                    : (Shell(code, profile, tailnetAddresses[0], tailnetAddresses, "", add), There + DockerDesktop + (add ? Mirrored : ""));
+            default:
+                throw new ArgumentOutOfRangeException(nameof(answer), answer.Reach, null);
+        }
+    }
+
+    // POSIX sh with curl, for Linux, macOS and WSL: the code in the environment only; the file saved, checked and then run, and removed afterwards.
     private string Shell(string code, string profile, string page, IReadOnlyList<string> addresses, string port, bool add)
     {
         return "MLSETUP=" + code + " sh -c 'set -e; f=$(mktemp); trap \"rm -f \\\"\\$f\\\"\" EXIT; "
@@ -143,17 +202,17 @@ internal sealed partial class ServerPage
             + "sh \"$f\"" + port + (add ? " --add" : "") + " " + profile + " " + fingerprint() + " " + string.Join(' ', addresses) + "'";
     }
 
-    // PowerShell with curl.exe, for Hermes on the Windows server's own PC, where it runs with its own Python.
-    private string WindowsCommand(string code, string profile, bool add = false)
+    // PowerShell with curl.exe, for Hermes on Windows, where it runs with its own Python: install.py downloaded from the page's address, given every address
+    // to try.
+    private string WindowsCommand(string code, string profile, string page, IReadOnlyList<string> addresses, bool add)
     {
-        var address = "127.0.0.1:" + (ListenPort?.Invoke() ?? MessageLink.Protocol.NetworkEndpoint.DefaultPort);
         return "$env:MLSETUP='" + code + "'; $f=Join-Path $env:TEMP ('ml-setup-'+[guid]::NewGuid()+'.py'); try { "
-            + "curl.exe -q -fsSk --proto =https --max-time 60 --max-filesize 4000000 --pinnedpubkey '" + PublicKeyPin + "' -o $f 'https://" + address + NetworkServer.SetupPythonPath + "'; "
+            + "curl.exe -q -fsSk --proto =https --max-time 60 --max-filesize 4000000 --pinnedpubkey '" + PublicKeyPin + "' -o $f 'https://" + page + NetworkServer.SetupPythonPath + "'; "
             + "if ($LASTEXITCODE -ne 0) { 'The download failed. Nothing changed.' } "
             + "elseif ((Get-FileHash $f -Algorithm SHA256).Hash -ne '" + ReportInstaller.PythonSha256 + "') { 'The download does not match this server. Nothing changed.' } "
             + "else { $h=Get-Command hermes -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1; $a=@(); $py='python'; "
             + "if ($h) { $a+='--hermes',$h.Source; $p=Join-Path (Split-Path $h.Source) 'python.exe'; if (Test-Path $p) { $py=$p } }; "
-            + "& $py -I $f @a " + (add ? "--add " : "") + profile + " " + fingerprint() + " " + address + " } } "
+            + "& $py -I $f @a " + (add ? "--add " : "") + profile + " " + fingerprint() + " " + string.Join(' ', addresses) + " } } "
             + "finally { Remove-Item $f -ErrorAction SilentlyContinue; Remove-Item Env:MLSETUP -ErrorAction SilentlyContinue }";
     }
 

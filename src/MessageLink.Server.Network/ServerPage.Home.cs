@@ -39,6 +39,7 @@ internal sealed partial class ServerPage
     private const string DotsGlyph = "<circle cx=\"5.5\" cy=\"12\" r=\"1.4\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"12\" cy=\"12\" r=\"1.4\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"18.5\" cy=\"12\" r=\"1.4\" fill=\"currentColor\" stroke=\"none\"/>";
     private const string InfoGlyph = "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M12 11v5.5M12 7.6v.1\"/>";
     private const string BackGlyph = "<path d=\"M20 12H4.5M10.5 6l-6 6 6 6\"/>";
+    private const string ChatGlyph = "<path d=\"M4.5 6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H10l-4.5 3.5v-3.5a1 1 0 0 1-1-1z\"/>";
     private const string OutGlyph ="<path d=\"M9.5 20.5h-4a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1h4M15.5 16.5 20 12l-4.5-4.5M20 12H9.5\"/>";
 
     // The page's list of places, as the PC's Settings has down its side: the front page, each subject with a page of its own, the log, and signing out.
@@ -55,6 +56,13 @@ internal sealed partial class ServerPage
         if (history is not null) Entry("/manage/sync", SyncGlyph, "Sync check");
         if (backups is not null) Entry("/manage/backups", BoxGlyph, "Backups");
         if (storage is not null) Entry("/manage/storage", DiskGlyph, "Storage");
+        // Hermes's own places (owner, 2026-12-01): both always, also before it is set up, so Files isn't taken for every service's photos.
+        if (Hermes is not null)
+        {
+            nav.Append("<p class=\"grp\">Hermes</p>");
+            Entry("/manage/hermes", ChatGlyph, "Assistants");
+            if (HermesFiles is not null) Entry(FilesPath, FolderGlyph, "Files");
+        }
         nav.Append("<p class=\"grp\">Help</p>");
         Entry("/log", LogGlyph, "Log");
         return nav.Append("</nav><form class=\"out\" method=\"post\" action=\"/logout\"><input type=\"hidden\" name=\"form\" value=\"").Append(Html(token))
@@ -88,8 +96,10 @@ internal sealed partial class ServerPage
         "stop_failed" => "Hermes isn't reachable, so the reply wasn't stopped. Try again.",
         "file_deleted" => "Deleted.",
         "file_gone" => "That file isn't kept anymore.",
+        "files_gone" => "Those files aren't kept anymore.",
         "files_unreadable" => "Hermes files can't be read right now. Try again in a minute.",
         "file_delete_failed" => "The server couldn't delete that file. Try again.",
+        "files_delete_failed" => "The server couldn't delete some of the files. Try again.",
         "files_limit" => "Saved.",
         _ => TailnetNotice(done),
     };
@@ -100,7 +110,8 @@ internal sealed partial class ServerPage
     [.. new (string Path, string Place)[]
         {
             ("/manage/notifications", "/manage/notifications"), ("/manage/tailscale", "/manage/tailscale"), ("/manage/tailscale/about", "/manage/tailscale"),
-            ("/manage/backups", "/manage/backups"), ("/manage/storage", "/manage/storage"), ("/manage/sync", "/manage/sync"), ("/manage/hermes", "/"),
+            ("/manage/backups", "/manage/backups"), ("/manage/storage", "/manage/storage"), ("/manage/sync", "/manage/sync"), ("/manage/hermes", "/manage/hermes"),
+            (FilesPath, FilesPath),
         }.Select(route => new Route(route.Path, Verbs.Get, (page, call) => page.ManageAsync(call.Context, call.Path, call.Token)) { Place = route.Place })];
 
     private async Task ManageAsync(HttpContext context, string path, string token)
@@ -144,12 +155,15 @@ internal sealed partial class ServerPage
                 if (await CopiesCardAsync(card, token, context.RequestAborted).ConfigureAwait(false)) refresh = 5;
                 break;
             case "/manage/hermes" when Hermes is not null:
-                title = "Hermes";
+                title = AssistantsTitle;
                 refresh = await HermesCardAsync(card, token, context.RequestAborted).ConfigureAwait(false);
-                var only = context.Request.Query["files"].ToString();
-                await HermesFilesCardAsync(card, token, only, context.RequestAborted).ConfigureAwait(false);
-                // The page's own refresh (a reply being worked on) keeps the filter.
-                if (only.Length > 0) watchTo = "/manage/hermes?files=" + Uri.EscapeDataString(only);
+                if (Hermes.State.Agents.Count > 0) await HermesFilesLineAsync(card, context.RequestAborted).ConfigureAwait(false);
+                break;
+            case FilesPath when HermesFiles is not null:
+                title = FilesTitle;
+                await HermesFilesPageAsync(card, context.Request, token, context.RequestAborted).ConfigureAwait(false);
+                // Never by itself: it would clear a selection and the words being typed.
+                refresh = null;
                 break;
             default:
                 Redirect(context.Response, "/");

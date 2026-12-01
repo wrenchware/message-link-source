@@ -1042,6 +1042,33 @@ def redeem(address, pin, setup, token, add=None):
         raise Stop("The server answered %d.%s" % (status, "" if add else " Nothing in Hermes changed."))
 
 
+# WSL 2: its kernel names Microsoft, and wslinfo (WSL 2.0 and later) names the networking mode. A container under Docker
+# Desktop runs on that kernel too, but nothing outside reaches it the same way, so it doesn't count.
+OSRELEASE = "/proc/sys/kernel/osrelease"
+CONTAINER_MARKERS = ("/.dockerenv", "/run/.containerenv")
+WSLINFO = ["wslinfo"]
+WSL_MIRRORED = "In WSL, turn on mirrored networking: in WSL Settings, under Networking, choose Mirrored."
+
+
+def wsl_nat():
+    """Whether this runs directly in WSL with its default (NAT) networking, where nothing outside WSL reaches a server
+    in it (owner, 2026-12-01: mirrored networking is the supported fix). Without wslinfo the mode is unknown, and NAT
+    is the default. A custom WSL kernel may not name Microsoft, but WSL still sets WSL_INTEROP (sudo drops it)."""
+    try:
+        with open(OSRELEASE, "r", encoding="ascii", errors="replace") as file:
+            wsl = "microsoft" in file.read().lower()
+    except OSError:
+        return False
+    if not (wsl or os.environ.get("WSL_INTEROP")) or any(os.path.exists(marker) for marker in CONTAINER_MARKERS):
+        return False
+    try:
+        mode = subprocess.run(WSLINFO + ["--networking-mode"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        mode = ""
+    # Only NAT, or a mode wslinfo couldn't tell: mirrored, and any other mode, isn't what mirrored networking fixes.
+    return mode.strip().lower() in ("", "nat")
+
+
 def hermes_refused(answer, add):
     """What to change when the server couldn't use the key: it reached no Hermes, or Hermes refused it there. Nothing
     changed on the server, and the command still works."""
@@ -1066,7 +1093,9 @@ def hermes_refused(answer, add):
         return ("Message Link reached Hermes at %s, but Hermes there doesn't have this profile. If Message Link's other "
                 "assistants are on another Hermes, change where Hermes runs on the server's page. Then run the command "
                 "again." % where)
-    if add[1]:
+    if wsl_nat():
+        fix = WSL_MIRRORED
+    elif add[1]:
         fix = ("Hermes's container is on a Docker network with Message Link's, so check that Hermes's API server listens "
                "on all addresses (API_SERVER_HOST=0.0.0.0) and restart Hermes.")
     elif add[2]:

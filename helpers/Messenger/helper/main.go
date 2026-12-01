@@ -26,7 +26,7 @@ import (
 )
 
 const protocolVersion = 4
-const libraryVersion = "mautrix-meta v0.2611.1-0.20261126163501-16724d697cdc"
+const libraryVersion = "mautrix-meta v0.2611.1-0.20261201135213-13c9976cfaca"
 
 // How many conversations the list pages back to once connected.
 const listDepth = 200

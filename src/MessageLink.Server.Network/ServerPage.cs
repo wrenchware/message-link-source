@@ -890,7 +890,7 @@ internal sealed partial class ServerPage
         var watch = nav is not null && response.Headers.ContentSecurityPolicy.ToString().Contains(JoinScriptHash, StringComparison.Ordinal) ? JoinAsk : "";
         var html = "<!doctype html><html lang=\"en\"" + (ThemeOf(context.Request) is { } theme ? " class=\"t-" + theme + "\"" : "") + "><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex\">"
             + (refresh is { } seconds ? $"<meta http-equiv=\"refresh\" content=\"{seconds};url={Html(refreshTo)}\">" : "")
-            + $"<link rel=\"icon\" href=\"{LogoPath}\"><title>{Html(whole)}</title><style>{Style}{SetupStyle}{HermesStyle}{LoginStyle}{BackupBrowseStyle}{ThemeStyle}</style></head><body class=\"{(nav is null ? "solo" : "framed")}\">{nav}<div class=\"pane\">"
+            + $"<link rel=\"icon\" href=\"{LogoPath}\"><title>{Html(whole)}</title><style>{Style}{SetupStyle}{HermesStyle}{FilesStyle}{LoginStyle}{BackupBrowseStyle}{ThemeStyle}</style></head><body class=\"{(nav is null ? "solo" : "framed")}\">{nav}<div class=\"pane\">"
             + $"<header class=\"top\">{logo}<h1>{crumbs}</h1></header><main>{watch}{body}</main></div></body></html>";
         return response.WriteAsync(html, Encoding.UTF8, context.RequestAborted);
     }
@@ -906,7 +906,7 @@ internal sealed partial class ServerPage
         if (path.StartsWith("/welcome", StringComparison.Ordinal) || from is "welcome" or "steps") return null;
         // A step of choosing where backups go leads back to the screen it started from.
         if (path is "/backups/browse" or "/backups/connect" or "/backups/share") return ("/backups/location", "Backup location");
-        var parent = path == "/hermes" || path.StartsWith("/hermes/", StringComparison.Ordinal) ? "/manage/hermes" : Place(path);
+        var parent = Place(path);
         if (parent == path) return null;
         return (parent, parent switch
         {
@@ -915,7 +915,8 @@ internal sealed partial class ServerPage
             "/manage/sync" => "Sync check",
             "/manage/backups" => "Backups",
             "/manage/storage" => "Storage",
-            "/manage/hermes" => "Hermes",
+            "/manage/hermes" => AssistantsTitle,
+            FilesPath => FilesTitle,
             "/log" => "Log",
             _ => "Overview",
         });
@@ -954,7 +955,7 @@ internal sealed partial class ServerPage
     {
         var headers = response.Headers;
         headers.CacheControl = "no-store";
-        headers.ContentSecurityPolicy = $"default-src 'none'; img-src 'self'; font-src 'self'; style-src 'unsafe-inline'; script-src '{PushScriptHash}' '{PageScriptHash}' '{JoinScriptHash}' '{SetupScriptHash}'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+        headers.ContentSecurityPolicy = $"default-src 'none'; img-src 'self'; font-src 'self'; style-src 'unsafe-inline'; script-src '{PushScriptHash}' '{PageScriptHash}' '{JoinScriptHash}' '{SetupScriptHash}' '{FilesScriptHash}'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
         headers.XFrameOptions = "DENY";
         headers.XContentTypeOptions = "nosniff";
         // same-origin, not no-referrer: under no-referrer a browser sends a form post with Origin: null, which the origin check above refuses (checked in Chromium,

@@ -50,7 +50,15 @@ func TestCardTemplateReadsLinesChoicesPictureAndLink(t *testing.T) {
 			t.Fatalf("%q must not read as a card", broken)
 		}
 	}
-	if text, choices := unpackCard(packCard("Words", []string{"A", "B"})); text != "Words" || !slices.Equal(choices, []string{"A", "B"}) {
+	// A line that opens with a parenthesis but is no script stays a line (upstream 45bf9c7); the whole card used to fail
+	// to decode on it.
+	parenthesized, ok := parseCardTemplate(syntheticTemplate(t, `{"bk.components.Flexbox":{"children":[
+	{"bk.components.Text":{"text":"Synthetic listing"}},
+	{"bk.components.Text":{"text":"(Synthetic note)"}}]}}`))
+	if !ok || !slices.Equal(parenthesized.lines, []string{"Synthetic listing", "(Synthetic note)"}) {
+		t.Fatalf("parenthesized card read as %+v, %v", parenthesized, ok)
+	}
+	if text, choices := unpackCard(packCard("Words", []string{"A", "B"}));text != "Words" || !slices.Equal(choices, []string{"A", "B"}) {
 		t.Fatal("card words and choices must read back as written")
 	}
 	if text, choices := unpackCard("Meta AI words"); text != "Meta AI words" || choices != nil {

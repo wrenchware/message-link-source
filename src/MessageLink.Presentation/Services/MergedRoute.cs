@@ -145,6 +145,37 @@ public sealed record MergedRoute(ChatSummary Chat, MergedRouteBasis Basis, ChatS
     public static bool EndsChoice(ChatMessage message, ManualSendingRoute choice) =>
         MergedConversations.IsIncoming(message) && message.CallKind is null && message.EditedAt is null && message.Timestamp > choice.ChosenAt;
 
+    /// <summary>
+    /// The time a Send using choice made at <paramref name="now"/> carries: now, or the newest of <paramref name="seen"/> that would end it, so nothing
+    /// shown when the choice was made ends it (#254). A service stamps its messages by its own clock, and one running ahead of this device's had a text
+    /// already on screen end a fresh choice the moment the send's own update arrived. Stored with the merge, the one time is what every device reads, and
+    /// Android stamps by the same rule (MergedRoute.kt).
+    /// </summary>
+    /// <remarks>One time for every route: while one service runs ahead, a text through another whose clock is right ends the choice only once it is past
+    /// the ahead one's newest, seconds for an ordinary skew. Ending by what was not yet seen instead would need the merge to keep a mark per route.</remarks>
+    /// <param name="seen">Messages on the merge's routes the device holds: loaded rows and the members' list previews.</param>
+    public static DateTimeOffset ChoiceTime(DateTimeOffset now, IEnumerable<ChatMessage?> seen)
+    {
+        var at = now;
+        foreach (var message in seen)
+            if (message is not null && EndsChoice(message, new(message.ChatId, at))) at = message.Timestamp;
+        return at;
+    }
+
+    /// <summary>
+    /// A choice kept while conversations are added at <paramref name="now"/>: counted from then (<see cref="ChoiceTime"/>), so what the added ones held
+    /// before they were linked doesn't end it. One a text on the merge's own routes has ended already stays as it was: counted from past that text, it
+    /// would take the route back from where the person last wrote. Android keeps it by the same rule (MergedRoute.kt).
+    /// </summary>
+    /// <param name="shown">What is shown on the merge's routes before the change.</param>
+    /// <param name="added">What is shown on the conversations being added.</param>
+    public static ManualSendingRoute? Carried(ManualSendingRoute? choice, DateTimeOffset now, IReadOnlyList<ChatMessage?> shown, IEnumerable<ChatMessage?> added)
+    {
+        if (choice is null || shown.Any(message => message is not null && EndsChoice(message, choice))) return choice;
+        var at = ChoiceTime(now, shown.Concat(added));
+        return choice.ChosenAt < at ? choice with { ChosenAt = at } : choice;
+    }
+
     private static ChatSummary MostRecentOf(IEnumerable<ChatSummary> routes) =>
         routes.OrderByDescending(route => route.LastActivity).ThenBy(route => route.Id, StringComparer.Ordinal).First();
 

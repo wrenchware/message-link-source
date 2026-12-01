@@ -113,7 +113,7 @@ internal sealed class LocalBackupLocation(BackupDestination saved) : BackupLocat
             if (!Directory.Exists(Folder)) throw new DirectoryNotFoundException();
             BackupFolder.SweepTemporary(Folder, install, TemporaryAge, now.UtcDateTime);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { throw new BackupFailedException(NewBackupFile.Classify(e, "folder"), e); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { throw BackupFailedException.From(e, "folder"); }
         var written = write(Folder);
         var name = Path.GetFileName(written.Path);
         var pruned = new PruneResult([], 0);
@@ -123,7 +123,7 @@ internal sealed class LocalBackupLocation(BackupDestination saved) : BackupLocat
     }
 
     public override BackupCheckResult Check(BackupSettings current, string password, CancellationToken token) =>
-        BackupReadBack.Run(Folder, current.Install!, current.LastName, password, File.GetAttributes, token, current.PasswordSetAt);
+        BackupReadBack.Run(Folder, current.Install!, current.LastName, password, token, current.PasswordSetAt);
 
     public override IReadOnlyList<BackupListing> Backups(CancellationToken token) =>
         new DirectoryInfo(Folder).EnumerateFiles().Where(f => f.Name.EndsWith(BackupFile.Extension, StringComparison.OrdinalIgnoreCase) &&
@@ -214,10 +214,14 @@ internal sealed class ShareBackupLocation(BackupDestination saved, Func<IFileSer
                 BackupFolder.OrderOwnNames(files.Select(f => f.Name), current.Install!).FirstOrDefault();
             if (name is null) return new(BackupCheckOutcome.Missing);
             var entry = files.Single(f => f.Name == name);
+            // Known from the listing, as a local folder knows it from its own (#250): downloading it to read it would make the share's host fetch it first.
+            if (entry.OnlineOnly) return new(BackupCheckOutcome.OnlineOnly, name);
             var local = Path.Combine(scratch, name);
-            using (var output = File.Create(local)) share.Download(name, output);
+            try { using var output = File.Create(local); share.Download(name, output); }
+            // The share answered that another program holds it: in use, checked again shortly, and no reason to hold off the share.
+            catch (BackupDestinationException refused) when (refused.InUse) { return new(BackupCheckOutcome.InUse, name); }
             File.SetLastWriteTimeUtc(local, entry.Written.UtcDateTime);
-            return BackupReadBack.Run(scratch, current.Install!, name, password, File.GetAttributes, token, current.PasswordSetAt);
+            return BackupReadBack.Run(scratch, current.Install!, name, password, token, current.PasswordSetAt);
         }
         catch (Exception e) when (e is not OperationCanceledException) { Failed(); return new(BackupCheckOutcome.Unavailable); }
         finally { RemoveScratch(scratch); }

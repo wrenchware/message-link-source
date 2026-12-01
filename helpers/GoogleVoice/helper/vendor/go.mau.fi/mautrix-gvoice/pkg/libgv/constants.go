@@ -70,6 +70,7 @@ const (
 	EndpointBatchUpdateAttributes = APIBaseURL + "/thread/batchupdateattributes"
 	EndpointMarkAllRead           = APIBaseURL + "/thread/markallread"
 	EndpointDeleteThread          = APIBaseURL + "/thread/delete"
+	EndpointDeleteMessages        = APIBaseURL + "/threaditem/batchdelete"
 
 	RealtimeBaseURL              = "https://" + RealtimeDomain
 	EndpointRealtimeChannel      = RealtimeBaseURL + "/punctual/multi-watch/channel"
@@ -80,6 +81,7 @@ const (
 	EndpointDownloadVideoTemplate     = "https://voice.google.com/u/%s/a/vi/%s"
 	EndpointDownloadAudioTemplate     = "https://voice.google.com/u/%s/a/au/%s"
 	EndpointDownloadVoicemailTemplate = "https://voice.google.com/u/%s/a/v/%s"
+	EndpointDownloadVCardTemplate     = "https://voice.google.com/u/%s/a/vc/%s"
 
 	ContactsBaseURL              = "https://" + ContactsDomain + "/$rpc/peoplestack.PeopleStackAutocompleteService"
 	EndpointAutocompleteContacts = ContactsBaseURL + "/Autocomplete"

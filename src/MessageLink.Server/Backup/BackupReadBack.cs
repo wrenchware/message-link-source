@@ -1,3 +1,4 @@
+using System.IO.Enumeration;
 using System.Text.Json;
 using MessageLink.App.Services.Backup;
 
@@ -56,14 +57,37 @@ internal static class BackupReadBack
     // A cloud placeholder: reading it would make the sync service download it.
     private const FileAttributes RecallOnDataAccess = (FileAttributes)0x400000, RecallOnOpen = (FileAttributes)0x40000;
 
+    /// <summary>Whether a file with these attributes is kept online only, so reading it would download it first: offline, or a placeholder recalled on
+    /// open or on reading its data. A local folder and a share's listing both ask here.</summary>
+    public static bool IsOnlineOnly(FileAttributes attributes) => (attributes & (FileAttributes.Offline | RecallOnDataAccess | RecallOnOpen)) != 0;
+
+    /// <summary>
+    /// A file's attributes as its folder's listing gives them. Windows reports recall-on-open only through directory enumeration, never to a query by name
+    /// (<c>File.GetAttributes</c>), so a placeholder whose only sign is that flag would otherwise be opened, and downloaded (#250). A file on Linux never
+    /// has these flags. The name is matched as the volume would match it: without case on Windows, so a name saved before the file was renamed in case alone
+    /// still finds it, as a query by name does.
+    /// </summary>
+    public static FileAttributes Listed(string path)
+    {
+        var name = Path.GetFileName(path);
+        var options = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false, MatchType = MatchType.Simple, RecurseSubdirectories = false };
+        var listing = new FileSystemEnumerable<FileAttributes>(Path.GetDirectoryName(path)!, (ref FileSystemEntry entry) => entry.Attributes, options)
+        {
+            ShouldIncludePredicate = (ref FileSystemEntry entry) => !entry.IsDirectory && entry.FileName.Equals(name, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal),
+        };
+        foreach (var attributes in listing) return attributes;
+        throw new FileNotFoundException(null, path);
+    }
+
     /// <summary>
     /// Checks <paramref name="lastName"/> when it is still there, otherwise <paramref name="install"/>'s newest backup in <paramref name="folder"/>. When
     /// <paramref name="passwordSetAt"/> is later than the backup, the password saved here is not the one it was sealed under: old password, with nothing decrypted.
-    /// <paramref name="attributes"/> reads a file's attributes, where online-only shows (the location's own; a file on Linux never has those flags).
+    /// <paramref name="attributes"/> reads a file's attributes, where online-only shows: <see cref="Listed"/> unless a check gives flags no file here can carry.
     /// </summary>
-    public static BackupCheckResult Run(string folder, string install, string? lastName, string password, Func<string, FileAttributes> attributes, CancellationToken ct,
-        DateTimeOffset? passwordSetAt = null)
+    public static BackupCheckResult Run(string folder, string install, string? lastName, string password, CancellationToken ct,
+        DateTimeOffset? passwordSetAt = null, Func<string, FileAttributes>? attributes = null)
     {
+        attributes ??= Listed;
         ct.ThrowIfCancellationRequested();
         string? path;
         try
@@ -78,7 +102,7 @@ internal static class BackupReadBack
         long bytes;
         try
         {
-            if ((attributes(path) & (FileAttributes.Offline | RecallOnDataAccess | RecallOnOpen)) != 0) return new(BackupCheckOutcome.OnlineOnly, name);
+            if (IsOnlineOnly(attributes(path))) return new(BackupCheckOutcome.OnlineOnly, name);
             var info = new FileInfo(path);
             bytes = info.Length;
             // Written after the password changed means sealed under the new one (ServerBackupService moves PasswordSetAt past a backup that read the old password

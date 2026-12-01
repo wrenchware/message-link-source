@@ -21,7 +21,7 @@ public sealed partial class ConversationViewModel
         try
         {
             if (pinned) await merges.PinSendingRouteAsync(id, member.Id);
-            else await merges.UnpinSendingRouteAsync(id);
+            else await merges.UnpinSendingRouteAsync(id, current?.Messages);
             if (version != generation || ActiveChatId != id) return;
             if (pinned) SetSendChat(member.Id);
             RefreshMergedRoutes();

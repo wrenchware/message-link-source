@@ -275,11 +275,12 @@ public sealed partial class MergedConversations
             Members(g.Id).Any(m => MessageSearch.WordsMatch(m.Title, person) || m.Participants.Any(p => p.IsSelf != true && MessageSearch.WordsMatch(p.DisplayName, person))))
         .SelectMany(g => Members(g.Id)).Select(m => m.Id).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
 
-    public Task RememberSendingRouteAsync(string id, string chatId)
+    /// <param name="shown">The messages the window shows for the merge, saved history included: the choice counts from past them (<see cref="ChoiceTime"/>).</param>
+    public Task RememberSendingRouteAsync(string id, string chatId, IEnumerable<ChatMessage>? shown = null)
     {
         if (!Members(id).Any(c => c.Id == chatId && !IsCall(c) && !c.IsReadOnly))
             throw new InvalidOperationException("Choose a linked text conversation.");
-        var choice = new ManualSendingRoute(chatId, (clock ?? TimeProvider.System).GetUtcNow());
+        var choice = new ManualSendingRoute(chatId, ChoiceTime(id, shown));
         // Choosing another service is the user's newer word, so a pin on a different one ends with it; choosing the pinned
         // one again keeps it. Without a pin this is the choice it always was.
         return SetAsync(id, group => group with { SendingRoute = choice, PinnedRoute = group.PinnedRoute?.ChatId == chatId ? group.PinnedRoute : null });
@@ -290,10 +291,21 @@ public sealed partial class MergedConversations
     public Task ObserveIncomingMessagesAsync(string id, IReadOnlyList<ChatMessage> messages)
     {
         if (Find(id)?.SendingRoute is not { } choice) return Task.CompletedTask;
-        var routes = Members(id).Where(c => !IsCall(c) && !c.IsReadOnly).Select(c => c.Id).ToHashSet();
+        var routes = TextRouteIds(id);
         if (!messages.Any(m => routes.Contains(m.ChatId) && MergedRoute.EndsChoice(m, choice))) return Task.CompletedTask;
         return SetAsync(id, group => group.SendingRoute is { } current && messages.Any(m => routes.Contains(m.ChatId) && MergedRoute.EndsChoice(m, current))
             ? group with { SendingRoute = null } : group);
+    }
+
+    private HashSet<string> TextRouteIds(string id) => Members(id).Where(c => !IsCall(c) && !c.IsReadOnly).Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+
+    // When a choice made now counts from (MergedRoute.ChoiceTime): past every text shown on the merge's routes as they are now, a member that left
+    // counting for nothing, and past each route's list preview.
+    private DateTimeOffset ChoiceTime(string id, IEnumerable<ChatMessage>? shown) => MergedRoute.ChoiceTime(Now(), Seen(id, shown));
+    private IEnumerable<ChatMessage?> Seen(string id, IEnumerable<ChatMessage>? shown)
+    {
+        var routes = Members(id).Where(c => !IsCall(c) && !c.IsReadOnly).ToArray();
+        return (shown ?? []).Where(m => routes.Any(r => r.Id == m.ChatId)).Concat(routes.Select(r => r.Preview));
     }
 
     public ChatSummary Summary(string id, IEnumerable<ChatSummary>? current = null) =>
@@ -422,15 +434,17 @@ public sealed partial class MergedConversations
 
     /// <summary>
     /// Adds conversations to a merged conversation. Its name, local preferences and sending choice stay. The choice counts
-    /// as made now: the added conversation's newest incoming message was sent before it was linked, and ending a choice
-    /// the moment something is added would take the service the user picked away for a message they had already seen.
+    /// as made now (<see cref="MergedRoute.Carried"/>): the added conversation's newest incoming message was sent before it was linked, and ending a
+    /// choice the moment something is added would take the service the user picked away for a message they had already seen.
     /// </summary>
     public async Task AddMembersAsync(string id, IReadOnlyList<ChatSummary> additions)
     {
         await LoadForChangeAsync();
         var distinct = additions.DistinctBy(m => m.Id).ToArray();
         if (distinct.Length == 0 || distinct.Any(m => !CanMerge(m))) throw new InvalidOperationException("Choose one-to-one conversations to add.");
-        var now = (clock ?? TimeProvider.System).GetUtcNow();
+        var now = Now();
+        var seen = Seen(id, null).ToArray();
+        var adding = distinct.Where(c => !IsCall(c) && !c.IsReadOnly).Select(c => c.Preview).ToArray();
         await ChangeAsync(existing =>
         {
             var group = existing.FirstOrDefault(g => g.Id == id) ?? throw new InvalidOperationException("This merged conversation no longer exists.");
@@ -441,7 +455,7 @@ public sealed partial class MergedConversations
             return [.. existing.Select(g => g.Id != id ? g : g with
             {
                 Members = [.. g.Members, .. distinct],
-                SendingRoute = g.SendingRoute is { } route && route.ChosenAt < now ? route with { ChosenAt = now } : g.SendingRoute
+                SendingRoute = MergedRoute.Carried(g.SendingRoute, now, seen, adding)
             })];
         });
     }

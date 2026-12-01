@@ -145,6 +145,7 @@ internal sealed class ServerStorage(IReadOnlyList<string> folders, TimeProvider 
     private static bool Is(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A size in plain units: KB under a megabyte (never less than 1), then MB and GB with one decimal.</summary>
+    // The Files page's script writes this again for a selection's total (FilesScript's sz): change both together.
     internal static string Size(long bytes)
     {
         const double Kb = 1024, Mb = Kb * 1024, Gb = Mb * 1024;

@@ -1,7 +1,7 @@
 # Pinned Messenger library source
 
-This is the source of `go.mau.fi/mautrix-meta v0.2611.1-0.20261126163501-16724d697cdc` (upstream `main` at 16724d6,
-2026-11-26), exported from the upstream repository. It remains AGPL-3.0; upstream `LICENSE` and `LICENSE.exceptions`
+This is the source of `go.mau.fi/mautrix-meta v0.2611.1-0.20261201135213-13c9976cfaca` (upstream `main` at 13c9976,
+2026-12-01), exported from the upstream repository. It remains AGPL-3.0; upstream `LICENSE` and `LICENSE.exceptions`
 are retained, and `go.mod` and `go.sum` are upstream's own. The helpers' `go.mod` files replace that module with this
 directory so fresh clones build the same patched source.
 
@@ -35,6 +35,18 @@ Limited to `pkg/messagix/syncManager.go`, `pkg/messagix/client.go`, `pkg/messagi
 
 ## Syncing
 
+2026-12-01, from 16724d6 to 13c9976: upstream's whole diff applied without conflict (none of it touches a local
+change), `go.mod` unchanged. Four commits touch `pkg/messagix`, none `pkg/instameow`. Three are in `bloks`: two in
+the in-app password sign-in, which neither helper runs, and `45bf9c7`, after which a Bloks text that opens with "(" but
+is no script stays text. The Messenger helper reads Facebook's laid-out cards through that decoder (`template.go`), and
+one such line used to make the whole card unreadable; `template_test.go` reads one. The fourth is `13c9976`, after which a dgw drain frame closes
+the socket at once instead of waiting for Meta to close it. The close takes the path Meta's own close after the drain
+would: messagix reconnects with its usual backoff (at once after a connection of over two minutes); Instagram's main
+socket reports `connection_failed` and leaves the reconnect to the app; and instameow's typing socket, which reconnects
+by itself, redials at once and subscribes to typing again. Where Meta closes the socket after its drain, that is the
+same one reconnect, only sooner. Where it sent drains without closing, each now costs a typing reconnect, which the
+Instagram helper's flap guard (`flap.go`, 30 reopenings an hour) still bounds.
+
 2026-11-26, from 7211485 to 16724d6: 25 upstream commits touch `pkg/messagix` or `pkg/instameow`, all taken. The same
 three-way merge; the one conflict was `httpclient/http.go`, where upstream's `changeProxyAfter` now takes the context
 and the send-once check stays beside it. `go.mau.fi/util` and `maunium.net/go/mautrix` moved to upstream's pins in
@@ -60,4 +72,4 @@ upstream's `go.mod`, then `go get` the new pseudo-version (and the packages it n
 run `go mod tidy` on the Messenger helper. The helper build scripts run these package tests through the helpers'
 dependency graphs. Remove the replacement only after verifying upstream supplies equivalent safety.
 
-Source: https://github.com/mautrix/meta/tree/16724d697cdc74868695a4ee78e814bb13ef5b77
+Source: https://github.com/mautrix/meta/tree/13c9976cfaca13dfbd583ce4aba36568aaf174e4

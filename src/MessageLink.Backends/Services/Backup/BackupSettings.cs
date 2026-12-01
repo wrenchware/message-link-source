@@ -109,18 +109,14 @@ internal sealed record BackupSettings(bool Enabled = false, string? Folder = nul
         result is "busy" or "online_only" && LastVerifyResult is "unreadable" or "retired" && LastVerifiedAt is { } found && (LatestWrite is null || found > LatestWrite)
             ? this : this with { LastVerifiedAt = at, LastVerifyResult = result };
 
-    /// <summary>The newest backup of each Messenger account's history once <paramref name="name"/> is written.</summary>
-    public Dictionary<string, string>? KeptAfter(BackupManifest manifest, string name) =>
-        manifest.Messenger is not { } messenger ? MessengerKept
-            : new Dictionary<string, string>(MessengerKept ?? [], StringComparer.Ordinal) { [messenger.Account] = name };
-
-    /// <summary>These settings once a backup has been written as <paramref name="name"/>.</summary>
-    public BackupSettings Succeeded(DateTimeOffset at, long bytes, string name, BackupManifest manifest) => this with
+    /// <summary>These settings once a backup has been written as <paramref name="name"/>, Messenger's history left out of it for
+    /// <paramref name="leftOut"/> (its manifest's word) or not. Which backups hold each account's history (MessengerKept) is the server's to say
+    /// (ServerBackupArchive).</summary>
+    public BackupSettings Succeeded(DateTimeOffset at, long bytes, string name, string? leftOut) => this with
     {
         LastSuccess = at, LastWrittenAt = at, LastBytes = bytes, LastFailure = null, LastFailureAt = null, LastName = name,
         // Not signed in to Messenger means there is no history to miss; the other two mean some was left behind.
-        MessengerLeftOut = manifest.LeftOut is "not_connected" or "failed" ? manifest.LeftOut : null,
-        MessengerKept = KeptAfter(manifest, name),
+        MessengerLeftOut = leftOut is "not_connected" or "failed" ? leftOut : null,
     };
 
     public static string When(DateTimeOffset at, DateTimeOffset now)

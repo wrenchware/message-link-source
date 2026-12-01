@@ -245,7 +245,7 @@ go.mau.fi/libsignal/util/errorhelper
 go.mau.fi/libsignal/util/keyhelper
 go.mau.fi/libsignal/util/medium
 go.mau.fi/libsignal/util/optional
-# go.mau.fi/mautrix-meta v0.2611.1-0.20261126163501-16724d697cdc => ../../../third_party/mautrix-meta
+# go.mau.fi/mautrix-meta v0.2611.1-0.20261201135213-13c9976cfaca => ../../../third_party/mautrix-meta
 ## explicit; go 1.26.0
 go.mau.fi/mautrix-meta/pkg/messagix
 go.mau.fi/mautrix-meta/pkg/messagix/bloks

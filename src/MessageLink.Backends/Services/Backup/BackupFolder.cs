@@ -1,33 +1,24 @@
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace MessageLink.App.Services.Backup;
-
-/// <summary>A folder a cloud service keeps in sync, found on this PC, as a one-click place for backups.</summary>
-internal sealed record SyncRoot(string Service, string Path)
-{
-    public string Suggested => System.IO.Path.Combine(Path, BackupFolder.SuggestedName);
-}
 
 /// <summary>What a prune did: the names it removed, how many old backups it left because they are spared, and how many it could not remove.</summary>
 internal sealed record PruneResult(IReadOnlyList<string> Removed, int Spared, int Failed = 0);
 
 /// <summary>
-/// The backup folder: how a backup is named, how the folder is kept to the newest few, and which synced folders to
-/// suggest. The folder is the user's, and may hold anything else, so nothing here touches a file whose name this app
-/// did not give it.
+/// The backup folder: how a backup is named and how the folder is kept to the newest few. The folder is the user's,
+/// and may hold anything else, so nothing here touches a file whose name this app did not give it.
 /// </summary>
 /// <remarks>
-/// Every PC is offered the same synced folder, so several installs may share one. Each signs its backups' names with a
+/// Several installs may share one folder. Each signs its backups' names with a
 /// short random tag of its own and prunes only names carrying that tag, so one PC's backups are never pushed out by
 /// another's, however long it stays off.
 /// </remarks>
 internal static class BackupFolder
 {
     public const int Keep = 5;
-    public const string SuggestedName = "Message Link backups";
     private const string TagPattern = "[a-z0-9]{4}";
     private static readonly Regex Tag = new("^" + TagPattern + "$", RegexOptions.CultureInvariant);
     // Exactly the names FileName gives, and the temporary names a write in progress uses beside them. "Messages backup …" is
@@ -132,61 +123,5 @@ internal static class BackupFolder
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         return removed;
-    }
-
-    /// <summary>
-    /// Folders OneDrive, Google Drive for desktop and Dropbox keep in sync here, found from where each says it keeps
-    /// them. Read-only and local: environment variables, a settings file Dropbox writes, and whether a folder exists.
-    /// </summary>
-    public static IReadOnlyList<SyncRoot> DetectSyncRoots(Func<string, string?> environment, IEnumerable<string> drives)
-    {
-        var found = new List<SyncRoot>();
-        void Add(string service, string? path)
-        {
-            if (string.IsNullOrWhiteSpace(path)) return;
-            try
-            {
-                var full = Path.GetFullPath(path.Trim());
-                if (Directory.Exists(full) && !found.Any(root => string.Equals(root.Path, full, StringComparison.OrdinalIgnoreCase)))
-                    found.Add(new(service, full));
-            }
-            catch (Exception e) when (e is ArgumentException or NotSupportedException or IOException or System.Security.SecurityException) { }
-        }
-
-        // OneDrive sets these for the personal account and each work account it syncs. A work folder is named for its
-        // organisation ("OneDrive - Contoso"), which is the clearest label it has.
-        Add("OneDrive", environment("OneDriveConsumer"));
-        foreach (var name in new[] { "OneDriveCommercial", "OneDrive" })
-            if (environment(name) is { Length: > 0 } path) Add(Label(path, "OneDrive"), path);
-
-        // Google Drive for desktop shows "My Drive" on a drive letter of its own, or in the profile when mirrored.
-        foreach (var drive in drives) Add("Google Drive", Path.Combine(drive, "My Drive"));
-        if (environment("USERPROFILE") is { Length: > 0 } profile) Add("Google Drive", Path.Combine(profile, "My Drive"));
-
-        // Dropbox records where it syncs in info.json, per account; the profile folder is its default.
-        foreach (var root in new[] { environment("LOCALAPPDATA"), environment("APPDATA") })
-        {
-            if (string.IsNullOrEmpty(root)) continue;
-            try
-            {
-                var info = Path.Combine(root, "Dropbox", "info.json");
-                if (!File.Exists(info) || new FileInfo(info).Length > 64 << 10) continue;
-                using var json = JsonDocument.Parse(File.ReadAllBytes(info));
-                if (json.RootElement.ValueKind != JsonValueKind.Object) continue;
-                foreach (var account in json.RootElement.EnumerateObject())
-                    if (account.Value.ValueKind == JsonValueKind.Object && account.Value.TryGetProperty("path", out var path) &&
-                        path.ValueKind == JsonValueKind.String)
-                        Add(Label(path.GetString()!, "Dropbox"), path.GetString());
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
-        }
-        if (environment("USERPROFILE") is { Length: > 0 } home) Add("Dropbox", Path.Combine(home, "Dropbox"));
-        return found;
-    }
-
-    private static string Label(string path, string service)
-    {
-        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path.Trim()));
-        return name.StartsWith(service, StringComparison.OrdinalIgnoreCase) && name.Length <= 48 ? name : service;
     }
 }

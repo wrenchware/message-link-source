@@ -108,15 +108,15 @@ Assets/PoweredByGiphy.png is the unmodified official GIPHY attribution mark from
 
 ## mautrix-gmessages / libgm
 
-The Google Messages helper links go.mau.fi/mautrix-gmessages v0.2611.1-0.20261129001336-5dee8050c9ec (upstream commit 5dee805), copyright Tulir Asokan and contributors, under GNU AGPL v3 or later. Source: https://github.com/mautrix/gmessages/tree/5dee8050c9ec13c3667b1052e66f3cd29c6b6414 . This copy is modified: the helper's go.mod replaces the module with third_party/mautrix-gmessages, which holds its pkg/libgm with the local changes described in third_party/mautrix-gmessages/NATIVE_MESSAGES_PATCH.md. License copy: helpers/GoogleMessages/helper/UPSTREAM_LICENSE.txt (also copied to app output). Helper send request construction follows the public connector/libgm protocol implementation. The corresponding source of every shipped build is published at https://github.com/wrenchware/message-link-source .
+The Google Messages helper links go.mau.fi/mautrix-gmessages v0.2611.1-0.20261201164416-5c40ab94f31f (upstream commit 5c40ab9), copyright Tulir Asokan and contributors, under GNU AGPL v3 or later. Source: https://github.com/mautrix/gmessages/tree/5c40ab94f31fdf2ee73efc6331003c24faabc00b . This copy is modified: the helper's go.mod replaces the module with third_party/mautrix-gmessages, which holds its pkg/libgm with the local changes described in third_party/mautrix-gmessages/NATIVE_MESSAGES_PATCH.md. License copy: helpers/GoogleMessages/helper/UPSTREAM_LICENSE.txt (also copied to app output). Helper send request construction follows the public connector/libgm protocol implementation. The corresponding source of every shipped build is published at https://github.com/wrenchware/message-link-source .
 
 ## mautrix-meta / messagix (locally modified)
 
-Both the Messenger helper (messenger-helper.exe) and the Instagram helper (instagram-helper.exe) link go.mau.fi/mautrix-meta v0.2611.1-0.20261126163501-16724d697cdc (upstream commit 16724d6), copyright Tulir Asokan and contributors, under GNU AGPL v3 or later with the additional exceptions in its LICENSE.exceptions. Upstream source: https://github.com/mautrix/meta/tree/16724d697cdc74868695a4ee78e814bb13ef5b77 . This copy is modified: both helpers' go.mod replace the module with third_party/mautrix-meta, whose pkg/messagix/syncManager.go, pkg/messagix/client.go, pkg/messagix/httpclient/http.go, pkg/instameow/graphql.go and pkg/instameow/streamcontroller.go carry local changes (plus a test file) described in third_party/mautrix-meta/NATIVE_MESSAGES_PATCH.md. The complete modified source is third_party/mautrix-meta in this repository. License copies in the app output: MESSENGER_LICENSE.txt (the AGPL text, identical to third_party/mautrix-meta/LICENSE) and MAUTRIX_META_LICENSE_EXCEPTIONS.txt (third_party/mautrix-meta/LICENSE.exceptions). The corresponding source of every shipped build is published at https://github.com/wrenchware/message-link-source .
+Both the Messenger helper (messenger-helper.exe) and the Instagram helper (instagram-helper.exe) link go.mau.fi/mautrix-meta v0.2611.1-0.20261201135213-13c9976cfaca (upstream commit 13c9976), copyright Tulir Asokan and contributors, under GNU AGPL v3 or later with the additional exceptions in its LICENSE.exceptions. Upstream source: https://github.com/mautrix/meta/tree/13c9976cfaca13dfbd583ce4aba36568aaf174e4 . This copy is modified: both helpers' go.mod replace the module with third_party/mautrix-meta, whose pkg/messagix/syncManager.go, pkg/messagix/client.go, pkg/messagix/httpclient/http.go, pkg/instameow/graphql.go and pkg/instameow/streamcontroller.go carry local changes (plus a test file) described in third_party/mautrix-meta/NATIVE_MESSAGES_PATCH.md. The complete modified source is third_party/mautrix-meta in this repository. License copies in the app output: MESSENGER_LICENSE.txt (the AGPL text, identical to third_party/mautrix-meta/LICENSE) and MAUTRIX_META_LICENSE_EXCEPTIONS.txt (third_party/mautrix-meta/LICENSE.exceptions). The corresponding source of every shipped build is published at https://github.com/wrenchware/message-link-source .
 
 ## mautrix-gvoice
 
-The Google Voice helper (gvoice-helper.exe) links go.mau.fi/mautrix-gvoice v0.2611.1-0.20261127144151-271aee5e06bc (upstream commit 271aee5e06bc), copyright Tulir Asokan and contributors, under GNU AGPL v3 or later with additional exceptions. Source: https://github.com/mautrix/gvoice/tree/271aee5e06bc403dc6ccd0b9424b57567bf55466 . It is used unmodified. License copies: helpers/GoogleVoice/helper/UPSTREAM_LICENSE.txt and UPSTREAM_LICENSE_EXCEPTIONS.txt, copied to the app output as GOOGLE_VOICE_LICENSE.txt and GOOGLE_VOICE_LICENSE_EXCEPTIONS.txt. The corresponding source of every shipped build is published at https://github.com/wrenchware/message-link-source .
+The Google Voice helper (gvoice-helper.exe) links go.mau.fi/mautrix-gvoice v0.2611.1-0.20261201164430-7747ee7b207e (upstream commit 7747ee7b207e), copyright Tulir Asokan and contributors, under GNU AGPL v3 or later with additional exceptions. Source: https://github.com/mautrix/gvoice/tree/7747ee7b207eed67a35548b788ddd2097814a127 . It is used unmodified. License copies: helpers/GoogleVoice/helper/UPSTREAM_LICENSE.txt and UPSTREAM_LICENSE_EXCEPTIONS.txt, copied to the app output as GOOGLE_VOICE_LICENSE.txt and GOOGLE_VOICE_LICENSE_EXCEPTIONS.txt. The corresponding source of every shipped build is published at https://github.com/wrenchware/message-link-source .
 
 ## Google sign-in browser
 Google sign-in uses Microsoft Edge WebView2 Runtime through the Windows App SDK. Messaging remains native WinUI. WebView2 runtime distribution and terms: https://developer.microsoft.com/microsoft-edge/webview2/ . The app uses the installed Evergreen runtime and does not bundle Firefox. The superseded Firefox diagnostic has been removed from the source; any separately distributed Mozilla runtime must retain its original notices and licenses (https://www.mozilla.org/MPL/).
@@ -201,11 +201,12 @@ This part is generated by `tools/New-ThirdPartyNotices.ps1` from the module list
 | github.com/x448/float16 | v0.8.4 | Tailnet door, Tailscale for this PC | MIT | Copyright (c) 2019 Montgomery Edwards⁴⁴⁸ and Faye Amacker |
 | github.com/yuin/goldmark | v1.8.7 | Messenger, Instagram | MIT | Copyright (c) 2019 Yusuke Inuzuka |
 | go.mau.fi/libsignal | v0.2.3 | Messenger | GPL-3.0 | Copyright (C) 2017  RadicalApp LLC |
-| go.mau.fi/mautrix-gmessages (replaced by the local copy third_party/mautrix-gmessages) | v0.2611.1-0.20261129001336-5dee8050c9ec | Google Messages | AGPL-3.0 | Not stated in the licence file |
-| go.mau.fi/mautrix-gvoice | v0.2611.1-0.20261127144151-271aee5e06bc | Google Voice | AGPL-3.0 | Not stated in the licence file |
-| go.mau.fi/mautrix-meta (replaced by the local copy third_party/mautrix-meta) | v0.2611.1-0.20261126163501-16724d697cdc | Messenger, Instagram | AGPL-3.0 | Not stated in the licence file |
-| go.mau.fi/util | v0.11.2-0.20261123232031-42f343a1bef8 | Google Messages, Google Voice | MPL-2.0 | Not stated in the licence file |
+| go.mau.fi/mautrix-gmessages (replaced by the local copy third_party/mautrix-gmessages) | v0.2611.1-0.20261201164416-5c40ab94f31f | Google Messages | AGPL-3.0 | Not stated in the licence file |
+| go.mau.fi/mautrix-gvoice | v0.2611.1-0.20261201164430-7747ee7b207e | Google Voice | AGPL-3.0 | Not stated in the licence file |
+| go.mau.fi/mautrix-meta (replaced by the local copy third_party/mautrix-meta) | v0.2611.1-0.20261201135213-13c9976cfaca | Messenger, Instagram | AGPL-3.0 | Not stated in the licence file |
+| go.mau.fi/util | v0.11.2-0.20261123232031-42f343a1bef8 | Google Messages | MPL-2.0 | Not stated in the licence file |
 | go.mau.fi/util | v0.11.2-0.20261124193158-ca7820d78067 | Messenger, Instagram | MPL-2.0 | Not stated in the licence file |
+| go.mau.fi/util | v0.11.2-0.20261126214929-418b22083626 | Google Voice | MPL-2.0 | Not stated in the licence file |
 | go.mau.fi/whatsmeow | v0.0.0-20261127144454-3fe87b230cba | Messenger | MPL-2.0 | Not stated in the licence file |
 | go.mau.fi/zeroconfig | v0.2.0 | Messenger, Instagram | MPL-2.0 | Not stated in the licence file |
 | go4.org/mem | v0.0.0-20240501181205-ae6ca9944745 | Tailnet door, Tailscale for this PC | Apache-2.0 | Not stated in the licence file |
@@ -1185,6 +1186,7 @@ Applies to:
 
 - go.mau.fi/util v0.11.2-0.20261123232031-42f343a1bef8
 - go.mau.fi/util v0.11.2-0.20261124193158-ca7820d78067
+- go.mau.fi/util v0.11.2-0.20261126214929-418b22083626
 - go.mau.fi/whatsmeow v0.0.0-20261127144454-3fe87b230cba
 - go.mau.fi/zeroconfig v0.2.0
 - maunium.net/go/mautrix v0.33.1-0.20261125114131-b1b4ee3b87d9
@@ -1601,13 +1603,13 @@ SOFTWARE.
 
 Licensed under LGPL-3.0-or-later; the standard text is at https://spdx.org/licenses/LGPL-3.0-or-later.html .
 
-### AGPL-3.0: go.mau.fi/mautrix-gmessages v0.2611.1-0.20261129001336-5dee8050c9ec (LICENSE) and 2 more
+### AGPL-3.0: go.mau.fi/mautrix-gmessages v0.2611.1-0.20261201164416-5c40ab94f31f (LICENSE) and 2 more
 
 Applies to:
 
-- go.mau.fi/mautrix-gmessages v0.2611.1-0.20261129001336-5dee8050c9ec (LICENSE)
-- go.mau.fi/mautrix-gvoice v0.2611.1-0.20261127144151-271aee5e06bc (LICENSE)
-- go.mau.fi/mautrix-meta v0.2611.1-0.20261126163501-16724d697cdc (LICENSE)
+- go.mau.fi/mautrix-gmessages v0.2611.1-0.20261201164416-5c40ab94f31f (LICENSE)
+- go.mau.fi/mautrix-gvoice v0.2611.1-0.20261201164430-7747ee7b207e (LICENSE)
+- go.mau.fi/mautrix-meta v0.2611.1-0.20261201135213-13c9976cfaca (LICENSE)
 
 Identical to GOOGLE_MESSAGES_LICENSE.txt, GOOGLE_VOICE_LICENSE.txt and MESSENGER_LICENSE.txt, installed beside MessageLink.exe.
 
@@ -3535,7 +3537,7 @@ public domain dedications on file. So the SQLite code base is clean and is
 uncontaminated with licensed code from other projects.
 ```
 
-### LICENSE.exceptions: go.mau.fi/mautrix-gmessages v0.2611.1-0.20261129001336-5dee8050c9ec (LICENSE.exceptions)
+### LICENSE.exceptions: go.mau.fi/mautrix-gmessages v0.2611.1-0.20261201164416-5c40ab94f31f (LICENSE.exceptions)
 
 ```text
 The mautrix-gmessages developers grant the following special exceptions:
@@ -3552,11 +3554,11 @@ the source code of mautrix-gmessages remain publicly available under the terms
 of the GNU AGPL version 3 or later.
 ```
 
-### LICENSE.exceptions: go.mau.fi/mautrix-gvoice v0.2611.1-0.20261127144151-271aee5e06bc (LICENSE.exceptions)
+### LICENSE.exceptions: go.mau.fi/mautrix-gvoice v0.2611.1-0.20261201164430-7747ee7b207e (LICENSE.exceptions)
 
 Identical to GOOGLE_VOICE_LICENSE_EXCEPTIONS.txt, installed beside MessageLink.exe.
 
-### LICENSE.exceptions: go.mau.fi/mautrix-meta v0.2611.1-0.20261126163501-16724d697cdc (LICENSE.exceptions)
+### LICENSE.exceptions: go.mau.fi/mautrix-meta v0.2611.1-0.20261201135213-13c9976cfaca (LICENSE.exceptions)
 
 Identical to MAUTRIX_META_LICENSE_EXCEPTIONS.txt, installed beside MessageLink.exe.
 

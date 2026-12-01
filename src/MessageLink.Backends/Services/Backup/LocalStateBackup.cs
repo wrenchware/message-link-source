@@ -37,8 +37,8 @@ internal sealed record LocalStateSnapshot(string? Profile, StateEntry[] State, C
 internal sealed record LocalRestoreResult(int Added, int Skipped, int Refused, int Held, int Rekeyed, bool SameProfile);
 
 /// <summary>
-/// Reads the user's own local choices out of this PC's stores for a backup, and adds them back without replacing
-/// anything already here.
+/// Adds a PC backup's local choices back into a PC's stores without replacing anything already there. The PC no longer
+/// writes backups; a server still restores one (PendingImports), and the harness writes them (PcBackupFixture).
 /// </summary>
 /// <remarks>
 /// Every local store is keyed by a digest of the signed-in profile and the conversation or person, so a row names
@@ -79,8 +79,8 @@ internal static class LocalStateBackup
         // Saved Messages: keyed by the account's scope rather than the profile, so their keys hold anywhere.
         [Saved] = [],
     };
-    internal static readonly string[] Excluded = ["cache", SavedChatList.Category, "refused", "incoming-unarchive"];
-    private const string Saved = "saved", Draft = "draft", Merges = "merges", MergesId = "groups";
+    internal const string Saved = "saved", Draft = "draft";
+    private const string Merges = "merges", MergesId = "groups";
     internal const int MaxPreferenceFile = 1024;
     private static readonly Regex HashPattern = new("^[0-9A-F]{64}$", RegexOptions.CultureInvariant);
     private static readonly Regex SavedKey = new("^saved:[0-9A-F]{64}:[0-9A-F]{64}$", RegexOptions.CultureInvariant);
@@ -90,111 +90,6 @@ internal static class LocalStateBackup
     // Its label was "messages-backup" until 2026-11-28; a backup made before then restores as another profile's (#130: the
     // owner keeps none to restore onto the same profile).
     public static string ProfileTag(string profile) => NotificationIdentity.Hash("message-link-backup\n" + profile);
-
-    /// <summary>Every id a local row could be stored under for these conversations: the conversation, its members,
-    /// and the identities custom photos and names use for it and its people.</summary>
-    public static IEnumerable<string> CandidateIds(IEnumerable<ChatSummary> chats)
-    {
-        foreach (var chat in chats)
-        {
-            yield return chat.Id;
-            yield return "chat:" + chat.Id;
-            yield return AvatarOverrideIdentity.ForChat(chat);
-            foreach (var member in chat.MemberChatIds) yield return member;
-            if (chat.DefaultMemberChatId is { } member1) yield return member1;
-            if (chat.MergedIntoChatId is { } parent) yield return parent;
-            foreach (var person in chat.Participants)
-                if (!string.IsNullOrWhiteSpace(person.Id)) yield return AvatarOverrideIdentity.ForParticipant(chat, person.Id);
-        }
-    }
-
-    public static async Task<LocalStateSnapshot> CollectAsync(LocalStores stores, string? profile, IEnumerable<string> candidates,
-        CancellationToken token = default)
-    {
-        // Each store keys a row by Hash(profile + "\n" + id) behind its own prefix, so one index serves them all.
-        var names = new Dictionary<string, string>(StringComparer.Ordinal);
-        var unreadable = 0;
-        // A Messenger draft is filed under the account that wrote it, so its digest names the account's scope as well as the
-        // conversation: tried for every account this PC has seen sign in (a conversation id alone names none of them).
-        var owned = new Dictionary<string, (string Owner, string Id)>(StringComparer.Ordinal);
-        if (profile is not null)
-        {
-            var conversations = candidates.ToArray();
-            // "taken:" + the conversation is how DraftOwners notes a draft saved before accounts owned them was taken over.
-            foreach (var id in conversations.Concat(conversations.Where(DraftOwners.Partitioned).Select(id => "taken:" + id)).Concat(Categories.Values.SelectMany(ids => ids)))
-                names.TryAdd(NotificationIdentity.Hash(profile + "\n" + id), id);
-            string[] owners;
-            try { owners = await OwnerScopesAsync(stores.State, profile, token); }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-            catch (Exception) { unreadable++; owners = []; }
-            foreach (var owner in owners)
-                foreach (var id in conversations.Where(DraftOwners.Partitioned).Distinct(StringComparer.Ordinal))
-                    owned.TryAdd(NotificationIdentity.Hash(DraftOwners.FileUnder(profile, id, owner) + "\n" + id), (owner, id));
-        }
-        string? Name(string digest) => names.GetValueOrDefault(digest);
-
-        var state = new List<StateEntry>();
-        foreach (var category in Categories.Keys)
-            foreach (var key in await stores.State.KeysAsync(category + ":", token))
-            {
-                if (!IsStateKey(category, key)) continue;
-                byte[]? value;
-                try { value = await stores.State.ReadAsync(key, token); }
-                catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-                catch (Exception) { unreadable++; continue; }
-                if (value is null) continue;
-                var digest = category == Saved ? null : key[(category.Length + 1)..];
-                if (category == Draft && digest is not null && owned.TryGetValue(digest, out var mine)) state.Add(new(key, null, value, mine.Owner, mine.Id));
-                else state.Add(new(key, category == Saved ? null : Name(digest!), value));
-            }
-
-        var preferences = new List<ChatPreferenceEntry>();
-        foreach (var path in Files(stores.ChatPreferences))
-        {
-            if (PreferenceFile.Match(Path.GetFileName(path)) is not { Success: true } match) continue;
-            try
-            {
-                if (new FileInfo(path).Length > MaxPreferenceFile) { unreadable++; continue; }
-                var bytes = await File.ReadAllBytesAsync(path, token);
-                if (IsPreference(bytes)) preferences.Add(new(Path.GetFileName(path), Name(match.Groups[1].Value), bytes));
-                else unreadable++;
-            }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-            catch (Exception) { unreadable++; }
-        }
-
-        var contactNames = new List<ContactNameEntry>();
-        foreach (var path in Files(stores.ContactNames))
-        {
-            if (NameFile.Match(Path.GetFileName(path)) is not { Success: true } match) continue;
-            byte[]? plain = null;
-            try
-            {
-                plain = await stores.Protector.UnprotectAsync(await File.ReadAllBytesAsync(path, token));
-                var name = Encoding.UTF8.GetString(plain);
-                if (IsName(name)) contactNames.Add(new(Path.GetFileName(path), Name(match.Groups[1].Value), name));
-                else unreadable++;
-            }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-            catch (Exception) { unreadable++; }
-            finally { if (plain is not null) CryptographicOperations.ZeroMemory(plain); }
-        }
-
-        JsonObject? app = null;
-        try { app = stores.ReadAppPreferences() is { } read ? Preferences(read) : null; }
-        catch (Exception) { unreadable++; }
-        return new(profile is null ? null : ProfileTag(profile), [.. state], [.. preferences], [.. contactNames], app, unreadable);
-    }
-
-    // The Messenger accounts this PC has seen sign in (DraftOwners notes each), and the one the first drafts were attributed to.
-    private static async Task<string[]> OwnerScopesAsync(IPrivateStateStore store, string profile, CancellationToken token)
-    {
-        string Key(string id) => DraftOwners.OwnerCategory + ":" + NotificationIdentity.Hash(profile + "\n" + id);
-        var scopes = new List<string>();
-        if (await store.ReadAsync(Key(DraftOwners.KnownScopesId), token) is { } seen && JsonSerializer.Deserialize<List<string>>(seen) is { } list) scopes.AddRange(list);
-        if (await store.ReadAsync(Key("marker"), token) is { } marker && JsonNode.Parse(marker) is JsonObject { } node && node["Owner"]?.GetValue<string>() is { } owner) scopes.Add(owner);
-        return [.. scopes.Where(IsOwnerScope).Distinct(StringComparer.Ordinal)];
-    }
 
     // An account's scope as the server names it: "messenger:" and a one-way value. Whatever else is not filed under any account.
     private static bool IsOwnerScope(string? scope) => scope is { Length: > 10 and <= 256 } && scope.StartsWith("messenger:", StringComparison.Ordinal) && scope.All(c => c > ' ' && c != '\n');
@@ -324,17 +219,6 @@ internal static class LocalStateBackup
         return (merged, added, skipped);
     }
 
-    /// <summary>How many of each kind a snapshot holds, for the manifest.</summary>
-    public static Dictionary<string, int> Counts(LocalStateSnapshot snapshot)
-    {
-        var counts = Categories.Keys.ToDictionary(category => category, _ => 0, StringComparer.Ordinal);
-        foreach (var entry in snapshot.State) counts[entry.Key.Split(':')[0]]++;
-        counts["chat-preferences"] = snapshot.ChatPreferences.Length;
-        counts["contact-names"] = snapshot.ContactNames.Length;
-        counts["app-preferences"] = snapshot.AppPreferences?.Count ?? 0;
-        return counts;
-    }
-
     // The label book is one row, so it is added whole. A book with no labels in it is not this PC's own — making a label
     // and deleting it leaves one — and gives way to the backup's. One with labels holds the backup's back (Held), as
     // drafts are held, because a label missing here may be one the user deleted since the backup. An unreadable one is
@@ -411,7 +295,7 @@ internal static class LocalStateBackup
         catch (Exception) { return book; }
     }
 
-    private static bool IsStateKey(string category, string key) =>
+    internal static bool IsStateKey(string category, string key) =>
         category == Saved ? SavedKey.IsMatch(key)
         : key.Length == category.Length + 65 && key.StartsWith(category + ":", StringComparison.Ordinal) && HashPattern.IsMatch(key[(category.Length + 1)..]);
 
@@ -437,7 +321,7 @@ internal static class LocalStateBackup
     // as each service's bubble colour. Anything else is not something this file holds. What a map's words mean is
     // checked where they are read (BubbleColours.Clean), as for the file itself.
     private const int MaxPreferenceMap = 16, MaxPreferenceWord = 64;
-    private static JsonObject Preferences(JsonObject source)
+    internal static JsonObject Preferences(JsonObject source)
     {
         var kept = new JsonObject();
         foreach (var (name, value) in source)

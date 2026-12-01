@@ -3,8 +3,8 @@ module messagelink.local/googlevoice-helper
 go 1.27.4
 
 require (
-	go.mau.fi/mautrix-gvoice v0.2611.1-0.20261127144151-271aee5e06bc
-	go.mau.fi/util v0.11.2-0.20261123232031-42f343a1bef8
+	go.mau.fi/mautrix-gvoice v0.2611.1-0.20261201164430-7747ee7b207e
+	go.mau.fi/util v0.11.2-0.20261126214929-418b22083626
 	google.golang.org/protobuf v1.36.12
 )
 

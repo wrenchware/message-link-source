@@ -6,7 +6,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/rs/zerolog v1.35.1
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
-	go.mau.fi/mautrix-gmessages v0.2611.1-0.20261129001336-5dee8050c9ec
+	go.mau.fi/mautrix-gmessages v0.2611.1-0.20261201164416-5c40ab94f31f
 	go.mau.fi/util v0.11.2-0.20261123232031-42f343a1bef8
 	golang.org/x/image v0.48.0
 	golang.org/x/net v0.63.0

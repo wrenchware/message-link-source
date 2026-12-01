@@ -188,6 +188,16 @@ func (c *Client) DeleteThread(ctx context.Context, threadID string) (*gvproto.Re
 	)
 }
 
+func (c *Client) DeleteMessages(ctx context.Context, messageIDs ...string) (*gvproto.RespDeleteMessages, error) {
+	return ReadProtoResponse[*gvproto.RespDeleteMessages](
+		c.MakeRequest(ctx, http.MethodPost, EndpointDeleteMessages, nil, nil, &gvproto.ReqDeleteMessages{
+			MessageIDs: &gvproto.ReqDeleteMessages_MessageIDs{
+				IDs: messageIDs,
+			},
+		}),
+	)
+}
+
 func (c *Client) DownloadAttachment(ctx context.Context, mediaID string, mediaType gvproto.Attachment_MediaType) (data []byte, mime string, err error) {
 	var addr string
 	var query url.Values
@@ -197,6 +207,8 @@ func (c *Client) DownloadAttachment(ctx context.Context, mediaID string, mediaTy
 		query = url.Values{"m": {"content"}}
 	case gvproto.Attachment_AUDIO:
 		addr = fmt.Sprintf(EndpointDownloadAudioTemplate, c.AuthUser, mediaID)
+	case gvproto.Attachment_VCARD:
+		addr = fmt.Sprintf(EndpointDownloadVCardTemplate, c.AuthUser, mediaID)
 	default:
 		addr = fmt.Sprintf(EndpointDownloadTemplate, c.AuthUser, mediaID)
 		query = url.Values{"s": {strconv.Itoa(int(gvproto.Attachment_Metadata_ORIGINAL))}}

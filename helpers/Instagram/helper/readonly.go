@@ -212,7 +212,7 @@ func (a *readOnlyAdapter) call(ctx context.Context, r request) (result any, code
 	}
 	switch r.Method {
 	case "hello":
-		return map[string]any{"protocol": 2, "library": "mautrix-meta v0.2611.1-0.20261126163501-16724d697cdc", "platform": "instagram", "readOnly": !a.canMutate}, ""
+		return map[string]any{"protocol": 2, "library": "mautrix-meta v0.2611.1-0.20261201135213-13c9976cfaca", "platform": "instagram", "readOnly": !a.canMutate}, ""
 	case "login":
 		return a.login(ctx, r.Params)
 	case "connect":

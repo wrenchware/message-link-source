@@ -1,5 +1,4 @@
 using System.IO.Compression;
-using System.Text;
 using System.Text.Json;
 using MessageLink.App.Services.Messenger;
 
@@ -18,12 +17,12 @@ internal sealed record BackupManifest(string Format, int Version, DateTimeOffset
 {
     public int MessengerMessages => Messenger?.Counts.GetValueOrDefault("messages") ?? 0;
     public int MessengerConversations => Messenger?.Counts.GetValueOrDefault("threads") ?? 0;
-    public int LocalItems => Local.Values.Sum();
 }
 
 /// <summary>
-/// The payload inside a backup file: a ZIP of manifest.json, local.json (the local stores) and Messenger's history
-/// pages exactly as the helper exported them, one entry each, in order.
+/// The payload inside a PC's backup file: a ZIP of manifest.json, local.json (the local stores) and Messenger's history
+/// pages exactly as the helper exported them, one entry each, in order. The PC no longer writes one (the harness does,
+/// PcBackupFixture); a server still restores one.
 /// </summary>
 internal static class BackupArchive
 {
@@ -34,59 +33,6 @@ internal static class BackupArchive
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public static string PageEntry(int number) => $"messenger/page-{number:D6}.json";
-
-    /// <summary>
-    /// Writes the payload. Pages are taken one at a time as the helper hands them out, and must arrive in order, from
-    /// one account, ending with the last; anything else fails the backup rather than writing half a history.
-    /// </summary>
-    public static BackupManifest Write(Stream payload, LocalStateSnapshot local, IEnumerable<MessengerHistoryPage>? messenger,
-        string? leftOut, string app, DateTimeOffset created)
-    {
-        BackupManifest manifest;
-        using (var zip = new ZipArchive(payload, ZipArchiveMode.Create, leaveOpen: true))
-        {
-            Put(zip, LocalEntry, JsonSerializer.SerializeToUtf8Bytes(local, Json));
-            BackupMessengerSummary? summary = null;
-            if (messenger is not null)
-            {
-                string? account = null;
-                var number = 0;
-                Dictionary<string, int>? counts = null;
-                foreach (var page in messenger)
-                {
-                    if (page.Number != number || account is not null && page.Account != account) throw new InvalidDataException("messenger_sequence");
-                    account = page.Account;
-                    Put(zip, PageEntry(number++), Encoding.UTF8.GetBytes(page.Raw.GetRawText()));
-                    if (page.IsLast) { counts = Counts(page.Raw, "exported"); break; }
-                }
-                summary = counts is null || account is null ? throw new InvalidDataException("messenger_incomplete") : new(account, number, counts);
-            }
-            manifest = new(Format, Version, created, app, summary, summary is null ? leftOut : null, LocalStateBackup.Counts(local));
-            // Last, because only now are Messenger's counts known. A reader finds it through the ZIP's directory.
-            Put(zip, ManifestEntry, JsonSerializer.SerializeToUtf8Bytes(manifest, Json));
-        }
-        return manifest;
-    }
-
-    public static int EntryCount(BackupManifest manifest) => 2 + (manifest.Messenger?.Pages ?? 0);
-
-    private static void Put(ZipArchive zip, string name, byte[] content)
-    {
-        var entry = zip.CreateEntry(name, CompressionLevel.Optimal);
-        // A fixed time, so the ZIP says nothing about when each part was written beyond what the manifest says.
-        entry.LastWriteTime = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
-        using var stream = entry.Open();
-        stream.Write(content);
-    }
-
-    private static Dictionary<string, int> Counts(JsonElement page, string name)
-    {
-        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
-        if (page.TryGetProperty(name, out var section) && section.ValueKind == JsonValueKind.Object)
-            foreach (var count in section.EnumerateObject())
-                if (count.Value.ValueKind == JsonValueKind.Number && count.Value.TryGetInt32(out var value)) counts[count.Name] = value;
-        return counts;
-    }
 }
 
 /// <summary>An opened payload: its manifest, then its parts read on demand.</summary>

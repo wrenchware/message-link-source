@@ -15,6 +15,12 @@ internal sealed partial class ServerPage
 
     private const string HermesSection = "hermes";
 
+    // The Assistants page's name in the bar and the window: as Files's is, it names the service, since the side list's group isn't in view there.
+    private const string AssistantsTitle = "Hermes assistants";
+
+    // Where Hermes's pages sit in the side list: its steps and forms under Assistants.
+    private const string AssistantsPlace = "/manage/hermes";
+
     // The form's address, up to twenty profiles with their keys (512 characters each at most) and the password, encoded: well within this.
     private const int MaxHermesForm = 32 * 1024;
 
@@ -23,9 +29,9 @@ internal sealed partial class ServerPage
 
     private static IEnumerable<Route> HermesRoutes =>
     [
-        new("/hermes", Verbs.Both, (page, call) => page.HermesAsync(call.Context, call.Form, call.Token)) { Body = MaxHermesForm, Present = page => page.Hermes is not null },
-        new(StopPath, Verbs.Post, (page, call) => page.StopReplyAsync(call.Context, call.Form!)) { Present = page => page.Replies is not null },
-        new(ConnectPath, Verbs.Get, (page, call) => PageAsync(call.Context, StatusCodes.Status200OK, "Connect Hermes", page.ConnectBody())) { Present = HasHermesReports },
+        new("/hermes", Verbs.Both, (page, call) => page.HermesAsync(call.Context, call.Form, call.Token)) { Body = MaxHermesForm, Present = page => page.Hermes is not null, Place = AssistantsPlace },
+        new(StopPath, Verbs.Post, (page, call) => page.StopReplyAsync(call.Context, call.Form!)) { Present = page => page.Replies is not null, Place = AssistantsPlace },
+        new(ConnectPath, Verbs.Get, (page, call) => PageAsync(call.Context, StatusCodes.Status200OK, "Connect Hermes", page.ConnectBody())) { Present = HasHermesReports, Place = AssistantsPlace },
     ];
 
     internal const string StopPath = "/hermes/stop", ConnectPath = "/hermes/connect";
@@ -40,7 +46,7 @@ internal sealed partial class ServerPage
     private const string HermesMark = "<span class=\"ic hm\" aria-hidden=\"true\"></span>";
 
     private const string HermesStyle =
-        // Where Hermes runs, asked on the Windows server's setup forms (WhereField).
+        // Where Hermes runs and what it runs on, asked on the setup forms (SetupFields).
         "fieldset.where{border:0;padding:0;margin:0 0 14px;min-width:0}fieldset.where legend{font-weight:500;padding:0;margin:0 0 6px}fieldset.where label{font-weight:400;margin:0 0 4px}"
         + "fieldset.where .hint{margin:2px 0 8px 24px;max-width:520px}"
         // The form: titled cards as the status pages have. Where Hermes runs, with how to set it up by hand folded under it.

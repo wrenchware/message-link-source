@@ -28,12 +28,15 @@ internal sealed record BackupDestination(string Kind, string? Local = null, stri
         text[^1] is not ('.' or ' ') && !text.Any(c => char.IsControl(c) || "\\/:*?\"<>|".Contains(c));
 }
 
-internal sealed class BackupDestinationException(string code, bool fileRefused = false) : IOException("The backup destination operation failed.")
+internal sealed class BackupDestinationException(string code, bool fileRefused = false, bool inUse = false) : IOException("The backup destination operation failed.")
 {
     public string Code { get; } = code;
 
     /// <summary>The share answered, about the one file it was asked to change (<see cref="SmbBackupDestination.Refusal"/>); never shown, only acted on.</summary>
     public bool FileRefused { get; } = fileRefused;
+
+    /// <summary>The share answered that another program holds the file open or locked: in use, never a share that stopped answering.</summary>
+    public bool InUse { get; } = inUse;
 }
 
 // One connection per operation, no reconnect or mutation retry. The scheduler owns retry pacing. Only encrypted backup
@@ -196,7 +199,8 @@ internal sealed class SmbBackupDestination : IShareSession
 
     /// <summary>
     /// What a status other than success is thrown as. <see cref="BackupDestinationException.FileRefused"/> marks the share answering about the one file (refused,
-    /// not there, held open by another program, already being deleted), which pruning passes over rather than take as a share that stopped answering.
+    /// not there, held open by another program, already being deleted), which pruning passes over rather than take as a share that stopped answering;
+    /// <see cref="BackupDestinationException.InUse"/> one another program holds open or locked, which a check says as in use.
     /// </summary>
     internal static BackupDestinationException Refusal(NTStatus status) => new(status switch
     {
@@ -208,7 +212,8 @@ internal sealed class SmbBackupDestination : IShareSession
         NTStatus.STATUS_DISK_FULL => "space",
         _ => "unavailable",
     }, status is NTStatus.STATUS_ACCESS_DENIED or NTStatus.STATUS_OBJECT_NAME_NOT_FOUND or NTStatus.STATUS_OBJECT_PATH_NOT_FOUND
-        or NTStatus.STATUS_SHARING_VIOLATION or NTStatus.STATUS_DELETE_PENDING or NTStatus.STATUS_CANNOT_DELETE);
+        or NTStatus.STATUS_SHARING_VIOLATION or NTStatus.STATUS_DELETE_PENDING or NTStatus.STATUS_CANNOT_DELETE,
+        status is NTStatus.STATUS_SHARING_VIOLATION or NTStatus.STATUS_FILE_LOCK_CONFLICT or NTStatus.STATUS_LOCK_NOT_GRANTED);
 
     private object Open(string name, AccessMask access, bool create = false, bool directory = false)
     {
@@ -229,10 +234,21 @@ internal sealed class SmbBackupDestination : IShareSession
         {
             var status = store.QueryDirectory(out var entries, handle, "*", FileInformationClass.FileDirectoryInformation);
             if (status != NTStatus.STATUS_NO_MORE_FILES) Check(status);
-            return entries.Cast<FileDirectoryInformation>().Where(e => (e.FileAttributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == 0 &&
-                BackupDestination.Segment(e.FileName)).Select(e => new BackupListing(e.FileName, e.EndOfFile, new DateTimeOffset(e.LastWriteTime.ToUniversalTime()))).ToArray();
+            return [.. entries.Cast<FileDirectoryInformation>().Select(Listed).OfType<BackupListing>()];
         }
         finally { Close(handle); }
+    }
+
+    /// <summary>
+    /// A file in the share's listing, or null for a folder, a name no backup has, or a link. A placeholder the share's host keeps online only can carry the
+    /// reparse-point flag too (a cloud file is one); it is listed as online only rather than dropped, or the check would read an older backup in its place (#250).
+    /// </summary>
+    internal static BackupListing? Listed(FileDirectoryInformation e)
+    {
+        var onlineOnly = BackupReadBack.IsOnlineOnly((System.IO.FileAttributes)e.FileAttributes);
+        if ((e.FileAttributes & FileAttributes.Directory) != 0 || (e.FileAttributes & FileAttributes.ReparsePoint) != 0 && !onlineOnly || !BackupDestination.Segment(e.FileName))
+            return null;
+        return new(e.FileName, e.EndOfFile, new DateTimeOffset(e.LastWriteTime.ToUniversalTime()), onlineOnly);
     }
 
     public void Download(string name, Stream output)
