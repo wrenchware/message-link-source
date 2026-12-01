@@ -451,7 +451,7 @@ internal sealed partial class HermesBackend : IHermesReplies
     {
         var urls = new List<string>();
         foreach (var file in message.Files ?? [])
-            if (AttachmentKind(file) == "img" && await files.ReadAsync(file.Id).ConfigureAwait(false) is { } bytes)
+            if (AttachmentKind(file) == "img" && await threads.ReadFileAsync(file.Id).ConfigureAwait(false) is { } bytes)
                 urls.Add($"data:{file.MimeType};base64,{Convert.ToBase64String(bytes)}");
         return urls;
     }

@@ -6,7 +6,7 @@ using MessageLink.Core.Services;
 namespace MessageLink.App.Services.Hermes;
 
 /// <summary>The address and the profiles, each with its own key. Saved sealed; the keys never leave the server.</summary>
-/// <remarks><see cref="FilesLimit"/>: the space every Hermes file may take together, set on the server's page; null for <see cref="HermesFiles.DefaultLimit"/>.</remarks>
+/// <remarks><see cref="FilesLimit"/>: the space every Hermes file may take together, set on the server's page; null for <see cref="HermesThreadCommit.DefaultFilesLimit"/>.</remarks>
 public sealed record HermesSettings(string? Address, IReadOnlyList<HermesProfileSetting> Profiles, long? FilesLimit = null)
 {
     public static HermesSettings Empty { get; } = new(null, []);
@@ -83,7 +83,7 @@ internal sealed class HermesMessageStateWords : JsonConverter<HermesMessageState
     });
 }
 
-/// <summary>A file a message carries, by its id in <see cref="HermesFiles"/>: its type, size, a picture's size when known, and its name (absent for pictures
+/// <summary>A file a message carries, by its id in the thread commit's files (<c>HermesThreadCommit.HermesFiles</c>): its type, size, a picture's size when known, and its name (absent for pictures
 /// sent before files had names).</summary>
 public sealed record HermesStoredFile(string Id, string MimeType, long Size, double? Width = null, double? Height = null, string? Name = null,
     // When it was deleted on the server's page (#239): its bytes are gone and the message says so; null while it is kept.

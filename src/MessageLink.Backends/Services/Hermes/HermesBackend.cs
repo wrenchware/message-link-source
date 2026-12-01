@@ -35,9 +35,6 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
     private static readonly string[] ImageTypes = ["image/jpeg", "image/png", "image/gif", "image/webp"];
 
     private readonly HermesStore store;
-    // Every file either way, and the space they take (#237).
-    private readonly HermesFiles files;
-    internal HermesFiles Files => files;
     // Report tokens, setup and add codes, and their limits: who may post to a thread outside a turn.
     private readonly HermesReportAccess access;
     private readonly HermesClient client;
@@ -45,6 +42,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
     private readonly Action<string> log;
     // The threads, and the gate every change to them, the settings and the report access is made under: a thread changes only through it (#260).
     private readonly HermesThreadCommit threads;
+    internal HermesThreadCommit Threads => threads;
     private readonly RealtimeBuffer realtime;
     private readonly Channel<TypingUpdate> typing = Channel.CreateUnbounded<TypingUpdate>();
     private readonly ConcurrentDictionary<string, Status> statuses = new(StringComparer.Ordinal);
@@ -71,10 +69,9 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         this.log = log ?? AppLog.Write;
         this.store.Log ??= this.log;
         access = new(this.store, this.clock, this.log, MaxProfiles);
-        files = new(this.store, this.log);
         client = new HermesClient(http ?? Http(connect));
         realtime = new(256, line => this.log("hermes " + line));
-        threads = new(this.store, Has, NewThread, change => realtime.TryWrite(change), this.clock);
+        threads = new(this.store, Has, NewThread, change => realtime.TryWrite(change), this.clock, this.log);
     }
 
     /// <summary>The client Hermes is reached with, each connection opened by <paramref name="connect"/> when one is given.</summary>
@@ -149,7 +146,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
             // Taken as loaded only once the whole load is through: one that faulted after them reads both again.
             var settingsHeld = read is null ? settingsPending : store.SettingsHeld;
             if (read is not null) access.Commit(read, () => settings = read);
-            files.Limit = settings.FilesLimit ?? HermesFiles.DefaultLimit;
+            threads.FilesLimit = settings.FilesLimit ?? HermesThreadCommit.DefaultFilesLimit;
             var reportsHeld = reportsPending;
             if (reportsPending) reportsHeld = await access.ReadTokensAsync().ConfigureAwait(false);
             // Removing every profile forgets the tokens itself, before the settings are saved.
@@ -157,7 +154,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
             if (read is not null)
                 foreach (var profile in settings.Profiles)
                     if (await book.OpenAsync(profile.Name, thread => Opened(thread, closed, resumes)).ConfigureAwait(false) is { } thread) SeedLastReport(thread);
-            await LoadFilesAsync(book).ConfigureAwait(false);
+            await book.LoadFilesAsync().ConfigureAwait(false);
             (settingsPending, reportsPending) = (settingsHeld, reportsHeld);
             loadRetryWait = settingsPending || reportsPending
                 ? (loadRetryWait == TimeSpan.Zero ? LoadRetryDelay : TimeSpan.FromTicks(Math.Min(loadRetryWait.Ticks * 2, LoadRetryMost.Ticks)))
@@ -427,15 +424,13 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         var setting = settings.Profiles.First(p => p.Name == profile);
         var address = HermesClient.ParseBase(settings.Address) ?? throw new SendException(false, "Hermes isn't set up. Add its address in Settings.");
         if (sending.Count > 0) await EnsureFilesAsync(cancellationToken).ConfigureAwait(false);
-        // Kept only once every check has passed and nothing left can be cancelled before the message names them, so a refused send leaves no file behind.
+        // Kept only once every check has passed and nothing left can be cancelled before the message names them. A file the message never ends up naming
+        // (no room for the next one, the save failing, Hermes refusing before the send answers) is removed by the thread commit (#261).
+        await using var keeping = threads.Keep(profile);
         var kept = new List<HermesStoredFile>();
         foreach (var file in sending)
         {
-            if (await files.SaveAsync(profile, file.Name, file.MimeType, false, file.Bytes, clock.GetUtcNow()).ConfigureAwait(false) is not { } record)
-            {
-                await ForgetFilesAsync(kept).ConfigureAwait(false);
-                throw new SendException(false, NoRoom);
-            }
+            if (await keeping.AddAsync(file.Name, file.MimeType, false, file.Bytes).ConfigureAwait(false) is not { } record) throw new SendException(false, NoRoom);
             kept.Add(new(record.Id, record.MimeType, record.Size, Name: record.Name));
         }
         // Not cancelled once files are kept: only the message naming them lists them.
@@ -450,10 +445,8 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
             kept.Count > 0 ? kept : null, Run: new(null, NewMessageId(profile), Session: sessionId));
         var accepted = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
         // In the thread from the start, so the receipt resolves at once; taken out again if Hermes refuses before the send answers. Not told for being added:
-        // clients hear of it once Hermes takes the turn (HermesThreadCommit).
-        // Listed on the page from here, whether or not the save took: a failed one leaves the file where it can be deleted, not counted and hidden.
-        try { await threads.ChangeAsync(profile, thread => thread with { Messages = [.. thread.Messages, outgoing] }).ConfigureAwait(false); }
-        finally { foreach (var file in kept) files.Commit(file.Id); }
+        // clients hear of it once Hermes takes the turn (HermesThreadCommit). Its files are listed on the page once it is saved.
+        await threads.ChangeAsync(profile, thread => thread with { Messages = [.. thread.Messages, outgoing] }).ConfigureAwait(false);
         // The turn outlives the caller: the reply streams in after the send has answered.
         var generation = Volatile.Read(ref this.generation);
         _ = Task.Run(() => TurnAsync(profile, chatId, address, setting.Key, sessionId, outgoing, turn, [.. sending.Where(i => AttachmentKind(i.MimeType, i.Bytes.LongLength) == "img").Select(i => $"data:{i.MimeType};base64,{Convert.ToBase64String(i.Bytes)}")], accepted, generation));
@@ -465,8 +458,8 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         }
         if (accepted.Task.Result is HermesException refused)
         {
+            // Taken out with its files.
             await threads.ChangeAsync(profile, thread => thread with { Messages = [.. thread.Messages.Where(m => m.Id != outgoing.Id)] }).ConfigureAwait(false);
-            await ForgetFilesAsync(kept).ConfigureAwait(false);
             throw new SendException(false, HermesTurn.Sentence(refused.Failure));
         }
         return new(chatId, outgoing.Id);
@@ -536,33 +529,9 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
 
     internal const string NoRoom = "There's no room left for Hermes files. Delete some on the server's page to make room.";
 
-    // Under the gate: the index is read and made to agree with the threads once (HermesFiles.LoadAsync); a load that failed is tried again by the next file.
-    // Not while the settings couldn't be read: every profile would look removed, and its thread be read behind this backend.
-    private async Task LoadFilesAsync(HermesThreadCommit.Book book)
-    {
-        if (store.SettingsHeld) return;
-        try { await files.LoadAsync(Has, book.Find).ConfigureAwait(false); }
-        catch (Exception exception) when (exception is not OutOfMemoryException) { log($"hermes files load_failed error={exception.GetType().Name}"); }
-    }
-
     private async Task EnsureFilesAsync(CancellationToken cancellationToken)
     {
-        if (files.Ready) return;
-        await threads.HoldAsync(LoadFilesAsync, cancellationToken).ConfigureAwait(false);
-        if (!files.Ready) throw new SendException(false, "Hermes files can't be kept right now. Try again later.");
-    }
-
-    // Files kept for a send or a report that then didn't happen. A failure to forget one leaves it in the list, where it can be deleted; it never hides why.
-    private async Task ForgetFilesAsync(IEnumerable<HermesStoredFile> kept)
-    {
-        foreach (var file in kept)
-            try { await files.DeleteAsync(file.Id).ConfigureAwait(false); }
-            catch (Exception exception) when (exception is not OutOfMemoryException)
-            {
-                // Listed, so it can be deleted on the page.
-                files.Commit(file.Id);
-                log($"hermes files outcome=forget_failed error={exception.GetType().Name}");
-            }
+        if (!await threads.FilesReadyAsync(cancellationToken).ConfigureAwait(false)) throw new SendException(false, "Hermes files can't be kept right now. Try again later.");
     }
 
     /// <summary>How a conversation draws a file: a picture the apps can show as a tile (the types and size Hermes takes as pictures: a tile reads the
@@ -633,7 +602,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
     public async Task<byte[]> ReadImageAsync(MessageAttachment attachment, CancellationToken cancellationToken = default)
     {
         var id = MediaId(attachment) ?? throw new BackendException(BackendFailure.Unsupported, "This file isn't Hermes's.");
-        return await files.ReadAsync(id).ConfigureAwait(false) ?? throw new BackendException(BackendFailure.Unavailable, "This file is no longer kept.");
+        return await threads.ReadFileAsync(id).ConfigureAwait(false) ?? throw new BackendException(BackendFailure.Unavailable, "This file is no longer kept.");
     }
 
     public static bool OwnsMedia(MessageAttachment attachment) => MediaId(attachment) is not null;
@@ -829,7 +798,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         var attachments = (message.Files ?? []).Select(file =>
         {
             // Deleted on the server's page: a file's card by its name that says so, with nothing to open.
-            if (file.Deleted is not null) return new MessageAttachment(file.Name ?? HermesFiles.PictureName(file.MimeType, message.At), "file", null, null, false, false, false, Availability: AttachmentAvailability.Deleted);
+            if (file.Deleted is not null) return new MessageAttachment(file.Name ?? PictureName(file.MimeType, message.At), "file", null, null, false, false, false, Availability: AttachmentAvailability.Deleted);
             var kind = AttachmentKind(file);
             return new MessageAttachment(file.Name, kind, file.MimeType, file.Size, false, file.MimeType == "image/gif", false, HermesIds.MediaPrefix + file.Id,
                 kind == "img" ? HermesIds.MediaPrefix + file.Id : null, file.Width, file.Height);
@@ -842,6 +811,13 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
             message.At, message.At.UtcTicks.ToString("D19"), message.Text, type, message.Outgoing, false, false, null, null, attachments, [],
             new MessageDelivery(sendState, null, null, null, new Dictionary<string, bool?>()), Approval: message.Kind == "approval" ? message.Approval : null);
     }
+
+    // A picture sent before files had names: named by when it was sent, as a camera names one.
+    internal static string PictureName(string mimeType, DateTimeOffset at) =>
+        "picture-" + at.UtcDateTime.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture) + mimeType switch
+        {
+            "image/png" => ".png", "image/gif" => ".gif", "image/webp" => ".webp", _ => ".jpg",
+        };
 
     /// <summary>A short one-way tag for a profile in the logs: never its name.</summary>
     internal static string Tag(string profile) => Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("hermes:" + profile)))[..8];

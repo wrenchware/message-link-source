@@ -116,7 +116,6 @@ internal sealed partial class HermesBackend : IAgentReports
                     return (earlier.ReportDigest == digest ? new(AgentReportOutcome.Duplicate, earlier.Id, Tag: row.Tag) : new(AgentReportOutcome.KeyReused, Tag: row.Tag), "", "", false);
                 var (over, retry) = HermesReportAccess.Limit(Arrivals(row.Profile, reports), now);
                 if (over) return (new(AgentReportOutcome.Limited, RetryAfter: retry, Tag: row.Tag), row.Profile, row.Tag, true);
-                await LoadFilesAsync(book).ConfigureAwait(false);
                 return (null, row.Profile, row.Tag, false);
             }, cancellationToken).ConfigureAwait(false);
             if (answer is not null)
@@ -124,9 +123,11 @@ internal sealed partial class HermesBackend : IAgentReports
                 if (limited && access.ClaimTooManyNote(profile)) await NoteAsync(profile, TooManyReports).ConfigureAwait(false);
                 return answer;
             }
-            if (!files.Ready) return new(AgentReportOutcome.Unavailable, Tag: tag);
-            // Kept before a message names it, outside the gate, so sealing a large file never holds up the conversations.
-            if (await files.SaveAsync(profile, file.Name, file.MimeType, true, file.Bytes, clock.GetUtcNow()).ConfigureAwait(false) is not { } kept)
+            if (!await threads.FilesReadyAsync(CancellationToken.None).ConfigureAwait(false)) return new(AgentReportOutcome.Unavailable, Tag: tag);
+            // Kept before a message names it, outside the gate, so sealing a large file never holds up the conversations. Not named in the end (reports
+            // turned off meanwhile, the save failing), it is removed as the keeping ends (HermesThreadCommit, #261).
+            await using var keeping = threads.Keep(profile);
+            if (await keeping.AddAsync(file.Name, file.MimeType, true, file.Bytes).ConfigureAwait(false) is not { } kept)
                 return await threads.HoldAsync(async book =>
                 {
                     // Reports turned off, or the profile removed, while the space was asked: nothing more goes in the thread. Checked under the gate the
@@ -142,24 +143,14 @@ internal sealed partial class HermesBackend : IAgentReports
             return await threads.HoldAsync(async book =>
             {
                 // Reports turned off, or the profile removed, while the file was being kept: it isn't delivered, and isn't kept.
-                if (access.Token(tokenHash) is null || !Has(profile))
-                {
-                    await ForgetFilesAsync([new(kept.Id, kept.MimeType, kept.Size)]).ConfigureAwait(false);
-                    return new AgentReportResult(AgentReportOutcome.Unknown);
-                }
+                if (access.Token(tokenHash) is null || !Has(profile)) return new AgentReportResult(AgentReportOutcome.Unknown);
                 var now = clock.GetUtcNow();
                 var thread = book.Thread(profile);
                 var seq = thread.NextReportSeq + 1;
                 var report = new HermesStoredMessage(NewMessageId(profile), now, false, caption, State: HermesMessageState.Done,
                     Files: [new(kept.Id, kept.MimeType, kept.Size, Name: kept.Name)], Origin: ReportOrigin, ReportKey: key, ReportDigest: digest, ReportSeq: seq);
-                try { await book.CommitAsync(thread with { Messages = [.. thread.Messages, report], NextReportSeq = seq }, [report.Id]).ConfigureAwait(false); }
-                catch
-                {
-                    await ForgetFilesAsync([new(kept.Id, kept.MimeType, kept.Size)]).ConfigureAwait(false);
-                    throw;
-                }
+                await book.CommitAsync(thread with { Messages = [.. thread.Messages, report], NextReportSeq = seq }, [report.Id]).ConfigureAwait(false);
                 access.Arrived(profile, now);
-                files.Commit(kept.Id);
                 return new AgentReportResult(AgentReportOutcome.Delivered, report.Id, Tag: tag);
             }, CancellationToken.None).ConfigureAwait(false);
         }
@@ -169,16 +160,12 @@ internal sealed partial class HermesBackend : IAgentReports
     public async Task<AgentReportFile?> ReadSentFileAsync(byte[] tokenHash, string fileId, CancellationToken cancellationToken = default)
     {
         if (loaded is not { IsCompletedSuccessfully: true } || stop.IsCancellationRequested) return null;
-        var token = await threads.HoldAsync(async book =>
-        {
-            if (access.Token(tokenHash) is not { } row) return null;
-            if (!files.Ready) await LoadFilesAsync(book).ConfigureAwait(false);
-            return row;
-        }, cancellationToken).ConfigureAwait(false);
+        var token = await threads.HoldAsync(_ => access.Token(tokenHash), cancellationToken).ConfigureAwait(false);
         if (token is null) return null;
+        await threads.FilesReadyAsync(cancellationToken).ConfigureAwait(false);
         // Only what the owner sent this profile: the agent's own files are its already, and another profile's are never its to read.
-        var file = files.Find(fileId) is { FromHermes: false } found && found.Profile == token.Profile ? found : null;
-        var bytes = file is null ? null : await files.ReadAsync(fileId).ConfigureAwait(false);
+        var file = threads.FindFile(fileId) is { FromHermes: false } found && found.Profile == token.Profile ? found : null;
+        var bytes = file is null ? null : await threads.ReadFileAsync(fileId).ConfigureAwait(false);
         log($"hermes report fetch outcome={(bytes is null ? "missing" : "sent")} file={Tag(fileId)} tag={token.Tag}{(bytes is null ? "" : $" bytes={bytes.Length}")}");
         return bytes is null ? null : new(file!.Name, file.MimeType, bytes);
     }

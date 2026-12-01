@@ -1,16 +1,24 @@
+using System.Runtime.ExceptionServices;
 using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services.Hermes;
 
 /// <summary>
-/// The Hermes thread commit: the one way a Hermes thread changes (#260). It keeps every thread in memory, the gate they change under and the store they are
-/// saved to. A change is saved first, then taken into memory, then told to clients from what it changed, so a save that fails leaves the thread on disk, in
-/// memory and on every client exactly as it was.
+/// The Hermes thread commit: the one way a Hermes thread changes (#260), and the one owner of which message a kept file belongs to (#261). It keeps every
+/// thread in memory, the gate they change under, the store they are saved to and the files (<see cref="HermesFiles"/>, its private part). A change is saved
+/// first, then taken into memory, then settles the files it names or stops naming, then is told to clients from what it changed, so a save that fails leaves
+/// the thread on disk, in memory and on every client exactly as it was, and no file named that isn't kept.
 /// </summary>
 /// <remarks>
 /// The gate also covers the backend's settings and report access, which many changes check together with the thread (the profile still set up, a token
 /// still on, the settings not moved on): those hold it through <see cref="HoldAsync{T}(Func{Book, Task{T}}, CancellationToken)"/> and change threads only
 /// through the <see cref="Book"/> it hands them, which stops working once the gate is let go.
+/// <para>
+/// A kept file is named by exactly one saved message, or is pending until that message saves. Its bytes are kept first, outside the gate, through a
+/// <see cref="Keeping"/> (so sealing a large file never holds up the conversations), and counted but not listed. The commit that saves a message naming it
+/// lists it; the commit that takes the message out, or marks the file deleted, removes it. Whatever the keeping didn't see named (a send refused, an upload
+/// turned off, a save that failed) is removed when the keeping ends. A start repairs what a crash between the two left (HermesFiles.LoadAsync).
+/// </para>
 /// <para>
 /// What a commit tells, once the gate is let go: each message whose shown form changed (MessageChanged, told as new for the ids the change says arrived),
 /// each message taken out (MessageDeleted), then the conversation's row (ChatChanged) when anything shown or the read mark moved. An owner's message whose
@@ -19,14 +27,26 @@ namespace MessageLink.App.Services.Hermes;
 /// an id named as arrived. Only a set-up profile's thread is told, or kept in memory unless it already is: a removed profile's thread is changed on disk.
 /// </para>
 /// </remarks>
-internal sealed class HermesThreadCommit(HermesStore store, Func<string, bool> setUp, Func<string, HermesThread> fresh, Action<RealtimeEvent> tell, TimeProvider clock)
+internal sealed partial class HermesThreadCommit
 {
-    private readonly HermesStore store = store;
-    private readonly Func<string, bool> setUp = setUp;
-    private readonly Func<string, HermesThread> fresh = fresh;
-    private readonly TimeProvider clock = clock;
+    private readonly HermesStore store;
+    private readonly Func<string, bool> setUp;
+    private readonly Func<string, HermesThread> fresh;
+    private readonly Action<RealtimeEvent> tell;
+    private readonly TimeProvider clock;
+    private readonly Action<string> log;
+    private readonly HermesFiles files;
+    /// <summary>The space for every Hermes file together, unless the owner changed it (owner, 2026-11-30).</summary>
+    public const long DefaultFilesLimit = 2L * 1024 * 1024 * 1024;
+
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly Dictionary<string, HermesThread> threads = new(StringComparer.Ordinal);
+
+    public HermesThreadCommit(HermesStore store, Func<string, bool> setUp, Func<string, HermesThread> fresh, Action<RealtimeEvent> tell, TimeProvider clock, Action<string> log)
+    {
+        (this.store, this.setUp, this.fresh, this.tell, this.clock, this.log) = (store, setUp, fresh, tell, clock, log);
+        files = new(store, log);
+    }
 
     /// <summary>Whether this profile's thread file is there but couldn't be read, so nothing may be saved over it in this run.</summary>
     public bool Unreadable(string profile) => store.ThreadHeld(profile);
@@ -84,10 +104,118 @@ internal sealed class HermesThreadCommit(HermesStore store, Func<string, bool> s
             return true;
         });
 
+    // ---- the files ----
+
+    /// <summary>The space every file may take together (the owner's setting).</summary>
+    public long FilesLimit { get => files.Limit; set => files.Limit = value; }
+
+    /// <summary>Every file a saved message names, newest first; and the space all kept files take (pending ones too), with the limit.</summary>
+    public IReadOnlyList<HermesFile> ListFiles() => files.List();
+    public (long Used, long Limit) FilesUsage => files.Usage;
+    public HermesFile? FindFile(string id) => files.Find(id);
+    public Task<byte[]?> ReadFileAsync(string id) => files.ReadAsync(id);
+
+    /// <summary>Whether files can be kept: the index read and made to agree with the threads, which is tried again here when it hasn't been.</summary>
+    public async Task<bool> FilesReadyAsync(CancellationToken cancellationToken = default)
+    {
+        if (!files.Ready) await HoldAsync(book => book.LoadFilesAsync(), cancellationToken).ConfigureAwait(false);
+        return files.Ready;
+    }
+
+    /// <summary>Files kept for a message of <paramref name="profile"/> not saved yet. End it (await using) once the message is saved or given up.</summary>
+    public Keeping Keep(string profile) => new(this, profile);
+
+    /// <summary>
+    /// Files kept ahead of the message that will name them. A file stays pending (counted, not listed) until a commit saves a message naming it; one still
+    /// pending when the keeping ends is removed, so a send refused, an upload no longer wanted or a save that failed leaves nothing behind.
+    /// </summary>
+    internal sealed class Keeping(HermesThreadCommit owner, string profile) : IAsyncDisposable
+    {
+        private readonly List<string> kept = [];
+
+        /// <summary>Keeps a file, named and typed as given (already cleaned); null when the space left can't hold it. Throws when it can't be kept.</summary>
+        public async Task<HermesFile?> AddAsync(string name, string mimeType, bool fromHermes, byte[] bytes)
+        {
+            var file = await owner.files.SaveAsync(profile, name, mimeType, fromHermes, bytes, owner.clock.GetUtcNow()).ConfigureAwait(false);
+            if (file is not null) lock (kept) kept.Add(file.Id);
+            return file;
+        }
+
+        // Under the commit's gate, so a commit naming one of these files that is under way finishes first, and its file is named, not removed.
+        public async ValueTask DisposeAsync()
+        {
+            string[] ids;
+            lock (kept) ids = [.. kept];
+            if (ids.Length == 0) return;
+            await owner.HoldAsync(async _ =>
+            {
+                foreach (var id in ids)
+                    if (owner.files.Pending(id)) await owner.ForgetAsync(id).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Deletes a file on the server's page: the message naming it is marked first (its bytes are removed by that commit), so a crash between the two leaves
+    /// a file no message names, which the next start removes. False when no listed file has that id. Throws when the message can't be saved (nothing
+    /// changes), or when the bytes can't be removed (the message stays marked, and told; the file stays listed, to be deleted again).
+    /// </summary>
+    public Task<bool> DeleteFileAsync(string id, CancellationToken cancellationToken = default) =>
+        HoldAsync(async book =>
+        {
+            if (files.Find(id) is not { } file) return false;
+            var profile = file.Profile;
+            // The thread held here when there is one (a removed profile's stays in memory, and is the one brought back if it is added again), else the one
+            // on disk, saved back without being held. One that couldn't be read is refused: its message would keep naming the file, its bytes gone.
+            var held = threads.ContainsKey(profile) || setUp(profile);
+            var thread = held ? store.ThreadHeld(profile) ? null : book.Thread(profile) : await store.ReadThreadAsync(profile).ConfigureAwait(false);
+            if (thread is null && store.ThreadHeld(profile)) throw new IOException("hermes_store_unreadable");
+            // The message naming the file, marked now; or by an earlier try whose bytes couldn't go, when only the bytes are left to remove.
+            if (thread?.Messages.FirstOrDefault(m => m.Files?.Any(f => f.Id == id && f.Deleted is null) == true) is { } message)
+            {
+                var now = clock.GetUtcNow();
+                await book.CommitAsync(held ? threads.GetValueOrDefault(profile) : thread, thread with
+                {
+                    Messages = [.. thread.Messages.Select(m => m.Id != message.Id ? m : m with { Files = [.. m.Files!.Select(f => f.Id == id ? f with { Deleted = now } : f)] })],
+                }, null).ConfigureAwait(false);
+                book.Unremoved(id)?.Throw();
+            }
+            else await files.DeleteAsync(id).ConfigureAwait(false);
+            log($"hermes files outcome=deleted profile={HermesBackend.Tag(profile)} bytes={file.Size}");
+            return true;
+        }, cancellationToken);
+
+    // A file no saved message names any more. One whose bytes couldn't go stays listed, where the page can delete it, never counted and hidden.
+    private async Task<Exception?> ForgetAsync(string id)
+    {
+        try
+        {
+            await files.DeleteAsync(id).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            files.Commit(id);
+            log($"hermes files outcome=forget_failed error={exception.GetType().Name}");
+            return exception;
+        }
+    }
+
+    // Under the gate: the index is read and made to agree with the threads once (HermesFiles.LoadAsync); a load that failed is tried again by the next file.
+    // Not while the settings couldn't be read: every profile would look removed, and its thread be read behind the backend.
+    private async Task LoadFilesAsync()
+    {
+        if (store.SettingsHeld) return;
+        try { await files.LoadAsync(setUp, threads.GetValueOrDefault).ConfigureAwait(false); }
+        catch (Exception exception) when (exception is not OutOfMemoryException) { log($"hermes files load_failed error={exception.GetType().Name}"); }
+    }
+
     /// <summary>The threads while the gate is held; nothing once it is let go.</summary>
     internal sealed class Book(HermesThreadCommit owner)
     {
         private List<RealtimeEvent>? told = [];
+        // Files whose bytes a commit of this hold couldn't remove, and why.
+        private Dictionary<string, Exception>? unremoved;
 
         private HermesThreadCommit Owner => told is null ? throw Closed() : owner;
         private List<RealtimeEvent> Said => told ?? throw Closed();
@@ -100,11 +228,19 @@ internal sealed class HermesThreadCommit(HermesStore store, Func<string, bool> s
             return said;
         }
 
+        internal ExceptionDispatchInfo? Unremoved(string id) =>
+            unremoved?.GetValueOrDefault(id) is { } failure ? ExceptionDispatchInfo.Capture(failure) : null;
+
         /// <summary>The profile's thread as it stands: a new, empty one when none is here yet (none saved, or its file couldn't be read).</summary>
+        /// <remarks>Only a set-up profile keeps that stand-in: a removed profile's thread in memory is always one it had, so a delete of its file never
+        /// takes an empty stand-in for its saved thread (code review of #261).</remarks>
         public HermesThread Thread(string profile)
         {
-            var threads = Owner.threads;
-            return threads.TryGetValue(profile, out var thread) ? thread : threads[profile] = owner.fresh(profile);
+            var self = Owner;
+            if (self.threads.TryGetValue(profile, out var thread)) return thread;
+            thread = self.fresh(profile);
+            if (self.setUp(profile)) self.threads[profile] = thread;
+            return thread;
         }
 
         /// <summary>The profile's thread when one is in memory; null, and none made, otherwise.</summary>
@@ -114,28 +250,45 @@ internal sealed class HermesThreadCommit(HermesStore store, Func<string, bool> s
 
         public bool Unreadable(string profile) => Owner.store.ThreadHeld(profile);
 
-        /// <summary>The profile's thread as saved, read now and not taken into memory: a removed profile's, which nothing else holds.</summary>
-        public Task<HermesThread?> ReadSavedAsync(string profile) => Owner.store.ReadThreadAsync(profile);
+        /// <summary>Reads the file index and makes it agree with the threads, when that hasn't been done (the load, or a file asked for after it failed).</summary>
+        public Task LoadFilesAsync() => Owner.LoadFilesAsync();
 
         public async Task<HermesThread?> ChangeAsync(string profile, Func<HermesThread, HermesThread?> change) =>
             change(Thread(profile)) is { } next ? await CommitAsync(next).ConfigureAwait(false) : null;
 
         /// <summary>
-        /// Saves <paramref name="next"/>, then holds it as its profile's thread, then tells what it changed; <paramref name="arrived"/>: the messages told as
-        /// new (a whole reply, a report, a request), whether or not they changed. Throws, with nothing changed or told, when the save fails. Null when it is
-        /// the thread already held: nothing to save.
+        /// Saves <paramref name="next"/>, then holds it as its profile's thread, then settles its files, then tells what it changed; <paramref name="arrived"/>:
+        /// the messages told as new (a whole reply, a report, a request), whether or not they changed. Throws, with nothing changed or told, when the save
+        /// fails. Null when it is the thread already held: nothing to save.
         /// </summary>
-        public async Task<HermesThread?> CommitAsync(HermesThread next, IReadOnlyCollection<string>? arrived = null)
+        public Task<HermesThread?> CommitAsync(HermesThread next, IReadOnlyCollection<string>? arrived = null) =>
+            CommitAsync(Owner.threads.GetValueOrDefault(next.Profile), next, arrived);
+
+        // `before`: the thread as it was, held or (a removed profile's) read from disk; what the change names and tells is measured from it.
+        internal async Task<HermesThread?> CommitAsync(HermesThread? before, HermesThread next, IReadOnlyCollection<string>? arrived)
         {
             var self = Owner;
-            var before = self.threads.GetValueOrDefault(next.Profile);
             if (ReferenceEquals(before, next)) return null;
             await self.store.SaveThreadAsync(next).ConfigureAwait(false);
             var listed = self.setUp(next.Profile);
-            if (before is not null || listed) self.threads[next.Profile] = next;
+            if (self.threads.ContainsKey(next.Profile) || listed) self.threads[next.Profile] = next;
+            await SettleFilesAsync(before, next).ConfigureAwait(false);
             if (listed) Told(before, next, arrived);
             return next;
         }
+
+        // A file a saved message now names is listed; one no saved message names any more (its message taken out, or the file marked deleted) is removed.
+        private async Task SettleFilesAsync(HermesThread? before, HermesThread after)
+        {
+            var was = Named(before);
+            var now = Named(after);
+            foreach (var id in now.Where(id => !was.Contains(id))) owner.files.Commit(id);
+            foreach (var id in was.Where(id => !now.Contains(id)))
+                if (await owner.ForgetAsync(id).ConfigureAwait(false) is { } failure) (unremoved ??= new(StringComparer.Ordinal))[id] = failure;
+        }
+
+        private static HashSet<string> Named(HermesThread? thread) =>
+            [.. (thread?.Messages ?? []).SelectMany(m => m.Files ?? []).Where(f => f.Deleted is null).Select(f => f.Id)];
 
         /// <summary>
         /// Reads the profile's thread from its file into memory, in place of any held, then commits what <paramref name="open"/> makes of it (runs settled
