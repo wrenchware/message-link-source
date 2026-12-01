@@ -7,6 +7,39 @@ namespace MessageLink.Presentation.Services;
 /// connection and catch-up lines. All: also read receipts and typing.</summary>
 public enum ConsoleVerbosity { Quiet, Normal, All }
 
+/// <summary>A service's connection as the console shows it.</summary>
+public enum ConsoleServiceState { Connected, Offline, Unconfigured, SignInNeeded }
+
+/// <summary>A send the console lists: one still being followed (<see cref="ConsoleStates.InFlight"/>), one scheduled, or one the server says did not go.</summary>
+public enum ConsoleQueueState { Sending, Pending, Unknown, Held, Scheduled, NotSent }
+
+/// <summary>The console states' words, in one place.</summary>
+public static class ConsoleStates
+{
+    /// <summary>Still being followed: its outcome is not settled yet, or not known.</summary>
+    public static bool InFlight(this ConsoleQueueState state) => state is ConsoleQueueState.Sending or ConsoleQueueState.Pending or ConsoleQueueState.Unknown or ConsoleQueueState.Held;
+
+    public static string Word(this ConsoleServiceState state) => state switch
+    {
+        ConsoleServiceState.Connected => "connected",
+        ConsoleServiceState.Offline => "offline",
+        ConsoleServiceState.Unconfigured => "not set up",
+        ConsoleServiceState.SignInNeeded => "sign-in needed",
+        _ => throw new ArgumentOutOfRangeException(nameof(state)),
+    };
+
+    public static string Word(this ConsoleQueueState state) => state switch
+    {
+        ConsoleQueueState.Sending => "sending",
+        ConsoleQueueState.Pending => "pending",
+        ConsoleQueueState.Unknown => "unknown",
+        ConsoleQueueState.Held => "held",
+        ConsoleQueueState.Scheduled => "scheduled",
+        ConsoleQueueState.NotSent => "not sent",
+        _ => throw new ArgumentOutOfRangeException(nameof(state)),
+    };
+}
+
 /// <summary>One service's connection and its helper process, as the server already knows them.</summary>
 /// <param name="Network">The service's network name ("Messenger", "Google Voice"); empty when not known.</param>
 /// <param name="ProcessId">The helper's process id while it runs.</param>
@@ -15,7 +48,7 @@ public enum ConsoleVerbosity { Quiet, Normal, All }
 /// <param name="LastEvent">When the service last sent this PC anything (ConnectionHealth).</param>
 /// <param name="LastSend">When a send on the service was last confirmed (ConnectionHealth).</param>
 /// <param name="ExitHow">How the helper last ended ("exited", "killed", "gone"), with <paramref name="LastExit"/> its code.</param>
-public sealed record ConsoleProcessStatus(string Name, string State, bool Running = false, TimeSpan? Uptime = null,
+public sealed record ConsoleProcessStatus(string Name, ConsoleServiceState State, bool Running = false, TimeSpan? Uptime = null,
     int Restarts = 0, int? LastExit = null, string Network = "", int? ProcessId = null, long? MemoryBytes = null,
     TimeSpan? CpuTime = null, DateTimeOffset? LastEvent = null, DateTimeOffset? LastSend = null, string? ExitHow = null,
     DateTimeOffset? ExitAt = null);
@@ -31,8 +64,7 @@ public sealed record ConsolePerf(DateTimeOffset At, TimeSpan Uptime, TimeSpan Cp
     IReadOnlyList<int> Collections, int Handles, int Gdi, int User, int Threads, IReadOnlyList<ConsoleCount> Caches);
 
 /// <summary>A send the app is still following, or one scheduled for later. Text is the user's own words, shown only.</summary>
-/// <param name="State">sending, pending, unknown, held, scheduled or not sent.</param>
-public sealed record ConsoleQueueItem(string State, string ChatId, string Text, DateTimeOffset Created, DateTimeOffset? Due = null);
+public sealed record ConsoleQueueItem(ConsoleQueueState State, string ChatId, string Text, DateTimeOffset Created, DateTimeOffset? Due = null);
 
 /// <summary>What /mirror says: the server's newest check of its copies against each service, and whether one is under way.</summary>
 public sealed record ConsoleMirror(bool Running, IReadOnlyList<ConsoleMirrorService> Services);

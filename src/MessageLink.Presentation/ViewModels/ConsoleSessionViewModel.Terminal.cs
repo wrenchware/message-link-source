@@ -291,10 +291,10 @@ public sealed partial class ConsoleSessionViewModel
                 (process.Uptime is { } up ? " up " + ConsoleCells.Uptime(up) : "") : " · helper stopped") +
                 (process.LastSend is { } sent ? " · last confirmed send " + ConsoleCells.Age(now - sent) + " ago" : ""), ConsoleTone.Dim));
         else Hop(4, "service", new ConsoleSpan(to.Network));
-        var pending = host.Queue.Count(q => q.ChatId == to.SourceChatId && q.State is "sending" or "pending" or "unknown" or "held");
+        var pending = host.Queue.Count(q => q.ChatId == to.SourceChatId && q.State.InFlight());
         Hop(5, "outbox", new ConsoleSpan($"{pending.ToString(CultureInfo.CurrentCulture)} in flight here", pending > 0 ? ConsoleTone.Warn : ConsoleTone.Default),
             new ConsoleSpan(" · one submission per Enter, never retried", ConsoleTone.Dim));
-        var connected = process is null || process.State == "connected";
+        var connected = process is null || process.State is ConsoleServiceState.Connected;
         Out([new ConsoleSpan(" ⇒ ", connected ? ConsoleTone.Ok : ConsoleTone.Warn), new ConsoleSpan("plain text to " + to.Title + " would go by "),
             ConsoleSpan.For(to.Service, family), new ConsoleSpan(connected ? "" : ", once it is connected again", ConsoleTone.Warn)]);
     }

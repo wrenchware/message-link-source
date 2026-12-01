@@ -1,3 +1,4 @@
+using MessageLink.Client;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
@@ -7,8 +8,8 @@ using MessageLink.Protocol;
 namespace MessageLink.Terminal.Session;
 
 // Hermes over the server (protocol 31): New conversation and the server's repeats, each a journaled mutation asked once and never retried. The
-// repeats themselves are the server's own repeat: rows, which the replica holds and the window's repeat rows read; reading them asks the server nothing. Setting Hermes up is the
-// server page's, not mlink's.
+// repeats are the repeats module (RepeatServerLink), shared with the window, which reads the replica's repeat: rows (asking the server nothing) and sorts each command's outcome.
+// Setting Hermes up is the server page's, not mlink's.
 internal sealed partial class TerminalHost
 {
     private bool SpeaksHermes => Link.Client.Version is >= ProtocolVersion.Hermes;
@@ -50,40 +51,33 @@ internal sealed partial class TerminalHost
 
     public bool KeepsRepeats => SpeaksHermes && State.Limits.Repeats;
 
-    public async Task<IReadOnlyList<RepeatingSend>> RepeatsAsync(string chatId)
-    {
-        if (!KeepsRepeats) return [];
-        // The window's repeat rows (the profile's valid repeats in Hermes conversations), made the first time a repeat is asked for; the console orders them.
-        return [.. (await parts.Repeats().ReadAsync()).Where(repeat => repeat.ChatId == chatId)];
-    }
+    // The repeats of a conversation, made the first time one is asked for; the console orders them.
+    public async Task<IReadOnlyList<RepeatingSend>> RepeatsAsync(string chatId) =>
+        SpeaksHermes && RepeatServerLink.Offers(chatId, State.Limits) ? await parts.Repeats().ReadAsync(chatId) : [];
 
     public async Task<ConsoleRepeatResult> CreateRepeatAsync(string chatId, string text, int days, int minute)
     {
-        if (!KeepsRepeats || !HermesIds.Owns(chatId)) return ConsoleRepeatResult.Unavailable;
-        return await RepeatAsync("create", () => new RepeatsProxy(Link.Client).CreateAsync(new(ProtocolClient.NewOperationId(), chatId, text, days, minute)));
+        if (!SpeaksHermes || !RepeatServerLink.Offers(chatId, State.Limits)) return ConsoleRepeatResult.Unavailable;
+        return Said("create", await parts.Repeats().CreateAsync(chatId, text, days, minute));
     }
 
     public async Task<ConsoleRepeatResult> CancelRepeatAsync(string id)
     {
         if (!KeepsRepeats) return ConsoleRepeatResult.Unavailable;
-        return await RepeatAsync("cancel", () => new RepeatsProxy(Link.Client).CancelAsync(new(ProtocolClient.NewOperationId(), id)));
+        return Said("cancel", await parts.Repeats().CancelAsync(id));
     }
 
-    private async Task<ConsoleRepeatResult> RepeatAsync(string what, Func<Task<RepeatAnswer>> call)
+    // The module's outcome in the console's terms: not connected is a refusal here, as nothing was changed.
+    private ConsoleRepeatResult Said(string what, RepeatResult result)
     {
-        try
+        parts.Context.Log($"mlink repeat {what} outcome={result.Outcome.ToString().ToLowerInvariant()}");
+        return result.Outcome switch
         {
-            var answer = await call();
-            var done = answer.Status == RepeatStatuses.Done;
-            parts.Context.Log($"mlink repeat {what} outcome={(done ? "done" : "refused")}");
-            return done ? new(ConsoleActionOutcome.Done, null, answer.NextDue) : new(ConsoleActionOutcome.Refused, answer.Message);
-        }
-        catch (Exception failure)
-        {
-            var result = Outcome(failure);
-            parts.Context.Log($"mlink repeat {what} outcome={result.Outcome.ToString().ToLowerInvariant()} error={failure.GetType().Name}");
-            return new(result.Outcome, result.Message);
-        }
+            RepeatOutcome.Done => new(ConsoleActionOutcome.Done, null, result.NextDue),
+            RepeatOutcome.Refused or RepeatOutcome.Offline => new(ConsoleActionOutcome.Refused, result.Message),
+            RepeatOutcome.Unsupported => new(ConsoleActionOutcome.Unavailable, "This server doesn't offer that."),
+            _ => new(ConsoleActionOutcome.Unknown, result.Message),
+        };
     }
 
     // A mutation that ended without an answer: refused when the server said no, unknown when the answer was lost on the way.

@@ -77,8 +77,8 @@ internal sealed class ComposedClient : IDisposable
             // Scheduled sends as a client of a server that fires them (protocol 9): the rows are the replica's and the changes are commands to the server; a
             // server below 9 leaves this PC's own schedule as it was. Also the server's record of its sends that may not have gone.
             scheduled = new(this, () => new ScheduledServerLink(Replica!, from.Client, from.Scheduled, tokens, host.Log));
-            // The server's repeats (protocol 31), rows of the replica like the scheduled sends; changed only through repeats.create and repeats.cancel.
-            repeats = new(this, () => new RepeatServerLink(Replica!, tokens));
+            // The server's repeats (protocol 31), rows of the replica like the scheduled sends; changed only through the port set's repeats.create and repeats.cancel.
+            repeats = new(this, () => new RepeatServerLink(Replica!, tokens, ports.Repeats));
         }
         else
         {

@@ -96,8 +96,8 @@ public sealed class TopApp(IConsoleAppHost shell, string page = "overview") : Co
         rows.Add(ConsoleRow.Blank);
         var queue = Shell.Host.Queue;
         rows.Add(new ConsoleRow([new("queue ", ConsoleTone.Dim),
-            new($"{queue.Count(q => q.State is "sending" or "pending" or "unknown" or "held")} in flight", queue.Any(q => q.State is "unknown") ? ConsoleTone.Warn : ConsoleTone.Default),
-            new(" · ", ConsoleTone.Dim), new($"{queue.Count(q => q.State == "scheduled")} scheduled")]));
+            new($"{queue.Count(q => q.State.InFlight())} in flight", queue.Any(q => q.State is ConsoleQueueState.Unknown) ? ConsoleTone.Warn : ConsoleTone.Default),
+            new(" · ", ConsoleTone.Dim), new($"{queue.Count(q => q.State is ConsoleQueueState.Scheduled)} scheduled")]));
         rows.Add(ConsoleRow.Blank);
         rows.Add(ConsoleRow.Of("RECENT", ConsoleTone.Dim));
         var room = Math.Max(0, height - rows.Count);
@@ -174,11 +174,10 @@ public sealed class TopApp(IConsoleAppHost shell, string page = "overview") : Co
     /// <summary>"● connected" in green, "○ offline" in yellow, "· unconfigured" dim, "✗ sign-in needed" in red.</summary>
     public static ConsoleSpan State(ConsoleProcessStatus process) => process.State switch
     {
-        "connected" => new("● connected", ConsoleTone.Ok),
-        "offline" => new("○ offline", ConsoleTone.Warn),
-        "unconfigured" => new("· not set up", ConsoleTone.Dim),
-        "sign-in needed" => new("✗ sign in", ConsoleTone.Error),
-        var other => new("? " + other, ConsoleTone.Dim),
+        ConsoleServiceState.Connected => new("● connected", ConsoleTone.Ok),
+        ConsoleServiceState.Offline => new("○ offline", ConsoleTone.Warn),
+        ConsoleServiceState.Unconfigured => new("· not set up", ConsoleTone.Dim),
+        _ => new("✗ sign in", ConsoleTone.Error),
     };
 
     public static string NetworkOf(string name) =>
@@ -221,7 +220,13 @@ public sealed class TopApp(IConsoleAppHost shell, string page = "overview") : Co
         {
             var title = titles.FirstOrDefault(t => t.DisplayId == item.ChatId || t.Members.Any(m => m.Id == item.ChatId))?.Title ?? "Someone";
             var when = item.Due is { } due ? (due > now ? "in " + ConsoleCells.Age(due - now) : "due") : ConsoleCells.Age(now - item.Created) + " ago";
-            table.Add(new(item.State, item.State switch { "unknown" or "not sent" => ConsoleTone.Error, "held" or "pending" => ConsoleTone.Warn, "scheduled" => ConsoleTone.Accent, _ => ConsoleTone.Default }),
+            table.Add(new(item.State.Word(), item.State switch
+                {
+                    ConsoleQueueState.Unknown or ConsoleQueueState.NotSent => ConsoleTone.Error,
+                    ConsoleQueueState.Held or ConsoleQueueState.Pending => ConsoleTone.Warn,
+                    ConsoleQueueState.Scheduled => ConsoleTone.Accent,
+                    _ => ConsoleTone.Default,
+                }),
                 new(title, ConsoleTone.Strong), new(when, ConsoleTone.Dim), new(item.Text.Replace('\n', ' ')));
         }
         var rows = table.Render(width).Select(row => new ConsoleRow(row.Spans)).ToList();

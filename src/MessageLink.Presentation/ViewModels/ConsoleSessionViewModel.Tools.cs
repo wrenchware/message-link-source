@@ -128,7 +128,7 @@ public sealed partial class ConsoleSessionViewModel : IConsoleAppHost
     private void WhoAmI()
     {
         var env = host.Environment;
-        var services = host.SystemStatus.Processes.Where(p => p.State != "unconfigured").ToArray();
+        var services = host.SystemStatus.Processes.Where(p => p.State is not ConsoleServiceState.Unconfigured).ToArray();
         Out(new ConsoleSpan(env is null ? "you" : env.User + "@" + env.Machine, ConsoleTone.Strong),
             new ConsoleSpan(env is null ? "" : $" · Message Link {env.Version} ({env.Install})", ConsoleTone.Dim));
         if (services.Length == 0) { Out("Signed in to nothing yet.", ConsoleTone.Dim); return; }
@@ -146,7 +146,7 @@ public sealed partial class ConsoleSessionViewModel : IConsoleAppHost
         var up = now - stream.Launched;
         var entries = stream.Snapshot();
         int Messages(TimeSpan span) => entries.Count(e => e.Kind == ActivityKind.Message && !e.IsBackfill && now - e.At <= span);
-        var connected = host.SystemStatus.Processes.Count(p => p.State == "connected");
+        var connected = host.SystemStatus.Processes.Count(p => p.State is ConsoleServiceState.Connected);
         Out($" {clock.GetLocalNow():HH:mm:ss} up {ConsoleCells.Duration(up)},  {connected.ToString(CultureInfo.CurrentCulture)} service{(connected == 1 ? "" : "s")} connected,  " +
             $"messages: {Messages(TimeSpan.FromMinutes(1))}, {Messages(TimeSpan.FromMinutes(5))}, {Messages(TimeSpan.FromMinutes(15))}");
     }
@@ -170,7 +170,7 @@ public sealed partial class ConsoleSessionViewModel : IConsoleAppHost
             if (env.Runtime.Length > 0) info.Add(("Runtime", new ConsoleSpan(env.Runtime)));
             info.Add(("UI", new ConsoleSpan("Terminal" + (env.AppSdk.Length > 0 ? " · " + env.AppSdk : ""))));
         }
-        info.Add(("Services", new ConsoleSpan($"{status.Processes.Count(p => p.State == "connected")} of {status.Processes.Count(p => p.State != "unconfigured")} connected")));
+        info.Add(("Services", new ConsoleSpan($"{status.Processes.Count(p => p.State is ConsoleServiceState.Connected)} of {status.Processes.Count(p => p.State is not ConsoleServiceState.Unconfigured)} connected")));
         info.Add(("Chats", new ConsoleSpan($"{chats.Count} · {chats.Count(c => c.Unread())} unread")));
         info.Add(("Shell", new ConsoleSpan("messages console · " + Aliases.Count + " aliases")));
         info.Add(("Theme", new ConsoleSpan(Theme)));

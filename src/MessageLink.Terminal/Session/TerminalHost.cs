@@ -40,7 +40,7 @@ internal sealed partial class TerminalHost : IConsoleHost
     {
         this.parts = parts;
         parts.Scheduled.QueueChanged += OnQueueChanged;
-        // The first read crosses the wire, so it starts now and /top, asked a moment later, has an answer (as the window's console host does).
+        // The first read crosses the wire, so it starts now and /top, asked a moment later, has an answer.
         parts.Diagnostics.Latest();
     }
 
@@ -59,12 +59,12 @@ internal sealed partial class TerminalHost : IConsoleHost
         return rows;
     }
 
-    // The window's words: connected, unconfigured, sign-in needed (the server says only its sign-in was refused, or the feed said so), offline.
-    private string StateOf(string scope)
+    // Sign-in needed when the server says only its sign-in was refused, or the feed said so.
+    private ConsoleServiceState StateOf(string scope)
     {
-        if (State.IsScopeConnected(scope)) return "connected";
-        if (!State.IsConfigured(scope)) return "unconfigured";
-        return State.NeedsSignInOnly(scope) || parts.Pump.NeedsSignIn(scope) ? "sign-in needed" : "offline";
+        if (State.IsScopeConnected(scope)) return ConsoleServiceState.Connected;
+        if (!State.IsConfigured(scope)) return ConsoleServiceState.Unconfigured;
+        return State.NeedsSignInOnly(scope) || parts.Pump.NeedsSignIn(scope) ? ConsoleServiceState.SignInNeeded : ConsoleServiceState.Offline;
     }
 
     public ConsoleSystemStatus SystemStatus
@@ -93,15 +93,15 @@ internal sealed partial class TerminalHost : IConsoleHost
             var items = new List<ConsoleQueueItem>();
             foreach (var sending in parts.Outbox.Unsettled)
             {
-                var state = sending.State switch
+                ConsoleQueueState? state = sending.State switch
                 {
-                    OutgoingState.Sending => "sending",
-                    OutgoingState.Pending => "pending",
-                    OutgoingState.Unknown => "unknown",
-                    OutgoingState.Held => "held",
+                    OutgoingState.Sending => ConsoleQueueState.Sending,
+                    OutgoingState.Pending => ConsoleQueueState.Pending,
+                    OutgoingState.Unknown => ConsoleQueueState.Unknown,
+                    OutgoingState.Held => ConsoleQueueState.Held,
                     _ => null,
                 };
-                if (state is not null) items.Add(new(state, sending.ChatId, sending.Text, sending.CreatedAt));
+                if (state is { } inFlight) items.Add(new(inFlight, sending.ChatId, sending.Text, sending.CreatedAt));
             }
             items.AddRange(serverQueue);
             return [.. items.OrderBy(item => item.Created)];
@@ -124,11 +124,11 @@ internal sealed partial class TerminalHost : IConsoleHost
             foreach (var row in read.Scheduled)
             {
                 var item = row.Item;
-                items.Add(new(item.State switch { ScheduledSendState.Waiting => "scheduled", ScheduledSendState.Sending => "sending", _ => "not sent" },
+                items.Add(new(item.State switch { ScheduledSendState.Waiting => ConsoleQueueState.Scheduled, ScheduledSendState.Sending => ConsoleQueueState.Sending, _ => ConsoleQueueState.NotSent },
                     item.ChatId, item.Text, item.CreatedAt, item.Due));
             }
             foreach (var send in read.Unsettled)
-                items.Add(new(send.State == UnsettledStates.Unknown ? "unknown" : "not sent", send.ChatId, send.Text ?? "", send.CreatedAt));
+                items.Add(new(send.State == UnsettledStates.Unknown ? ConsoleQueueState.Unknown : ConsoleQueueState.NotSent, send.ChatId, send.Text ?? "", send.CreatedAt));
             var (scheduled, unsettled) = (read.Scheduled.Count, read.Unsettled.Count);
             serverQueue = items;
             scheduledHeld = scheduled;
@@ -149,8 +149,8 @@ internal sealed partial class TerminalHost : IConsoleHost
         foreach (var service in ServiceRows())
         {
             var state = StateOf(service.Scope);
-            checks.Add(new(state switch { "connected" => ConsoleCheckLevel.Ok, "unconfigured" => ConsoleCheckLevel.Info, _ => ConsoleCheckLevel.Fail },
-                service.Name, state == "unconfigured" ? "not set up" : state));
+            checks.Add(new(state switch { ConsoleServiceState.Connected => ConsoleCheckLevel.Ok, ConsoleServiceState.Unconfigured => ConsoleCheckLevel.Info, _ => ConsoleCheckLevel.Fail },
+                service.Name, state.Word()));
             if (helpers.FirstOrDefault(h => h.Scope == service.Scope) is not { } helper) continue;
             var restarts = Math.Max(0, helper.Starts - 1);
             if (restarts > 0)
@@ -169,7 +169,7 @@ internal sealed partial class TerminalHost : IConsoleHost
         checks.Add(new(stuck > 0 ? ConsoleCheckLevel.Warn : ConsoleCheckLevel.Ok, "outbox",
             unsettled.Count == 0 ? "empty" : $"{unsettled.Count.ToString(CultureInfo.InvariantCulture)} unsettled" +
                 (stuck > 0 ? $", {stuck.ToString(CultureInfo.InvariantCulture)} unknown or held over a minute" : "")));
-        var notSent = serverQueue.Count(item => item.State == "not sent" && item.Due is not null);
+        var notSent = serverQueue.Count(item => item.State is ConsoleQueueState.NotSent && item.Due is not null);
         checks.Add(new(notSent > 0 ? ConsoleCheckLevel.Warn : ConsoleCheckLevel.Info, "scheduled",
             $"{scheduledHeld.ToString(CultureInfo.InvariantCulture)} scheduled on the server" + (notSent > 0 ? $", {notSent.ToString(CultureInfo.InvariantCulture)} not sent" : "")));
         if (unsettledHeld > 0)
