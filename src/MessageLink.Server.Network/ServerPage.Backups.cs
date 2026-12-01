@@ -194,6 +194,8 @@ internal sealed partial class ServerPage
         "unavailable" => "The backup location couldn't be reached or opened. The backup itself hasn't been checked; check the connection and sign-in.",
         "missing" => "The latest backup isn't in the folder.",
         "old_password" => "The latest backup uses the previous password.",
+        "busy" => "The latest backup is in use by another program, so it wasn't checked. It's checked again shortly.",
+        "online_only" => "The latest backup is stored online only, so it wasn't checked.",
         "unsupported" => "The latest backup was made by a newer version.",
         "retired" => "The latest backup was made in an older format. The next backup replaces it.",
         "unsaved" => "The check finished, but its result couldn't be saved. Check the server's disk space and permissions.",

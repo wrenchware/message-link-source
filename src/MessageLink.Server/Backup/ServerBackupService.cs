@@ -354,10 +354,10 @@ internal sealed partial class ServerBackupService : IServerBackup
         var watch = Stopwatch.StartNew();
         string? skipped = null;
         var unsaved = false;
-        BackupCheckResult result;
+        BackupCheckResult? result;
         try
         {
-            result = await BackupCheck.GatedAsync(running, async () =>
+            result = await BackupReadBack.GatedAsync(running, async () =>
             {
                 BackupCheckResult found;
                 checking = true;
@@ -365,24 +365,24 @@ internal sealed partial class ServerBackupService : IServerBackup
                 {
                     var current = Settings;
                     var at = location;
-                    if (at is null || !BackupFolder.IsInstallTag(current.Install)) found = new("missing", null, 0, 0, 0);
-                    else if (!HasPassword) { skipped = "password"; return BackupCheckResult.Busy; }
+                    if (at is null || !BackupFolder.IsInstallTag(current.Install)) found = new(BackupCheckOutcome.Missing);
+                    else if (!HasPassword) { skipped = "password"; return null; }
                     else
                     {
                         string password;
                         try { password = await ReadPasswordAsync().ConfigureAwait(false); }
-                        catch (BackupFailedException) { skipped = "password"; return BackupCheckResult.Busy; }
+                        catch (BackupFailedException) { skipped = "password"; return null; }
                         found = await OnQuietThread(() => at.Check(current, password, token)).ConfigureAwait(false);
                     }
                     // Recorded while the slot is still held: a destination chosen after it lets go would otherwise be credited with the previous one's check. Still
-                    // checking meanwhile, so a scheduled backup waits for it rather than skip.
-                    if (found.Result != "busy")
-                        try { Update(current => current.Verified(time.GetUtcNow(), found.Result)); }
-                        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-                        {
-                            lock (gate) settings = settings with { LastFailure = "settings", LastFailureAt = time.GetUtcNow() };
-                            unsaved = true;
-                        }
+                    // checking meanwhile, so a scheduled backup waits for it rather than skip. A file in use is recorded too, for the page to say so; it is due
+                    // again a poll later (BackupSettings.NextVerifyDue).
+                    try { Update(current => current.Verified(time.GetUtcNow(), found.Result)); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                    {
+                        lock (gate) settings = settings with { LastFailure = "settings", LastFailureAt = time.GetUtcNow() };
+                        unsaved = true;
+                    }
                     return found;
                 }
                 finally { checking = false; }
@@ -397,6 +397,12 @@ internal sealed partial class ServerBackupService : IServerBackup
         {
             log($"server backup verify skipped reason={skipped} trigger={trigger}");
             return skipped;
+        }
+        // A backup or a restore held the slot: not checked, and tried again a poll later.
+        if (result is null)
+        {
+            log($"server backup verify skipped reason=busy trigger={trigger}");
+            return "busy";
         }
         if (unsaved)
         {
@@ -599,45 +605,5 @@ internal sealed partial class ServerBackupService : IServerBackup
             lastRaised = status;
         }
         try { Changed?.Invoke(status); } catch (Exception) { /* A listener that fails changes nothing here. */ }
-    }
-}
-
-/// <summary>
-/// Reads the server's newest backup back the way a restore would, without restoring anything (<see cref="BackupCheck"/> for a server's file): the same results, from
-/// <c>ok</c> to <c>old_password</c>, and the folder is never written.
-/// </summary>
-internal static class ServerBackupCheck
-{
-    public static BackupCheckResult Run(string folder, string install, string? lastName, string password, CancellationToken ct, DateTimeOffset? passwordSetAt = null)
-    {
-        ct.ThrowIfCancellationRequested();
-        string? path;
-        try
-        {
-            path = BackupFolder.IsOwnBackupName(lastName, install) && Path.Combine(folder, lastName!) is var last && File.Exists(last) ? last : BackupFolder.Newest(folder, install);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { path = null; }
-        if (path is null) return new("missing", null, 0, 0, 0);
-        var name = Path.GetFileName(path);
-        long bytes;
-        try
-        {
-            var info = new FileInfo(path);
-            bytes = info.Length;
-            if (passwordSetAt is { } changed && new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero) < changed) return new("old_password", name, 0, 0, bytes);
-        }
-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return new("missing", name, 0, 0, 0); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return new("unreadable", name, 0, 0, 0); }
-        try
-        {
-            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
-            using var reader = BackupFile.Open(file, password);
-            using var contents = ServerBackupContents.Open(reader);
-            contents.Verify(ct);
-            return new("ok", name, contents.Manifest.MessengerPageCount, contents.Manifest.Count(ServerBackupArchive.Parts.Shared), bytes);
-        }
-        catch (BackupFileException failure) { return new(BackupCheck.ResultOf(failure.Failure), name, 0, 0, bytes); }
-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return new("missing", name, 0, 0, 0); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or NotSupportedException) { return new("unreadable", name, 0, 0, bytes); }
     }
 }

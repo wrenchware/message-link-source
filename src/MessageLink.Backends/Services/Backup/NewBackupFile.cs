@@ -2,7 +2,7 @@ using MessageLink.App.Services.Messenger;
 
 namespace MessageLink.App.Services.Backup;
 
-/// <summary>A backup step that failed, by a short code the Settings line turns into words (BackupSettings.Failure).</summary>
+/// <summary>A backup step that failed, by a short code the Settings line turns into words (ServerBackupStanding.Failure).</summary>
 internal sealed class BackupFailedException(string reason, Exception? inner = null) : Exception(reason, inner)
 {
     public string Reason => Message;

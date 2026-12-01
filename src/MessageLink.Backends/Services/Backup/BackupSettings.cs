@@ -3,15 +3,15 @@ using System.Text.Json;
 namespace MessageLink.App.Services.Backup;
 
 /// <summary>
-/// Whether backups run, where they go, and how the last one went. LastFailure is a short code (see
-/// <see cref="BackupSettings.Describe"/>); it is cleared by the next success. The password is kept apart, sealed.
+/// Whether backups run, where they go, and how the last one went. LastFailure is a short code (ServerBackupFailures); it
+/// is cleared by the next success. The password is kept apart, sealed.
 /// </summary>
 /// <remarks>
 /// Install is the tag this PC's backup names carry (<see cref="BackupFolder"/>). MessengerLeftOut says why the last
 /// backup holds no Messenger history although Messenger is used here: not_connected or failed. MessengerKept names the
 /// newest backup holding each Messenger account's history, by the helper's one-way account key; pruning never removes
 /// those, so days of backups made without that history cannot push out the last one that has it.
-/// LastName is the file the last backup was written as, which a check reads back (<see cref="BackupCheck"/>);
+/// LastName is the file the last backup was written as, which a check reads back (BackupReadBack);
 /// LastVerifiedAt and LastVerifyResult say when that last happened and what it found. PasswordSetAt is when the
 /// password was last set: a backup older than it is sealed under the one before.
 /// </remarks>
@@ -34,8 +34,8 @@ internal sealed record BackupSettings(bool Enabled = false, string? Folder = nul
     // The latest backup is first read back a day after it is written, then weekly: backups go daily into a folder the
     // app never reads again, so one that no longer decrypts would otherwise be found only during a restore.
     public static readonly TimeSpan FirstVerify = TimeSpan.FromDays(1), VerifyInterval = TimeSpan.FromDays(7);
-    // A check that found the folder busy, or could not read the saved password, records nothing, so it stays due; it is
-    // tried again after this long (the schedule's poll) rather than every minute.
+    // A check that found the backup in use or the location unreachable, or did not run (a backup held the slot, or the saved
+    // password could not be read), is tried again after this long (the schedule's poll) rather than every minute.
     public static readonly TimeSpan VerifyRetry = TimeSpan.FromMinutes(10);
 
     /// <summary>When the next scheduled backup is due, or null when none will run: off, no password, or no folder.
@@ -63,8 +63,9 @@ internal sealed record BackupSettings(bool Enabled = false, string? Folder = nul
     public DateTimeOffset? NextVerifyDue(DateTimeOffset now)
     {
         if (!Enabled || LatestWrite is not { } done) return null;
-        if (LastVerifyResult == "unavailable" && LastVerifiedAt is { } unavailable) return unavailable + VerifyRetry;
-        // As NextDue: a clock that has moved back must not put the next check a year away.
+        // As NextDue: a clock that has moved back must not put the next check a year away (nor a retry a day away).
+        if (LastVerifyResult is "unavailable" or "busy" && LastVerifiedAt is { } notChecked)
+            return notChecked <= now + VerifyRetry ? notChecked + VerifyRetry : DateTimeOffset.MinValue;
         if (LastVerifiedAt is { } verified && !(LastVerifyResult is "unreadable" or "retired" && done > verified))
             return verified <= now + VerifyInterval ? verified + VerifyInterval : DateTimeOffset.MinValue;
         return done <= now + FirstVerify ? done + FirstVerify : DateTimeOffset.MinValue;
@@ -102,9 +103,11 @@ internal sealed record BackupSettings(bool Enabled = false, string? Folder = nul
     /// <summary>Whether the latest backup was read back and could not be, with no newer backup since.</summary>
     public bool UnreadableIsLatest => LastVerifyResult == "unreadable" && LastVerifiedAt is { } checkedAt && (LatestWrite is null || checkedAt > LatestWrite);
 
-    /// <summary>These settings once a check has finished with <paramref name="result"/>. A folder that was busy is not
-    /// a finished check: it is tried again at the next poll.</summary>
-    public BackupSettings Verified(DateTimeOffset at, string result) => result is "busy" ? this : this with { LastVerifiedAt = at, LastVerifyResult = result };
+    /// <summary>These settings once a check has finished with <paramref name="result"/>. A check that could not read the file (in use, or online only) leaves
+    /// standing what an earlier check found wrong with that same file: it is still the latest, and its replacement stays due.</summary>
+    public BackupSettings Verified(DateTimeOffset at, string result) =>
+        result is "busy" or "online_only" && LastVerifyResult is "unreadable" or "retired" && LastVerifiedAt is { } found && (LatestWrite is null || found > LatestWrite)
+            ? this : this with { LastVerifiedAt = at, LastVerifyResult = result };
 
     /// <summary>The newest backup of each Messenger account's history once <paramref name="name"/> is written.</summary>
     public Dictionary<string, string>? KeptAfter(BackupManifest manifest, string name) =>
@@ -118,31 +121,6 @@ internal sealed record BackupSettings(bool Enabled = false, string? Folder = nul
         // Not signed in to Messenger means there is no history to miss; the other two mean some was left behind.
         MessengerLeftOut = manifest.LeftOut is "not_connected" or "failed" ? manifest.LeftOut : null,
         MessengerKept = KeptAfter(manifest, name),
-    };
-
-    /// <summary>The one line Settings shows under Backup.</summary>
-    public string Describe(DateTimeOffset now, bool running, bool restoring = false)
-    {
-        if (restoring) return "Restoring…";
-        if (running) return "Backing up…";
-        if (LastFailed) return "Last backup failed. " + (LastFailure == "messenger" && MessengerLeftOut == "not_connected" ? "Messenger wasn't connected." : Failure(LastFailure));
-        if (LastSuccess is { } done)
-            return $"Last backup {When(done, now)} · {Size(LastBytes)}" + (MessengerLeftOut is null ? "" : " · without Messenger history") +
-                // Only on failure: a check that found the backup fine says nothing here.
-                (UnreadableIsLatest ? ". Latest backup couldn't be read back." : "");
-        if (!Enabled) return "Off";
-        return string.IsNullOrWhiteSpace(Folder) ? "Choose a folder to start." : "On. The first backup runs shortly.";
-    }
-
-    /// <summary>A failure code in plain words.</summary>
-    public static string Failure(string? code) => code switch
-    {
-        "folder" => "The backup folder isn't available.",
-        "space" => "The backup folder is full.",
-        "password" => "The saved password can't be read. Set it again.",
-        "messenger" => "Messenger history couldn't be read.",
-        "local" => "This PC's saved data couldn't be read.",
-        _ => "The backup couldn't be written.",
     };
 
     public static string When(DateTimeOffset at, DateTimeOffset now)

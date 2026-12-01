@@ -123,7 +123,7 @@ internal sealed class LocalBackupLocation(BackupDestination saved) : BackupLocat
     }
 
     public override BackupCheckResult Check(BackupSettings current, string password, CancellationToken token) =>
-        ServerBackupCheck.Run(Folder, current.Install!, current.LastName, password, token, current.PasswordSetAt);
+        BackupReadBack.Run(Folder, current.Install!, current.LastName, password, File.GetAttributes, token, current.PasswordSetAt);
 
     public override IReadOnlyList<BackupListing> Backups(CancellationToken token) =>
         new DirectoryInfo(Folder).EnumerateFiles().Where(f => f.Name.EndsWith(BackupFile.Extension, StringComparison.OrdinalIgnoreCase) &&
@@ -212,14 +212,14 @@ internal sealed class ShareBackupLocation(BackupDestination saved, Func<IFileSer
             kept = files.Count(f => BackupFolder.IsOwnBackupName(f.Name, current.Install!));
             var name = files.Any(f => f.Name == current.LastName && BackupFolder.IsOwnBackupName(f.Name, current.Install!)) ? current.LastName :
                 BackupFolder.OrderOwnNames(files.Select(f => f.Name), current.Install!).FirstOrDefault();
-            if (name is null) return new("missing", null, 0, 0, 0);
+            if (name is null) return new(BackupCheckOutcome.Missing);
             var entry = files.Single(f => f.Name == name);
             var local = Path.Combine(scratch, name);
             using (var output = File.Create(local)) share.Download(name, output);
             File.SetLastWriteTimeUtc(local, entry.Written.UtcDateTime);
-            return ServerBackupCheck.Run(scratch, current.Install!, name, password, token, current.PasswordSetAt);
+            return BackupReadBack.Run(scratch, current.Install!, name, password, File.GetAttributes, token, current.PasswordSetAt);
         }
-        catch (Exception e) when (e is not OperationCanceledException) { Failed(); return new("unavailable", null, 0, 0, 0); }
+        catch (Exception e) when (e is not OperationCanceledException) { Failed(); return new(BackupCheckOutcome.Unavailable); }
         finally { RemoveScratch(scratch); }
     }
 

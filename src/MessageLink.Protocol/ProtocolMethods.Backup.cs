@@ -26,7 +26,8 @@ public static partial class ProtocolMethods
 /// How the server's backup stands. <paramref name="State"/> is one of <see cref="ServerBackupStates"/>. <paramref name="LastGood"/> is when the newest backup was written,
 /// <paramref name="Next"/> when the next is due (null when none will run), <paramref name="Bytes"/> the newest's size. <paramref name="Failure"/> is the last attempt's
 /// failure, when it failed after the newest good one (one of <see cref="ServerBackupFailures"/>); <paramref name="Check"/> what reading the newest back last found
-/// (<c>ok</c>, <c>unreadable</c>, <c>unsupported</c>, <c>retired</c> (an older format, #123), <c>missing</c>, <c>old_password</c>), when it has been read back. <paramref name="Stale"/> says no good backup
+/// (<c>ok</c>, <c>unreadable</c>, <c>unsupported</c>, <c>retired</c> (an older format, #123), <c>missing</c>, <c>old_password</c>, <c>busy</c> (in use by another program),
+/// <c>online_only</c>, <c>unavailable</c>), when it has been read back. <paramref name="Stale"/> says no good backup
 /// was made in the last two days although backups are on. Fixed words, times and a count: nothing a person typed, and no path.
 /// </summary>
 public sealed record ServerBackupStatus(string State, bool Enabled = false, bool HasFolder = false, bool HasPassword = false, DateTimeOffset? LastGood = null,
