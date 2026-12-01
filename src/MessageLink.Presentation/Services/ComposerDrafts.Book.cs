@@ -26,6 +26,8 @@ internal interface IDraftBox
     void ReportStorage(string? status);
     /// <summary>The words of a conversation this box holds came back from a send that did not go (Undo, a refusal).</summary>
     void RestoreSubmitted(string chatId, string submitted);
+    /// <summary>What to say above the box about the words of the conversation it holds (<see cref="ComposerDrafts.Notice"/>).</summary>
+    void ShowNotice(string notice);
     /// <summary>A message held in Undo send's wait at quit goes back to the draft of a conversation this box holds.</summary>
     Task<bool> ReturnHeldAsync(OutgoingMessage message);
     /// <summary>The signed-in Messenger account changed; <paramref name="reopen"/> when what the box shows must be opened again as the new one.</summary>
@@ -463,7 +465,7 @@ public sealed partial class ComposerDrafts
     internal void Reset()
     {
         CancelAllPending();
-        draftProfile = null; loadedDrafts.Clear(); draftScopes.Clear(); edited.Clear(); heldRows.Clear(); waiting.Clear(); Texts.Clear(); Replies.Clear(); unsaved.Clear();
+        draftProfile = null; loadedDrafts.Clear(); draftScopes.Clear(); edited.Clear(); heldRows.Clear(); waiting.Clear(); Texts.Clear(); Replies.Clear(); unsaved.Clear(); notices.Clear();
     }
 
     /// <summary>Words that come back after a draft, as Restore puts them: on a line of their own after it.</summary>
@@ -479,6 +481,23 @@ public sealed partial class ComposerDrafts
         Texts[id] = Follow(Texts.GetValueOrDefault(id, ""), submitted);
         _ = FlushAsync(id, from);
     }
+
+    // Notices that go with words put back in a conversation's draft and were not said yet: no box held the conversation when they came.
+    private readonly Dictionary<string, string> notices = [];
+
+    /// <summary>
+    /// A notice that belongs with words put back in a conversation's draft (an Edit whose outcome could not be told: the original may still send): said by the box that
+    /// holds the conversation now, or kept for the next box to open it (<see cref="TakeNotice"/>). The box that asked may have let the conversation go meanwhile, its
+    /// window closed, and the words gone to another box (#255).
+    /// </summary>
+    internal void Notice(string id, string notice)
+    {
+        if (BoxOf(id) is { } box) box.ShowNotice(notice);
+        else notices[id] = notice;
+    }
+
+    /// <summary>The notice kept for this conversation, once: for the box that has just opened it.</summary>
+    internal string? TakeNotice(string id) => notices.Remove(id, out var notice) ? notice : null;
 
     /// <summary>
     /// Undo send at quit (HeldSends): a held message's words back in its conversation's draft, which <paramref name="from"/>'s
@@ -968,6 +987,8 @@ public sealed partial class ComposerDrafts
         {
             foreach (var (key, _) in await privateState.ReadCategoryAsync<SavedDraft>("draft")) await privateState.RemoveKeyAsync(key);
             ForgetHeld(id => !Boxed(id));
+            // A notice kept for words no longer held would be said over a conversation without them.
+            foreach (var id in notices.Keys.ToArray()) if (!Boxed(id)) notices.Remove(id);
             parked.Clear();
             if (owners is not null) await owners.ForgetAllUnfiledAsync();
             ClearAll();

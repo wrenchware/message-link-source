@@ -156,6 +156,12 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
     private (string ChatId, string Text, string? ReplyId, long QueuedAt, string WaitingFor)? queuedSend;
     public const string QueuedReplyChangedStatus = "The reply changed, so the message wasn't sent. Press Enter to send it.";
     public bool CanSendOrQueue => !SchedulingHere && IsReady && editing is null && chatId is not null && !string.IsNullOrWhiteSpace(Text) && TextFits;
+    /// <summary>
+    /// Whether Send may hand over the staged photos and files now, with the box's words as their caption (the window checks the files themselves): as for words, the
+    /// conversation is open here with its draft restored, and no edit is in the box. A window letting the conversation go (closing, or opening it in a window of its own)
+    /// is not ready from the start of that: a photo sent while its draft was saved was kept from the hand-off, and stranded in a closed composer when refused (#255).
+    /// </summary>
+    public bool CanSendFiles => IsReady && editing is null && chatId is not null;
     // Durations only, for Settings > Troubleshooting.
     public string SendDelaySummary { get; private set; } = "No sends from the composer measured yet this session.";
     public async Task SendOrQueueAsync()
@@ -208,7 +214,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         allowed = false;
         generation++;
         permissionRequest?.Cancel();
-        IsChecking = false;
+        IsChecking = false; SayNoticeAfterCheck();
         HasConversation = id is not null;
         restoringDraft = true;
         // The next conversation's draft goes in now, when it is already known, rather than after the previous one is
@@ -249,6 +255,8 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         // What was carried over, or typed while this ran, is now the known account's, and saved as its own at the next pause.
         if (opened.Save) ScheduleDraftSave();
         await RefreshPermissionAsync();
+        // A notice that came with words put back here while no box held the conversation (ComposerDrafts.Notice): after the send check, whose hint would replace it.
+        if (id is not null && chatId == id && book.TakeNotice(id) is { } notice) Status = notice;
     }
     // Before another window opens this conversation: save its draft and let go of the box, so the other window opens it
     // from the drafts (ComposerDrafts.ReleasedAsync) and nothing here writes over what it writes.
@@ -271,18 +279,29 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
             permissionRequest?.Cancel();
             IsChecking = false;
             if (Text.Length == 0) drafts.Remove(id); else drafts[id] = Text;
+            // From here the words are the drafts' (Holds): what comes back during the save joins them there, not this box.
+            lettingGo = id;
+            SayNoticeAfterCheck();
             SendCommand.NotifyCanExecuteChanged();
             OnPropertyChanged(nameof(CanSendOrQueue));
         }
-        var saved = await FlushDraftAsync(id);
-        // Words written as another account that could not be saved are this composer's to keep, not another window's to miss.
-        if (book.Parks(id)) saved = false;
+        bool saved;
+        try
+        {
+            saved = await FlushDraftAsync(id);
+            // Words written as another account that could not be saved are this composer's to keep, not another window's to miss.
+            if (book.Parks(id)) saved = false;
+        }
+        finally { if (lettingGo == id) lettingGo = null; }
         if (!saved || releaseVersion != draftSelection)
         {
             if (releasingCurrent && releaseVersion == draftSelection && chatId == id)
             {
+                // Kept: the box holds the words again, with any that came back to the draft while it was saved.
+                if ((drafts.TryGetValue(id, out var held) ? held : "") is var words && words != Text) { restoringDraft = true; Text = words; restoringDraft = false; }
                 IsReady = true;
                 await RefreshPermissionAsync();
+                if (book.TakeNotice(id) is { } notice) Status = notice;
             }
             return false;
         }
@@ -298,6 +317,18 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         }
         await book.ReleasedAsync(id, alone);
         return true;
+    }
+
+    /// <summary>
+    /// Lets go of every conversation of a hand-off (a merged conversation's members), the one open here first, so the box is let go before any wait: with another
+    /// first, a photo could be sent to the open one while that one's draft was saved, and was kept from the hand-off (#255). False when any could not be saved.
+    /// </summary>
+    public async Task<bool> ReleaseAsync(IReadOnlyCollection<string> ids)
+    {
+        var open = chatId;
+        var released = true;
+        foreach (var id in ids.Where(id => id == open).Concat(ids.Where(id => id != open)).ToArray()) released &= await ReleaseAsync(id);
+        return released;
     }
     // Whether it took anything: text edited since it was submitted stays, and then there is nothing to put back. Words
     // typed after it while the send got going (a photo's checks) are not an edit: the submitted words go from the front
@@ -321,13 +352,13 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
     {
         if (string.IsNullOrEmpty(submitted)) return;
         // While an edit is in the box the words join the draft it set aside, which comes back when the edit ends.
-        if (chatId == id && editing is { } session)
+        if (Holds(id) && editing is { } session)
         {
             session.SavedDraft = session.SavedDraft.Length == 0 ? submitted : session.SavedDraft + Environment.NewLine + submitted;
             _ = FlushDraftAsync(id);
             return;
         }
-        if (chatId == id) { Text = Text.Length == 0 ? submitted : Text + Environment.NewLine + submitted; return; }
+        if (Holds(id)) { Text = Text.Length == 0 ? submitted : Text + Environment.NewLine + submitted; return; }
         book.Restore(this, id, submitted);
     }
     // Undo send: a send this composer made came back before reaching the provider. Its words go back where they came
@@ -360,7 +391,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
     {
         var id = message.ChatId;
         // Not in this box: the drafts put them where the conversation's words are (another box, or the draft held).
-        if (id != chatId) return await book.ReturnHeldAsync(this, message);
+        if (!Holds(id)) return await book.ReturnHeldAsync(this, message);
         if (message.ReplyToId is not null && !replies.ContainsKey(id))
         { replies[id] = (message.ReplyToId, "Reply to an earlier message"); NotifyReply(); }
         if (editing is { } session) session.SavedDraft = ComposerDrafts.Follow(session.SavedDraft, message.Text);
@@ -403,7 +434,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         catch (MessageLink.Core.Backend.BackendException ex) when (ex.Waits) { if (version == generation) Advisory(ex.Message); }
         catch (MessageLink.Core.Backend.BackendException ex) { if (version == generation) Status = ex.Message; }
         catch (Exception) { if (version == generation) Status = "This service is temporarily unavailable. Sending will return when the connection recovers."; }
-        finally { if (version == generation) { IsChecking = false; SendCommand.NotifyCanExecuteChanged(); } }
+        finally { if (version == generation) { IsChecking = false; SendCommand.NotifyCanExecuteChanged(); SayNoticeAfterCheck(); } }
         if (version == generation)
         {
             if (IsLive && !allowed || refusedOutright) queuedSend = null;
@@ -476,7 +507,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         if (alone) book.Reset();
         generation++; permissionRequest?.Cancel(); chatId = null; Text = ""; allowed = false; HasConversation = false; IsReady = false;
         NotifyEditing();
-        IsChecking = false; Advisory("Select a conversation to write a message."); SendCommand.NotifyCanExecuteChanged();
+        IsChecking = false; SayNoticeAfterCheck(); Advisory("Select a conversation to write a message."); SendCommand.NotifyCanExecuteChanged();
         book.Holding(this, null); book.Holding(opening, null);
     }
     public void Dispose()
@@ -488,7 +519,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         if (chatId is { } open) { var words = CurrentDraft; if (words.Length == 0) drafts.Remove(open); else drafts[open] = words; }
         // Cleared, not just disposed: a switch arriving during session end cancelled the disposed source and threw before
         // it had written the draft being left (2026-09-27, which also kept Setup's Restart Manager from closing the app).
-        book.CancelPendingOf(this); permissionRequest?.Cancel(); permissionRequest?.Dispose(); permissionRequest = null;
+        book.CancelPendingOf(this); permissionRequest?.Cancel(); permissionRequest?.Dispose(); permissionRequest = null; SayNoticeAfterCheck();
         outbox.Changed -= OutboxChanged;
         // A send of this composer's still in Undo send's wait can still be undone: its words come back after the window has gone (OutboxUndone).
         if (ownWaits.Count == 0) outbox.Undone -= OutboxUndone;

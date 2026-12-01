@@ -112,6 +112,10 @@ public sealed class ScheduledSends : IDisposable
     private long asked, answered, cleaned;
     // Moved sends under way, by the PC's id, with their conversation: while one runs, its Edit, Cancel and Send now (by either id) are refused.
     private readonly Dictionary<string, string> moving = new(StringComparer.Ordinal);
+    // Edits under way, by id: one per message at a time, whichever window asks (#255). A conversation in a window of its own still shows its history in the main window, so
+    // Edit can be pressed on one row in both; a stand-in's discard is one journaled operation, and an Edit asked while another waited got the same success and brought the
+    // words and files back twice.
+    private readonly HashSet<string> taking = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim settling = new(1, 1);
 
     private const string SignInSentence = "Sign in to a service before scheduling a message.";
@@ -504,11 +508,20 @@ public sealed class ScheduledSends : IDisposable
         return !Moving(id) && await (Owner(id, Read().Drawn)?.CancelAsync(at, id) ?? Task.FromResult(false));
     }
 
-    /// <summary>Takes a message that has not started sending back for the composer, from the schedule that holds it. Null when it cannot be taken.</summary>
-    public async Task<ScheduledSend?> TakeForEditAsync(string id)
+    /// <summary>
+    /// Takes a message that has not started sending back for the composer, from the schedule that holds it. Null when it cannot be taken, or another Edit of it is under
+    /// way. <paramref name="ready"/> runs first, inside this Edit (the window reads the row's files, which the server keeps nothing of once it is taken); false takes nothing.
+    /// </summary>
+    public async Task<ScheduledSend?> TakeForEditAsync(string id, Func<Task<bool>>? ready = null)
     {
-        var at = await FollowAsync();
-        return Moving(id) ? null : await (Owner(id, Read().Drawn)?.TakeForEditAsync(at, id) ?? Task.FromResult<ScheduledSend?>(null));
+        lock (taking) if (!taking.Add(id)) return null;
+        try
+        {
+            if (ready is not null && !await ready()) return null;
+            var at = await FollowAsync();
+            return Moving(id) ? null : await (Owner(id, Read().Drawn)?.TakeForEditAsync(at, id) ?? Task.FromResult<ScheduledSend?>(null));
+        }
+        finally { lock (taking) taking.Remove(id); }
     }
 
     /// <summary>

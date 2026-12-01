@@ -18,6 +18,11 @@ public sealed partial class ComposerViewModel : IDraftBox
     private bool holdsEnded;
     private long draftSelection;
     private bool restoringDraft;
+    // The open conversation while ReleaseAsync lets it go: from the start, its words are the drafts' and no longer this box's. Words put back during the save (an Edit
+    // returning, an Undo) went into this box, which the release then emptied, and were lost with what it said about them (#255).
+    private string? lettingGo;
+    /// <summary>Whether this box holds <paramref name="id"/>'s words: open here and not being let go.</summary>
+    private bool Holds(string id) => chatId == id && lettingGo != id && !holdsEnded;
     /// <summary>Whether every draft is stored: nothing typed since its last save, and no save that failed.</summary>
     public bool DraftsSaved => book.AllSaved;
     public string DraftStorageStatus { get; private set; } = "";
@@ -51,7 +56,7 @@ public sealed partial class ComposerViewModel : IDraftBox
 
     // ---- What the drafts ask of the box ----
 
-    string? IDraftBox.Open => chatId;
+    string? IDraftBox.Open => chatId is { } id && Holds(id) ? id : null;
     string IDraftBox.Words => CurrentDraft;
     string IDraftBox.Box => Text;
     bool IDraftBox.Guarded => editing is null && InputFocused;
@@ -68,6 +73,21 @@ public sealed partial class ComposerViewModel : IDraftBox
         OnPropertyChanged(nameof(DraftStorageStatus));
     }
     void IDraftBox.RestoreSubmitted(string chatId, string submitted) => RestoreSubmittedText(chatId, submitted);
+    // While the send check runs, its answer would replace the notice at once: said when it ends (RefreshPermissionAsync).
+    void IDraftBox.ShowNotice(string notice)
+    {
+        if (IsChecking && chatId is { } id) noticeAfterCheck = (id, notice);
+        else Status = notice;
+    }
+    private (string ChatId, string Notice)? noticeAfterCheck;
+    // The check ended: the notice is said here, or, when the check ended because this box left the conversation, goes back to the drafts for whichever box holds it next.
+    private void SayNoticeAfterCheck()
+    {
+        if (noticeAfterCheck is not { } held) return;
+        noticeAfterCheck = null;
+        if (Holds(held.ChatId) && !IsChecking) Status = held.Notice;
+        else book.Notice(held.ChatId, held.Notice);
+    }
     Task<bool> IDraftBox.ReturnHeldAsync(OutgoingMessage message) => ReturnHeldAsync(message);
     async Task IDraftBox.AccountChangedAsync(bool reopen)
     {
