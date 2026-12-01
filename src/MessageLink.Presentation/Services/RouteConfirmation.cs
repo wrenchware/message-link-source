@@ -53,36 +53,30 @@ public static class RouteConfirmation
     /// <param name="routes">The merged conversation's routes (Send using's members); fewer than two never asks.</param>
     /// <param name="selectedId">The route the message would go by.</param>
     /// <param name="routeTransport">The composer's expected route for it (RCS, SMS, MMS), or empty.</param>
-    /// <param name="shown">The conversation's rows: every member's, whatever the history is filtered to.</param>
-    /// <param name="sending">This PC's sends not yet settled, drawn or not: one on its way counts as sent, so two quick sends ask once.</param>
+    /// <param name="merged">The merged route's answer over the conversation's rows, every member's whatever the history is filtered to, and this PC's
+    /// sends not yet settled: where the person last wrote (<see cref="MergedRoute.Heard"/>) and the last message sent (<see cref="MergedRoute.LastSent"/>),
+    /// one on its way counted, so two quick sends ask once.</param>
     /// <param name="replying">A reply's route is the quoted message's and is never asked about.</param>
     /// <param name="pin">The merged conversation's "Always use", if any.</param>
     /// <param name="reminderSeen">Whether this device has had the reminder for a tag confirmed already.</param>
     /// <remarks>
-    /// Only what is loaded counts: a last message sent, or heard, before the loaded page is not looked for, and nothing is asked then (as for a
-    /// conversation where nothing was sent yet). Paging back for it would hold Send on a read.
+    /// Only what is loaded counts: a last message sent before the loaded page is not looked for, and nothing is asked then (as for a conversation where
+    /// nothing was sent yet). Paging back for it would hold Send on a read.
     /// </remarks>
-    public static RouteAsk? Ask(IReadOnlyList<ConversationMember> routes, string? selectedId, string routeTransport, IEnumerable<ChatMessage> shown,
-        IEnumerable<OutgoingMessage> sending, bool replying, string mergedId, PinnedSendingRoute? pin, Func<string, bool> reminderSeen)
+    public static RouteAsk? Ask(IReadOnlyList<ConversationMember> routes, string? selectedId, string routeTransport, MergedRoute? merged, bool replying,
+        string mergedId, PinnedSendingRoute? pin, Func<string, bool> reminderSeen)
     {
         if (replying || routes.Count < 2 || routes.FirstOrDefault(m => m.Id == selectedId) is not { } route) return null;
-        bool OnRoute(string chatId) => routes.Any(r => r.Id == chatId);
-        var rows = shown.Where(m => OnRoute(m.ChatId)).OrderByDescending(m => m.Timestamp).ThenByDescending(m => m.SortKey, StringComparer.Ordinal);
         if (pin?.ChatId == route.Id)
         {
             // Pinned, the route moves only when the person moves it: no change to ask about. Once per pin, though, it says the person wrote by
             // another service (another of the same service's numbers is not that; Google's RCS and SMS are one service).
-            if (rows.FirstOrDefault(MergedConversations.IsIncoming) is not { } heard) return null;
-            var from = routes.First(r => r.Id == heard.ChatId);
+            if (merged?.Heard is not { } heard || routes.FirstOrDefault(r => r.Id == heard.ChatId) is not { } from) return null;
             var key = ReminderKey(mergedId, pin);
             return from.Network == route.Network || reminderSeen(key) ? null
                 : new(RouteAskKind.PinReminder, route, routeTransport, from, Transport(from, heard), routes, key);
         }
-        var newest = rows.Where(IsSent).Select(m => (m.ChatId, m.Timestamp, Message: (ChatMessage?)m))
-            .Concat(sending.Where(s => s.State != OutgoingState.Rejected && OnRoute(s.ChatId)).Select(s => (s.ChatId, Timestamp: s.CreatedAt, Message: (ChatMessage?)null)))
-            .OrderByDescending(s => s.Timestamp).FirstOrDefault();
-        if (newest.ChatId is null) return null;
-        var last = routes.First(r => r.Id == newest.ChatId);
+        if (merged?.LastSent is not { } newest || routes.FirstOrDefault(r => r.Id == newest.ChatId) is not { } last) return null;
         return SameRoute(last, route) ? null
             : new(RouteAskKind.Change, route, routeTransport, last, newest.Message is { } sent ? Transport(last, sent) : "", routes, null);
     }
@@ -103,11 +97,6 @@ public static class RouteConfirmation
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{mergedId}\n{pin.ChatId}\n{pin.PinnedAt.UtcTicks}")))[..16].ToLowerInvariant();
 
     private const string Google = "Google Messages";
-
-    // A service's message of the user's that went: not a scheduled one, not one it says failed. This PC's sends not settled are the outbox's
-    // (sending), at the moment they were made: their drawn rows are placed for the eye (PendingRows) and are filtered with the history.
-    private static bool IsSent(ChatMessage m) => m is { IsOutgoing: true, IsDeleted: false, IsHidden: false } && m.Type != "system" &&
-        !PendingRows.IsLocal(m) && m.Delivery.SendState is not ("FAIL_RETRIABLE" or "FAIL_PERMANENT");
 
     private static string Transport(ConversationMember member, ChatMessage message) =>
         member.Network == Google ? ComposeTransport.Label(message.Transport, message.Attachments.Count > 0, true) : "";

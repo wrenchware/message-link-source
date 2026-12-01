@@ -49,7 +49,8 @@ public sealed record TargetLead(ChatTarget? Target, string Rest, IReadOnlyList<C
 public abstract record RouteResult
 {
     /// <summary>The source conversation a text goes through: a provider chat id, never a merged one.</summary>
-    public sealed record To(ChatSummary Source) : RouteResult;
+    /// <param name="Merged">For a merged person's route the rule chose (MergedRoute), its answer; null for one conversation or a service asked for.</param>
+    public sealed record To(ChatSummary Source, MergedRoute? Merged = null) : RouteResult;
     /// <summary>More than one service could carry it and nothing says which; each entry is a route label that can be
     /// passed back as the explicit service.</summary>
     public sealed record NeedsService(IReadOnlyList<string> Services) : RouteResult;
@@ -375,7 +376,7 @@ public sealed class ConversationTargets : IDisposable
         // conversation's composer might: a pin whose service waits on the user leaves the members that can take a text now.
         var route = MergedRoute.Choose(merges.Find(target.DisplayId), writable, merges.NeedsSignIn,
             newestIncomingSeen(target.DisplayId) is { } seen ? [seen] : []);
-        if (route is { Proven: true }) return new RouteResult.To(route.Chat);
+        if (route is { Proven: true }) return new RouteResult.To(route.Chat, route);
         return new RouteResult.NeedsService(route?.WaitingPin is null ? services : ServiceLabels([.. writable.Where(m => !merges.NeedsSignIn(m))]));
     }
 

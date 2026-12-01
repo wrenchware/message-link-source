@@ -28,7 +28,8 @@ public sealed record ConsoleSendUpdate(string LocalId, ConsoleSendState State, s
 
 public abstract record ConsoleRoute
 {
-    public sealed record To(ConsoleRecipient Recipient) : ConsoleRoute;
+    /// <param name="Merged">Why a merged person's text goes where it does (MergedRoute); null for one conversation or a service asked for.</param>
+    public sealed record To(ConsoleRecipient Recipient, MergedRoute? Merged = null) : ConsoleRoute;
     public sealed record Refused(string Message, bool NeedsService) : ConsoleRoute;
 }
 
@@ -103,9 +104,9 @@ public sealed class ConsoleSender : IDisposable
     {
         switch (targets.Route(target, service, newestIncoming))
         {
-            case RouteResult.To { Source: var source } when !MergedConversations.IsMerged(source.Id):
+            case RouteResult.To { Source: var source, Merged: var merged } when !MergedConversations.IsMerged(source.Id):
                 return new ConsoleRoute.To(new ConsoleRecipient(source.Id, target.DisplayId, target.Title, merges.ServiceRouteLabel(source),
-                    source.Network, source.AccountId, target));
+                    source.Network, source.AccountId, target), merged);
             case RouteResult.NeedsService { Services: var services } when services.Count > 0:
                 return new ConsoleRoute.Refused(NeedsServiceText(target.Title, services), true);
             default:

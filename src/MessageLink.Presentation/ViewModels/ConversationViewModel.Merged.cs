@@ -73,23 +73,26 @@ public sealed partial class ConversationViewModel
         SelectedMember = Members.FirstOrDefault(m => m.Id == id);
         SendChatChanged?.Invoke(this, id);
     }
+    // The routes Send using offers, and the merged route's answer over what is loaded: every member's rows, whatever one service the history is
+    // filtered to or which earlier stretch it shows, the rows drawn (a send confirmed here a moment ago), and the outbox's own sends, drawn or filtered out.
+    private ChatSummary[] RouteChoices() => merges!.Members(ActiveChatId!).Where(m => !MergedConversations.IsCall(m) && !m.IsReadOnly).ToArray();
+    private IReadOnlyList<ChatMessage> RouteRows() => [.. (current?.Messages ?? []).Concat(Messages.Select(row => row.Message))];
+    private IEnumerable<OutgoingMessage> RouteSending(IEnumerable<ChatSummary> choices) =>
+        outbox is null ? [] : choices.SelectMany(choice => outbox.ForChat(choice.Id));
+    private MergedRoute? MergedAnswer(ChatSummary[] choices) =>
+        MergedRoute.Choose(merges!.Find(ActiveChatId!), choices, merges.NeedsSignIn, RouteRows(), RouteSending(choices));
     private void RefreshMergedRoutes()
     {
         if (!IsMerged || merges is null) return;
-        var choices = merges.Members(ActiveChatId!).Where(m => !MergedConversations.IsCall(m) && !m.IsReadOnly).ToArray();
+        var choices = RouteChoices();
         var group = merges.Find(ActiveChatId!);
-        // Where the person last wrote from, among every route (a pin or a manual choice does not change it): the loaded
-        // page's newest incoming message, else the newest conversation whose own last message is theirs.
-        var lastIncoming = current?.Messages.Where(m => MergedConversations.IsIncoming(m) &&
-                choices.Any(c => c.Id == m.ChatId)).OrderByDescending(m => m.Timestamp).ThenByDescending(m => m.SortKey, StringComparer.Ordinal)
-                .FirstOrDefault()?.ChatId
-            ?? choices.Where(c => MergedConversations.IsIncoming(c.Preview)).OrderByDescending(c => c.Preview!.Timestamp).ThenBy(c => c.Id, StringComparer.Ordinal)
-                .FirstOrDefault()?.Id;
-        // The house order (Google Messages, Messenger, Google Voice, Instagram), so a service is always in the same place.
+        var route = MergedAnswer(choices);
+        // The house order (Google Messages, Messenger, Google Voice, Instagram), so a service is always in the same place. The badge is where the person
+        // last wrote, among every route (a pin or a manual choice does not change it).
         var labels = choices.OrderBy(chat => ConversationMember.ServiceOrder(chat.Network))
             .Select(chat => new ConversationMember(chat.Id, merges.ServiceLabel(chat), chat.Network, merges.ServiceRouteLabel(chat),
             group?.PinnedRoute?.ChatId == chat.Id, ConversationHeaderText.Number(chat) ?? ConversationHeaderText.Handle(chat),
-            ConversationHeaderText.RouteKind(chat), chat.Id == lastIncoming)).ToArray();
+            ConversationHeaderText.RouteKind(chat), chat.Id == route?.Heard?.ChatId)).ToArray();
         if (!Members.SequenceEqual(labels))
         {
             Members.Clear();
@@ -100,59 +103,43 @@ public sealed partial class ConversationViewModel
         AnnouncePinEnded(group);
         if (sendChatId is not null && CanChangeAutomaticRoute?.Invoke() == false) return;
         // "Always send with" outranks everything but a reply's own source (above); the rest is mlink's rule too (MergedRoute).
-        var route = MergedRoute.Choose(group, choices, merges.NeedsSignIn, current?.Messages ?? []);
         if (route is null) { SetSendChat(null); return; }
         if (route.Basis == MergedRouteBasis.Pinned) pinWaitingSaid = null;
         if (route.WaitingPin is { } waiting) AnnouncePinWaiting(waiting);
-        // Look beyond an all-outgoing newest page before taking a list preview's word; not while a pin waits, when the route
-        // must leave the stopped service now rather than after a read.
-        if (route.FromPreviews && current?.Cursor is not null && route.WaitingPin is null) return;
+        // A route from the previews waits for the older pages (FindEarlierIncomingRouteAsync) rather than show a guess and then move.
+        if (route.FromPreviews && current?.Cursor is not null && route.LooksBack(current.Messages)) return;
         SetSendChat(route.Chat.Id);
     }
     private async Task FindEarlierIncomingRouteAsync(long version, CancellationToken token)
     {
-        var manual = IsMerged ? merges?.Find(ActiveChatId!)?.SendingRoute : null;
-        if (!IsMerged || sendChatId is not null && manual is null || current is not { Cursor: not null } snapshot) return;
-        // A pinned route is not looked past: nothing older can change it.
-        if (merges?.Find(ActiveChatId!)?.PinnedRoute is { } pinned && Members.Any(m => m.Id == pinned.ChatId)) return;
-        if (manual is not null && snapshot.Messages.Any(m => m.Timestamp <= manual.ChosenAt)) return;
-        var cursor = snapshot.Cursor;
-        var seen = new HashSet<string>();
+        if (!IsMerged || merges is null || current is not { Cursor: not null } snapshot) return;
+        var choices = RouteChoices();
+        var group = merges.Find(snapshot.Chat.Id);
+        var first = MergedRoute.Choose(group, choices, merges.NeedsSignIn, snapshot.Messages);
+        // Only a route still waiting on the previews, or a choice older than the page, can change; one the user picked meanwhile stays.
+        if (first is null || !first.LooksBack(snapshot.Messages) || first.FromPreviews && sendChatId is not null) return;
+        MergedRoute? route;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
         try
         {
-            while (cursor is not null && seen.Add(cursor))
-            {
-                var page = await reader.GetMessagesAsync(snapshot.Chat.Id, cursor, timeout.Token);
-                if (version != generation || manual is null && sendChatId is not null ||
-                    manual is not null && merges!.Find(snapshot.Chat.Id)?.SendingRoute is { } changedChoice && changedChoice != manual) return;
-                var latest = page.Items.Where(m => MergedConversations.IsIncoming(m) &&
-                    (manual is null || m.EditedAt is null && m.CallKind is null) &&
-                    Members.Any(c => c.Id == m.ChatId)).OrderByDescending(m => m.Timestamp).ThenByDescending(m => m.SortKey, StringComparer.Ordinal).FirstOrDefault();
-                if (latest is not null)
-                {
-                    if (manual is null || merges!.Find(snapshot.Chat.Id)?.SendingRoute is null &&
-                        latest.Timestamp > manual.ChosenAt && CanChangeAutomaticRoute?.Invoke() != false) SetSendChat(latest.ChatId);
-                    return;
-                }
-                if (manual is not null && page.Items.Any(m => m.Timestamp <= manual.ChosenAt)) return;
-                if (page.Warning is not null || page.IsRefreshing) break;
-                if (!page.HasMore)
-                {
-                    if (manual is not null) return;
-                    // No incoming messages anywhere in the available history: use the newest text thread.
-                    SetSendChat(merges!.Members(snapshot.Chat.Id).Where(m => Members.Any(c => c.Id == m.Id))
-                        .OrderByDescending(m => m.LastActivity).FirstOrDefault()?.Id);
-                    return;
-                }
-                cursor = page.OldestCursor;
-            }
+            // Each page only while it can still matter: not once another conversation opened, the user picked a route, or the choice changed.
+            route = await MergedRoute.ChooseAsync(group, choices, merges.NeedsSignIn, snapshot.Messages, null, snapshot.Cursor,
+                (cursor, t) => version != generation || (first.Choice is null ? sendChatId is not null : merges.Find(snapshot.Chat.Id)?.SendingRoute != first.Choice)
+                    ? throw new OperationCanceledException() : reader.GetMessagesAsync(snapshot.Chat.Id, cursor, t), timeout.Token);
         }
-        catch (OperationCanceledException) { }
-        catch (Exception) { }
-        if (version == generation && sendChatId is null)
-            Status = "Choose a service in Send using. The last incoming message could not be checked yet.";
+        catch (OperationCanceledException) { route = first with { OlderUnread = first.FromPreviews }; }
+        if (version != generation || route is null) return;
+        if (first.Choice is { } choice)
+        {
+            // A choice ended further back: the route follows the person, unless the choice changed meanwhile or something is held for it.
+            var now = merges.Find(snapshot.Chat.Id)?.SendingRoute;
+            if (route.Basis == MergedRouteBasis.Answered && (now is null || now == choice) && CanChangeAutomaticRoute?.Invoke() != false) SetSendChat(route.Chat.Id);
+            return;
+        }
+        if (sendChatId is not null) return;
+        if (route.OlderUnread) Status = "Choose a service in Send using. The last incoming message could not be checked yet.";
+        else SetSendChat(route.Chat.Id);
     }
     public bool SelectSendRoute(string id)
     {
@@ -169,11 +156,8 @@ public sealed partial class ConversationViewModel
     /// <param name="transport">The composer's expected route label (RCS, SMS, MMS), or empty.</param>
     /// <param name="reminderSeen">This device's record of reminders confirmed.</param>
     public RouteAsk? AskBeforeSend(bool replying, string transport, Func<string, bool> reminderSeen) =>
-        // Every member's loaded rows, whatever one service the history is filtered to or which earlier stretch it shows, the rows drawn (a send
-        // confirmed here a moment ago), and the outbox's own sends, drawn or filtered out.
-        !IsMerged || ActiveChatId is not { } id || current is not { } snapshot ? null
-            : RouteConfirmation.Ask(Members, sendChatId, transport, snapshot.Messages.Concat(Messages.Select(row => row.Message)),
-                outbox is null ? [] : Members.SelectMany(member => outbox.ForChat(member.Id)), replying, id, merges?.PinnedRoute(id), reminderSeen);
+        !IsMerged || ActiveChatId is not { } id || current is null || merges is null ? null
+            : RouteConfirmation.Ask(Members, sendChatId, transport, MergedAnswer(RouteChoices()), replying, id, merges.PinnedRoute(id), reminderSeen);
     /// <summary>What Details offers to add to the open merged conversation ("Also on Instagram"); empty for anything else.</summary>
     public IReadOnlyList<MergeSuggestion> AlsoOn(IEnumerable<ChatSummary> loaded, DateTimeOffset now) =>
         IsMerged && merges is not null && ActiveChatId is { } id ? merges.AlsoOn(id, loaded, now) : [];

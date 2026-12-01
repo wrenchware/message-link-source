@@ -265,13 +265,20 @@ public sealed partial class ConsoleSessionViewModel
             Out(" ⇒ nothing would be sent", ConsoleTone.Error);
             return;
         }
-        var to = ((ConsoleRoute.To)route).Recipient;
+        var (to, merged) = (ConsoleRoute.To)route;
         var source = target.Members.FirstOrDefault(m => m.Id == to.SourceChatId);
-        var newest = NewestByDisplay(target.DisplayId);
-        var reason = service is not null ? "as asked (@" + service + ")"
-            : target.Members.Count(m => !m.IsReadOnly && !m.IsCallHistory) <= 1 ? "its only conversation"
-            : newest is not null && newest.ChatId == to.SourceChatId ? "they last wrote here " + ConsoleCells.Age(now - newest.Timestamp) + " ago"
-            : "the linked person's sending choice";
+        // The merged route's own basis (owner, 2026-11-30). mlink sends only on a proven one, so the last two show only if that changes.
+        var reason = service is not null ? "as asked (@" + service + ")" : merged?.Basis switch
+        {
+            null or MergedRouteBasis.Only => "its only conversation",
+            MergedRouteBasis.Pinned or MergedRouteBasis.PinnedOnly => "always send with is on",
+            MergedRouteBasis.Chosen => "chosen in Send using",
+            MergedRouteBasis.Answered => merged.Heard is { } heard && heard.ChatId == to.SourceChatId ? "they last wrote here " + ConsoleCells.Age(now - heard.Timestamp) + " ago" : "they last wrote here",
+            MergedRouteBasis.Previewed => "their newest message in the list",
+            MergedRouteBasis.NewestPreview => "their newest message shown; a newer one may be hidden",
+            MergedRouteBasis.MostRecent => "most recently active",
+            _ => throw new ArgumentOutOfRangeException(nameof(route)),
+        };
         var family = BubbleColours.TagFamily(to.Network, source?.ExpectedTransport);
         Hop(2, "choice", ConsoleSpan.For(to.Service, family), new ConsoleSpan(" · " + reason, ConsoleTone.Dim));
         var caps = source?.Capabilities;

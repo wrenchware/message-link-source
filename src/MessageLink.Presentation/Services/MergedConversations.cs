@@ -285,14 +285,14 @@ public sealed partial class MergedConversations
         return SetAsync(id, group => group with { SendingRoute = choice, PinnedRoute = group.PinnedRoute?.ChatId == chatId ? group.PinnedRoute : null });
     }
 
-    // A new incoming text ends the manual preference, including arrivals while the app was closed.
-    // Older paging, outgoing echoes, edits, receipts and call records cannot reset it.
+    // A new incoming text ends the manual preference, including arrivals while the app was closed (MergedRoute.EndsChoice says which): the merge
+    // every device shares holds the choice, and the route reads it from here.
     public Task ObserveIncomingMessagesAsync(string id, IReadOnlyList<ChatMessage> messages)
     {
+        if (Find(id)?.SendingRoute is not { } choice) return Task.CompletedTask;
         var routes = Members(id).Where(c => !IsCall(c) && !c.IsReadOnly).Select(c => c.Id).ToHashSet();
-        var newest = messages.Where(m => routes.Contains(m.ChatId) && IsIncoming(m) && m.CallKind is null && m.EditedAt is null).MaxBy(m => m.Timestamp);
-        if (newest is null || Find(id)?.SendingRoute is not { } choice || newest.Timestamp <= choice.ChosenAt) return Task.CompletedTask;
-        return SetAsync(id, group => group.SendingRoute is { } current && newest.Timestamp > current.ChosenAt
+        if (!messages.Any(m => routes.Contains(m.ChatId) && MergedRoute.EndsChoice(m, choice))) return Task.CompletedTask;
+        return SetAsync(id, group => group.SendingRoute is { } current && messages.Any(m => routes.Contains(m.ChatId) && MergedRoute.EndsChoice(m, current))
             ? group with { SendingRoute = null } : group);
     }
 
