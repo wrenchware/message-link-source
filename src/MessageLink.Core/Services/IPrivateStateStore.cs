@@ -19,6 +19,24 @@ public interface IPrivateStateStore
         await WriteAsync(key, value, cancellationToken);
         return true;
     }
+    // Rows written and removed together (a null value removes its key), all or none in a store that can: the saved
+    // conversation list's rows and the index that names them must never disagree after a crash. This fallback writes
+    // them one at a time. Only rows this device keeps: a store that shares rows with a server refuses a shared one here.
+    async Task WriteBatchAsync(IReadOnlyList<(string Key, byte[]? Value)> changes, CancellationToken cancellationToken = default)
+    {
+        foreach (var (key, value) in changes)
+        {
+            if (value is null) await DeleteAsync(key, cancellationToken);
+            else await WriteAsync(key, value, cancellationToken);
+        }
+    }
+    // Several keys' values at once, in the order asked, null where a key holds none: one read rather than one per row.
+    async Task<IReadOnlyList<byte[]?>> ReadManyAsync(IReadOnlyList<string> keys, CancellationToken cancellationToken = default)
+    {
+        var values = new byte[]?[keys.Count];
+        for (var i = 0; i < keys.Count; i++) values[i] = await ReadAsync(keys[i], cancellationToken);
+        return values;
+    }
 }
 public interface IStateProtector
 {

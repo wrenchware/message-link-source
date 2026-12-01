@@ -204,6 +204,14 @@ public static class JoinCommand
             return 0;
         }
         var saved = await store.ReadAsync().ConfigureAwait(false);
+        // What this terminal kept of that server's rows (names, saved messages) goes first: another mlink still connected holds its replica open, and
+        // forgetting the server before would leave the replica with nothing to name it, and a second leave nothing to do.
+        if (saved is not null && !Joining.ForgetReplica(context, saved.ServerId))
+        {
+            context.Out.WriteLine("This terminal couldn't forget the server. Close any other mlink, then try again.");
+            context.Log("mlink leave outcome=failed type=ReplicaInUse");
+            return 1;
+        }
         try { store.Forget(); }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
@@ -211,8 +219,6 @@ public static class JoinCommand
             context.Log($"mlink leave outcome=failed type={failure.GetType().Name}");
             return 1;
         }
-        // What this terminal kept of that server's rows (names, saved messages) goes with it.
-        if (saved is not null) Joining.ForgetReplica(context, saved.ServerId);
         context.Out.WriteLine(saved is null
             ? "Forgot the saved server. Remove this terminal on the server's page too."
             : $"Forgot {saved.Name}. Remove this terminal on the server's page too.");

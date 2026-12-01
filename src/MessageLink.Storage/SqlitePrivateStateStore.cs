@@ -107,18 +107,7 @@ public sealed class SqlitePrivateStateStore(string path, IStateProtector protect
                     ? "INSERT INTO private_state VALUES($key,$payload,$updated) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload"
                     : "INSERT INTO private_state VALUES($key,$payload,$updated) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload,updated=excluded.updated";
                 command.Parameters.AddWithValue("$key", key); command.Parameters.AddWithValue("$payload", encrypted); command.Parameters.AddWithValue("$updated", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); command.ExecuteNonQuery();
-                // Cache snapshots are expendable; drafts are retained independently. Counted first, because the trim has
-                // to read `updated` for every cache row, and `updated` is stored after each row's payload: reaching it
-                // walks the snapshot's whole overflow chain, with no page cache on a fresh connection. That was every
-                // byte of up to 64 history snapshots re-read on every draft save. The count reads only the keys. With 64
-                // or fewer rows the trim removes nothing, so skipping it then changes nothing.
-                command.Parameters.Clear();
-                command.CommandText = "SELECT COUNT(*) FROM private_state WHERE key LIKE 'cache:%'";
-                if (Convert.ToInt64(command.ExecuteScalar()) > CacheLimit)
-                {
-                    command.CommandText = $"DELETE FROM private_state WHERE key LIKE 'cache:%' AND key NOT IN (SELECT key FROM private_state WHERE key LIKE 'cache:%' ORDER BY updated DESC LIMIT {CacheLimit})";
-                    command.ExecuteNonQuery();
-                }
+                TrimCache(command);
                 transaction.Commit();
             }, cancellationToken);
         }
@@ -130,6 +119,76 @@ public sealed class SqlitePrivateStateStore(string path, IStateProtector protect
         }
     }
     private const int CacheLimit = 64;
+    // In every transaction that writes rows. Cache snapshots are expendable; drafts are retained independently. Counted
+    // first, because the trim has to read `updated` for every cache row, and `updated` is stored after each row's payload:
+    // reaching it walks the snapshot's whole overflow chain, with no page cache on a fresh connection. That was every
+    // byte of up to 64 history snapshots re-read on every draft save. The count reads only the keys. With 64 or fewer
+    // rows the trim removes nothing, so skipping it then changes nothing.
+    private static void TrimCache(SqliteCommand command)
+    {
+        command.Parameters.Clear();
+        command.CommandText = "SELECT COUNT(*) FROM private_state WHERE key LIKE 'cache:%'";
+        if (Convert.ToInt64(command.ExecuteScalar()) > CacheLimit)
+        {
+            command.CommandText = $"DELETE FROM private_state WHERE key LIKE 'cache:%' AND key NOT IN (SELECT key FROM private_state WHERE key LIKE 'cache:%' ORDER BY updated DESC LIMIT {CacheLimit})";
+            command.ExecuteNonQuery();
+        }
+    }
+    // In one transaction, so a crash leaves all of them or none (IPrivateStateStore.WriteBatchAsync).
+    public async Task WriteBatchAsync(IReadOnlyList<(string Key, byte[]? Value)> changes, CancellationToken cancellationToken = default)
+    {
+        if (changes.Any(change => change.Value?.Length > 16 * 1024 * 1024)) throw new InvalidDataException("Local snapshot exceeds the storage limit.");
+        await gate.WaitAsync(cancellationToken);
+        var held = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
+            var encrypted = new byte[]?[changes.Count];
+            for (var i = 0; i < changes.Count; i++) if (changes[i].Value is { } value) encrypted[i] = await protector.ProtectAsync(value);
+            await Task.Run(() =>
+            {
+                using var connection = Open(); using var transaction = connection.BeginTransaction();
+                using var command = connection.CreateCommand(); command.Transaction = transaction;
+                var updated = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                for (var i = 0; i < changes.Count; i++)
+                {
+                    command.Parameters.Clear();
+                    command.Parameters.AddWithValue("$key", changes[i].Key);
+                    if (encrypted[i] is { } payload)
+                    {
+                        command.CommandText = "INSERT INTO private_state VALUES($key,$payload,$updated) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload,updated=excluded.updated";
+                        command.Parameters.AddWithValue("$payload", payload); command.Parameters.AddWithValue("$updated", updated);
+                    }
+                    else command.CommandText = "DELETE FROM private_state WHERE key=$key";
+                    command.ExecuteNonQuery();
+                }
+                TrimCache(command);
+                transaction.Commit();
+            }, cancellationToken);
+        }
+        finally
+        {
+            Interlocked.Increment(ref writes);
+            Interlocked.Add(ref writeHeldTicks, System.Diagnostics.Stopwatch.GetTimestamp() - held);
+            gate.Release();
+        }
+    }
+    public async Task<IReadOnlyList<byte[]?>> ReadManyAsync(IReadOnlyList<string> keys, CancellationToken cancellationToken = default)
+    {
+        Dictionary<string, byte[]> found;
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            found = await Task.Run(() =>
+            {
+                using var connection = Open();
+                return SqliteKeys.Payloads(connection, "private_state", "", keys);
+            }, cancellationToken);
+        }
+        finally { gate.Release(); }
+        var values = new byte[]?[keys.Count];
+        for (var i = 0; i < keys.Count; i++) if (found.TryGetValue(keys[i], out var encrypted)) values[i] = await protector.UnprotectAsync(encrypted);
+        return values;
+    }
     // One statement, so a value the app writes while a restore runs is never replaced by the backup's.
     public async Task<bool> AddAsync(string key, byte[] value, CancellationToken cancellationToken = default)
     {

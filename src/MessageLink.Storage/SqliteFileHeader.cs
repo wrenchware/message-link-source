@@ -54,13 +54,19 @@ public sealed record StoreCompaction(string Outcome, long Before, long After)
 
     /// <summary>Runs <paramref name="statement"/> on a database that already exists, for a store that holds its own
     /// gate around this call, and measures the file either side of it.</summary>
-    public static StoreCompaction Run(string path, Func<SqliteConnection> open, string statement)
+    public static StoreCompaction Run(string path, Func<SqliteConnection> open, string statement) => Run(path, open, statement, owned: true);
+
+    /// <summary><see cref="Run(string, Func{SqliteConnection}, string)"/> on the connection a store keeps open, which stays open.</summary>
+    public static StoreCompaction RunHeld(string path, Func<SqliteConnection> held, string statement) => Run(path, held, statement, owned: false);
+
+    private static StoreCompaction Run(string path, Func<SqliteConnection> open, string statement, bool owned)
     {
         if (!File.Exists(path)) return Nothing;
         var before = Length(path);
         try
         {
-            using var connection = open();
+            var connection = open();
+            using var owning = owned ? connection : null;
             using var command = connection.CreateCommand();
             command.CommandText = statement;
             command.ExecuteNonQuery();

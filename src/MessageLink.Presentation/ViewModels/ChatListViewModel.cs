@@ -31,6 +31,7 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     // offline checks, like ProgressDelay.
     public TimeSpan WaitingRedrawReport { get; init; } = TimeSpan.FromSeconds(1);
     private readonly List<ChatSummary> loaded = [];
+    private readonly SavedChatList? savedList = state is null ? null : new SavedChatList(state);
     private readonly HashSet<string> cursors = [];
     private readonly CancellationTokenSource lifetime = new();
     private CancellationTokenSource? request;
@@ -288,7 +289,7 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
                     var profile = await state.ProfileAsync();
                     // Before the cached rows are drawn, so the first rows drawn already say "Draft: …" where they should.
                     var draftsMs = profile is null ? null : await LoadDraftsAsync(profile);
-                    var saved = profile is null ? null : await state.ReadAsync<ChatSummary[]>(profile, "cache", "chats");
+                    var saved = profile is null ? null : await savedList!.ReadAsync(profile);
                     if (version != generation) return;
                     if (saved is not null) { loaded.AddRange(saved.Take(2000).Select(ReceiptRules.FromSaved)); Rebuild(); Advisory("Cached conversations · checking for updates…"); }
                     if (draftsMs is { } ms) ReportDrafts(ms);
@@ -804,12 +805,12 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     private bool ShowsProviderUnread(string chatId) =>
         loaded.Any(chat => chat.Id == chatId && chat.UnreadCount > 0);
 
-    // The list written back to the protected store, at most once a second however often it changes.
+    // The list written back to the protected store (SavedChatList), at most once a second however often it changes.
     //
     // This is a cache of what was last seen, read at the next launch so the inbox has something to draw before any
-    // provider connects. It is not the source of anything, and nothing waits on it — but it copies and seals all
-    // three hundred-odd conversations each time, a measured megabyte, and it ran after every realtime event. Ten
-    // messages arriving in a burst wrote the same list ten times.
+    // provider connects. It is not the source of anything, and nothing waits on it. It once copied and sealed all
+    // three hundred-odd conversations each time, a measured megabyte, after every realtime event; now only the rows
+    // that changed are written, serialized off this thread, and a burst still writes once.
     //
     // Writing the newest state a moment later is exactly as correct as writing every intermediate one, because only
     // the last of them was ever going to be read. A save already in flight is left to finish and the next state is
@@ -851,7 +852,7 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     {
         if (state is null) return;
         var snapshot = loaded.ToArray();
-        try { var profile = await state.ProfileAsync(); if (profile is not null) await state.WriteAsync(profile, "cache", "chats", snapshot); }
+        try { var profile = await state.ProfileAsync(); if (profile is not null) await savedList!.SaveAsync(profile, snapshot); }
         catch { }
     }
     public void Clear()

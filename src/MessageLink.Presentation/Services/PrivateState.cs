@@ -22,15 +22,19 @@ public sealed class PrivateState
     public async Task<T?> ReadAsync<T>(string profile, string category, string id)
     {
         var bytes = await store.ReadAsync(Key(profile, category, id));
-        return bytes is null ? default : JsonSerializer.Deserialize<T>(bytes);
+        return bytes is null ? default : JsonSerializer.Deserialize<T>(bytes, PrivateStateJson.Options);
     }
-    public Task WriteAsync<T>(string profile, string category, string id, T value) => store.WriteAsync(Key(profile, category, id), JsonSerializer.SerializeToUtf8Bytes(value));
+    public Task WriteAsync<T>(string profile, string category, string id, T value) => store.WriteAsync(Key(profile, category, id), JsonSerializer.SerializeToUtf8Bytes(value, PrivateStateJson.Options));
+    // A row's JSON serialized by the caller (off its own thread, ConversationCache), written as it is; inPlace as WriteInPlaceAsync.
+    public Task WriteJsonAsync(string profile, string category, string id, byte[] json, bool inPlace = false) => inPlace
+        ? store.WriteInPlaceAsync(Key(profile, category, id), json)
+        : store.WriteAsync(Key(profile, category, id), json);
     // The rows other devices write as well, when this store is a client's replica of a server's shared state; null for state.db.
     public ISharedRows? Shared => store as ISharedRows;
     // A change to a row a follower holds (ISharedRows), tagged with its newest change; a store that shares nothing just writes it.
     public Task WriteAsync<T>(string profile, string category, string id, T value, long tag) => store is ISharedRows shared
-        ? shared.WriteAsync(Key(profile, category, id), JsonSerializer.SerializeToUtf8Bytes(value), tag)
-        : store.WriteAsync(Key(profile, category, id), JsonSerializer.SerializeToUtf8Bytes(value));
+        ? shared.WriteAsync(Key(profile, category, id), JsonSerializer.SerializeToUtf8Bytes(value, PrivateStateJson.Options), tag)
+        : store.WriteAsync(Key(profile, category, id), JsonSerializer.SerializeToUtf8Bytes(value, PrivateStateJson.Options));
     // Reads a row a follower will hold, as its bytes, and makes it that row's follower in the same step (ISharedRows.FollowAsync); a store that shares nothing
     // just reads it, and nothing of it waits for a server.
     public async Task<FollowedRow> FollowAsync(string profile, string category, string id, ISharedRowFollower follower) =>
@@ -47,8 +51,14 @@ public sealed class PrivateState
     // Whether changes to the row go to a server now, to be made again if they lose (ISharedRows.Shares); never for a store that shares nothing.
     public bool Shares(string profile, string category, string id) => Shared?.Shares(Key(profile, category, id), profile) == true;
     // Without moving the row up among the expendable copies (IPrivateStateStore.WriteInPlaceAsync).
-    public Task WriteInPlaceAsync<T>(string profile, string category, string id, T value) => store.WriteInPlaceAsync(Key(profile, category, id), JsonSerializer.SerializeToUtf8Bytes(value));
+    public Task WriteInPlaceAsync<T>(string profile, string category, string id, T value) => store.WriteInPlaceAsync(Key(profile, category, id), JsonSerializer.SerializeToUtf8Bytes(value, PrivateStateJson.Options));
     public Task RemoveAsync(string profile, string category, string id) => store.DeleteAsync(Key(profile, category, id));
+    // Rows of this device's own, written as the JSON given (null removes the row) all together (IPrivateStateStore.WriteBatchAsync).
+    public Task WriteBatchAsync(string profile, IReadOnlyList<(string Category, string Id, byte[]? Json)> changes) =>
+        store.WriteBatchAsync(changes.Select(change => (Key(profile, change.Category, change.Id), change.Json)).ToArray());
+    // Several rows' JSON in one read, in the order asked, null where there is none.
+    public Task<IReadOnlyList<byte[]?>> ReadManyAsync(string profile, string category, IReadOnlyList<string> ids) =>
+        store.ReadManyAsync(ids.Select(id => Key(profile, category, id)).ToArray());
     // Every stored value in a category, by key. A key names its conversation only as a keyed hash, so anything that has
     // to reason about rows the app can no longer match to a conversation starts here. A row that cannot be read is
     // returned with no value rather than skipped, so a caller clearing a category still clears it.
@@ -59,7 +69,7 @@ public sealed class PrivateState
         foreach (var key in keys)
         {
             T? value = default;
-            try { if (await store.ReadAsync(key) is { } bytes) value = JsonSerializer.Deserialize<T>(bytes); }
+            try { if (await store.ReadAsync(key) is { } bytes) value = JsonSerializer.Deserialize<T>(bytes, PrivateStateJson.Options); }
             catch (Exception) { value = default; }
             values.Add((key, value));
         }

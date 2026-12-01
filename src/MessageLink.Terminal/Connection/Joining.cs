@@ -206,20 +206,23 @@ internal static class Joining
     /// <summary>
     /// Removes what this terminal kept of a server it no longer uses (its copy of the shared rows: names, saved messages, settings): the server's folder under
     /// mlink's own replica folder, and nothing else. Only a joined server's id (its pin, hex) names one; a failure is logged by its type.
+    /// Whether the folder is gone: an mlink still running with that server holds its replica open, and the folder stays.
     /// </summary>
-    internal static void ForgetReplica(MlinkContext context, string serverId)
+    internal static bool ForgetReplica(MlinkContext context, string serverId)
     {
-        if (serverId.Length != 64 || !serverId.All(char.IsAsciiHexDigitLower)) return;
+        if (serverId.Length != 64 || !serverId.All(char.IsAsciiHexDigitLower)) return true;
         var folder = Path.Combine(context.Folder, ReplicatedStateStore.FolderName, serverId);
         try
         {
-            if (!Directory.Exists(folder)) return;
+            if (!Directory.Exists(folder)) return true;
             Directory.Delete(folder, recursive: true);
             context.Log($"mlink replica forgot server={JoinedServer.TagOf(Convert.FromHexString(serverId))}");
+            return true;
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
             context.Log($"mlink replica forget failed type={failure.GetType().Name}");
+            return false;
         }
     }
 

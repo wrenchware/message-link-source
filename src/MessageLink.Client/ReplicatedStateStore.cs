@@ -161,17 +161,10 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
 
     public async Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default)
     {
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            var sealedValue = await Task.Run(() =>
-            {
-                using var connection = Open();
-                return Scalar(connection, null, "SELECT payload FROM rows WHERE key = $key AND payload IS NOT NULL", ("$key", key)) as byte[];
-            }, cancellationToken).ConfigureAwait(false);
-            return sealedValue is null ? null : await protector.UnprotectAsync(sealedValue).ConfigureAwait(false);
-        }
-        finally { gate.Release(); }
+        // Beside the gate: an opening's read of its saved copy waited behind every write queued before it (ReadBesideAsync).
+        var sealedValue = await ReadBesideAsync(connection =>
+            Scalar(connection, null, "SELECT payload FROM rows WHERE key = $key AND payload IS NOT NULL", ("$key", key)) as byte[], writing => writing.ContainsKey(key), cancellationToken).ConfigureAwait(false);
+        return sealedValue is null ? null : await protector.UnprotectAsync(sealedValue).ConfigureAwait(false);
     }
 
     public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) => WriteAsync(key, value, keepPlace: false, null, cancellationToken);
@@ -199,13 +192,13 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             if (abandoning.TryGetValue(key, out var server)) return new(server.Value, false);
             (sealedValue, waiting) = await Task.Run(() =>
             {
-                using var connection = Open();
+                var connection = Held();
                 // Waiting too while the key is left to be read back: the row here may still be this device's words of a write that lost.
                 return (Scalar(connection, null, "SELECT payload FROM rows WHERE key = $key AND payload IS NOT NULL", ("$key", key)) as byte[],
                     Scalar(connection, null, "SELECT 1 FROM pending WHERE key = $key UNION ALL SELECT 1 FROM overtaken WHERE key = $key LIMIT 1", ("$key", key)) is not null);
             }, CancellationToken.None).ConfigureAwait(false);
         }
-        finally { gate.Release(); }
+        finally { ReleaseGate(); }
         return new(sealedValue is null ? null : await protector.UnprotectAsync(sealedValue).ConfigureAwait(false), waiting);
     }
 
@@ -272,11 +265,11 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         {
             return await Task.Run(() =>
             {
-                using var connection = Open();
+                var connection = Held();
                 return read(connection);
             }, cancellationToken).ConfigureAwait(false);
         }
-        finally { gate.Release(); }
+        finally { ReleaseGate(); }
     }
 
     private void KnowledgeChanged()
@@ -324,18 +317,19 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         {
             var found = await Task.Run(() =>
             {
-                using var connection = Open();
+                var connection = Held();
                 var sealedValue = Scalar(connection, null, "SELECT payload FROM rows WHERE key = $key AND payload IS NOT NULL", ("$key", key)) as byte[];
                 var rev = Scalar(connection, null, "SELECT rev FROM rows WHERE key = $key", ("$key", key)) is long held ? held : 0;
                 return (sealedValue, rev, Scalar(connection, null, "SELECT epoch FROM meta WHERE id = 1") as string);
             }, cancellationToken).ConfigureAwait(false);
             return (found.sealedValue is null ? null : await protector.UnprotectAsync(found.sealedValue).ConfigureAwait(false), found.rev, found.Item3);
         }
-        finally { gate.Release(); }
+        finally { ReleaseGate(); }
     }
 
     private async Task WriteAsync(string key, byte[] value, bool keepPlace, long? tag, CancellationToken cancellationToken, long? ifRev = null, string? ifEpoch = null)
     {
+        using var writes = Writing(key);
         if (value.Length > MaxValue) throw new InvalidDataException("Local snapshot exceeds the storage limit.");
         var category = await CategoryAsync(key, cancellationToken).ConfigureAwait(false);
         if (category is not null && Unsendable(value) is { } reason)
@@ -346,13 +340,13 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         }
         var shared = category is not null;
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        var held = Stopwatch.GetTimestamp();
+        var entered = Stopwatch.GetTimestamp();
         try
         {
             var sealedValue = await protector.ProtectAsync(value).ConfigureAwait(false);
             await Task.Run(() =>
             {
-                using var connection = Open();
+                var connection = Held();
                 using var transaction = connection.BeginTransaction();
                 Execute(connection, transaction, keepPlace
                         ? "INSERT INTO rows(key, payload, rev, updated) VALUES($key, $payload, 0, $now) ON CONFLICT(key) DO UPDATE SET payload = excluded.payload"
@@ -360,24 +354,22 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                     ("$key", key), ("$payload", sealedValue), ("$now", Now()));
                 if (shared) Queue(connection, transaction, key, sealedValue, category!, tag, ifRev, ifEpoch);
                 if (shared && tag is { } queued) queuedTags[key] = queued;
-                // As SqlitePrivateStateStore: counted first, so the trim reads `updated` only when there is something to trim.
-                if (Convert.ToInt64(Scalar(connection, transaction, "SELECT COUNT(*) FROM rows WHERE key LIKE 'cache:%'")) > CacheLimit)
-                    Execute(connection, transaction,
-                        $"DELETE FROM rows WHERE key LIKE 'cache:%' AND key NOT IN (SELECT key FROM rows WHERE key LIKE 'cache:%' ORDER BY updated DESC LIMIT {CacheLimit})");
+                TrimCache(connection, transaction);
                 transaction.Commit();
             }, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             // Counted with state.db's writes, so the responsiveness log reads the same in every mode.
-            SqlitePrivateStateStore.CountWrite(Stopwatch.GetTimestamp() - held);
-            gate.Release();
+            SqlitePrivateStateStore.CountWrite(Stopwatch.GetTimestamp() - entered);
+            ReleaseGate();
         }
         if (shared) Want(ref flushWanted);
     }
 
     public async Task<bool> AddAsync(string key, byte[] value, CancellationToken cancellationToken = default)
     {
+        using var writes = Writing(key);
         if (value.Length > MaxValue) throw new InvalidDataException("Local snapshot exceeds the storage limit.");
         var category = await SharedAsync(key, value, cancellationToken).ConfigureAwait(false);
         var shared = category is not null;
@@ -388,7 +380,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             var sealedValue = await protector.ProtectAsync(value).ConfigureAwait(false);
             added = await Task.Run(() =>
             {
-                using var connection = Open();
+                var connection = Held();
                 using var transaction = connection.BeginTransaction();
                 // Only where nothing is held: no row, or a delete that has not been forgotten yet.
                 var stored = Execute(connection, transaction,
@@ -399,13 +391,14 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                 return stored;
             }, cancellationToken).ConfigureAwait(false);
         }
-        finally { gate.Release(); }
+        finally { ReleaseGate(); }
         if (added && shared) Want(ref flushWanted);
         return added;
     }
 
     public async Task DeleteAsync(string key, CancellationToken cancellationToken = default)
     {
+        using var writes = Writing(key);
         var category = await SharedAsync(key, null, cancellationToken).ConfigureAwait(false);
         var shared = category is not null;
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -413,7 +406,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         {
             await Task.Run(() =>
             {
-                using var connection = Open();
+                var connection = Held();
                 using var transaction = connection.BeginTransaction();
                 // A row the server has a rev for keeps it, as a delete, so an older value of it arriving later is known to be older.
                 if (shared) Execute(connection, transaction, "UPDATE rows SET payload = NULL WHERE key = $key AND rev > 0", ("$key", key));
@@ -422,28 +415,75 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                 transaction.Commit();
             }, cancellationToken).ConfigureAwait(false);
         }
-        finally { gate.Release(); }
+        finally { ReleaseGate(); }
         if (shared) Want(ref flushWanted);
+    }
+
+    /// <summary>
+    /// This device's own rows written and removed in one transaction (<see cref="IPrivateStateStore.WriteBatchAsync"/>). A row the server shares is refused: its
+    /// writes go one by one through the queue, each with its own operation.
+    /// </summary>
+    public async Task WriteBatchAsync(IReadOnlyList<(string Key, byte[]? Value)> changes, CancellationToken cancellationToken = default)
+    {
+        using var writes = Writing(changes.Select(change => change.Key));
+        foreach (var (key, value) in changes)
+        {
+            if (value?.Length > MaxValue) throw new InvalidDataException("Local snapshot exceeds the storage limit.");
+            if (await CategoryAsync(key, cancellationToken).ConfigureAwait(false) is not null) throw new InvalidOperationException("A batch holds only rows this device keeps.");
+        }
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var entered = Stopwatch.GetTimestamp();
+        try
+        {
+            var sealedValues = new byte[]?[changes.Count];
+            for (var i = 0; i < changes.Count; i++)
+                if (changes[i].Value is { } value) sealedValues[i] = await protector.ProtectAsync(value).ConfigureAwait(false);
+            await Task.Run(() =>
+            {
+                var connection = Held();
+                using var transaction = connection.BeginTransaction();
+                var now = Now();
+                for (var i = 0; i < changes.Count; i++)
+                {
+                    if (sealedValues[i] is { } sealedValue)
+                        Execute(connection, transaction,
+                            "INSERT INTO rows(key, payload, rev, updated) VALUES($key, $payload, 0, $now) ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, updated = excluded.updated",
+                            ("$key", changes[i].Key), ("$payload", sealedValue), ("$now", now));
+                    else Execute(connection, transaction, "DELETE FROM rows WHERE key = $key", ("$key", changes[i].Key));
+                }
+                TrimCache(connection, transaction);
+                transaction.Commit();
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            SqlitePrivateStateStore.CountWrite(Stopwatch.GetTimestamp() - entered);
+            ReleaseGate();
+        }
+    }
+
+    public async Task<IReadOnlyList<byte[]?>> ReadManyAsync(IReadOnlyList<string> keys, CancellationToken cancellationToken = default)
+    {
+        var found = await ReadBesideAsync(connection => SqliteKeys.Payloads(connection, "rows", "payload IS NOT NULL AND", keys),
+            writing => keys.Any(writing.ContainsKey), cancellationToken).ConfigureAwait(false);
+        var values = new byte[]?[keys.Count];
+        for (var i = 0; i < keys.Count; i++)
+            if (found.TryGetValue(keys[i], out var sealedValue)) values[i] = await protector.UnprotectAsync(sealedValue).ConfigureAwait(false);
+        return values;
     }
 
     public async Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default)
     {
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        return await ReadBesideAsync<IReadOnlyList<string>>(connection =>
         {
-            return await Task.Run<IReadOnlyList<string>>(() =>
-            {
-                using var connection = Open();
-                using var command = connection.CreateCommand();
-                command.CommandText = "SELECT key FROM rows WHERE substr(key, 1, $length) = $prefix AND payload IS NOT NULL ORDER BY key";
-                command.Parameters.AddWithValue("$length", prefix.Length); command.Parameters.AddWithValue("$prefix", prefix);
-                using var reader = command.ExecuteReader();
-                var keys = new List<string>();
-                while (reader.Read()) keys.Add(reader.GetString(0));
-                return keys;
-            }, cancellationToken).ConfigureAwait(false);
-        }
-        finally { gate.Release(); }
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT key FROM rows WHERE substr(key, 1, $length) = $prefix AND payload IS NOT NULL ORDER BY key";
+            command.Parameters.AddWithValue("$length", prefix.Length); command.Parameters.AddWithValue("$prefix", prefix);
+            using var reader = command.ExecuteReader();
+            var keys = new List<string>();
+            while (reader.Read()) keys.Add(reader.GetString(0));
+            return keys;
+        }, writing => writing.Keys.Any(key => key.StartsWith(prefix, StringComparison.Ordinal)), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -458,7 +498,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         {
             found = await Task.Run(() =>
             {
-                using var connection = Open();
+                var connection = Held();
                 using var command = connection.CreateCommand();
                 command.CommandText = "SELECT key, payload FROM rows WHERE substr(key, 1, $length) = $prefix AND payload IS NOT NULL";
                 command.Parameters.AddWithValue("$length", prefix.Length); command.Parameters.AddWithValue("$prefix", prefix);
@@ -468,7 +508,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                 return rows;
             }, cancellationToken).ConfigureAwait(false);
         }
-        finally { gate.Release(); }
+        finally { ReleaseGate(); }
         var values = new List<(string, byte[])>(found.Count);
         foreach (var (key, sealedValue) in found) values.Add((key, await protector.UnprotectAsync(sealedValue).ConfigureAwait(false)));
         return values;
@@ -486,7 +526,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         {
             found = await Task.Run(() =>
             {
-                using var connection = Open();
+                var connection = Held();
                 using var command = connection.CreateCommand();
                 command.CommandText = "SELECT key, payload, rev FROM rows WHERE substr(key, 1, $length) = $prefix AND payload IS NOT NULL";
                 command.Parameters.AddWithValue("$length", prefix.Length); command.Parameters.AddWithValue("$prefix", prefix);
@@ -496,7 +536,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                 return rows;
             }, cancellationToken).ConfigureAwait(false);
         }
-        finally { gate.Release(); }
+        finally { ReleaseGate(); }
         var values = new List<(string, byte[], long)>(found.Count);
         foreach (var (key, sealedValue, rev) in found) values.Add((key, await protector.UnprotectAsync(sealedValue).ConfigureAwait(false), rev));
         return values;
@@ -538,7 +578,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         {
             await Task.Run(() =>
             {
-                using var connection = Open();
+                var connection = Held();
                 using var transaction = connection.BeginTransaction();
                 // The highest version this replica has been on, before the version it keeps as the last heard is replaced (a replica made before this was kept starts it
                 // from that one).
@@ -549,7 +589,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                 transaction.Commit();
             }, CancellationToken.None).ConfigureAwait(false);
         }
-        finally { gate.Release(); }
+        finally { ReleaseGate(); }
     }
 
     private int peakProtocol = -1;
@@ -567,11 +607,11 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         {
             known = await Task.Run(() =>
             {
-                using var connection = Open();
+                var connection = Held();
                 return Convert.ToInt32(Scalar(connection, null, "SELECT MAX(COALESCE(peak_protocol, 0), COALESCE(host_protocol, 0)) FROM meta WHERE id = 1"));
             }, CancellationToken.None).ConfigureAwait(false);
         }
-        finally { gate.Release(); }
+        finally { ReleaseGate(); }
         Interlocked.CompareExchange(ref peakProtocol, known, -1);
         return Volatile.Read(ref peakProtocol);
     }
@@ -584,22 +624,26 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         {
             await Task.Run(() =>
             {
-                using var connection = Open();
+                var connection = Held();
                 using var transaction = connection.BeginTransaction();
                 Execute(connection, transaction, "UPDATE meta SET peak_protocol = 0");
                 transaction.Commit();
             }, CancellationToken.None).ConfigureAwait(false);
             Volatile.Write(ref peakProtocol, 0);
         }
-        finally { gate.Release(); }
+        finally { ReleaseGate(); }
     }
 
     /// <summary>Rewrites the replica without its free pages, inside the store's own gate (Settings > Troubleshooting > Storage), as state.db compacts.</summary>
     public async Task<StoreCompaction> CompactAsync(CancellationToken cancellationToken = default)
     {
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try { return await Task.Run(() => StoreCompaction.Run(path, Open, "VACUUM"), CancellationToken.None).ConfigureAwait(false); }
-        finally { gate.Release(); }
+        try { return await Task.Run(() =>
+        {
+            // With no read beside it, so the checkpoint can empty the log into the file and the size after is what compacting gave back.
+            lock (besideLock) return StoreCompaction.RunHeld(path, Held, "VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
+        }, CancellationToken.None).ConfigureAwait(false); }
+        finally { ReleaseGate(); }
     }
 
     private Task<string?> ProfileAsync(CancellationToken cancellationToken) => NotificationIdentity.ProfileAsync(tokens, cancellationToken);
@@ -890,7 +934,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         {
             return await Task.Run(() =>
             {
-                using var connection = Open();
+                var connection = Held();
                 var pending = new HashSet<string>(StringComparer.Ordinal);
                 var held = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var row in rows)
@@ -901,7 +945,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                 return (pending, held);
             }, CancellationToken.None).ConfigureAwait(false);
         }
-        finally { gate.Release(); }
+        finally { ReleaseGate(); }
     }
 
     // Rows from the server into the replica, with the new position when there is one, in one transaction. Only rows this client shares under `profile` are
@@ -936,7 +980,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         {
             changed = await Task.Run(() =>
             {
-                using var connection = Open();
+                var connection = Held();
                 using var transaction = connection.BeginTransaction();
                 var changed = new List<string>();
                 // The space these rows are of: the position's when it moves the replica on (a snapshot of a new space), otherwise the replica's.
@@ -1047,7 +1091,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                 return changed;
             }, CancellationToken.None).ConfigureAwait(false);
         }
-        finally { gate.Release(); }
+        finally { ReleaseGate(); }
         foreach (var key in unparked) Unpark(key);
         if (replaced > 0)
         {
@@ -1070,7 +1114,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         {
             offered = await Task.Run(() =>
             {
-                using var connection = Open();
+                var connection = Held();
                 using var transaction = connection.BeginTransaction();
                 var offered = 0;
                 foreach (var (key, _) in Rows(connection, transaction, "SELECT key, 1 FROM rows WHERE rev = 0 AND payload IS NOT NULL AND key NOT IN (SELECT key FROM pending)"))
@@ -1084,7 +1128,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                 return offered;
             }, CancellationToken.None).ConfigureAwait(false);
         }
-        finally { gate.Release(); }
+        finally { ReleaseGate(); }
         if (offered == 0) return;
         log?.Invoke($"shared local offered n={offered}");
         Interlocked.Exchange(ref flushWanted, 1);
@@ -1137,7 +1181,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         {
             await Task.Run(() =>
             {
-                using var connection = Open();
+                var connection = Held();
                 using var transaction = connection.BeginTransaction();
                 Execute(connection, transaction, "DELETE FROM pending WHERE key = $key AND sent = 0 AND (tag IS NULL OR tag <= $through)", ("$key", key), ("$through", through));
                 // The writes dropped carry nothing now: the newest queued is the newest left, if any.
@@ -1156,7 +1200,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                 transaction.Commit();
             }, CancellationToken.None).ConfigureAwait(false);
         }
-        finally { gate.Release(); }
+        finally { ReleaseGate(); }
     }
 
     private void Raise(IReadOnlyList<string> keys, long arrived)
@@ -1240,7 +1284,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         {
             (resolve, more) = await Task.Run(() =>
             {
-                using var connection = Open();
+                var connection = Held();
                 using var transaction = connection.BeginTransaction();
                 if (outcome is { Status: SharedWriteStatus.Refused } && sent.Tag is not null)
                     refusedAfter = NewestPendingTag(connection, transaction, sent.Key, before: sent.Seq);
@@ -1305,7 +1349,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                 return (resolve, more);
             }, CancellationToken.None).ConfigureAwait(false);
         }
-        finally { gate.Release(); }
+        finally { ReleaseGate(); }
         if (outcome is { Status: SharedWriteStatus.Written })
         {
             losses.TryRemove(sent.Key, out _);
@@ -1349,7 +1393,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         {
             await Task.Run(() =>
             {
-                using var connection = Open();
+                var connection = Held();
                 using var transaction = connection.BeginTransaction();
                 // This write and those queued behind it were all made from a row the server no longer holds. The copy is the newest of them: each was made over
                 // the one before (no row of the server's is taken while one waits), so it holds them all, the marks made after this one was sent too, which
@@ -1371,7 +1415,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                 transaction.Commit();
             }, CancellationToken.None).ConfigureAwait(false);
         }
-        finally { gate.Release(); }
+        finally { ReleaseGate(); }
         log?.Invoke($"shared reapply n={losing}");
         var caught = await CatchUpAsync(sent.Key, plain, token).ConfigureAwait(false);
         // Any other row's create-only write the follower kept no changes for and wrote nothing over: another device's replaced it. One whose changes were left
@@ -1392,7 +1436,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         {
             await Task.Run(() =>
             {
-                using var connection = Open();
+                var connection = Held();
                 using var transaction = connection.BeginTransaction();
                 Execute(connection, transaction,
                     "INSERT INTO rows(key, payload, rev, updated) VALUES($key, $payload, 0, $now) ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, updated = excluded.updated",
@@ -1400,7 +1444,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                 transaction.Commit();
             }, CancellationToken.None).ConfigureAwait(false);
         }
-        finally { gate.Release(); }
+        finally { ReleaseGate(); }
         if (quiet) return;
         log?.Invoke("shared local replaced n=1");
         Tell(SharedRowTold.Replaced);
@@ -1431,7 +1475,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         {
             await Task.Run(() =>
             {
-                using var connection = Open();
+                var connection = Held();
                 using var transaction = connection.BeginTransaction();
                 Execute(connection, transaction, "DELETE FROM pending WHERE seq = $seq", ("$seq", sent.Seq));
                 // A later write of the row already waits with the same condition and newer words.
@@ -1443,7 +1487,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                 transaction.Commit();
             }, CancellationToken.None).ConfigureAwait(false);
         }
-        finally { gate.Release(); }
+        finally { ReleaseGate(); }
         parked[sent.Key] = lostTo;
         var times = parkings.AddOrUpdate(sent.Key, 1, (_, count) => count + 1);
         var wait = TimeSpan.FromTicks(Math.Min(ParkLongest.Ticks, ParkFirst.Ticks * (1L << Math.Min(times - 1, 20))));
@@ -1470,11 +1514,11 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         {
             keys = await Task.Run(() =>
             {
-                using var connection = Open();
+                var connection = Held();
                 return Rows(connection, null, "SELECT key, 1 FROM overtaken WHERE key NOT IN (SELECT key FROM pending)").Select(item => item.Key).ToList();
             }, CancellationToken.None).ConfigureAwait(false);
         }
-        finally { gate.Release(); }
+        finally { ReleaseGate(); }
         if (keys.Count == 0) return;
         var profile = await ProfileAsync(token).ConfigureAwait(false);
         // A key of a category newer than this connection stays noted for a server that knows it: this one would answer it missing (it gives a connection only
@@ -1492,7 +1536,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             {
                 await Task.Run(() =>
                 {
-                    using var connection = Open();
+                    var connection = Held();
                     using var transaction = connection.BeginTransaction();
                     // The rows found are taken by the apply below, in its own step.
                     foreach (var key in batch.Where(key => !found.ContainsKey(key)))
@@ -1505,7 +1549,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                     transaction.Commit();
                 }, CancellationToken.None).ConfigureAwait(false);
             }
-            finally { gate.Release(); }
+            finally { ReleaseGate(); }
             // What holds a row that went takes that first; then told as soon as the rows are gone, not behind the apply of the ones read back (which tells
             // its own): never before the replica shows the change.
             foreach (var key in gone.Where(key => Followed(key, profile))) await CatchUpAsync(key, null, token).ConfigureAwait(false);
@@ -1524,7 +1568,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         {
             return await Task.Run(() =>
             {
-                using var connection = Open();
+                var connection = Held();
                 using var transaction = connection.BeginTransaction();
                 long? first = null;
                 using (var keys = connection.CreateCommand())
@@ -1548,7 +1592,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                 return newest with { Folded = folded };
             }, CancellationToken.None).ConfigureAwait(false);
         }
-        finally { gate.Release(); }
+        finally { ReleaseGate(); }
 
         static (Pending Write, bool Sent)? Next(SqliteConnection connection, SqliteTransaction transaction, string sql, params (string Name, object Value)[] parameters)
         {
@@ -1572,11 +1616,11 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         {
             return await Task.Run(() =>
             {
-                using var connection = Open();
+                var connection = Held();
                 return Convert.ToInt32(Scalar(connection, null, "SELECT COUNT(*) FROM pending"));
             }, CancellationToken.None).ConfigureAwait(false);
         }
-        finally { gate.Release(); }
+        finally { ReleaseGate(); }
     }
 
     /// <summary>Where the replica stands against its server: the space's epoch (null before the first sync) and the last commit it holds whole.</summary>
@@ -1593,7 +1637,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         {
             return await Task.Run(() =>
             {
-                using var connection = Open();
+                var connection = Held();
                 using var command = connection.CreateCommand();
                 command.CommandText = "SELECT epoch, rev, snapshot, profile, host_protocol FROM meta WHERE id = 1";
                 using var reader = command.ExecuteReader();
@@ -1602,18 +1646,107 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                     reader.IsDBNull(4) ? null : reader.GetInt32(4));
             }, CancellationToken.None).ConfigureAwait(false);
         }
-        finally { gate.Release(); }
+        finally { ReleaseGate(); }
     }
 
     // ---- The file ----
 
-    private SqliteConnection Open()
+    // The file held open for the store's life, rather than a connection made, checked and closed for every read and write: each of those
+    // cost a fresh page cache, and with the rollback journal at FULL sync every commit was several flushes (the owner's log, 2026-12-01:
+    // 17,990 ms over 1,525 writes, which a conversation's saved-copy read queued behind). The write-ahead log at NORMAL makes a commit one
+    // append, as history.db's (HistoryDatabase); a power cut can lose the last moments' commits (a draft or a setting not sent yet; nothing
+    // here leads to a send) but never corrupts the file.
+    // `held` is used only under the gate; `beside` (a second connection, which the log lets read while `held` writes) only under its own
+    // lock, for the plain reads that need nothing else the gate keeps (ReadBeside). Both live until Dispose; past it, each is let go as
+    // the gate or the lock is released (ReleaseGate), whether by a write Dispose stopped waiting for or by a store used after it (a draft
+    // saved as the window closes), which opens what it needs again.
+    private SqliteConnection? held, beside;
+    private readonly object besideLock = new();
+    // The keys a caller's write is on its way for, from before it waits for the gate until it has committed: a read of one goes through the
+    // gate behind it, so a caller that starts a write and then reads its key still reads its write, as when every read took the gate.
+    private readonly ConcurrentDictionary<string, int> writing = new(StringComparer.Ordinal);
+
+    private void ReleaseGate()
+    {
+        if (Volatile.Read(ref disposed)) { held?.Dispose(); held = null; }
+        gate.Release();
+    }
+
+    private SqliteConnection Held()
+    {
+        if (held is { State: System.Data.ConnectionState.Open } open) return open;
+        held?.Dispose();
+        return held = Open();
+    }
+
+    private Writes Writing(params IEnumerable<string> keys) => new(this, [.. keys]);
+
+    private readonly struct Writes : IDisposable
+    {
+        private readonly ReplicatedStateStore store;
+        private readonly string[] keys;
+        public Writes(ReplicatedStateStore store, string[] keys)
+        {
+            this.store = store; this.keys = keys;
+            foreach (var key in keys) store.writing.AddOrUpdate(key, 1, (_, count) => count + 1);
+        }
+        public void Dispose()
+        {
+            foreach (var key in keys)
+            {
+                if (store.writing.AddOrUpdate(key, 0, (_, count) => count - 1) <= 0)
+                    store.writing.TryRemove(new KeyValuePair<string, int>(key, 0));
+            }
+        }
+    }
+
+    // A plain read beside the gate: what it sees is the last commit, which is all a read under the gate could see once it had the gate.
+    // Until `held` has made the file (and brought an older replica's columns up to date), and while a write of a key it reads is on its way
+    // (`writing`, which `behind` asks of), a read takes the gate as it always did.
+    private async Task<T> ReadBesideAsync<T>(Func<SqliteConnection, T> read, Func<ConcurrentDictionary<string, int>, bool> behind, CancellationToken cancellationToken)
+    {
+        if (!Volatile.Read(ref metaReady) || !writing.IsEmpty && behind(writing))
+        {
+            await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try { return await Task.Run(() => read(Held()), CancellationToken.None).ConfigureAwait(false); }
+            finally { ReleaseGate(); }
+        }
+        return await Task.Run(() =>
+        {
+            lock (besideLock)
+            {
+                if (beside is not { State: System.Data.ConnectionState.Open })
+                {
+                    beside?.Dispose();
+                    beside = Connect();
+                }
+                try { return read(beside); }
+                finally { if (Volatile.Read(ref disposed)) { beside.Dispose(); beside = null; } }
+            }
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private SqliteConnection Connect()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
         try
         {
             connection.Open();
+            using var command = connection.CreateCommand();
+            // The journal mode is the file's own and stays; the sync level is each connection's.
+            command.CommandText = "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;";
+            command.ExecuteNonQuery();
+            return connection;
+        }
+        catch { connection.Dispose(); throw; }
+    }
+
+    private SqliteConnection Open()
+    {
+        var connection = Connect();
+        try
+        {
             using var command = connection.CreateCommand();
             command.CommandText = "PRAGMA user_version";
             var version = Convert.ToInt32(command.ExecuteScalar());
@@ -1672,7 +1805,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                     catch (SqliteException) when (ColumnPresent(command, table, column)) { }
                 }
                 RenameRefused(connection);
-                metaReady = true;
+                Volatile.Write(ref metaReady, true);
             }
             return connection;
         }
@@ -1789,6 +1922,19 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         stop.Cancel();
         // What is pending stays on disk for the next run; a worker in the middle of a put is not waited for long.
         try { worker.Wait(TimeSpan.FromSeconds(2)); } catch (Exception) { }
+        // The file is let go once nothing holds the gate; a write still running past this wait keeps it as the process ends.
+        lock (besideLock) { beside?.Dispose(); beside = null; }
+        // Released as every release is past this point, which lets go of the held connection (ReleaseGate).
+        if (gate.Wait(TimeSpan.FromSeconds(2))) ReleaseGate();
+    }
+
+    // The expendable copies (cache:, the conversations' saved copies) kept to the newest CacheLimit, in every transaction that writes rows. As
+    // SqlitePrivateStateStore: counted first, so the trim reads `updated` only when there is something to trim.
+    private static void TrimCache(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        if (Convert.ToInt64(Scalar(connection, transaction, "SELECT COUNT(*) FROM rows WHERE key LIKE 'cache:%'")) > CacheLimit)
+            Execute(connection, transaction,
+                $"DELETE FROM rows WHERE key LIKE 'cache:%' AND key NOT IN (SELECT key FROM rows WHERE key LIKE 'cache:%' ORDER BY updated DESC LIMIT {CacheLimit})");
     }
 }
 

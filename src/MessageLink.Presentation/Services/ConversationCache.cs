@@ -9,7 +9,7 @@ public sealed class ConversationCache(PrivateState? state = null, Func<string, S
 {
     public Func<string, ServerHistoryCopy?>? ServerCopy { get; } = serverCopy;
     // KeptAfter appended: a copy saved before it existed reads as one with every row from a read.
-    private sealed record Saved(ChatSummary Chat, ChatMessage[] Messages, string? Cursor, bool HasMore, string[] Seen, bool AtLimit, bool Stalled,
+    internal sealed record Saved(ChatSummary Chat, ChatMessage[] Messages, string? Cursor, bool HasMore, string[] Seen, bool AtLimit, bool Stalled,
         DateTimeOffset? KeptAfter = null);
     // On the thread pool: the store's read resumes on the caller's thread, and an opening's caller is the window's, which
     // then parsed the whole copy while the conversation waited to be drawn (#271).
@@ -29,16 +29,35 @@ public sealed class ConversationCache(PrivateState? state = null, Func<string, S
     }
     // keepPlace: a closed conversation kept up to date, which keeps its place among the saved copies, as Peek and Replace
     // keep its place here: only opening one counts as using it.
+    // Serialized off the caller's thread, the interface thread for an open conversation: up to MaxMessages messages were
+    // serialized there after every change (#272). Each save takes a ticket as it is asked for, and a save whose
+    // conversation already has a later one written is dropped, so a long copy that finishes serializing after a shorter,
+    // later one never lands over it, as the store's gate kept them in order when they were serialized in turn.
+    private long saveTickets;
+    private readonly Dictionary<string, long> savedTickets = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim savedTurn = new(1, 1);
     public async Task SaveAsync(HistorySnapshot snapshot, bool keepPlace = false)
     {
         if (state is null || snapshot.PaginationStalled) return;
+        var ticket = Interlocked.Increment(ref saveTickets);
         try
         {
             var profile = await state.ProfileAsync(); if (profile is null) return;
+            // The lists are copied here (a reference each); the copies are what is serialized, so nothing later done to the snapshot's own reaches them.
             var saved = new Saved(snapshot.Chat, snapshot.Messages.ToArray(), snapshot.Cursor, snapshot.HasMore,
                 snapshot.SeenCursors.ToArray(), snapshot.AtLimit, snapshot.PaginationStalled, snapshot.KeptAfter);
-            if (keepPlace) await state.WriteInPlaceAsync(profile, "cache", "history:" + snapshot.Chat.Id, saved);
-            else await state.WriteAsync(profile, "cache", "history:" + snapshot.Chat.Id, saved);
+            var json = await Task.Run(() => System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(saved, PrivateStateJson.Options)).ConfigureAwait(false);
+            var id = snapshot.Chat.Id;
+            await savedTurn.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                lock (savedTickets)
+                    if (savedTickets.TryGetValue(id, out var later) && later > ticket) return;
+                await state.WriteJsonAsync(profile, "cache", "history:" + id, json, inPlace: keepPlace).ConfigureAwait(false);
+                // Only once written: a later save that failed leaves an earlier one free to land.
+                lock (savedTickets) savedTickets[id] = ticket;
+            }
+            finally { savedTurn.Release(); }
         }
         catch { } // Failed cache writes must not make successful network reads fail.
     }

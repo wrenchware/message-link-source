@@ -22,8 +22,8 @@ public static class ProtocolJson
 
     private static JsonSerializerOptions Create()
     {
-        var resolver = new DefaultJsonTypeInfoResolver();
-        resolver.Modifiers.Add(DropComputed);
+        // Generated shapes first (ProtocolJsonContext), reflection for any type not named there.
+        var resolver = JsonTypeInfoResolver.Combine(ProtocolJsonContext.Default, new DefaultJsonTypeInfoResolver()).WithAddedModifier(DropComputed);
         var options = new JsonSerializerOptions
         {
             TypeInfoResolver = resolver,
