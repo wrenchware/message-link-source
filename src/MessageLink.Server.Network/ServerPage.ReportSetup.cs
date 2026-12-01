@@ -121,7 +121,7 @@ internal sealed partial class ServerPage
     // shell command.
     private (string Command, string Where) SetupCommand(HttpRequest request, string code, string profile, string? kept, bool add, IReadOnlyList<string>? elsewhere)
     {
-        const string There = "Run this on the computer that runs Hermes. If Hermes runs in Docker, run it there, not inside the container.";
+        const string There = "Run this on the computer that runs Hermes. If Hermes runs in Docker, run it in that computer's terminal, not in the container's console.";
         if (!DesktopTrust) return (ShellCommand(code, profile, kept, request, add), There);
         if (elsewhere is [var first, ..]) return (Shell(code, profile, first, elsewhere, "", add), There);
         return (WindowsCommand(code, profile, add), "Run this in PowerShell on this PC, where Hermes runs.");

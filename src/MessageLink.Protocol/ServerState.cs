@@ -137,7 +137,8 @@ public static class ProviderScopes
         Google => GoogleMedia + "probe",
         Messenger => MessengerMedia + "probe",
         Instagram => InstagramMedia + "probe",
-        Hermes => HermesIds.MediaPrefix + "probe",
+        // Hermes owns only a well-formed file id (32 lowercase hex, HermesStore.ValidMediaId), so "probe" would make its scope save nothing.
+        Hermes => HermesIds.MediaPrefix + new string('0', 32),
         _ => VoiceMedia + scope[VoicePrefix.Length..] + "probe",
     };
 

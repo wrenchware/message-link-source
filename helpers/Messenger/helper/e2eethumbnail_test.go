@@ -73,6 +73,16 @@ func TestDecodeLinkThumbnailAcceptsBothInlineImageEncodings(t *testing.T) {
 	}
 }
 
+// An inline thumbnail stored sideways with an EXIF turn, and no size on the wire, is described as it is drawn.
+func TestDecodeLinkThumbnailDescribesATurnedInlineImageAsShown(t *testing.T) {
+	data, transport := inlineThumbnail(t)
+	transport.Ancillary.Thumbnail.JPEGThumbnail = withOrientation(data, 6, false)
+	actual, err := decodeLinkThumbnail(linkThumbnailMessage(t, transport))
+	if err != nil || actual.GetAncillary().GetWidth() != 3 || actual.GetAncillary().GetHeight() != 4 {
+		t.Fatalf("a 4x3 thumbnail turned a quarter was described as %dx%d", actual.GetAncillary().GetWidth(), actual.GetAncillary().GetHeight())
+	}
+}
+
 func TestDecodeLinkThumbnailRejectsUnavailableOrMalformedSources(t *testing.T) {
 	for _, path := range []string{"", "https://example.test/image", "//example.test/image", "relative", "/invalid\\path", "/invalid\npath", "/invalid%zz"} {
 		if actual, err := decodeLinkThumbnail(linkThumbnailMessage(t, carrier(path, "image/jpeg", 900))); err == nil || actual != nil {

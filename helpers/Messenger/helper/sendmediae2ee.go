@@ -249,6 +249,11 @@ func preparePicture(data []byte, mime string) (_ []byte, width, height int, ok b
 			}
 		}
 	}
+	// Described as it is shown: Messenger sizes the box from this and draws the photo turned inside it, so a photo
+	// held upright and described by its stored pixels comes out as a landscape strip cut from its middle.
+	if jpegTurnedSideways(data) {
+		return data, config.Height, config.Width, true
+	}
 	return data, config.Width, config.Height, true
 }
 

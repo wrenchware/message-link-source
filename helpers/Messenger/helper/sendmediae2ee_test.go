@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"testing"
 
@@ -73,6 +75,80 @@ func TestPreparePictureReadsSizeAndFixesRefusedPNG(t *testing.T) {
 	if !ok || string(same) != "not a picture" || w != 0 || h != 0 {
 		t.Fatalf("a document was altered: %q %dx%d", same, w, h)
 	}
+}
+
+// A phone's camera stores a photo held upright as sideways pixels and an EXIF orientation that turns it. Messenger lays
+// out the box from the size sent and draws the turned photo inside it, so a size read from the stored pixels crops a
+// portrait photo to a landscape strip.
+func TestPreparePictureDescribesAPhotoAsItIsShown(t *testing.T) {
+	var encoded bytes.Buffer
+	if jpeg.Encode(&encoded, image.NewGray(image.Rect(0, 0, 8, 4)), nil) != nil {
+		t.Fatal("could not build the test picture")
+	}
+	stored := encoded.Bytes()
+	for _, want := range []struct {
+		name          string
+		data          []byte
+		width, height int
+	}{
+		{"no EXIF", stored, 8, 4},
+		{"turned a quarter, little-endian", withOrientation(stored, 6, false), 4, 8},
+		{"turned three quarters, big-endian", withOrientation(stored, 8, true), 4, 8},
+		{"mirrored and turned", withOrientation(stored, 5, true), 4, 8},
+		{"upside down", withOrientation(stored, 3, false), 8, 4},
+		{"upright", withOrientation(stored, 1, true), 8, 4},
+		{"orientation out of range", withOrientation(stored, 9, false), 8, 4},
+		{"EXIF cut short", afterStart(stored, []byte("\xFF\xE1\x00\x0CExif\x00\x00MM\x00*")), 8, 4},
+		// Only a single SHORT is an orientation; readers ignore any other shape.
+		{"orientation with two values", afterStart(stored, exifSegment(6, 2, false)), 8, 4},
+		// A restart marker stands alone, and a stray byte before a marker is passed over, as decoders do.
+		{"restart marker before EXIF", afterStart(stored, []byte{0xFF, 0xD0}, exifSegment(6, 1, false)), 4, 8},
+		{"stray byte before EXIF", afterStart(stored, []byte{0x00}, exifSegment(6, 1, true)), 4, 8},
+		// An empty EXIF block is passed over for the real one, as Chromium does; an XMP block first changes nothing.
+		{"empty EXIF block first", afterStart(stored, []byte("\xFF\xE1\x00\x08Exif\x00\x00"), exifSegment(6, 1, false)), 4, 8},
+		{"XMP block first", afterStart(stored, []byte("\xFF\xE1\x00\x0Chttp://ns\x00"), exifSegment(8, 1, true)), 4, 8},
+	} {
+		data, width, height, ok := preparePicture(want.data, "image/jpeg")
+		if !ok || width != want.width || height != want.height {
+			t.Errorf("%s: described as %dx%d, wanted %dx%d", want.name, width, height, want.width, want.height)
+		}
+		if !bytes.Equal(data, want.data) {
+			t.Errorf("%s: the photo's bytes were changed", want.name)
+		}
+	}
+}
+
+// The JPEG with an EXIF block holding only an orientation, put right after its start marker as cameras write it.
+func withOrientation(stored []byte, orientation uint16, bigEndian bool) []byte {
+	return afterStart(stored, exifSegment(orientation, 1, bigEndian))
+}
+
+// The JPEG with segments put right after its start marker.
+func afterStart(stored []byte, segments ...[]byte) []byte {
+	out := []byte{0xFF, 0xD8}
+	for _, segment := range segments {
+		out = append(out, segment...)
+	}
+	return append(out, stored[2:]...)
+}
+
+// An APP1 EXIF segment whose IFD0 holds only an orientation tag of [count] SHORTs, the first being [orientation].
+func exifSegment(orientation uint16, count uint32, bigEndian bool) []byte {
+	var order binary.AppendByteOrder = binary.LittleEndian
+	tiff := []byte("II*\x00")
+	if bigEndian {
+		order, tiff = binary.BigEndian, []byte("MM\x00*")
+	}
+	tiff = order.AppendUint32(tiff, 8)           // IFD0 follows the header
+	tiff = order.AppendUint16(tiff, 1)           // one entry
+	tiff = order.AppendUint16(tiff, 0x0112)      // Orientation
+	tiff = order.AppendUint16(tiff, 3)           // SHORT
+	tiff = order.AppendUint32(tiff, count)       // how many values
+	tiff = order.AppendUint16(tiff, orientation) // held in the first two bytes of the value field
+	tiff = append(tiff, 0, 0, 0, 0, 0, 0)        // the rest of the value field, then no next IFD
+	body := append([]byte("Exif\x00\x00"), tiff...)
+	segment := binary.BigEndian.AppendUint16([]byte{0xFF, 0xE1}, uint16(len(body)+2))
+	return append(segment, body...)
 }
 
 // A PNG that would have to be decoded to be re-encoded, but claims more pixels than are ever decoded, is refused.

@@ -41,6 +41,10 @@ func decodeLinkThumbnail(msg *waConsumerApplication.ConsumerApplication_Extended
 	if width == 0 || height == 0 {
 		if data := inlineJPEG(transport); data != nil {
 			config, _ := jpeg.DecodeConfig(bytes.NewReader(data)) // inlineJPEG already validated the JPEG header.
+			// Described as drawn, as preparePicture describes a sent photo.
+			if jpegTurnedSideways(data) {
+				config.Width, config.Height = config.Height, config.Width
+			}
 			if width == 0 {
 				width = uint32(config.Width)
 			}

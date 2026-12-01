@@ -33,8 +33,8 @@ code nor the token is ever printed.
 ## Set up in one command
 
 On the Message Link server's page, open Hermes, select **Set up…** on the profile's Reports line and enter the server's
-password. The page shows one command. Run it on the computer that runs Hermes: if Hermes runs in Docker, run it there,
-not inside the container. On a PC that runs its own Message Link Server, the command is for PowerShell on that PC.
+password. The page shows one command. Run it on the computer that runs Hermes: if Hermes runs in Docker, run it in that computer's terminal,
+not in the container's console. On a PC that runs its own Message Link Server, the command is for PowerShell on that PC.
 
 The command works once, within 10 minutes. It downloads the installer over a connection pinned to the server's key,
 checks the installer's SHA-256 against the one in the command, and only then runs it. With Hermes in Docker, it finds
