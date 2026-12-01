@@ -17,7 +17,7 @@ namespace MessageLink.Client;
 /// replica, which the server's own event keeps, shows what is true. No command queues for a connection: with none it fails at once, as a send does.</para>
 /// <para>Logs carry fixed words only.</para>
 /// </remarks>
-internal sealed class ScheduledServerLink : IScheduledSendServerLink, IServerUnsettledLink, IDisposable
+internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
 {
     // A row counts only under the key its own id gives it under this profile: the in-process schedule's whole-list row, the in-process app's own record of
     // unsettled sends (refused:<H(profile, "unsettled")>, a list) and another profile's rows are not this server's for this client.

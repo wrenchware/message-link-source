@@ -87,6 +87,9 @@ public interface IServerUnsettledLink
     Task DismissUnsettledAsync(string operationId, CancellationToken cancellationToken = default);
 }
 
+/// <summary>What a client of a server is given of it for Send later: the schedule the server fires and its record of sends that may not have gone, which one link carries.</summary>
+public interface IScheduledServer : IScheduledSendServerLink, IServerUnsettledLink;
+
 /// <summary>
 /// The client's line to the server that fires its scheduled sends. A command that cannot be answered throws: an <see cref="InvalidOperationException"/> whose message is
 /// safe to show when the server refused it or is not connected (nothing was done), and an <see cref="IOException"/> when its outcome could not be told (it may have been

@@ -51,6 +51,7 @@ internal sealed class ComposedClient : IDisposable
     private readonly Part<SharedListChanges>? followers;
     private readonly Part<ScheduledServerLink>? scheduled;
     private readonly Part<RepeatServerLink>? repeats;
+    private readonly Part<SendLater> sendLater;
 
     internal ComposedClient(ClientPorts ports, ClientRows rows, ClientLayout layout, ClientHost host, Func<ReplicatedStateStore, IPrivateStateStore>? wrapReplica)
     {
@@ -100,6 +101,10 @@ internal sealed class ComposedClient : IDisposable
         drafts = new(this, () => new ComposerDrafts(draftOwners.Value));
         // A server over a connection says what became of a send whose answer was lost, applied on the interface thread.
         outbox = new(this, () => new Outbox(ports.Sender, outcomes: over?.Client, dispatcher: host.Dispatcher));
+        // Send later over the outbox and the private state: over a replica, the server's schedule and its unsettled sends (its link), and the connection that says
+        // what became of a lost send and is asked about an earlier run's; over state.db, this PC's own schedule only.
+        sendLater = new(this, () => new SendLater(outbox.Value, ports.Sender, ports.Actions, privateState.Value, host.Dispatcher, host.Log, host.Clock, host.AccountOf,
+            scheduled?.Value, over?.Client));
         catalog = new(this, () => new LocalSearchCatalog());
         sources = new(this, MakeSources);
         reader = new(this, MakeReader);
@@ -176,6 +181,8 @@ internal sealed class ComposedClient : IDisposable
     public ScheduledServerLink? Scheduled => scheduled?.Value;
     /// <summary>The server's repeats; null over <c>state.db</c>.</summary>
     public RepeatServerLink? Repeats => repeats?.Value;
+    /// <summary>Send later's client half: the scheduled sends, the interrupted sends and, over a replica, the reconcile.</summary>
+    public SendLater SendLater => sendLater.Value;
 
     /// <summary>Raised once for each part this client disposes, after it is disposed. For the checks, which count it.</summary>
     internal event Action<object>? Released;

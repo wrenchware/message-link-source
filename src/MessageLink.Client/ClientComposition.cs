@@ -89,6 +89,8 @@ internal sealed record ClientHost
     public Func<SavedPhotos?>? SavedPhotos { get; init; }
     /// <summary>What the host's conversation list does.</summary>
     public required ClientList List { get; init; }
+    /// <summary>How a conversation names its account for Send later (the window's: the Messenger account its list shows it under); none where no conversation needs it.</summary>
+    public Func<string, Task<string?>>? AccountOf { get; init; }
     /// <summary>For checks only: at most one write of the read-here marks in this time, set short; none given, the marks' own (two seconds over a replica).</summary>
     public TimeSpan? ReadHereWriteDelay { get; init; }
 }
