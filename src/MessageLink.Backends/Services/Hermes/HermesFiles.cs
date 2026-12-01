@@ -33,12 +33,19 @@ internal sealed class HermesFiles(HermesStore store, Action<string> log)
     public bool Ready => ready;
 
     /// <summary>Every file kept, newest first.</summary>
-    public IReadOnlyList<HermesFile> List() => [.. Volatile.Read(ref files).OrderByDescending(f => f.At).ThenBy(f => f.Id, StringComparer.Ordinal)];
+    // Files kept whose message isn't saved yet (a send or an upload under way): counted in the space, but not listed, found or deletable from the page until
+    // Commit, so the page can't delete one its message is about to name (code review, 2026-11-30). In memory: a start finds such a file unnamed and removes it.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> pending = new(StringComparer.Ordinal);
+
+    /// <summary>The message naming this file is saved: the page may list it now.</summary>
+    public void Commit(string id) => pending.TryRemove(id, out _);
+
+    public IReadOnlyList<HermesFile> List() => [.. Volatile.Read(ref files).Where(f => !pending.ContainsKey(f.Id)).OrderByDescending(f => f.At).ThenBy(f => f.Id, StringComparer.Ordinal)];
 
     /// <summary>The bytes all the files take, and the space they may.</summary>
     public (long Used, long Limit) Usage => (Volatile.Read(ref files).Sum(f => f.Size), Limit);
 
-    public HermesFile? Find(string id) => Volatile.Read(ref files).FirstOrDefault(f => f.Id == id);
+    public HermesFile? Find(string id) => pending.ContainsKey(id) ? null : Volatile.Read(ref files).FirstOrDefault(f => f.Id == id);
 
     /// <summary>
     /// Reads the index and makes it agree with the threads and the bytes on disk, once, before any file can be kept (so nothing is half-kept meanwhile). A
@@ -81,6 +88,8 @@ internal sealed class HermesFiles(HermesStore store, Action<string> log)
                     foreach (var file in message.Files ?? [])
                     {
                         any = true;
+                        // Deleted on the page: its message says so, and its bytes are not kept (a crash between the two leaves them to be removed here).
+                        if (file.Deleted is not null) continue;
                         named.TryAdd(file.Id, new(file.Id, profile, file.Name ?? PictureName(file.MimeType, message.At), file.MimeType, file.Size, !message.Outgoing, message.At));
                     }
                 if (first && any && !store.ThreadHeld(profile)) await store.SaveThreadAsync(thread).ConfigureAwait(false);
@@ -110,7 +119,7 @@ internal sealed class HermesFiles(HermesStore store, Action<string> log)
     }
 
     // A picture sent before files had names: named by when it was sent, as a camera names one.
-    private static string PictureName(string mimeType, DateTimeOffset at) =>
+    internal static string PictureName(string mimeType, DateTimeOffset at) =>
         "picture-" + at.UtcDateTime.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + mimeType switch
         {
             "image/png" => ".png", "image/gif" => ".gif", "image/webp" => ".webp", _ => ".jpg",
@@ -141,6 +150,7 @@ internal sealed class HermesFiles(HermesStore store, Action<string> log)
                 store.DeleteMedia(file.Id);
                 throw;
             }
+            pending[file.Id] = 0;
             Volatile.Write(ref files, next);
             return file;
         }
@@ -157,10 +167,13 @@ internal sealed class HermesFiles(HermesStore store, Action<string> log)
         try
         {
             if (files.FirstOrDefault(f => f.Id == id) is not { } file) return null;
+            // The bytes first, and for certain (a file another process holds open refuses): a delete that says done has removed them. Once they are gone, a
+            // failed index save leaves an entry no message names, which the next start forgets.
+            store.RemoveMedia(id);
             HermesFile[] next = [.. files.Where(f => f.Id != id)];
             await store.SaveFileIndexAsync(new(next)).ConfigureAwait(false);
             Volatile.Write(ref files, next);
-            store.DeleteMedia(id);
+            pending.TryRemove(id, out _);
             return file;
         }
         finally { gate.Release(); }

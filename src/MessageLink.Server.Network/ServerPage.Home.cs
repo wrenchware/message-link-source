@@ -86,6 +86,11 @@ internal sealed partial class ServerPage
         "hermes_saved" => "Saved. Each assistant is checked now.",
         "reports_off" => "Turned off. That assistant can no longer message you first.",
         "stop_failed" => "Hermes isn't reachable, so the reply wasn't stopped. Try again.",
+        "file_deleted" => "Deleted.",
+        "file_gone" => "That file isn't kept anymore.",
+        "files_unreadable" => "Hermes files can't be read right now. Try again in a minute.",
+        "file_delete_failed" => "The server couldn't delete that file. Try again.",
+        "files_limit" => "Saved.",
         _ => TailnetNotice(done),
     };
 
@@ -141,6 +146,10 @@ internal sealed partial class ServerPage
             case "/manage/hermes" when Hermes is not null:
                 title = "Hermes";
                 refresh = await HermesCardAsync(card, token, context.RequestAborted).ConfigureAwait(false);
+                var only = context.Request.Query["files"].ToString();
+                await HermesFilesCardAsync(card, token, only, context.RequestAborted).ConfigureAwait(false);
+                // The page's own refresh (a reply being worked on) keeps the filter.
+                if (only.Length > 0) watchTo = "/manage/hermes?files=" + Uri.EscapeDataString(only);
                 break;
             default:
                 Redirect(context.Response, "/");

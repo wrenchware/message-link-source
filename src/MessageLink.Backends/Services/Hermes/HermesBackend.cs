@@ -149,6 +149,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
             // Taken as loaded only once the whole load is through: one that faulted after them reads both again.
             var settingsHeld = read is null ? settingsPending : store.SettingsHeld;
             if (read is not null) access.Commit(read, () => settings = read);
+            files.Limit = settings.FilesLimit ?? HermesFiles.DefaultLimit;
             var reportsHeld = reportsPending;
             if (reportsPending) reportsHeld = await access.ReadTokensAsync().ConfigureAwait(false);
             // Removing every profile forgets the tokens itself, before the settings are saved.
@@ -221,7 +222,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
                     throw new ArgumentException($"A conversation name can have up to {MaxTitleLength} characters, on one line.");
                 kept.Add(new(name, key, title));
             }
-            var next = new HermesSettings(parsed?.ToString(), kept);
+            var next = settings with { Address = parsed?.ToString(), Profiles = kept };
             // Moved before anything changes: an answer made with the old settings that lands meanwhile (during the save) is not taken for the new ones.
             Interlocked.Increment(ref generation);
             var addressChanged = settings.Address != next.Address;
@@ -488,7 +489,9 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
             kept.Count > 0 ? kept : null, Run: new(null, NewMessageId(profile), Session: sessionId));
         var accepted = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
         // In the thread from the start, so the receipt resolves at once; taken out again if Hermes refuses before the send answers.
-        await UpdateAsync(profile, outgoing).ConfigureAwait(false);
+        // Listed on the page from here, whether or not the save took: a failed one leaves the file where it can be deleted, not counted and hidden.
+        try { await UpdateAsync(profile, outgoing).ConfigureAwait(false); }
+        finally { foreach (var file in kept) files.Commit(file.Id); }
         // The turn outlives the caller: the reply streams in after the send has answered.
         var generation = Volatile.Read(ref this.generation);
         _ = Task.Run(() => TurnAsync(profile, chatId, address, setting.Key, sessionId, outgoing, turn, [.. sending.Select(i => $"data:{i.MimeType};base64,{Convert.ToBase64String(i.Bytes)}")], accepted, generation));
@@ -654,7 +657,12 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
     {
         foreach (var file in kept)
             try { await files.DeleteAsync(file.Id).ConfigureAwait(false); }
-            catch (Exception exception) when (exception is not OutOfMemoryException) { log($"hermes files outcome=forget_failed error={exception.GetType().Name}"); }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                // Listed, so it can be deleted on the page.
+                files.Commit(file.Id);
+                log($"hermes files outcome=forget_failed error={exception.GetType().Name}");
+            }
     }
 
     /// <summary>How a conversation draws a file: a picture the apps can show as a tile (the types and size Hermes takes as pictures: a tile reads the
@@ -907,6 +915,8 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         var chatId = HermesIds.Chat(profile);
         var attachments = (message.Files ?? []).Select(file =>
         {
+            // Deleted on the server's page: a file's card by its name that says so, with nothing to open.
+            if (file.Deleted is not null) return new MessageAttachment(file.Name ?? HermesFiles.PictureName(file.MimeType, message.At), "file", null, null, false, false, false, Availability: AttachmentAvailability.Deleted);
             var kind = AttachmentKind(file);
             return new MessageAttachment(file.Name, kind, file.MimeType, file.Size, false, file.MimeType == "image/gif", false, HermesIds.MediaPrefix + file.Id,
                 kind == "img" ? HermesIds.MediaPrefix + file.Id : null, file.Width, file.Height);

@@ -26,7 +26,8 @@ public static class SharedContent
                         result.Add(new(message, attachment, link, attachment.Name ?? link.Host));
                     continue;
                 }
-                if (attachment.IsSticker) continue;
+                // A file deleted from the server's store has nothing left to list; its message keeps the card that says so.
+                if (attachment.IsSticker || AttachmentAvailability.IsDeleted(attachment)) continue;
                 var actual = IsAudio(attachment) ? SharedContentKind.Audio :
                     PhotoPresentation.IsPhoto(attachment) || ThreadPhotos.IsVideo(attachment) ? SharedContentKind.Media : SharedContentKind.Files;
                 if (actual == kind) result.Add(new(message, attachment, null, attachment.Name ?? (actual == SharedContentKind.Audio ? "Audio" : "Attachment")));

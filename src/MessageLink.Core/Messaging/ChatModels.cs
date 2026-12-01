@@ -129,7 +129,9 @@ public static class AgentApprovalStates
 }
 public sealed record MessageAttachment(string? Name, string Type, string? MimeType, long? Size,
     bool IsVoiceNote, bool IsGif, bool IsSticker, string? Id = null, string? SourceUrl = null, double? Width = null, double? Height = null,
-    string? Availability = null, // null, "preview" (full size requested from the phone), or "downloading" / "manual" / "failed" while the phone has not downloaded the media
+    // null, "preview" (full size requested from the phone), "downloading" / "manual" / "failed" while the phone has not downloaded the
+    // media, or AttachmentAvailability.Deleted.
+    string? Availability = null,
     // Where a shared reel, post or link leads. Appended rather than inserted: these are positional everywhere they are
     // built, so a new field in the middle silently rebinds the ones after it.
     string? Link = null,
@@ -143,6 +145,15 @@ public sealed record MessageAttachment(string? Name, string Type, string? MimeTy
     double? DurationSeconds = null,
     // What the service's button on a shared card says ("View listing"), in its words. The card itself is what opens. Appended.
     string? ActionTitle = null);
+public static class AttachmentAvailability
+{
+    /// <summary>
+    /// The file was deleted from the server's file store (a Hermes file deleted on the server's page). The message keeps the
+    /// attachment, with its name and nothing to fetch it by, and its card says so: nothing on it opens or saves.
+    /// </summary>
+    public const string Deleted = "deleted";
+    public static bool IsDeleted(MessageAttachment attachment) => attachment.Availability == Deleted;
+}
 public sealed record MessageReaction(string Key, string ParticipantId);
 public sealed record MessageDelivery(string? SendState, int? DeliveredParticipantCount,
     bool? Seen, DateTimeOffset? SeenAt, IReadOnlyDictionary<string, bool?> SeenBy,

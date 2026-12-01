@@ -46,7 +46,7 @@ internal sealed partial class ServerPage
 
     private static readonly Lazy<FrozenDictionary<string, Route>> Routes = new(() =>
         new[] { CoreRoutes, LogRoutes, JoinRoutes, PushRoutes, ManageRoutes, BackupRoutes, SetupRoutes, TailnetRoutes, DesktopRoutes, SignInRoutes, HermesRoutes,
-            ReportRoutes, AddRoutes, ThemeRoutes }
+            HermesFileRoutes, ReportRoutes, AddRoutes, ThemeRoutes }
         .SelectMany(section => section).ToFrozenDictionary(route => route.Path, StringComparer.Ordinal));
 
     /// <summary>Whether a request is one of the page's (any other path stays the door's 404).</summary>

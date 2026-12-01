@@ -136,11 +136,14 @@ public sealed partial class ConsoleSessionViewModel
             table.Add(new((i + 1).ToString(CultureInfo.InvariantCulture), ConsoleTone.Accent), new(formatter.ShortDate(message.Timestamp), ConsoleTone.Dim),
                 new(message.IsOutgoing ? "You" : message.SenderName ?? target.Title), new(KindOf(attachment), ConsoleTone.Strong),
                 new(attachment.Size is { } size ? ConsoleCells.Bytes(size) : "—", ConsoleTone.Dim),
-                new(attachment.Name ?? attachment.Caption ?? attachment.Link ?? attachment.MimeType ?? "", ConsoleTone.Dim));
+                new((attachment.Name ?? attachment.Caption ?? attachment.Link ?? attachment.MimeType ?? "") +
+                    (AttachmentAvailability.IsDeleted(attachment) ? " (deleted)" : ""), ConsoleTone.Dim));
         }
         Rows(table.Render(Columns));
-        var kinds = items.GroupBy(x => KindOf(x.Attachment)).OrderByDescending(g => g.Count()).Select(g => $"{g.Count().ToString(CultureInfo.CurrentCulture)} {g.Key}");
-        Out($"{items.Length.ToString(CultureInfo.CurrentCulture)} here: {string.Join(", ", kinds)}" +
+        // A file deleted where it was kept is listed (by name) but not counted: it is no longer here.
+        var kept = items.Where(x => !AttachmentAvailability.IsDeleted(x.Attachment)).ToArray();
+        var kinds = kept.GroupBy(x => KindOf(x.Attachment)).OrderByDescending(g => g.Count()).Select(g => $"{g.Count().ToString(CultureInfo.CurrentCulture)} {g.Key}");
+        Out($"{kept.Length.ToString(CultureInfo.CurrentCulture)} here: {string.Join(", ", kinds)}" +
             (shown.Length < items.Length ? $" · newest {shown.Length.ToString(CultureInfo.CurrentCulture)} shown (| less shows all)" : ""), ConsoleTone.Dim);
     }
 

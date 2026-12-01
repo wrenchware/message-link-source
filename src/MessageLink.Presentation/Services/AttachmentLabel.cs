@@ -1,3 +1,5 @@
+using MessageLink.Core.Messaging;
+
 namespace MessageLink.Presentation.Services;
 
 public static class AttachmentLabel
@@ -41,6 +43,14 @@ public static class AttachmentLabel
     }
     public static string Size(long? bytes) => bytes is null or <= 0 ? "" : bytes >= 1024*1024 ? $"{bytes/1048576d:0.#} MB" : bytes >= 1024 ? $"{bytes/1024d:0.#} KB" : $"{bytes} B";
     public static string Detail(string? name,string? mime,long? bytes) => string.Join(" · ",new[]{Kind(name,mime),Size(bytes)}.Where(s=>s.Length>0));
+
+    // What a file deleted from the server's store is called: the line under its name on its card, and a preview of its message.
+    public const string Deleted = "File deleted";
+
+    // The line under a file card's name: its kind and size, with Unavailable when it can't be saved now, or that it was deleted
+    // (nothing is left to name a kind or size for). saved is the name a save would suggest (ReceivedFiles.SaveName).
+    public static string CardStatus(MessageAttachment attachment, string saved, bool canSave) =>
+        AttachmentAvailability.IsDeleted(attachment) ? Deleted : Detail(saved, attachment.MimeType, attachment.Size) + (canSave ? "" : " · Unavailable");
 
     // What sort of file this is, for the colour and symbol on its card. The extension decides first, because phones
     // often send documents as application/octet-stream. One Windows runs decides too, whatever it is, so "statement.scr"

@@ -6,7 +6,8 @@ using MessageLink.Core.Services;
 namespace MessageLink.App.Services.Hermes;
 
 /// <summary>The address and the profiles, each with its own key. Saved sealed; the keys never leave the server.</summary>
-public sealed record HermesSettings(string? Address, IReadOnlyList<HermesProfileSetting> Profiles)
+/// <remarks><see cref="FilesLimit"/>: the space every Hermes file may take together, set on the server's page; null for <see cref="HermesFiles.DefaultLimit"/>.</remarks>
+public sealed record HermesSettings(string? Address, IReadOnlyList<HermesProfileSetting> Profiles, long? FilesLimit = null)
 {
     public static HermesSettings Empty { get; } = new(null, []);
     public bool Configured => HermesClient.ParseBase(Address) is not null && Profiles.Count > 0;
@@ -84,7 +85,9 @@ internal sealed class HermesMessageStateWords : JsonConverter<HermesMessageState
 
 /// <summary>A file a message carries, by its id in <see cref="HermesFiles"/>: its type, size, a picture's size when known, and its name (absent for pictures
 /// sent before files had names).</summary>
-public sealed record HermesStoredFile(string Id, string MimeType, long Size, double? Width = null, double? Height = null, string? Name = null);
+public sealed record HermesStoredFile(string Id, string MimeType, long Size, double? Width = null, double? Height = null, string? Name = null,
+    // When it was deleted on the server's page (#239): its bytes are gone and the message says so; null while it is kept.
+    DateTimeOffset? Deleted = null);
 
 /// <summary>The report tokens: a row a profile with reports on. Only a token's SHA-256 (hex) is kept, with its one-way log tag.</summary>
 public sealed record HermesReportTokens(IReadOnlyList<HermesReportToken> Rows)
@@ -212,6 +215,12 @@ public sealed class HermesStore(string root, IStateProtector protector)
     {
         try { return [.. Directory.EnumerateFiles(Path.Combine(root, "media"), "*.protected").Select(Path.GetFileNameWithoutExtension).OfType<string>().Where(ValidMediaId)]; }
         catch (DirectoryNotFoundException) { return []; }
+    }
+
+    /// <summary>Removes a file's bytes, or throws why it couldn't; one already gone is removed.</summary>
+    public void RemoveMedia(string id)
+    {
+        if (ValidMediaId(id)) File.Delete(MediaPath(id));
     }
 
     public void DeleteMedia(string id)

@@ -76,7 +76,10 @@ public sealed class ConsoleLineFormatter(MergedConversations? merges = null, Tim
         var readable = MetaAiMessages.Text(message);
         if (string.IsNullOrWhiteSpace(readable)) return MessageItemViewModel.PreviewText(message);
         var text = MessageText.PlainText(readable).Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Trim();
-        return text.Length == 0 ? MessageItemViewModel.PreviewText(message) : ChatPreviewText.Format(false, text);
+        if (text.Length == 0) return MessageItemViewModel.PreviewText(message);
+        // A caption keeps its words; a file deleted under it still says so.
+        var words = ChatPreviewText.Format(false, text);
+        return message.Attachments.Any(AttachmentAvailability.IsDeleted) ? words + " (File deleted)" : words;
     }
 
     // "wants to run: rm -rf /tmp/x · Reason: recursive delete · /approve or /deny". The whole command, as the window's card shows it: the console wraps.

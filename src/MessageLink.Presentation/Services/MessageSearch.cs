@@ -46,7 +46,8 @@ public static class MessageSearch
         SearchContent.Photos => message.Attachments.Any(a => a.Link is null && !a.IsSticker && (a.Type == "img" || a.MimeType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true)),
         SearchContent.Videos => message.Attachments.Any(a => a.Play || a.Type == "video" || a.MimeType?.StartsWith("video/", StringComparison.OrdinalIgnoreCase) == true),
         SearchContent.Links => message.Attachments.Any(a => MessageText.WebLink(a.Link ?? "") is not null) || MessageText.Parse(MessageText.Markup(message)).Any(run => run.Link is { } link && MessageText.IsWeb(link)),
-        SearchContent.Files => message.Attachments.Any(a => a.Link is null && a.Type == "file"),
+        // A file deleted from the server's store is no longer a file to find; the message's words still are.
+        SearchContent.Files => message.Attachments.Any(a => a.Link is null && a.Type == "file" && !AttachmentAvailability.IsDeleted(a)),
         SearchContent.Audio => message.Attachments.Any(a => a.Type == "audio" || a.IsVoiceNote || a.MimeType?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true),
         SearchContent.Calls => message.CallKind is not null && !IsVoicemail(message),
         SearchContent.Voicemail => IsVoicemail(message),

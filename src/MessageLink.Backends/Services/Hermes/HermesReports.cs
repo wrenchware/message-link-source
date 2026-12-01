@@ -196,6 +196,7 @@ internal sealed partial class HermesBackend : IAgentReports
                 }
                 threads[profile] = next;
                 access.Arrived(profile, now);
+                files.Commit(kept.Id);
             }
             finally { gate.Release(); }
             realtime.TryWrite(new(RealtimeKind.MessageChanged, chatId, [report.Id], true, clock.GetUtcNow()));

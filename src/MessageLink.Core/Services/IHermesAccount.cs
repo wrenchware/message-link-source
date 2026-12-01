@@ -82,6 +82,32 @@ public interface IHermesReplies
     Task<bool> StopReplyAsync(string profile, string runId, CancellationToken cancellationToken = default);
 }
 
+/// <summary>
+/// Every Hermes file, both ways, and the space they share (#239), on the server's own page only (owner, 2026-11-30: the apps keep their Files filter and get
+/// no library), so no protocol carries it.
+/// </summary>
+public interface IHermesFiles
+{
+    /// <summary>Every file kept, newest first, with the space used and the limit.</summary>
+    Task<HermesFilesState> FilesAsync(CancellationToken cancellationToken = default);
+    /// <summary>A file's name, type and bytes; null when it isn't kept.</summary>
+    Task<HermesFileContent?> ReadFileAsync(string id, CancellationToken cancellationToken = default);
+    /// <summary>Deletes a file: its bytes go, and the message that carried it stays, its attachment saying the file was deleted. False when it wasn't kept.</summary>
+    Task<bool> DeleteFileAsync(string id, CancellationToken cancellationToken = default);
+    /// <summary>The space every Hermes file may take together. Lower than what is used, it refuses new files only.</summary>
+    Task SetFilesLimitAsync(long bytes, CancellationToken cancellationToken = default);
+}
+
+/// <summary>A kept file as the page lists it: its assistant (profile, and the conversation's name), name, type, size, who sent it and when.</summary>
+public sealed record HermesFileRow(string Id, string Profile, string Assistant, string Name, string MimeType, long Size, bool FromHermes, DateTimeOffset At);
+
+public sealed record HermesFilesState(IReadOnlyList<HermesFileRow> Files, long Used, long Limit);
+
+public sealed record HermesFileContent(string Name, string MimeType, byte[] Bytes)
+{
+    public override string ToString() => $"HermesFileContent {{ MimeType = {MimeType}, Length = {Bytes.Length} }}";
+}
+
 /// <summary>The server's repeats (<c>ServerRepeats</c>) send their prompt this way, so the thread shows it as a small "Scheduled" label.</summary>
 public interface IHermesPrompts
 {
