@@ -213,10 +213,13 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
         var request = new ScheduledCommandParams(operationId, id, 0);
         if (edit)
         {
-            var answer = await AskAsync(operationId, () => commands.EditAsync(request, cancellationToken), cancellationToken).ConfigureAwait(false);
-            return Result(answer, _ => answer.Text is { } words
+            var (answer, journaled) = await AskJournaledAsync(operationId, () => commands.EditAsync(request, cancellationToken), cancellationToken).ConfigureAwait(false);
+            var result = Result(answer, _ => answer.Text is { } words
                 ? new ScheduledSend(id, words.ChatId, words.Text, words.Due, DateTimeOffset.UtcNow, words.ReplyToId, words.ReplyPreview,
                 Files: words.Files is { Count: > 0 } left ? [.. left.Select(file => file.File)] : null) : null);
+            // Done with no words: the server says it made the message and its journal kept none (a repeat after a restart), or its journal settled the lost answer, where an
+            // older server says nothing either way. Only an answer that came straight back means the id was never made (#285; Android's replace reads it the same way).
+            return result.Status == ScheduledCommandStatus.Done && answer.Text is null && (answer.TextLost || journaled) ? result with { WordsLost = true } : result;
         }
         return Result(await AskAsync(operationId, () => commands.CancelAsync(request, cancellationToken), cancellationToken).ConfigureAwait(false), _ => null);
     }
@@ -229,12 +232,17 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
 
     // The answer of a command, or the throw that tells the caller what it may say. Made once: a connection that ended after the request was handed over asks the
     // server's journal what became of that operation id, and a journal that cannot say leaves the outcome unknown, never made again.
-    private async Task<ScheduledAnswer> AskAsync(string clientOpId, Func<Task<ScheduledAnswer>> call, CancellationToken cancellationToken, string? createdId = null)
+    private async Task<ScheduledAnswer> AskAsync(string clientOpId, Func<Task<ScheduledAnswer>> call, CancellationToken cancellationToken, string? createdId = null) =>
+        (await AskJournaledAsync(clientOpId, call, cancellationToken, createdId).ConfigureAwait(false)).Answer;
+
+    // Journaled: the answer is the journal's, the command's own having been lost.
+    private async Task<(ScheduledAnswer Answer, bool Journaled)> AskJournaledAsync(string clientOpId, Func<Task<ScheduledAnswer>> call, CancellationToken cancellationToken,
+        string? createdId = null)
     {
-        try { return await call().ConfigureAwait(false); }
+        try { return (await call().ConfigureAwait(false), false); }
         catch (SendException unknown) when (unknown.OutcomeUnknown)
         {
-            if (await SettledAsync(clientOpId, cancellationToken).ConfigureAwait(false) is { } settled) return settled;
+            if (await SettledAsync(clientOpId, cancellationToken).ConfigureAwait(false) is { } settled) return (settled, true);
             log?.Invoke("scheduled command outcome=unknown");
             throw createdId is null ? new ScheduledAnswerLostException(UnknownSentence) : new ScheduledOutcomeUnknownException(UnknownSentence, clientOpId, createdId);
         }

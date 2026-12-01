@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -134,6 +135,194 @@ func afterStart(stored []byte, segments ...[]byte) []byte {
 
 // An APP1 EXIF segment whose IFD0 holds only an orientation tag of [count] SHORTs, the first being [orientation].
 func exifSegment(orientation uint16, count uint32, bigEndian bool) []byte {
+	body := append([]byte("Exif\x00\x00"), exifTIFF(orientation, count, bigEndian)...)
+	segment := binary.BigEndian.AppendUint16([]byte{0xFF, 0xE1}, uint16(len(body)+2))
+	return append(segment, body...)
+}
+
+// A PNG stores its orientation in an eXIf chunk, which some renderers apply and others ignore. A turned PNG is sent with
+// the turn already in its pixels, so every client draws it the same way and its size is the drawn one. The re-encode a
+// colour model Messenger refuses needs used to drop the chunk without applying it.
+func TestPreparePictureSendsATurnedPNGAsItIsShown(t *testing.T) {
+	// Two marks fix where the picture went: red at the stored top-left, green at the stored top-right.
+	stored := image.NewNRGBA(image.Rect(0, 0, 3, 2))
+	for i := range stored.Pix {
+		stored.Pix[i] = 0xFF
+	}
+	red, green := color.NRGBA{0xFF, 0, 0, 0xFF}, color.NRGBA{0, 0xFF, 0, 0xFF}
+	stored.SetNRGBA(0, 0, red)
+	stored.SetNRGBA(2, 0, green)
+	// One translucent pixel keeps the picture NRGBA, a model Messenger draws, so only the turn can change it.
+	stored.SetNRGBA(1, 1, color.NRGBA{0xFF, 0xFF, 0xFF, 0x80})
+	var plain bytes.Buffer
+	if png.Encode(&plain, stored) != nil {
+		t.Fatal("could not build the test picture")
+	}
+	type point struct{ x, y int }
+	for _, want := range []struct {
+		orientation   uint16
+		width, height int
+		red, green    point
+	}{
+		{1, 3, 2, point{0, 0}, point{2, 0}},
+		{2, 3, 2, point{2, 0}, point{0, 0}},
+		{3, 3, 2, point{2, 1}, point{0, 1}},
+		{4, 3, 2, point{0, 1}, point{2, 1}},
+		{5, 2, 3, point{0, 0}, point{0, 2}},
+		{6, 2, 3, point{1, 0}, point{1, 2}},
+		{7, 2, 3, point{1, 2}, point{1, 0}},
+		{8, 2, 3, point{0, 2}, point{0, 0}},
+	} {
+		data, width, height, ok := preparePicture(pngWithExif(plain.Bytes(), want.orientation, false), "image/png")
+		if !ok || width != want.width || height != want.height {
+			t.Errorf("orientation %d: described as %dx%d, wanted %dx%d", want.orientation, width, height, want.width, want.height)
+			continue
+		}
+		drawn, err := png.Decode(bytes.NewReader(data))
+		if err != nil {
+			t.Fatalf("orientation %d: what is sent is not a png: %v", want.orientation, err)
+		}
+		if drawn.Bounds().Dx() != want.width || drawn.Bounds().Dy() != want.height {
+			t.Errorf("orientation %d: sent %v, described as %dx%d", want.orientation, drawn.Bounds(), width, height)
+		}
+		if color.NRGBAModel.Convert(drawn.At(want.red.x, want.red.y)) != red || color.NRGBAModel.Convert(drawn.At(want.green.x, want.green.y)) != green {
+			t.Errorf("orientation %d: the picture was not turned as it is shown", want.orientation)
+		}
+		if want.orientation > 1 && pngOrientation(data) != 0 {
+			t.Errorf("orientation %d: the turn was applied and still sent, so a renderer that reads it turns it twice", want.orientation)
+		}
+	}
+	// The colour model Messenger refuses is re-encoded with the turn applied, not dropped.
+	paletted := image.NewPaletted(image.Rect(0, 0, 7, 3), color.Palette{color.Black, color.White})
+	var encoded bytes.Buffer
+	if png.Encode(&encoded, paletted) != nil {
+		t.Fatal("could not build the test picture")
+	}
+	if data, width, height, ok := preparePicture(pngWithExif(encoded.Bytes(), 6, true), "image/png"); !ok || width != 3 || height != 7 {
+		t.Errorf("a turned paletted png was described as %dx%d", width, height)
+	} else if config, err := png.DecodeConfig(bytes.NewReader(data)); err != nil || config.Width != 3 || config.Height != 7 {
+		t.Errorf("a turned paletted png was sent as %dx%d (%v)", config.Width, config.Height, err)
+	}
+	// An upright PNG, and one whose eXIf comes after its pixels where readers ignore it, go as they were.
+	for name, data := range map[string][]byte{
+		"upright":    pngWithExif(plain.Bytes(), 1, false),
+		"after IDAT": pngWithExifBefore(plain.Bytes(), 6, "IEND"),
+		"no eXIf":    plain.Bytes(),
+		"cut short":  plain.Bytes()[:40],
+	} {
+		sent, _, _, ok := preparePicture(data, "image/png")
+		if !ok || !bytes.Equal(sent, data) {
+			t.Errorf("%s: the picture's bytes were changed", name)
+		}
+	}
+}
+
+// The PNG with an eXIf chunk right after its header, where the PNG specification puts it.
+func pngWithExif(stored []byte, orientation uint16, bigEndian bool) []byte {
+	return pngInsert(stored, 33, pngChunk("eXIf", exifTIFF(orientation, 1, bigEndian)))
+}
+
+// The PNG with an eXIf chunk just before its first chunk of the given kind.
+func pngWithExifBefore(stored []byte, orientation uint16, kind string) []byte {
+	return pngInsert(stored, bytes.Index(stored, []byte(kind))-4, pngChunk("eXIf", exifTIFF(orientation, 1, false)))
+}
+
+func pngInsert(stored []byte, at int, chunk []byte) []byte {
+	out := append([]byte{}, stored[:at]...)
+	out = append(out, chunk...)
+	return append(out, stored[at:]...)
+}
+
+func pngChunk(kind string, body []byte) []byte {
+	chunk := binary.BigEndian.AppendUint32(nil, uint32(len(body)))
+	chunk = append(chunk, kind...)
+	chunk = append(chunk, body...)
+	return binary.BigEndian.AppendUint32(chunk, crc32.ChecksumIEEE(chunk[4:]))
+}
+
+// Go reads no HEIF picture (HEIC, AVIF), which left a phone's HEIC described by the unknown size. Its size is in the
+// container: the primary item's ispe, turned by its irot, which every HEIF reader applies.
+func TestPreparePictureReadsAHEIFSizeFromItsContainer(t *testing.T) {
+	for _, want := range []struct {
+		name          string
+		data          []byte
+		width, height int
+	}{
+		{"upright", heif("heic", 1, 0), 4032, 3024},
+		{"turned a quarter", heif("heic", 1, 1), 3024, 4032},
+		{"turned half", heif("mif1", 1, 2), 4032, 3024},
+		{"turned three quarters", heif("avif", 1, 3), 3024, 4032},
+		// The thumbnail item comes first among the properties, but the primary item's size is the picture's.
+		{"thumbnail first", heif("heic", 2, 1), 240, 320},
+		// A crop (clap) changes the shape before the turn does.
+		{"cropped then turned", heifFile(heifFixture{brand: "heic", primary: 1, quarters: 1, crop: true}), 2000, 3000},
+		// An item may be associated in a second ipma, of another version; the primary may have a 32-bit id.
+		{"second ipma", heifFile(heifFixture{brand: "heic", primary: 1, quarters: 3, wideIDs: true}), 3024, 4032},
+		{"not HEIF", []byte("\x00\x00\x00\x10ftypqt  \x00\x00\x00\x00"), 0, 0},
+		{"cut short", heif("heic", 1, 1)[:60], 0, 0},
+	} {
+		data, width, height, ok := preparePicture(want.data, "image/heic")
+		if !ok || width != want.width || height != want.height {
+			t.Errorf("%s: described as %dx%d, wanted %dx%d", want.name, width, height, want.width, want.height)
+		}
+		if !bytes.Equal(data, want.data) {
+			t.Errorf("%s: the picture's bytes were changed", want.name)
+		}
+	}
+}
+
+// A HEIF file of two items: item 1 the picture (4032x3024, turned [quarters] counter-clockwise), item 2 a 320x240
+// thumbnail, whose size is listed first; [primary] names which is the picture shown.
+func heif(brand string, primary uint32, quarters byte) []byte {
+	return heifFile(heifFixture{brand: brand, primary: primary, quarters: quarters})
+}
+
+type heifFixture struct {
+	brand    string
+	primary  uint32
+	quarters byte
+	// Item 1 cropped to 3000x2000 (a clap of 6000/2 by 2000/1) before its turn.
+	crop bool
+	// Item 1's properties in a second ipma, of version 1 (32-bit item ids), and the primary named by a 32-bit pitm.
+	wideIDs bool
+}
+
+func heifFile(f heifFixture) []byte {
+	box := func(kind string, parts ...[]byte) []byte {
+		body := bytes.Join(parts, nil)
+		return append(append(binary.BigEndian.AppendUint32(nil, uint32(8+len(body))), kind...), body...)
+	}
+	u32 := func(values ...uint32) []byte {
+		var out []byte
+		for _, value := range values {
+			out = binary.BigEndian.AppendUint32(out, value)
+		}
+		return out
+	}
+	full := []byte{0, 0, 0, 0}
+	ispe := func(width, height uint32) []byte { return box("ispe", full, u32(width, height)) }
+	// Properties: 1 the thumbnail's size, 2 the picture's, 3 its turn, 4 a crop.
+	ipco := box("ipco", ispe(320, 240), ispe(4032, 3024), box("irot", []byte{f.quarters}), box("clap", u32(6000, 2, 2000, 1, 0, 1, 0, 1)))
+	// Item 1 has properties 2, the crop if asked, and 3 (the turn marked essential); item 2 has property 1 and the same turn.
+	picture := []byte{0x02}
+	if f.crop {
+		picture = append(picture, 0x84)
+	}
+	picture = append(picture, 0x83)
+	thumbnail := []byte{0, 2, 2, 0x01, 0x83}
+	ipma := box("ipma", full, u32(2), []byte{0, 1, byte(len(picture))}, picture, thumbnail)
+	pitm := box("pitm", full, binary.BigEndian.AppendUint16(nil, uint16(f.primary)))
+	if f.wideIDs {
+		ipma = append(box("ipma", full, u32(1), thumbnail), box("ipma", []byte{1, 0, 0, 0}, u32(1, 1), []byte{byte(len(picture))}, picture)...)
+		pitm = box("pitm", []byte{1, 0, 0, 0}, u32(f.primary))
+	}
+	meta := box("meta", full, box("hdlr", full, make([]byte, 4), []byte("pict"), make([]byte, 13)), pitm, box("iprp", ipco, ipma))
+	ftyp := box("ftyp", []byte(f.brand), make([]byte, 4), []byte("mif1"))
+	return append(append(ftyp, meta...), box("mdat", make([]byte, 16))...)
+}
+
+// A TIFF block whose IFD0 holds only an orientation tag of [count] SHORTs, the first being [orientation].
+func exifTIFF(orientation uint16, count uint32, bigEndian bool) []byte {
 	var order binary.AppendByteOrder = binary.LittleEndian
 	tiff := []byte("II*\x00")
 	if bigEndian {
@@ -145,10 +334,7 @@ func exifSegment(orientation uint16, count uint32, bigEndian bool) []byte {
 	tiff = order.AppendUint16(tiff, 3)           // SHORT
 	tiff = order.AppendUint32(tiff, count)       // how many values
 	tiff = order.AppendUint16(tiff, orientation) // held in the first two bytes of the value field
-	tiff = append(tiff, 0, 0, 0, 0, 0, 0)        // the rest of the value field, then no next IFD
-	body := append([]byte("Exif\x00\x00"), tiff...)
-	segment := binary.BigEndian.AppendUint16([]byte{0xFF, 0xE1}, uint16(len(body)+2))
-	return append(segment, body...)
+	return append(tiff, 0, 0, 0, 0, 0, 0)        // the rest of the value field, then no next IFD
 }
 
 // A PNG that would have to be decoded to be re-encoded, but claims more pixels than are ever decoded, is refused.

@@ -220,21 +220,29 @@ const (
 	pictureMaxPixels = 40_000_000
 )
 
-// A picture's size, and the one encoding Messenger refuses. Anything that is not an image is handed back untouched.
-// ok is false only for a PNG that needs re-encoding and is too large to decode: it is refused before anything is
-// uploaded, rather than sent in a colour model Messenger draws as a blank box.
+// A picture's size as drawn, and the PNGs Messenger's clients would not all draw the same. Anything that is not an
+// image is handed back untouched. ok is false only for a PNG that needs re-encoding and is too large to decode: it is
+// refused before anything is uploaded, rather than sent as Messenger would draw it wrongly.
 func preparePicture(data []byte, mime string) (_ []byte, width, height int, ok bool) {
 	if !strings.HasPrefix(strings.ToLower(mime), "image/") {
 		return data, 0, 0, true
 	}
 	config, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return data, 0, 0, true
+		// A phone's HEIC (or an AVIF) Go cannot decode is sized from its container, rather than by the unknown size.
+		width, height, _ := heifSize(data)
+		return data, width, height, true
 	}
 	// Messenger will not display a PNG in certain colour models. Re-encoding alone is not enough: the encoder keeps
 	// a paletted or grey picture in the model it found, so the pixels are copied into an NRGBA image first. A picture
 	// that arrives as a blank box is worse than one sent a few kilobytes larger.
-	if strings.EqualFold(mime, "image/png") && config.ColorModel != color.NRGBAModel {
+	// A PNG's EXIF turn (eXIf) is applied to its pixels and not sent: renderers disagree on whether to read it (WebKit
+	// does, Chromium only lately), and the re-encode would otherwise drop it unapplied.
+	turn := uint16(0)
+	if strings.EqualFold(mime, "image/png") {
+		turn = pngOrientation(data)
+	}
+	if strings.EqualFold(mime, "image/png") && (config.ColorModel != color.NRGBAModel || turn > 1 && turn <= 8) {
 		if config.Width < 1 || config.Height < 1 || config.Width > pictureMaxSide || config.Height > pictureMaxSide ||
 			int64(config.Width)*int64(config.Height) > pictureMaxPixels {
 			return data, 0, 0, false
@@ -243,9 +251,10 @@ func preparePicture(data []byte, mime string) (_ []byte, width, height int, ok b
 			bounds := decoded.Bounds()
 			plain := image.NewNRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))
 			draw.Draw(plain, plain.Bounds(), decoded, bounds.Min, draw.Src)
+			plain = applyOrientation(plain, turn)
 			var buffer bytes.Buffer
 			if png.Encode(&buffer, plain) == nil {
-				data = buffer.Bytes()
+				return buffer.Bytes(), plain.Rect.Dx(), plain.Rect.Dy(), true
 			}
 		}
 	}

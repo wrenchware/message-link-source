@@ -18,7 +18,11 @@ public sealed record HostedScheduledRow(ScheduledSend Item, long Rev);
 public enum ScheduledCommandStatus { Done, Conflict, AlreadySending, Retired }
 
 /// <param name="Item">With <see cref="ScheduledCommandStatus.Done"/>: the message a create kept (its id and the rev it was kept at), or the one an edit took back.</param>
-public sealed record ScheduledCommandResult(ScheduledCommandStatus Status, HostedScheduledRow? Item = null);
+/// <param name="WordsLost">
+/// With <see cref="ScheduledCommandStatus.Done"/> and no <paramref name="Item"/>, for a stand-in's Edit discard: the server may have made the message and taken it back, and
+/// its words are not in the answer (its journal kept none across a restart, or settled the lost answer), so what of it went can't be told.
+/// </param>
+public sealed record ScheduledCommandResult(ScheduledCommandStatus Status, HostedScheduledRow? Item = null, bool WordsLost = false);
 
 /// <summary>
 /// A command handed to the server whose answer was lost, with nothing in its journal to say what became of it: it may or may not have been done. Its words are
@@ -46,9 +50,11 @@ public sealed class ScheduledOfflineException(string message) : InvalidOperation
 /// An edit whose outcome could not be told: the words are given back as <see cref="Copy"/>, but the message may still be scheduled on the server, and will send. It is not a
 /// successful edit and must not be shown as one: scheduling the copy again could make the message go twice.
 /// </summary>
-public sealed class ScheduledEditUnresolvedException(ScheduledSend copy, string message) : IOException(message)
+/// <param name="filesBack">The copy's files come back too: the server holds nothing of the message any more, so the files this PC held are their only copy (#285).</param>
+public sealed class ScheduledEditUnresolvedException(ScheduledSend copy, string message, bool filesBack = false) : IOException(message)
 {
     public ScheduledSend Copy { get; } = copy;
+    public bool FilesBack { get; } = filesBack;
 }
 
 /// <summary>

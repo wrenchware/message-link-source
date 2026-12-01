@@ -81,7 +81,23 @@ internal sealed partial class HermesBackend : IHermesReplies
                     : $"hermes send outcome=refused kind={outgoing.Kind} profile={Tag(profile)} failure={failure.Failure} code={failure.Code}");
                 // A refusal the send hasn't answered yet goes back to it (SendAsync takes the message out); an unknown outcome is never a refusal.
                 var answered = !accepted.TrySetResult(unknown ? null : failure) || unknown;
-                await EndTurnAsync(profile, outgoing.Id, turn, null, HermesTurn.Refused(failure.Failure, answered)).ConfigureAwait(false);
+                // Refused for certain: an end that couldn't be saved is tried once more as the refusal it is, never ended again as uncertain (TurnAsync's
+                // catch), which once said a message the send had just taken back may have reached Hermes (#211). Still unsaved, the thread stays as it was
+                // saved, and a start reads its unstarted run as it reads any.
+                var outcome = HermesTurn.Refused(failure.Failure, answered);
+                for (var tries = 1; ; tries++)
+                {
+                    try
+                    {
+                        await EndTurnAsync(profile, outgoing.Id, turn, null, outcome).ConfigureAwait(false);
+                        break;
+                    }
+                    catch (Exception unsaved) when (!unknown)
+                    {
+                        log($"hermes turn end_unsaved outcome=refused tries={tries} error={unsaved.GetType().Name}");
+                        if (tries == 2) break;
+                    }
+                }
                 return null;
             }
             Saw(profile, null, generation: generation);

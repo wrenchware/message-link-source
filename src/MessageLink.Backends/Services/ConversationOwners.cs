@@ -66,7 +66,8 @@ internal sealed class ConversationOwners
         // Hermes keeps its read state here alone and tells no service, so private reading has nothing to hold back, and it
         // only ever reports its own working line into its threads. With no Hermes on this server its threads are nobody's.
         var hermesService = new ConversationService(ServiceTags.Hermes, _ => (IConversationService?)hermes ?? Unowned,
-            _ => (IMediaService?)hermes ?? Unowned, () => hermes is null ? [] : [hermes], HermesBackend.OwnsMedia) { TellsReads = false, ChangesSentMessages = false };
+            _ => (IMediaService?)hermes ?? Unowned, () => hermes is null ? [] : [hermes], HermesBackend.OwnsMedia)
+            { TellsReads = false, ChangesSentMessages = false, HistoryFacts = new(KeptOnServer: true) };
         services = [googleService, messengerService, voiceService, instagramService, hermesService];
         mediaOrder = [hermesService, voiceService, instagramService, messengerService];
         mediaFallback = googleService;

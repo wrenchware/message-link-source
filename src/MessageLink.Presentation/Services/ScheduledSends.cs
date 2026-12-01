@@ -83,7 +83,7 @@ internal interface IScheduledSchedule
 /// <para><b>Moved sends</b> are claimed, fenced on the PC (saved as not sent, moved), made on the server, removed from the PC and sent, in that order. Each settle
 /// removes a fenced one the server holds and, under the server's custody, records a PC row left sending that nothing will settle as an interrupted send.</para>
 /// <para><b>One profile at a time</b> (the hash of this device's credential to its server, which changes when it joins again), held by one <see cref="ScheduledProfile"/>:
-/// read at start, at each settle, refresh and command, and before a stand-in is kept. Each operation runs under the epoch it read and asks it whether it is still
+/// read at start, at each settle, refresh and command, before a stand-in is kept and at each of the engine's own reads. Each operation runs under the epoch it read and asks it whether it is still
 /// current. When it changed, nothing of the earlier one is drawn or commanded: the server's schedule draws the new profile's rows and stand-ins, and the PC's list is
 /// drawn again once the engine has loaded the new one's. An answer for an earlier profile is not drawn. With none, nothing is drawn and nothing can be scheduled.</para>
 /// <para><b><see cref="Idle"/></b> completes when nothing this module started is running or queued: no custody settle, no read of the replica or its stand-ins, no
@@ -152,7 +152,15 @@ public sealed class ScheduledSends : IDisposable
         this.log = log;
         this.dispatcher = dispatcher;
         profile = new ScheduledProfile(hostLink is null ? () => Task.FromResult<string?>("") : state!.ProfileAsync, Followed);
-        engine = new ScheduledSendEngine(state is null ? null : new Store(state), new Outlet(outbox, sender, actions, interrupted),
+        // A client's engine reads the profile through the epochs too (#290): read from the store beside them, a newer profile's list could be loaded, and drawn, under
+        // the epoch read just before it. Without a link the store's own profile is the one list there is.
+        Func<Task<string?>>? profileOf = hostLink is null ? null : async () =>
+        {
+            engineReading.Value = true;
+            try { return (await FollowAsync().ConfigureAwait(false)).Profile; }
+            finally { engineReading.Value = false; }
+        };
+        engine = new ScheduledSendEngine(state is null ? null : new Store(state, profileOf ?? state.ProfileAsync), new Outlet(outbox, sender, actions, interrupted),
             new Conditions(sender, scopeOf), hostLink is null ? ScheduledSendCustody.Local : new SettledCustody(this), clock, dispatcher, log);
         pc = new PcSchedule(engine);
         // Raised as this object, as it was before the rules moved into the engine.
@@ -266,15 +274,18 @@ public sealed class ScheduledSends : IDisposable
     /// </summary>
     private Task<ProfileEpoch> FollowAsync() => profile.FollowAsync();
 
+    // Set while the engine reads the profile itself (#290): its own load failing must not start another, which would start the next (review).
+    private readonly AsyncLocal<bool> engineReading = new();
+
     // Every read of the profile, either schedule's: the PC's list is loaded again while it is an earlier profile's or could not be read (a load that failed is tried
-    // again at the next read), one load at a time; and a change is told.
+    // again at the next read from outside the engine; its own passes try as well), one load at a time; and a change is told.
     private void Followed(ProfileEpoch at, bool changed)
     {
         bool reload;
         lock (profileGate)
         {
             // Not once stopped (Quit): the engine loads nothing then, and the load would only read the server again.
-            reload = (pcFor is { } loaded && loaded != profile.Current || pcUnread) && !reloading && !stopped;
+            reload = (pcFor is { } loaded && loaded != profile.Current || pcUnread && !engineReading.Value) && !reloading && !stopped;
             if (reload) reloading = true;
         }
         // Counted before anything is told, so an Idle awaited from a listener includes the load.
@@ -622,10 +633,10 @@ public sealed class ScheduledSends : IDisposable
 
     // This PC's protected store: one list per profile under scheduled:all, removed when empty. A change is laid over the list as this store last read or wrote it
     // (the engine reads before it changes anything, and is its only writer), and the whole list is written.
-    private sealed class Store(PrivateState state) : IScheduledSendStore
+    private sealed class Store(PrivateState state, Func<Task<string?>> profileOf) : IScheduledSendStore
     {
         private (string Profile, ScheduledSend[] Items)? kept;
-        public Task<string?> ProfileAsync() => state.ProfileAsync();
+        public Task<string?> ProfileAsync() => profileOf();
         public async Task<ScheduledSend[]?> ReadAsync(string profile)
         {
             var items = await state.ReadAsync<ScheduledSend[]>(profile, Category, Key);

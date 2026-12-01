@@ -40,7 +40,7 @@ public static class ReceivedFiles
         // A sender's name of any length is cut to a hundred characters (never through a surrogate pair): the save dialog
         // refuses a name past MAX_PATH, and the phone keeps the same name in a file system that holds 255 bytes.
         if (stem.Length > NameLimit) stem = stem[..(char.IsHighSurrogate(stem[NameLimit - 1]) ? NameLimit - 1 : NameLimit)].TrimEnd('.', ' ');
-        return ending.Length > 0 ? stem + ending : stem + (Extension(mime) ?? "");
+        return ending.Length > 0 ? stem + ending : stem + (FileTypes.SavedEnding(mime) ?? "");
     }
 
     /// <summary>Whether the sender gave no name a person wrote: none, only an ending, or one of the service's identifiers.</summary>
@@ -75,36 +75,10 @@ public static class ReceivedFiles
         if (AttachmentLabel.Extension(saved) is not null) saved = saved[..^Path.GetExtension(saved).Length].TrimEnd('.', ' ');
         if (saved.Length == 0) saved = "photo";
         if (Pictures.Contains(Path.GetExtension(saved))) return saved;
-        return saved + (Extension(mime) is { } typed && Pictures.Contains(typed) ? typed : ".bin");
+        return saved + (FileTypes.SavedEnding(mime) is { } typed && Pictures.Contains(typed) ? typed : ".bin");
     }
 
     // Every picture and clip the cards know by name, but SVG: a drawing that can carry script is not saved as a photo.
     private static readonly HashSet<string> Pictures = new(AttachmentLabel.ImageExtensions.Concat(AttachmentLabel.VideoExtensions)
         .Where(extension => extension != "svg").Select(extension => "." + extension), StringComparer.OrdinalIgnoreCase);
-
-    // The ending a type names, for a name that has none: pictures, clips and recordings, then the documents, archives and data
-    // people send. None is a type Windows runs, so a declared type never makes a file a program; a type not here
-    // (application/octet-stream above all) adds nothing, and the name is saved as it came.
-    private static string? Extension(string? mime) => mime?.Split(';')[0].Trim().ToLowerInvariant() switch
-    {
-        "image/jpeg" => ".jpg", "image/png" => ".png", "image/webp" => ".webp", "image/gif" => ".gif", "image/heic" => ".heic",
-        "image/heif" => ".heif", "image/avif" => ".avif", "image/bmp" => ".bmp",
-        "video/mp4" => ".mp4", "video/quicktime" => ".mov", "video/webm" => ".webm", "video/x-msvideo" => ".avi", "video/x-matroska" => ".mkv",
-        "video/3gpp" => ".3gp", "video/3gpp2" => ".3g2", "video/mpeg" => ".mpg",
-        "audio/mpeg" => ".mp3", "audio/mp4" => ".m4a", "audio/ogg" => ".ogg", "audio/wav" => ".wav", "audio/amr" => ".amr",
-        "application/zip" or "application/x-zip-compressed" => ".zip", "application/x-7z-compressed" => ".7z",
-        "application/vnd.rar" or "application/x-rar-compressed" => ".rar", "application/gzip" or "application/x-gzip" => ".gz",
-        "application/x-tar" => ".tar", "application/x-bzip2" => ".bz2", "application/x-xz" => ".xz",
-        "application/pdf" => ".pdf", "application/rtf" or "text/rtf" => ".rtf",
-        "application/msword" => ".doc", "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => ".docx",
-        "application/vnd.ms-excel" => ".xls", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => ".xlsx",
-        "application/vnd.ms-powerpoint" => ".ppt", "application/vnd.openxmlformats-officedocument.presentationml.presentation" => ".pptx",
-        "application/vnd.oasis.opendocument.text" => ".odt", "application/vnd.oasis.opendocument.spreadsheet" => ".ods",
-        "application/vnd.oasis.opendocument.presentation" => ".odp",
-        "text/plain" => ".txt", "text/csv" => ".csv", "text/markdown" => ".md", "text/html" => ".html",
-        "text/calendar" => ".ics", "text/vcard" or "text/x-vcard" or "text/directory" => ".vcf",
-        "application/json" => ".json", "application/xml" or "text/xml" => ".xml",
-        "application/epub+zip" => ".epub", "application/vnd.android.package-archive" => ".apk",
-        _ => null,
-    };
 }

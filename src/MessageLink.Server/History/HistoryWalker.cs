@@ -99,8 +99,10 @@ internal sealed class HistoryWalker(HistoryCopy copy, HistoryRows rows, HistoryM
                     listedRows++;
                     var chat = copy.Chat(row.Id);
                     if (!chat.State.Filled) { copy.Enqueue(row.Id, HistoryWork.Initial); filling++; continue; }
-                    // Read from the row in hand: asking the router for it again failed for some Messenger conversations every time.
-                    if (row.LastActivity is not { } last || !chat.MovedPast(last)) continue;
+                    // Read from the row in hand: asking the router for it again failed for some Messenger conversations every time. One kept on this
+                    // server is read while it is suspect too, as each is after a start: its change may never have reached the copy (#253).
+                    var moved = row.LastActivity is { } last && chat.MovedPast(last);
+                    if (!moved && !(chat.Suspect && facts.FactsOf(row.Id).KeptOnServer)) continue;
                     checking++;
                     copy.Enqueue(row.Id, HistoryWork.Refresh);
                 }

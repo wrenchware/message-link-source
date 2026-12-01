@@ -195,23 +195,29 @@ internal sealed class InstagramSessionKnowledge
 
     // Each part below is touched only under the owner's gate.
 
+    // The unsend marks have a bound of their own: sharing the messages' let 2,000 newer messages push a mark out while a
+    // read begun before it was still out, and that read drew the message back (#210). Unsends are few, so a mark now
+    // goes only after 2,000 newer unsends, far more than come in the seconds a read takes.
     private sealed class SeenMessages
     {
         private const int Limit = 2000;
-        // Message is null for one taken back: Read is then when that was known.
-        private readonly record struct Entry(ChatMessage? Message, long Read);
-        private readonly Dictionary<string, Entry> entries = new(StringComparer.Ordinal);
-        private readonly Queue<string> order = new();
+        private readonly record struct Entry(ChatMessage Message, long Read);
+        private readonly Bounded<Entry> entries = new(Limit);
+        // Message id → when its unsend was known, in the order reads begin in.
+        private readonly Bounded<long> unsent = new(Limit);
 
-        public ChatMessage? Find(string messageId) => entries.TryGetValue(messageId, out var entry) ? entry.Message : null;
+        public ChatMessage? Find(string messageId) => entries.TryGet(messageId, out var entry) ? entry.Message : null;
 
         public ChatMessage[] Remember(IReadOnlyList<ChatMessage> messages, long read)
         {
             var shown = new List<ChatMessage>(messages.Count);
             foreach (var message in messages)
             {
-                if (!entries.TryGetValue(message.Id, out var kept) || kept.Read <= read) Put(message.Id, new(message, read));
-                else if (kept.Message is null) continue;
+                // Taken back after this read began: the read may have fetched it before the unsend reached Instagram.
+                if (unsent.TryGet(message.Id, out var at) && at > read) continue;
+                // A read begun after the unsend brings it back: that is Instagram's word.
+                unsent.Remove(message.Id);
+                if (!entries.TryGet(message.Id, out var kept) || kept.Read <= read) entries.Put(message.Id, new(message, read));
                 shown.Add(message);
             }
             return [.. shown];
@@ -220,30 +226,68 @@ internal sealed class InstagramSessionKnowledge
         public void Arrived(IEnumerable<ChatMessage> messages)
         {
             foreach (var message in messages)
-                if (!entries.ContainsKey(message.Id)) Put(message.Id, new(message, 0));
+                if (!entries.Contains(message.Id) && !unsent.Contains(message.Id)) entries.Put(message.Id, new(message, 0));
         }
 
-        public void Forget(string messageId, long at) => Put(messageId, new(null, at));
+        public void Forget(string messageId, long at)
+        {
+            entries.Remove(messageId);
+            unsent.Put(messageId, at);
+        }
 
         public List<string> Redraw(string chat, IReadOnlyDictionary<string, long>? positions, InstagramIdentity identity)
         {
             var changed = new List<string>();
-            foreach (var (id, entry) in entries.Where(pair => pair.Value.Message?.ChatId == chat).ToArray())
+            foreach (var (id, entry) in entries.Where(entry => entry.Message.ChatId == chat))
             {
-                var updated = identity.WithReaders(entry.Message!, positions);
+                var updated = identity.WithReaders(entry.Message, positions);
                 if (ReferenceEquals(updated, entry.Message)) continue;
-                entries[id] = entry with { Message = updated };
+                entries.Put(id, entry with { Message = updated });
                 changed.Add(id);
             }
             return changed;
         }
+    }
 
-        private void Put(string messageId, Entry entry)
+    /// <summary>Values by id, the oldest put out first once there are more than the limit.</summary>
+    /// <remarks>
+    /// One removed keeps its place in the order until it comes round, which only makes the bound reached a little sooner.
+    /// Each place carries the ticket of the put that took it, so a place come round takes only that put's value: one removed
+    /// and put again lives from its new place (review of #210: a mark put back went with its first place).
+    /// </remarks>
+    private sealed class Bounded<T>(int limit)
+    {
+        private readonly Dictionary<string, (T Value, long Ticket)> items = new(StringComparer.Ordinal);
+        private readonly Queue<(string Id, long Ticket)> order = new();
+        private long tickets;
+
+        public bool TryGet(string id, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out T value)
         {
-            if (!entries.ContainsKey(messageId)) order.Enqueue(messageId);
-            entries[messageId] = entry;
-            while (order.Count > Limit) entries.Remove(order.Dequeue());
+            var found = items.TryGetValue(id, out var item);
+            value = item.Value;
+            return found;
         }
+
+        public bool Contains(string id) => items.ContainsKey(id);
+
+        public void Put(string id, T value)
+        {
+            if (items.TryGetValue(id, out var kept)) { items[id] = (value, kept.Ticket); return; }
+            items[id] = (value, ++tickets);
+            order.Enqueue((id, tickets));
+            while (order.Count > limit)
+            {
+                var (oldest, ticket) = order.Dequeue();
+                if (items.TryGetValue(oldest, out var item) && item.Ticket == ticket) items.Remove(oldest);
+            }
+        }
+
+        public void Remove(string id) => items.Remove(id);
+
+        /// <summary>The entries whose value matches, copied, so the caller may put while going through them.</summary>
+        public (string Id, T Value)[] Where(Func<T, bool> match) => [.. items.Where(pair => match(pair.Value.Value)).Select(pair => (pair.Key, pair.Value.Value))];
+
+        public void Clear() { items.Clear(); order.Clear(); }
     }
 
     /// <summary>
@@ -319,32 +363,24 @@ internal sealed class InstagramSessionKnowledge
     /// </remarks>
     private sealed class GlimpseCopies
     {
-        private const int Limit = 200;
-        private readonly Dictionary<string, ChatMessage> copies = new(StringComparer.Ordinal);
-        private readonly Queue<string> order = new();
+        private readonly Bounded<ChatMessage> copies = new(200);
         private readonly HashSet<string> opened = new(StringComparer.Ordinal);
 
-        public void Keep(ChatMessage message)
-        {
-            if (!copies.ContainsKey(message.Id)) order.Enqueue(message.Id);
-            copies[message.Id] = message;
-            while (order.Count > Limit) copies.Remove(order.Dequeue());
-        }
+        public void Keep(ChatMessage message) => copies.Put(message.Id, message);
 
         public void Opened(string chatId) => opened.Add(chatId);
 
         public (ChatMessage? Copy, string? From) Answer(string chatId, string messageId)
         {
-            if (!copies.TryGetValue(messageId, out var copy)) return (null, null);
+            if (!copies.TryGet(messageId, out var copy)) return (null, null);
             return opened.Contains(chatId) ? (null, "conversation") : (copy, "list");
         }
 
-        public ChatMessage? Peek(string messageId) => copies.GetValueOrDefault(messageId);
+        public ChatMessage? Peek(string messageId) => copies.TryGet(messageId, out var copy) ? copy : null;
 
-        // Its place in the order stays until it comes round, which only makes the bound reached a little sooner.
         public void Forget(string messageId) => copies.Remove(messageId);
 
-        public void Clear() { copies.Clear(); order.Clear(); opened.Clear(); }
+        public void Clear() { copies.Clear(); opened.Clear(); }
     }
 
     // How far each other person has read each conversation: conversation → person → the time of the newest message they have read, by

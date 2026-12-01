@@ -456,7 +456,8 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Schedu
     }
 
     public const string GoneSentence = "That message has already gone from the server: it was sent, or canceled from another device. Check the conversation.";
-    public const string GoneCopySentence = "This message has already gone from the server (it was sent, or canceled from another device), so what you see here is a copy of your words: check the conversation before scheduling it again.";
+    public const string PartlySentCopySentence = "Some of this message may already have been sent, so what you see here is a copy of your words: check the conversation before scheduling it again.";
+    public const string GoneCopySentence ="This message has already gone from the server (it was sent, or canceled from another device), so what you see here is a copy of your words: check the conversation before scheduling it again.";
 
     private async Task<bool> CancelStandInAsync(string id, ScheduledSend item, ProfileEpoch at)
     {
@@ -492,6 +493,9 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Schedu
             case ScheduledCommandStatus.Done:
                 await DroppedAsync(id, item.ChatId, at).ConfigureAwait(false);
                 await TookAsync(id, item.ChatId, at).ConfigureAwait(false);
+                // Taken back, but whether some of it went first can't be told: the words come back as a copy, never as the whole message none of which went (owner, 2026-12-01, #285).
+                // Its files with them: the server holds nothing of it now, so this PC's are their only copy (review).
+                if (result is { Item: null, WordsLost: true }) throw new ScheduledEditUnresolvedException(words, PartlySentCopySentence, filesBack: true);
                 return result.Item?.Item ?? words;
             // The words travel in the exception, which is thrown at once; the stand-in has nothing more to ask.
             case ScheduledCommandStatus.Retired:

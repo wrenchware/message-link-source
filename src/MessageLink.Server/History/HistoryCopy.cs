@@ -445,7 +445,11 @@ internal sealed class HistoryCopy
                 return (page, false);
             }
             var pages = 1;
-            while (!Meets(state, gathered) && more && cursor is not null && pages < MaxCatchUpPages)
+            // One kept on this server is read to its oldest and compared whole, so a change whose event never reached the copy is taken (#253).
+            var whole = facts.FactsOf(chat.ChatId).KeptOnServer;
+            // Its pages are gathered, then sorted once: sorted again at each page, a long thread cost the square of its length (code review of #253).
+            var earlier = whole ? new List<ChatMessage>() : null;
+            while ((whole || !Meets(state, gathered)) && more && cursor is not null && (whole || pages < MaxCatchUpPages))
             {
                 if (mayReadMore?.Invoke() == false)
                 {
@@ -460,10 +464,12 @@ internal sealed class HistoryCopy
                     log($"history fill chat={Tag(chat.ChatId)} reason={Name(reason)} outcome=partial pages={pages} ms={Ms(clock)}");
                     return (page, false);
                 }
-                gathered = Sorted([.. older.Items, .. gathered]);
+                if (earlier is not null) earlier.AddRange(older.Items);
+                else gathered = Sorted([.. older.Items, .. gathered]);
                 cursor = older.OldestCursor;
                 more = older.HasMore;
             }
+            if (earlier is { Count: > 0 }) gathered = Sorted([.. earlier, .. gathered]);
             if (!Meets(state, gathered))
             {
                 // What the service has now does not reach what is known whole: start the conversation over from this, and every copy of it does the same.

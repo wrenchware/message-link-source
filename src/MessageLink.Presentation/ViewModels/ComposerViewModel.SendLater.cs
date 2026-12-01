@@ -61,16 +61,17 @@ public sealed partial class ComposerViewModel
     /// <summary>
     /// Edit on a scheduled row: its words and reply come back here and it is no longer scheduled. Null when nothing came back; otherwise how many of its files the server says
     /// were still to go, for the window to join to the box: none when the outcome could not be told, as the words then come back only as a copy and the original may still send.
+    /// A copy of a message the server no longer holds (ScheduledEditUnresolvedException.FilesBack) brings them all back with it.
     /// <paramref name="ready"/> (the window reading the row's files) runs first, inside the one Edit of the row under way (ScheduledSends.TakeForEditAsync); false asks nothing.
     /// </summary>
     public async Task<int?> EditScheduledAsync(string id, Func<Task<bool>>? ready = null)
     {
         if (scheduledSends is null) return null;
-        ScheduledSend? taken; string? unresolved = null;
+        ScheduledSend? taken; string? unresolved = null; var filesBack = true;
         // An edit whose outcome could not be told hands the words back as a copy (the server's original may still send); the box takes them, and says so, rather than
-        // presenting it as an edit that worked.
+        // presenting it as an edit that worked. Its files come back with them only where the server holds none of it any more.
         try { taken = await scheduledSends.TakeForEditAsync(id, ready); }
-        catch (ScheduledEditUnresolvedException copy) { taken = copy.Copy; unresolved = copy.Message; }
+        catch (ScheduledEditUnresolvedException copy) { taken = copy.Copy; unresolved = copy.Message; filesBack = copy.FilesBack; }
         if (taken is not { } item) return null;
         // Its words are what was asked to come back to the box, so an edit of a sent message there ends first.
         if (Holds(item.ChatId) && !IsSavingEdit) EndEdit();
@@ -80,6 +81,6 @@ public sealed partial class ComposerViewModel
         if (Holds(item.ChatId)) ScheduleDraftSave();
         // Said where the words went: this box, or the one holding the conversation now if this one let it go meanwhile (its window closed).
         if (unresolved is not null) book.Notice(item.ChatId, unresolved);
-        return unresolved is null ? item.Files?.Count ?? 0 : 0;
+        return filesBack ? item.Files?.Count ?? 0 : 0;
     }
 }

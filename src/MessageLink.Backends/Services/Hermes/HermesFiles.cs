@@ -51,8 +51,7 @@ internal sealed partial class HermesThreadCommit
         /// <summary>
         /// Reads the index and makes it agree with the threads and the bytes on disk, once, before any file can be kept (so nothing is half-kept meanwhile). A
         /// file a message names but the index doesn't (its bytes there) is counted; with every saved thread read, a file no message names is forgotten (a crash
-        /// between keeping it and saving its message) and bytes nothing names are removed (a crash before the index named them). With no index yet (a server's
-        /// first start with files), every thread with files is saved again too, in the shape with files (#242).
+        /// between keeping it and saving its message) and bytes nothing names are removed (a crash before the index named them).
         /// </summary>
         /// <remarks>
         /// Under the thread commit's gate, which every thread save holds (HermesThreadCommit, whose private part this is). A profile set up here is the backend's: its thread is taken from <paramref name="loaded"/>
@@ -84,16 +83,13 @@ internal sealed partial class HermesThreadCommit
                         complete = false;
                         continue;
                     }
-                    var any = false;
                     foreach (var message in thread.Messages)
                         foreach (var file in message.Files ?? [])
                         {
-                            any = true;
                             // Deleted on the page: its message says so, and its bytes are not kept (a crash between the two leaves them to be removed here).
                             if (file.Deleted is not null) continue;
                             named.TryAdd(file.Id, new(file.Id, profile, file.Name ?? HermesBackend.PictureName(file.MimeType, message.At), file.MimeType, file.Size, !message.Outgoing, message.At));
                         }
-                    if (first && any && !store.ThreadHeld(profile)) await store.SaveThreadAsync(thread).ConfigureAwait(false);
                 }
                 var listed = (index?.Files ?? []).DistinctBy(f => f.Id).ToList();
                 var forgotten = complete ? listed.RemoveAll(f => !named.ContainsKey(f.Id)) : 0;

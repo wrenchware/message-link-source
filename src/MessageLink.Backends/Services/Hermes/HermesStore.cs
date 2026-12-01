@@ -150,18 +150,6 @@ public sealed class HermesStore(string root, IStateProtector protector)
         catch (DirectoryNotFoundException) { return []; }
     }
 
-    // Threads saved before files (#238) name a message's pictures "images": read as "files", and saved that way from the next save on. HermesFiles saves every
-    // thread it finds that way once, when it first builds its index, so this can go once a server has run that (#242).
-    private static byte[] FilesNamed(byte[] plain)
-    {
-        if (plain.AsSpan().IndexOf("\"images\""u8) < 0) return plain;
-        if (System.Text.Json.Nodes.JsonNode.Parse(plain) is not System.Text.Json.Nodes.JsonObject thread
-            || thread["messages"] is not System.Text.Json.Nodes.JsonArray messages) return plain;
-        foreach (var message in messages.OfType<System.Text.Json.Nodes.JsonObject>())
-            if (message.Remove("images", out var images) && !message.ContainsKey("files")) message["files"] = images;
-        return JsonSerializer.SerializeToUtf8Bytes(thread);
-    }
-
     public async Task<HermesThread?> ReadThreadAsync(string profile) =>
         HermesClient.ValidProfile(profile) ? await ReadAsync<HermesThread>(ThreadPath(profile)) : null;
     public Task SaveThreadAsync(HermesThread thread) =>
@@ -266,7 +254,7 @@ public sealed class HermesStore(string root, IStateProtector protector)
             catch (Exception exception) when (SealedFraming.IsDamaged(exception)) { return MoveAside<T>(path, exception); }
             catch (Exception exception) when (exception is not OutOfMemoryException) { return Hold<T>(path, exception); }
             T? value;
-            try { value = JsonSerializer.Deserialize<T>(typeof(T) == typeof(HermesThread) ? FilesNamed(plain) : plain, Json); }
+            try { value = JsonSerializer.Deserialize<T>(plain, Json); }
             catch (JsonException exception) { return MoveAside<T>(path, exception); }
             if (value is null) return MoveAside<T>(path, new JsonException("empty"));
             held.TryRemove(path, out _);

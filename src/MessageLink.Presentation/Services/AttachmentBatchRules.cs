@@ -31,41 +31,6 @@ public static class AttachmentBatchRules
         return null;
     }
 
-    // The type a picked or dropped file is staged and sent as: the standard type of its extension, libgm's where its
-    // format list has one (text/vcard, not Android's text/x-vcard). Windows' own, from the registry's Content Type, is used
-    // only for an extension this table doesn't hold. SVG and ICO stay out: an image/ type would let them into a photo set,
-    // and no service sends either as a photo.
-    // That registry is wrong for files people send (owner's PC, 2026-12-01): .zip is x-zip-compressed, which Google's
-    // format list lacks, so the phone saved the file with no extension; .csv is Excel's type and .rtf Word's, so they would
-    // be sent as .xls and .doc; .vcf is text/x-vcard, which Google takes for plain text. A PC whose .heic/.heif carry
-    // only PerceivedType=image (2026-11-10) gave iPhone photos no type at all. The recipient's phone names a Google
-    // Messages file by date and type alone, so this type is all that decides its extension there.
-    public static string FileType(string name, string? reported) => Path.GetExtension(name).ToLowerInvariant() switch
-    {
-        ".jpg" or ".jpeg" or ".jpe" or ".jfif" => "image/jpeg",
-        ".png" => "image/png", ".gif" => "image/gif", ".webp" => "image/webp", ".bmp" => "image/bmp",
-        ".heic" => "image/heic", ".heif" => "image/heif", ".avif" => "image/avif", ".tif" or ".tiff" => "image/tiff",
-        ".mp4" or ".m4v" => "video/mp4", ".mov" => "video/quicktime", ".3gp" => "video/3gpp", ".3g2" => "video/3gpp2",
-        ".webm" => "video/webm", ".mkv" => "video/x-matroska", ".avi" => "video/x-msvideo", ".wmv" => "video/x-ms-wmv",
-        ".mpg" or ".mpeg" => "video/mpeg",
-        ".mp3" => "audio/mpeg", ".m4a" => "audio/mp4", ".aac" => "audio/aac", ".wav" => "audio/wav", ".ogg" or ".opus" => "audio/ogg",
-        ".amr" => "audio/amr", ".flac" => "audio/flac", ".wma" => "audio/x-ms-wma", ".mid" or ".midi" => "audio/midi",
-        ".pdf" => "application/pdf", ".rtf" => "application/rtf",
-        ".doc" => "application/msword", ".docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        ".xls" => "application/vnd.ms-excel", ".xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        ".ppt" => "application/vnd.ms-powerpoint", ".pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        ".odt" => "application/vnd.oasis.opendocument.text", ".ods" => "application/vnd.oasis.opendocument.spreadsheet",
-        ".odp" => "application/vnd.oasis.opendocument.presentation", ".epub" => "application/epub+zip",
-        ".txt" or ".log" => "text/plain", ".csv" => "text/csv", ".tsv" => "text/tab-separated-values", ".md" => "text/markdown",
-        ".html" or ".htm" => "text/html", ".xml" => "text/xml", ".json" => "application/json",
-        ".vcf" => "text/vcard", ".ics" => "text/calendar",
-        ".zip" => "application/zip", ".7z" => "application/x-7z-compressed", ".rar" => "application/vnd.rar",
-        ".gz" => "application/gzip", ".tar" => "application/x-tar", ".bz2" => "application/x-bzip2", ".xz" => "application/x-xz",
-        ".apk" => "application/vnd.android.package-archive", ".jar" => "application/java-archive",
-        _ when !string.IsNullOrWhiteSpace(reported) => reported,
-        _ => "application/octet-stream",
-    };
-
     // Staged as a JPEG instead. Google Messages for Web sent a HEIC as an unreadable .bin (owner, 2026-11-10), and a JPEG
     // is the one photo format every service and phone takes.
     public static bool ConvertsToJpeg(string mimeType) =>

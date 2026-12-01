@@ -51,6 +51,8 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
     private Task? loaded;
     private HermesSettings settings = HermesSettings.Empty;
     private int turnsRunning;
+    /// <summary>Whether a turn is still running: what a check waits on to see how a turn ended, instead of a time.</summary>
+    internal bool Turning => Volatile.Read(ref turnsRunning) > 0;
     // Moves on each save of the settings, so an answer to a check or a turn made with the settings before it never says how the new ones stand
     // (an old key's 401 arriving after a new key was saved would otherwise block the new one).
     private int generation;
