@@ -39,9 +39,7 @@ internal sealed partial class HermesBackend
         if (adding is not null
             && await access.AddAsync(adding, add!.Key, key => AddCoreAsync(adding, add, key, peer, cancellationToken)).ConfigureAwait(false) is { } failed)
             return failed;
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try { return await access.RedeemAsync(codeHash, tokenHash, address, peer, place).ConfigureAwait(false); }
-        finally { gate.Release(); }
+        return await threads.HoldAsync(_ => access.RedeemAsync(codeHash, tokenHash, address, peer, place), cancellationToken).ConfigureAwait(false);
     }
 
     // Adds an add code's profile. Its key is tried at the saved address first and, only when nothing answers there and no assistant depends on it, at each address the command named and at the

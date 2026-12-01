@@ -34,48 +34,26 @@ internal sealed partial class HermesBackend : IHermesFiles
         await EnsureFilesAsync(cancellationToken).ConfigureAwait(false);
         // A set-up profile's thread that couldn't be read is read again first, as a send's is.
         if (files.Find(id) is { } asked && Has(asked.Profile)) await ReadHeldThreadAsync(asked.Profile, cancellationToken).ConfigureAwait(false);
-        string? changed = null;
-        try
+        // The message is told once it is saved as deleted, even when the bytes then couldn't go (HermesThreadCommit tells what was committed).
+        return await threads.HoldAsync(async book =>
         {
-            await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
+            if (files.Find(id) is not { } file) return false;
+            var profile = file.Profile;
+            // The thread held here when there is one (a removed profile's stays in memory, and is the one brought back if it is added again), else the one
+            // on disk. One that couldn't be read is refused: its message would keep naming the file, its bytes gone.
+            var thread = book.Find(profile) is not null || Has(profile) ? book.Unreadable(profile) ? null : book.Thread(profile) : await book.ReadSavedAsync(profile).ConfigureAwait(false);
+            if (thread is null && book.Unreadable(profile)) throw new IOException("hermes_store_unreadable");
+            // The message naming the file, marked now, or by an earlier try whose bytes couldn't go.
+            if (thread?.Messages.FirstOrDefault(m => m.Files?.Any(f => f.Id == id && f.Deleted is null) == true) is { } message)
             {
-                if (files.Find(id) is not { } file) return false;
-                var profile = file.Profile;
-                // The thread held here when there is one (a removed profile's stays in memory, and is the one brought back if it is added again), else the one
-                // on disk. One that couldn't be read is refused: its message would keep naming the file, its bytes gone.
-                var held = threads.ContainsKey(profile) || Has(profile);
-                var thread = held ? store.ThreadHeld(profile) ? null : Thread(profile) : await store.ReadThreadAsync(profile).ConfigureAwait(false);
-                if (thread is null && store.ThreadHeld(profile)) throw new IOException("hermes_store_unreadable");
-                // The message naming the file, marked now, or by an earlier try whose bytes couldn't go: either way the clients are told, once it is saved.
-                if (thread?.Messages.FirstOrDefault(m => m.Files?.Any(f => f.Id == id) == true) is { } message)
-                {
-                    if (message.Files!.Any(f => f.Id == id && f.Deleted is null))
-                    {
-                        var now = clock.GetUtcNow();
-                        var marked = message with { Files = [.. message.Files!.Select(f => f.Id == id ? f with { Deleted = now } : f)] };
-                        var next = thread with { Messages = [.. thread.Messages.Select(m => m.Id == message.Id ? marked : m)] };
-                        await store.SaveThreadAsync(next).ConfigureAwait(false);
-                        if (held) threads[profile] = next;
-                    }
-                    if (Has(profile)) changed = message.Id;
-                }
-                await files.DeleteAsync(id).ConfigureAwait(false);
-                log($"hermes files outcome=deleted profile={Tag(profile)} bytes={file.Size}");
+                var now = clock.GetUtcNow();
+                await book.CommitAsync(Edited(thread, message.Id, m => m with { Files = [.. m.Files!.Select(f => f.Id == id ? f with { Deleted = now } : f)] })!)
+                    .ConfigureAwait(false);
             }
-            finally { gate.Release(); }
-        }
-        finally
-        {
-            // Told even when the bytes couldn't go: the message is already saved as deleted.
-            if (changed is not null)
-            {
-                var chatId = HermesIds.Chat(HermesIds.ProfileOf(changed)!);
-                realtime.TryWrite(new(RealtimeKind.MessageChanged, chatId, [changed], false, clock.GetUtcNow()));
-                realtime.TryWrite(new(RealtimeKind.ChatChanged, null, [chatId], null, clock.GetUtcNow()));
-            }
-        }
-        return true;
+            await files.DeleteAsync(id).ConfigureAwait(false);
+            log($"hermes files outcome=deleted profile={Tag(profile)} bytes={file.Size}");
+            return true;
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>The most the owner may set: well past any disk this runs on, so the number stays a plain one.</summary>
@@ -85,15 +63,13 @@ internal sealed partial class HermesBackend : IHermesFiles
     {
         if (bytes is < 0 or > MaxFilesLimit) throw new ArgumentOutOfRangeException(nameof(bytes));
         await LoadAsync().ConfigureAwait(false);
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        await threads.HoldAsync(async _ =>
         {
             var next = settings with { FilesLimit = bytes == HermesFiles.DefaultLimit ? null : bytes };
             await store.SaveSettingsAsync(next).ConfigureAwait(false);
             settings = next;
             files.Limit = bytes;
-        }
-        finally { gate.Release(); }
+        }, cancellationToken).ConfigureAwait(false);
         log($"hermes files limit={bytes}");
     }
 }

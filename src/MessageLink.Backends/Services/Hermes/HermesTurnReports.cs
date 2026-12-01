@@ -120,19 +120,7 @@ internal sealed partial class HermesBackend
     // Hermes took the turn (its first content, tool progress, or a finished reply): every report the snapshot covered is answered, those beyond the cap too.
     // A report that arrived while the turn was being admitted has a higher sequence and stays for the next message.
     // The handoff the turn carried is cleared the same way, unless a newer one replaced it meanwhile.
-    private async Task AnsweredAsync(string profile, TurnReports turn)
-    {
-        await gate.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            var thread = Thread(profile);
-            var next = Answered(thread, turn);
-            if (ReferenceEquals(next, thread)) return;
-            await store.SaveThreadAsync(next).ConfigureAwait(false);
-            threads[profile] = next;
-        }
-        finally { gate.Release(); }
-    }
+    private Task AnsweredAsync(string profile, TurnReports turn) => threads.ChangeAsync(profile, thread => Answered(thread, turn));
 
     // The thread with what the turn carried answered; the same thread when that changes nothing.
     private static HermesThread Answered(HermesThread thread, TurnReports turn)

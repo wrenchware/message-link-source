@@ -49,31 +49,23 @@ internal sealed partial class HermesBackend
     private async Task<Held?> HoldAsync(string profile, string chatId, HermesApprovalRequest request)
     {
         var now = clock.GetUtcNow();
-        HermesStoredMessage? message;
-        Held? entry;
-        await gate.WaitAsync().ConfigureAwait(false);
-        try
+        var (entry, added) = await threads.HoldAsync(async book =>
         {
-            message = Thread(profile).Messages.FirstOrDefault(m => m.Hold is { } hold && hold.RunId == request.RunId && hold.RequestId == request.RequestId);
+            var thread = book.Thread(profile);
+            var message = thread.Messages.FirstOrDefault(m => m.Hold is { } hold && hold.RunId == request.RunId && hold.RequestId == request.RequestId);
             if (message is not null)
-            {
-                if (held.TryGetValue(message.Id, out var known)) return known;
-                return message.Approval is { Pending: true } ? Track(profile, chatId, message) : null;
-            }
+                return (held.TryGetValue(message.Id, out var known) ? known : message.Approval is { Pending: true } ? Track(profile, chatId, message) : null, false);
             DateTimeOffset? expires = request.Wait is { } wait ? now + wait : null;
             message = new HermesStoredMessage(NewMessageId(profile), now, false, ApprovalText, Kind: "approval", State: HermesMessageState.Done,
                 Approval: new(request.Command, request.Description, AgentApprovalStates.Pending, expires, request.Advised, request.Cut),
                 Hold: new(request.RunId, request.RequestId, request.Generation));
-            var thread = Thread(profile);
-            threads[profile] = thread with { Messages = [.. thread.Messages, message] };
-            await store.SaveThreadAsync(threads[profile]).ConfigureAwait(false);
-            entry = Track(profile, chatId, message);
-        }
-        finally { gate.Release(); }
-        log($"hermes approval held profile={Tag(profile)} wait_s={(entry.Expires is { } e ? ((long)(e - now).TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture) : "unsaid")}"
+            // Told as new, so it notifies; held only once it is saved, under the same gate, so the request can't be held twice.
+            await book.CommitAsync(thread with { Messages = [.. thread.Messages, message] }, [message.Id]).ConfigureAwait(false);
+            return ((Held?)Track(profile, chatId, message), true);
+        }).ConfigureAwait(false);
+        if (!added) return entry;
+        log($"hermes approval held profile={Tag(profile)} wait_s={(entry!.Expires is { } e ? ((long)(e - now).TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture) : "unsaid")}"
             + $" advised={(request.Advised ? 1 : 0)} cut={(request.Cut ? 1 : 0)} generation={(request.Generation is null ? 0 : 1)}");
-        realtime.TryWrite(new(RealtimeKind.MessageChanged, chatId, [message.Id], true, clock.GetUtcNow()));
-        realtime.TryWrite(new(RealtimeKind.ChatChanged, null, [chatId], null, clock.GetUtcNow()));
         Typing(chatId, WaitingStatus, stopped: false);
         return entry;
     }
@@ -141,17 +133,12 @@ internal sealed partial class HermesBackend
         var profile = Profile(chatId);
         await LoadAsync().ConfigureAwait(false);
         if (HermesIds.ProfileOf(messageId) != profile) throw new ArgumentException("That request isn't in this conversation.");
-        AgentApproval? stored;
-        bool runOpen;
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        var (stored, runOpen) = await threads.HoldAsync(book =>
         {
-            var messages = Thread(profile).Messages;
+            var messages = book.Thread(profile).Messages;
             var message = messages.FirstOrDefault(m => m.Id == messageId);
-            stored = message?.Approval;
-            runOpen = message?.Hold is { } hold && messages.Any(m => m.Run?.Id == hold.RunId);
-        }
-        finally { gate.Release(); }
+            return (message?.Approval, message?.Hold is { } hold && messages.Any(m => m.Run?.Id == hold.RunId));
+        }, cancellationToken).ConfigureAwait(false);
         if (stored is null) throw new ArgumentException("That request isn't in this conversation.");
         if (!stored.Pending) return stored.State;
         if (!held.TryGetValue(messageId, out var entry))
@@ -222,41 +209,29 @@ internal sealed partial class HermesBackend
     private async Task<string> HeldStateAsync(Held entry)
     {
         await ReconcileAsync(entry).ConfigureAwait(false);
-        await gate.WaitAsync().ConfigureAwait(false);
-        try { return Thread(entry.Profile).Messages.FirstOrDefault(m => m.Id == entry.MessageId)?.Approval?.State ?? AgentApprovalStates.Closed; }
-        finally { gate.Release(); }
+        return await threads.HoldAsync(book => book.Thread(entry.Profile).Messages.FirstOrDefault(m => m.Id == entry.MessageId)?.Approval?.State ?? AgentApprovalStates.Closed)
+            .ConfigureAwait(false);
     }
 
     // Writes how the request stands. A state that came from no answer never replaces one that did. One that ends the wait on an answer of unknown outcome
     // is "closed", never "expired": the answer may have run the command, so nothing may say it didn't. A final state ends the wait.
     private async Task SettleAsync(Held entry, string state, bool answered)
     {
-        bool changed = false;
-        await gate.WaitAsync().ConfigureAwait(false);
-        try
+        var changed = await threads.HoldAsync(async book =>
         {
-            var thread = Thread(entry.Profile);
-            var at = thread.Messages.ToList().FindIndex(m => m.Id == entry.MessageId);
-            if (at >= 0 && thread.Messages[at].Approval is { } approval && (answered || approval.Pending))
+            var settled = await book.ChangeAsync(entry.Profile, thread =>
             {
+                var at = thread.Messages.ToList().FindIndex(m => m.Id == entry.MessageId);
+                if (at < 0 || thread.Messages[at].Approval is not { } approval || !(answered || approval.Pending)) return null;
                 if (!answered || state is AgentApprovalStates.Closed or AgentApprovalStates.Expired)
                     if (approval.State == AgentApprovalStates.Unknown) state = AgentApprovalStates.Closed;
-                if (approval.State != state)
-                {
-                    var list = thread.Messages.ToList();
-                    list[at] = list[at] with { Approval = approval with { State = state } };
-                    threads[entry.Profile] = thread with { Messages = list };
-                    await store.SaveThreadAsync(threads[entry.Profile]).ConfigureAwait(false);
-                    changed = true;
-                }
-            }
+                return approval.State == state ? null : Edited(thread, entry.MessageId, m => m with { Approval = approval with { State = state } });
+            }).ConfigureAwait(false);
             if (state != AgentApprovalStates.Unknown && held.TryRemove(entry.MessageId, out var removed)) removed.Done.Cancel();
-        }
-        finally { gate.Release(); }
+            return settled is not null;
+        }).ConfigureAwait(false);
         if (!changed) return;
         if (!answered) log($"hermes approval {state} profile={Tag(entry.Profile)}");
-        realtime.TryWrite(new(RealtimeKind.MessageChanged, entry.ChatId, [entry.MessageId], false, clock.GetUtcNow()));
-        realtime.TryWrite(new(RealtimeKind.ChatChanged, null, [entry.ChatId], null, clock.GetUtcNow()));
         // Hermes works on (or says why it didn't run it) while its turn lasts.
         if (state != AgentApprovalStates.Unknown && entry.TurnOpen && !held.Values.Any(h => h.ChatId == entry.ChatId)) Typing(entry.ChatId, null, stopped: false);
     }

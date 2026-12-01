@@ -49,9 +49,7 @@ internal sealed partial class HermesBackend
     private async Task SettledAsync(string profile, TurnReports turn)
     {
         if (turn.Handoff is null) return;
-        await gate.WaitAsync().ConfigureAwait(false);
-        try { if (handoffsSent.TryGetValue(profile, out var sent) && ReferenceEquals(sent, turn.Handoff)) handoffsSent.Remove(profile); }
-        finally { gate.Release(); }
+        await threads.HoldAsync(_ => handoffsSent.TryGetValue(profile, out var sent) && ReferenceEquals(sent, turn.Handoff) && handoffsSent.Remove(profile)).ConfigureAwait(false);
     }
 
     // Under the gate. Owner messages and Hermes replies with text, and the reports Hermes already saw, newest first until a limit or the last New
@@ -89,36 +87,23 @@ internal sealed partial class HermesBackend
     /// was sent (<paramref name="generation"/>), the profile is gone, or the thread already left that session. Otherwise the new session and what a turn
     /// sent there carries.
     /// </summary>
-    private async Task<(string SessionId, TurnReports Turn)?> RestartAsync(string profile, string chatId, string failed, string outgoingId, string kind, string? text,
+    private async Task<(string SessionId, TurnReports Turn)?> RestartAsync(string profile, string failed, string outgoingId, string kind, string? text,
         int status, int generation, bool marked, bool retry)
     {
-        string? noteId = null;
-        (string, TurnReports) next;
-        await gate.WaitAsync().ConfigureAwait(false);
-        try
+        var next = await threads.HoldAsync(async book =>
         {
             if (Volatile.Read(ref this.generation) != generation || !Has(profile)) return null;
-            var thread = Thread(profile);
-            if (thread.SessionId != failed) return null;
-            var messages = thread.Messages;
-            if (marked)
-            {
-                var note = new HermesStoredMessage(NewMessageId(profile), clock.GetUtcNow(), false, ConversationRestarted, Kind: "note", State: HermesMessageState.Done);
-                noteId = note.Id;
-                messages = [.. messages, note];
-            }
-            thread = thread with { SessionId = NewSessionId(), Messages = messages, Handoff = Handoff(thread, outgoingId) };
-            await store.SaveThreadAsync(thread).ConfigureAwait(false);
-            threads[profile] = thread;
-            next = (thread.SessionId, retry ? Carry(thread, kind, text) : new(null, null));
-        }
-        finally { gate.Release(); }
-        log($"hermes session_restarted profile={Tag(profile)} status={status.ToString(CultureInfo.InvariantCulture)} retry={(retry ? "yes" : "no")}");
-        if (noteId is not null)
-        {
-            realtime.TryWrite(new(RealtimeKind.MessageChanged, chatId, [noteId], false, clock.GetUtcNow()));
-            realtime.TryWrite(new(RealtimeKind.ChatChanged, null, [chatId], null, clock.GetUtcNow()));
-        }
+            if (await book.ChangeAsync(profile, thread => thread.SessionId != failed ? null : thread with
+                {
+                    SessionId = NewSessionId(),
+                    Messages = marked
+                        ? [.. thread.Messages, new(NewMessageId(profile), clock.GetUtcNow(), false, ConversationRestarted, Kind: "note", State: HermesMessageState.Done)]
+                        : thread.Messages,
+                    Handoff = Handoff(thread, outgoingId),
+                }).ConfigureAwait(false) is not { } moved) return null;
+            return ((string SessionId, TurnReports Turn)?)(moved.SessionId, retry ? Carry(moved, kind, text) : new(null, null));
+        }).ConfigureAwait(false);
+        if (next is not null) log($"hermes session_restarted profile={Tag(profile)} status={status.ToString(CultureInfo.InvariantCulture)} retry={(retry ? "yes" : "no")}");
         return next;
     }
 }
