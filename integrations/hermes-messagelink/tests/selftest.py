@@ -6,7 +6,7 @@ Python files that don't work.
 
 It checks that every Python file in the folder compiles, that connection codes are read and refused by their rules,
 that a file's upload body is laid out as the server reads it and a file that can't be sent is refused before connecting,
-and, with the openssl command to make a throwaway certificate, that a certificate other than the pinned one is refused
+that a download's bad id is refused before connecting and its name is cleaned and never takes another file's, and, with the openssl command to make a throwaway certificate, that a certificate other than the pinned one is refused
 with no request byte sent, the pinned one delivers, a lost answer is reported as uncertain, and a file is streamed with
 its length given. Without openssl those
 are skipped locally, but fail the run in GitHub Actions (GITHUB_ACTIONS=true) or with MESSAGELINK_SELFTEST_REQUIRE_TLS=1,
@@ -17,6 +17,7 @@ import base64
 import hashlib
 import json
 import os
+import pathlib
 import shutil
 import socket
 import ssl
@@ -25,6 +26,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 FOLDER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, FOLDER)
@@ -172,6 +174,108 @@ class Files(unittest.TestCase):
         with open(large, "r+b") as file:
             file.truncate(client.MAX_FILE)
         self.assertEqual(client.check_file(large), client.MAX_FILE)
+
+
+class Downloads(unittest.TestCase):
+    """ml-report --get's local half: a bad id refused before connecting, and the name a download is saved under."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.listener.settimeout(0.2)
+        self.code = make_code("https://127.0.0.1:%d/v1/reports" % self.listener.getsockname()[1], "0" * 64)
+
+    def tearDown(self):
+        self.listener.close()
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+    def test_a_bad_id_is_refused_before_connecting(self):
+        for file_id in ("", "0" * 31, "0" * 33, "A" * 32, "g" * 32, "../" + "0" * 29, "0" * 31 + "\n", None):
+            with self.subTest(repr(file_id)):
+                with self.assertRaises(client.SetupError) as caught:
+                    client.fetch_file(self.code, file_id, self.folder, timeout=1)
+                self.assertEqual(client.exit_code(caught.exception), 2)
+                with self.assertRaises(socket.timeout):
+                    self.listener.accept()[0].close()
+        self.assertEqual(os.listdir(self.folder), [])
+        client.check_file_id("0123456789abcdef" * 2)
+
+    def test_the_name_is_cleaned(self):
+        cases = {
+            "report.pdf": "report.pdf",
+            "rapport été 😀.pdf": "rapport été 😀.pdf",
+            "../../etc/passwd": "passwd",
+            "C:\\Users\\x\\a.txt": "a.txt",
+            "a\x00b\x1fc\x7f\x85.txt": "abc.txt",
+            "line\u2028break.txt": "linebreak.txt",
+            "invoice\u202efdp.exe": "invoicefdp.exe",
+            "\u2066x\u2069.txt": "x.txt",
+            "  spaced.txt  ": "spaced.txt",
+            "": "file",
+            ".": "file",
+            "..": "file",
+            "dir/..": "file",
+            "\x01\x02": "file",
+        }
+        for given, expected in cases.items():
+            with self.subTest(repr(given)):
+                self.assertEqual(client._clean_name(given), expected)
+        long = client._clean_name("x" * 300 + ".pdf")
+        self.assertTrue(long.endswith(".pdf") and len(long.encode("utf-8")) <= 200)
+        self.assertLessEqual(len(client._clean_name("é" * 300).encode("utf-8")), 200)
+
+    def test_the_name_from_the_header(self):
+        self.assertEqual(client._disposition_name("attachment; filename=\"a.pdf\"; filename*=UTF-8''%C3%A9t%C3%A9.pdf"), "été.pdf")
+        self.assertEqual(client._disposition_name("attachment; filename*=utf-8''a%20b.txt"), "a b.txt")
+        self.assertEqual(client._disposition_name('attachment; filename="say \\"hi\\".txt"'), 'say "hi".txt')
+        self.assertEqual(client._disposition_name("attachment; filename=plain.txt"), "plain.txt")
+        self.assertEqual(client._disposition_name("attachment; filename*=UTF-8''%FF.txt; filename=fallback.txt"), "fallback.txt")
+        self.assertEqual(client._disposition_name("attachment"), "")
+        self.assertEqual(client._disposition_name(None), "")
+
+    def test_never_over_another_file(self):
+        def download(data):
+            handle, temporary = tempfile.mkstemp(dir=self.folder, suffix=".part")
+            with os.fdopen(handle, "wb") as file:
+                file.write(data)
+            return str(client._place(pathlib.Path(temporary), pathlib.Path(self.folder), "notes.tar.gz"))
+
+        first, second, third = download(b"1"), download(b"2"), download(b"3")
+        os.mkdir(os.path.join(self.folder, "notes.tar (4).gz"))
+        fifth = download(b"5")
+        self.assertEqual([os.path.basename(path) for path in (first, second, third, fifth)],
+                         ["notes.tar.gz", "notes.tar (2).gz", "notes.tar (3).gz", "notes.tar (5).gz"])
+        for path, data in ((first, b"1"), (second, b"2"), (third, b"3"), (fifth, b"5")):
+            with open(path, "rb") as file:
+                self.assertEqual(file.read(), data)
+        self.assertFalse([name for name in os.listdir(self.folder) if name.endswith(".part")])
+        self.assertEqual(list(client._free_names("README"))[:3], ["README", "README (2)", "README (3)"])
+        self.assertEqual(list(client._free_names(".profile"))[1], ".profile (2)")
+        self.assertEqual(list(client._free_names("a.b.pdf"))[1], "a.b (2).pdf")
+
+    def test_never_over_another_file_without_hard_links(self):
+        existing = os.path.join(self.folder, "a.txt")
+        with open(existing, "wb") as file:
+            file.write(b"mine")
+        handle, temporary = tempfile.mkstemp(dir=self.folder, suffix=".part")
+        with os.fdopen(handle, "wb") as file:
+            file.write(b"download")
+        with mock.patch.object(pathlib.Path, "hardlink_to", side_effect=PermissionError("no links here")):
+            placed = client._place(pathlib.Path(temporary), pathlib.Path(self.folder), "a.txt")
+        self.assertEqual(os.path.basename(placed), "a (2).txt")
+        with open(existing, "rb") as file:
+            self.assertEqual(file.read(), b"mine")
+        with open(placed, "rb") as file:
+            self.assertEqual(file.read(), b"download")
+        self.assertFalse(os.path.exists(temporary))
+
+    def test_windows_device_names(self):
+        cases = {"CON .pdf": "_CON .pdf", "con.txt": "_con.txt", "conin$": "_conin$", "CONOUT$.log": "_CONOUT$.log",
+                 "nul.tar.gz": "_nul.tar.gz", "COM1": "_COM1", "console.txt": "console.txt", "auxiliary.md": "auxiliary.md"}
+        with mock.patch.object(client.sys, "platform", "win32"):
+            for given, expected in cases.items():
+                with self.subTest(given):
+                    self.assertEqual(client._clean_name(given), expected)
 
 
 class Deadline(unittest.TestCase):

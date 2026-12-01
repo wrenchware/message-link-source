@@ -6,7 +6,7 @@ using MessageLink.Core.Services;
 namespace MessageLink.Presentation.Services;
 
 /// <summary>
-/// What a client shows of a Hermes Agent thread (protocol 31): one thread a profile, text and pictures in, its reply out. Pure, so every rule
+/// What a client shows of a Hermes Agent thread (protocol 31): one thread a profile, text and files in, its reply out. Pure, so every rule
 /// the window draws by is checked offline.
 /// </summary>
 /// <remarks>
@@ -19,9 +19,6 @@ public static class HermesThreads
     public const string Network = HermesIds.Network;
     /// <summary>The server keeps up to this many repeats, each prompt up to <see cref="MaxPromptLength"/> characters (ServerRepeats).</summary>
     public const int MaxRepeats = 20, MaxPromptLength = 2000;
-    /// <summary>What the file picker offers in a Hermes thread: the pictures Hermes takes, and nothing else.</summary>
-    public static IReadOnlyList<string> PictureExtensions { get; } = [".jpg", ".jpeg", ".png", ".gif", ".webp"];
-    private static readonly string[] PictureTypes = ["image/jpeg", "image/png", "image/gif", "image/webp"];
 
     public static bool Is(string? chatId) => HermesIds.Owns(chatId);
     public static bool Is(ChatSummary? chat) => chat is not null && (HermesIds.Owns(chat.Id) || chat.Network == Network);
@@ -29,8 +26,6 @@ public static class HermesThreads
     /// <summary>Whether a window shows Hermes at all: only once a profile is set up (on the server's page), so someone who never uses Hermes never
     /// sees it. Routing still follows whether the server runs Hermes.</summary>
     public static bool Shown(HermesAccountState? state) => state is { Agents.Count: > 0 };
-
-    public static bool TakesPicture(string? mimeType) => mimeType is not null && PictureTypes.Contains(mimeType.ToLowerInvariant());
 
     /// <summary>The outgoing prompt one of the server's repeats sent: drawn as a small label, not a bubble of the person's own.</summary>
     public static bool IsScheduledPrompt(ChatMessage message) => message.Type == "scheduled" && HermesIds.Owns(message.ChatId);

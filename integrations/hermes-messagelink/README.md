@@ -21,6 +21,10 @@ The setup command makes it inside the profile (below); setting up by hand, the s
   any, then the file, read from disk as it is sent. A file is any type, from 1 byte to 100 MB, and counts as one report
   against the server's limits. When the server's space for Hermes files is full, it refuses new files with exit 1 until
   files are deleted on its page.
+- `ml-report --get <id> [--to <folder>]` downloads a file the owner sent this profile from `GET /v1/reports/files/<id>`
+  and prints where it saved it: `$HERMES_HOME/downloads/message-link` unless `--to` says otherwise, under the file's
+  own name, never over another file. The server gives a profile only the files the owner sent it; one deleted on the
+  server's page is gone. The owner's message with a file names the command to run.
 
 Exit codes: 0 delivered (or already delivered), 1 refused or failed, 2 setup problem (the code is missing or malformed,
 the certificate doesn't match, or the server can't be reached). The reason is printed on standard error. Neither the
@@ -103,6 +107,7 @@ ml-report "The backup finished."
 long-job | tail -n 20 | ml-report
 ml-report --key nightly-2026-11-15 "Nightly build passed."
 ml-report --file /tmp/summary.pdf "Here's the summary."
+ml-report --get 0123456789abcdef0123456789abcdef
 ```
 
 A no-agent scheduled job runs a script file and takes no arguments for it, so put the `ml-report` call in a small

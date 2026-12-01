@@ -29,8 +29,9 @@ internal sealed partial class NetworkServer
         var request = context.Request;
         var check = request.Path.Value == ReportCheckPath;
         var file = request.Path.Value == ReportFilesPath;
+        var fetch = SentFileId(request.Path.Value);
         var reports = options.Reports;
-        if (reports is null || (check ? !HttpMethods.IsGet(request.Method) : !HttpMethods.IsPost(request.Method)))
+        if (reports is null || (check || fetch is not null ? !HttpMethods.IsGet(request.Method) : !HttpMethods.IsPost(request.Method)))
         {
             await ReportAnswerAsync(context, StatusCodes.Status404NotFound, "refused", "route").ConfigureAwait(false);
             return;
@@ -85,6 +86,11 @@ internal sealed partial class NetworkServer
         if (file)
         {
             await FileReportAsync(context, reports, hash, tag).ConfigureAwait(false);
+            return;
+        }
+        if (fetch is not null)
+        {
+            await SentFileAsync(context, reports, hash, fetch, tag).ConfigureAwait(false);
             return;
         }
         if (request.ContentLength > AgentReportRules.MaxBodyBytes)

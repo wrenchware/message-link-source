@@ -124,9 +124,10 @@ public sealed record ShareCheck(IReadOnlyList<SharedItem> Items, string? Refusal
 }
 
 // Looks at each shared path on disk, off the interface thread. The limits are the composer's own (AttachmentBatchRules):
-// up to ten photos together, or one other file, each under 50 MB. Kinds are told here by extension so that a share which
-// cannot be staged is refused before a conversation is picked for it; staging still reads each file's real type and
-// applies the same rules again, and the service's own check after that.
+// up to ten photos together, or one other file, each under 50 MB (Hermes, which takes 100 MB, is
+// never a share's target: ForwardContent.IsTarget). Kinds are told here by extension so that a share which cannot be
+// staged is refused before a conversation is picked for it; staging still reads each file's real type and applies the
+// same rules again, and the service's own check after that.
 public static class ShareInspection
 {
     private static readonly HashSet<string> PhotoExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -162,7 +163,8 @@ public static class ShareInspection
         var check = new ShareCheck(items);
         if (check.Files > 1 || check.Files == 1 && check.Photos > 0)
             return Refuse("Share photos together, or one other file at a time.", "mixed");
-        if (sizes.Any(size => size > AttachmentBatchRules.ItemBytesLimit)) return Refuse("Share files under 50 MB each.", "too_large");
+        if (sizes.Any(size => size > AttachmentBatchRules.ServiceFileBytes))
+            return Refuse($"Share files under {AttachmentBatchRules.Megabytes(AttachmentBatchRules.ServiceFileBytes)} each.", "too_large");
         if (sizes.Sum() > AttachmentBatchRules.BatchBytesLimit) return Refuse("Keep the photos under 100 MB together.", "too_large");
         return check;
     }

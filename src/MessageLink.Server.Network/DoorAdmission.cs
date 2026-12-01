@@ -83,7 +83,8 @@ internal static class DoorAdmission
         // The door's page socket is for a browser and the page: no report, no device, not even the socket's refusals.
         if (request.PageDoor) return DoorDecision.Refuse(NotFound, "page_door");
         // Reports (IAgentReports): their own small HTTP surface, never the socket's.
-        if (request.Path is NetworkServer.ReportPath or NetworkServer.ReportCheckPath or NetworkServer.ReportFilesPath) return new(DoorWay.Report);
+        if (request.Path is NetworkServer.ReportPath or NetworkServer.ReportCheckPath or NetworkServer.ReportFilesPath || NetworkServer.SentFileId(request.Path) is not null)
+            return new(DoorWay.Report);
         if (NetworkServer.IsReportSetupPath(request.Path)) return new(DoorWay.ReportSetup);
         // Exactly the one path, compared as written (PathString's own comparison ignores case).
         if (!string.Equals(request.Path, NetworkEndpoint.Target, StringComparison.Ordinal) || request.HasQuery || !request.IsGet) return DoorDecision.Refuse(NotFound, "handshake");

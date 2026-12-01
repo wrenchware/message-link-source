@@ -142,4 +142,66 @@ internal sealed partial class NetworkServer
         }
         return copy.ToArray();
     }
+
+    // ---- a file the owner sent, fetched by the agent (#240) ----
+
+    /// <summary>The file id in <c>/v1/reports/files/&lt;id&gt;</c> (32 lowercase hex, as HermesFiles makes them), or null for any other path.</summary>
+    internal static string? SentFileId(string? path)
+    {
+        if (path is null || path.Length != ReportFilesPath.Length + 33 || !path.StartsWith(ReportFilesPath + "/", StringComparison.Ordinal)) return null;
+        var id = path[(ReportFilesPath.Length + 1)..];
+        return id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f') ? id : null;
+    }
+
+    // GET /v1/reports/files/<id>, behind everything the report route checks first: the file's bytes, named, with their length, for ml-report --get. Anything
+    // the token may not read is the reports' bare 404. It shares the one place a file's bytes may take in memory with an upload (busy: 503, nothing sent).
+    private async Task SentFileAsync(HttpContext context, IAgentReports reports, byte[] hash, string id, string tag)
+    {
+        if (!fileBodies.Wait(0))
+        {
+            await ReportAnswerAsync(context, StatusCodes.Status503ServiceUnavailable, "unavailable", "busy", tag).ConfigureAwait(false);
+            return;
+        }
+        try
+        {
+            AgentReportFile? file;
+            try { file = await reports.ReadSentFileAsync(hash, id, context.RequestAborted).ConfigureAwait(false); }
+            catch (Exception failure) when (failure is not OperationCanceledException)
+            {
+                log($"hermes report fetch outcome=failed error={failure.GetType().Name} tag={tag}");
+                await ReportAnswerAsync(context, StatusCodes.Status503ServiceUnavailable, "unavailable", "hermes", tag).ConfigureAwait(false);
+                return;
+            }
+            if (file is null)
+            {
+                await ReportAnswerAsync(context, StatusCodes.Status404NotFound, "refused", "file", tag).ConfigureAwait(false);
+                return;
+            }
+            var response = context.Response;
+            response.StatusCode = StatusCodes.Status200OK;
+            response.Headers.Connection = "close";
+            response.Headers.CacheControl = "no-store";
+            response.Headers.XContentTypeOptions = "nosniff";
+            response.ContentType = "application/octet-stream";
+            var disposition = new ContentDispositionHeaderValue("attachment");
+            disposition.SetHttpFileName(file.Name);
+            response.Headers.ContentDisposition = disposition.ToString();
+            response.ContentLength = file.Bytes.Length;
+            // Bounded as an upload is, so a reader that stalls can't keep the one place a file takes in memory: the connection is dropped, and the
+            // client, seeing less than the length, keeps nothing.
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+            deadline.CancelAfter(FileReadLimit);
+            try
+            {
+                await response.Body.WriteAsync(file.Bytes, deadline.Token).ConfigureAwait(false);
+                await response.CompleteAsync().ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
+            {
+                log($"hermes report fetch outcome=timed_out tag={tag}");
+                context.Abort();
+            }
+        }
+        finally { fileBodies.Release(); }
+    }
 }

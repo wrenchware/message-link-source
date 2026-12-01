@@ -205,4 +205,23 @@ internal sealed partial class HermesBackend : IAgentReports
         }
         finally { deliveries.Release(); }
     }
+
+    public async Task<AgentReportFile?> ReadSentFileAsync(byte[] tokenHash, string fileId, CancellationToken cancellationToken = default)
+    {
+        if (loaded is not { IsCompletedSuccessfully: true } || stop.IsCancellationRequested) return null;
+        string profile, tag;
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (access.Token(tokenHash) is not { } row) return null;
+            (profile, tag) = (row.Profile, row.Tag);
+            if (!files.Ready) await LoadFilesAsync().ConfigureAwait(false);
+        }
+        finally { gate.Release(); }
+        // Only what the owner sent this profile: the agent's own files are its already, and another profile's are never its to read.
+        var file = files.Find(fileId) is { FromHermes: false } found && found.Profile == profile ? found : null;
+        var bytes = file is null ? null : await files.ReadAsync(fileId).ConfigureAwait(false);
+        log($"hermes report fetch outcome={(bytes is null ? "missing" : "sent")} file={Tag(fileId)} tag={tag}{(bytes is null ? "" : $" bytes={bytes.Length}")}");
+        return bytes is null ? null : new(file!.Name, file.MimeType, bytes);
+    }
 }

@@ -37,6 +37,10 @@ public interface IAgentReports
     /// with a line in the thread naming it).</summary>
     Task<AgentReportResult> DeliverFileAsync(byte[] tokenHash, AgentReportFile file, string? caption, string? key, CancellationToken cancellationToken = default);
 
+    /// <summary>A file the owner sent the token's thread, for the agent to fetch (<c>ml-report --get</c>, #240); null for a token that isn't live, an id it
+    /// doesn't own, and every file the agent sent itself, so the door answers all of them as it answers an unknown path. Each answer is logged.</summary>
+    Task<AgentReportFile?> ReadSentFileAsync(byte[] tokenHash, string fileId, CancellationToken cancellationToken = default);
+
     /// <summary>A request with this token was refused before it reached the thread (<c>address</c>: not from the home network; <c>device</c>: not from the
     /// tailnet device it is tied to), for the page's line.</summary>
     void ReportRefused(byte[] tokenHash, string reason);

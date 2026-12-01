@@ -16,7 +16,7 @@ namespace MessageLink.App.Services.Hermes;
 /// </summary>
 /// <remarks>
 /// The owner's privacy line (2026-11-14): Hermes gets only what is typed or sent in its own thread. This backend is reached only
-/// through the routers for <c>hermes:</c> ids, takes text and pictures, and offers Hermes nothing to call back through. Replying,
+/// through the routers for <c>hermes:</c> ids, takes text and any file (pictures in the turn, other files by link), and offers Hermes nothing to call back through. Replying,
 /// reacting, editing, deleting and every directory, group and settings action are refused by name in the routers.
 /// </remarks>
 internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessageSender, IReadStateWriter, IAttachmentBackend, ITypingService,
@@ -461,17 +461,6 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         if (text is not null && !TextLimit.Fits(text, MaxTextLength)) throw new SendException(false, "That message is too long for Hermes.");
         var setting = settings.Profiles.First(p => p.Name == profile);
         var address = HermesClient.ParseBase(settings.Address) ?? throw new SendException(false, "Hermes isn't set up. Add its address in Settings.");
-        string sessionId;
-        TurnReports turn;
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            var thread = Thread(profile);
-            sessionId = thread.SessionId;
-            // The unanswered reports go to Hermes with this message; the thread keeps only what the owner typed (HermesTurnReports).
-            turn = Carry(thread, kind, string.IsNullOrEmpty(text) ? null : text);
-        }
-        finally { gate.Release(); }
         if (sending.Count > 0) await EnsureFilesAsync(cancellationToken).ConfigureAwait(false);
         // Kept only once every check has passed and nothing left can be cancelled before the message names them, so a refused send leaves no file behind.
         var kept = new List<HermesStoredFile>();
@@ -484,6 +473,18 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
             }
             kept.Add(new(record.Id, record.MimeType, record.Size, Name: record.Name));
         }
+        string sessionId;
+        TurnReports turn;
+        // Not cancelled once files are kept: only the message naming them lists them.
+        await gate.WaitAsync(kept.Count == 0 ? cancellationToken : CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            var thread = Thread(profile);
+            sessionId = thread.SessionId;
+            // The unanswered reports go to Hermes with this message, and the files by link; the thread keeps only what the owner typed (HermesTurnReports).
+            turn = Carry(thread, kind, TurnText(string.IsNullOrEmpty(text) ? null : text, kept));
+        }
+        finally { gate.Release(); }
         // With a run not yet started from its first save: a server that stops before the run's own save finds it uncertain, never sent and silent.
         var outgoing = new HermesStoredMessage(NewMessageId(profile), clock.GetUtcNow(), true, string.IsNullOrEmpty(text) ? null : text, kind, HermesMessageState.Sent,
             kept.Count > 0 ? kept : null, Run: new(null, NewMessageId(profile), Session: sessionId));
@@ -494,7 +495,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         finally { foreach (var file in kept) files.Commit(file.Id); }
         // The turn outlives the caller: the reply streams in after the send has answered.
         var generation = Volatile.Read(ref this.generation);
-        _ = Task.Run(() => TurnAsync(profile, chatId, address, setting.Key, sessionId, outgoing, turn, [.. sending.Select(i => $"data:{i.MimeType};base64,{Convert.ToBase64String(i.Bytes)}")], accepted, generation));
+        _ = Task.Run(() => TurnAsync(profile, chatId, address, setting.Key, sessionId, outgoing, turn, [.. sending.Where(i => AttachmentKind(i.MimeType, i.Bytes.LongLength) == "img").Select(i => $"data:{i.MimeType};base64,{Convert.ToBase64String(i.Bytes)}")], accepted, generation));
         try { await Task.WhenAny(accepted.Task, Task.Delay(AcceptWait, clock, cancellationToken)).ConfigureAwait(false); }
         finally
         {
@@ -674,17 +675,26 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         : mimeType.StartsWith("video/", StringComparison.OrdinalIgnoreCase) ? "video"
         : mimeType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) ? "audio" : "file";
 
-    // ---- pictures ----
+    // ---- files the owner sends ----
 
     public Task<SendPermission> GetPermissionAsync(string chatId, CancellationToken cancellationToken = default) => GetSendPermissionAsync(chatId, cancellationToken);
 
     public async Task<SendPermission> GetFilePermissionAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken = default)
     {
         var permission = await GetSendPermissionAsync(chatId, cancellationToken).ConfigureAwait(false);
-        if (!permission.Allowed) return permission;
-        if (!ImageTypes.Contains(file.MimeType, StringComparer.OrdinalIgnoreCase) || file.IsVoiceNote)
-            return new SendPermission(false, "Hermes takes pictures only.");
-        return file.Length > MaxImageBytes ? new SendPermission(false, "That picture is too large for Hermes.") : permission;
+        return permission.Allowed ? FilePermission(Profile(chatId), file.MimeType, file.Length, file.IsVoiceNote) ?? permission : permission;
+    }
+
+    internal const string NeedsReports = "To send Hermes this file, turn on Can message you first for this assistant on the server's Hermes page.";
+
+    // Any file up to the reports' size (#240), the reason it can't go otherwise: a picture Hermes's model sees goes in the turn, and anything else as a
+    // link Hermes fetches over the reports door (ml-report --get), which needs reports on. A voice message stays out: on Android a refused recording is lost.
+    private SendPermission? FilePermission(string profile, string mimeType, long length, bool voiceNote)
+    {
+        if (voiceNote) return new(false, "Hermes can't take voice messages.");
+        if (length > AgentReportRules.MaxFileBytes) return new(false, "That file is too large for Hermes.");
+        if (AttachmentKind(AgentReportRules.FileType(mimeType), length) != "img" && !access.State.Any(s => s.Profile == profile && s.On)) return new(false, NeedsReports);
+        return null;
     }
 
     public Task<AttachmentCaptionSupport> GetCaptionSupportAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken = default) =>
@@ -698,11 +708,19 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         await using (var source = await file.OpenRead(cancellationToken).ConfigureAwait(false))
         using (var copy = new MemoryStream())
         {
-            await source.CopyToAsync(copy, cancellationToken).ConfigureAwait(false);
-            if (copy.Length > MaxImageBytes) throw new SendException(false, "That picture is too large for Hermes.");
+            var buffer = new byte[81920];
+            int read;
+            while ((read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+            {
+                if (copy.Length + read > AgentReportRules.MaxFileBytes) throw new SendException(false, "That file is too large for Hermes.");
+                copy.Write(buffer, 0, read);
+            }
             bytes = copy.ToArray();
         }
-        return await SendAsync(chatId, caption, [new(AgentReportRules.FileName(file.Name), file.MimeType.ToLowerInvariant(), bytes)], "message", cancellationToken).ConfigureAwait(false);
+        var type = AgentReportRules.FileType(file.MimeType);
+        // Judged again by what was read: a file's stated length can be wrong.
+        if (FilePermission(Profile(chatId), type, bytes.LongLength, file.IsVoiceNote) is { } refused) throw new SendException(false, refused.Reason);
+        return await SendAsync(chatId, caption, [new(AgentReportRules.FileName(file.Name), type, bytes)], "message", cancellationToken).ConfigureAwait(false);
     }
 
     public bool CanSave(MessageAttachment attachment) => MediaId(attachment) is not null;

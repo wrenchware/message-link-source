@@ -1,4 +1,5 @@
 using MessageLink.Core.Messaging;
+using MessageLink.Core.Services;
 
 namespace MessageLink.Presentation.Services;
 
@@ -7,15 +8,22 @@ public sealed record AttachmentBatchItem(string MimeType, long Length);
 public static class AttachmentBatchRules
 {
     public const int ItemLimit = 10;
-    public const long ItemBytesLimit = 50L * 1024 * 1024;
     public const long BatchBytesLimit = 100L * 1024 * 1024;
     public const long AllDraftBytesLimit = 200L * 1024 * 1024;
 
-    public static string? Validate(int existingCount, long existingBytes, long allDraftBytes, IReadOnlyList<AttachmentBatchItem> additions)
+    // One file's most, by its conversation. Hermes takes a file of up to 100 MB (AgentReportRules.MaxFileBytes; owner, 2026-11-30, #240). Every
+    // other service is held to 50 MB, the most Google Messages and Google Voice take; each service's own check may say less.
+    public const long ServiceFileBytes = 50L * 1024 * 1024;
+    public static long FileBytesLimit(string chatId) => HermesIds.Owns(chatId) ? AgentReportRules.MaxFileBytes : ServiceFileBytes;
+
+    public static string Megabytes(long bytes) => $"{bytes / (1024 * 1024)} MB";
+    public static string FileTooLarge(string chatId) => $"Choose files under {Megabytes(FileBytesLimit(chatId))} each.";
+
+    public static string? Validate(string chatId, int existingCount, long existingBytes, long allDraftBytes, IReadOnlyList<AttachmentBatchItem> additions)
     {
         if (additions.Count == 0) return "Choose at least one file.";
         if (existingCount + additions.Count > ItemLimit) return $"Attach up to {ItemLimit} photos at a time.";
-        if (additions.Any(item => item.Length < 0 || item.Length > ItemBytesLimit)) return "Choose files under 50 MB each.";
+        if (additions.Any(item => item.Length < 0 || item.Length > FileBytesLimit(chatId))) return FileTooLarge(chatId);
         if (existingBytes + additions.Sum(item => item.Length) > BatchBytesLimit) return "Keep the photo set under 100 MB.";
         if (allDraftBytes + additions.Sum(item => item.Length) > AllDraftBytesLimit) return "Send or remove another attachment draft before adding these photos.";
         if (existingCount + additions.Count > 1 && additions.Any(item => !item.MimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)))

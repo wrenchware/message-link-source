@@ -288,8 +288,8 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         return new ScheduledAnswer(ScheduledStatuses.Refused, Message: sentence);
     }
 
-    // A create's files, claimed from the uploads and kept pending under the message's id, each checked as Send checks it now: the composer's own limits (ten, 50 MB each,
-    // 100 MB a set, a set of photos only) and the service's file check, where it answers. A service that cannot be asked now is asked again when the message goes. The
+    // A create's files, claimed from the uploads and kept pending under the message's id, each checked as Send checks it now: the composer's own limits (ten, 50 MB each or
+    // 100 MB to Hermes, 100 MB a set, a set of photos only) and the service's file check, where it answers. A service that cannot be asked now is asked again when the message goes. The
     // claimed uploads are let go however this ends, so a refused create is uploaded again if it is asked again.
     private async Task<(ScheduledAnswer? Refusal, IReadOnlyList<ScheduledFile>? Files)> KeepFilesAsync(string id, string chatId, IReadOnlyList<ScheduledUpload> asked)
     {
@@ -297,7 +297,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         if (asked.Any(file => file?.Upload is not { UploadId.Length: > 0, FileName: not null, MimeType: not null, Length: >= 0 }))
             throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, "The request's params are missing or not valid."));
         var refs = asked.Select(file => file.Upload).ToArray();
-        if (AttachmentBatchRules.Validate(0, 0, 0, [.. refs.Select(upload => new AttachmentBatchItem(upload.MimeType, upload.Length))]) is { } limit)
+        if (AttachmentBatchRules.Validate(chatId, 0, 0, 0, [.. refs.Select(upload => new AttachmentBatchItem(upload.MimeType, upload.Length))]) is { } limit)
             return (RefusedFiles("limit", limit), null);
         using var claim = files.Uploads.Claim(refs);
         // Reserved before anything is awaited: two creates of other messages run between each other's awaits, and each must count the other's files.

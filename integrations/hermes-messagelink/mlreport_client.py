@@ -14,7 +14,12 @@ A file goes to ``/v1/reports/files`` on the same connection rules, as ``multipar
 given: an optional ``caption`` part (a report's text, with its limits), then one ``file`` part named by
 ``filename*=UTF-8''...`` (the base name only) with its type guessed from the name. The file is streamed from disk.
 
-Neither the code nor the token ever appears in an error message; a message may name the host, and a file's base name.
+A file the owner sent this profile comes from ``GET /v1/reports/files/<id>`` (32 lowercase hex), on the same rules: its
+bytes, with ``Content-Length`` and the name in ``Content-Disposition``. It is streamed into a temporary file beside where
+it goes and renamed into place only once whole, under its name cleaned again here, never over another file.
+
+Neither the code nor the token ever appears in an error message; a message may name the host, a file's base name, and
+the folder a download goes to.
 """
 
 import base64
@@ -24,17 +29,21 @@ import hmac
 import http.client
 import json
 import mimetypes
+import pathlib
 import re
 import secrets
 import socket
 import ssl
+import sys
+import tempfile
 import time
+import unicodedata
 import urllib.parse
 
 __all__ = [
     "ReportError", "SetupError", "CodeError", "PinError", "UnreachableError", "RefusedError", "UncertainError",
     "TooLargeError", "SpaceFullError", "Result", "read_code", "send", "send_file", "check_file", "check",
-    "exit_code", "MAX_TEXT", "MAX_BODY", "MAX_FILE", "TIMEOUT", "FILE_TIMEOUT",
+    "check_file_id", "fetch_file", "exit_code", "MAX_TEXT", "MAX_BODY", "MAX_FILE", "TIMEOUT", "FILE_TIMEOUT",
 ]
 
 PREFIX = "mlrc1."
@@ -53,6 +62,7 @@ _BASE64URL = re.compile(r"[A-Za-z0-9_-]+")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _TOKEN = re.compile(r"mlr1_[A-Za-z0-9_-]{43}")
 _KEY = re.compile(r"[A-Za-z0-9._-]{1,64}")
+_FILE_ID = re.compile(r"[0-9a-f]{32}")
 
 UNKNOWN_CODE = ("the server doesn't know this code (turned off, replaced, "
                 "or not from the home network)")
@@ -316,11 +326,12 @@ def _reason(error):
 
 
 def _exchange(parts, pin, token, method, path, body=None, headers=None, timeout=TIMEOUT, what="report",
-              answer_timeout=None, deadline=None):
+              answer_timeout=None, deadline=None, receive=None):
     """One request on a fresh pinned connection. Returns (status, headers, body bytes). Never follows redirects.
 
     ``timeout`` bounds connecting; ``answer_timeout``, when given, each write and read after that; ``deadline`` (a
-    time.monotonic() value), when given, the wait for the answer once the request is sent."""
+    time.monotonic() value), when given, the wait for the answer once the request is sent. ``receive``, when given,
+    takes the response while the connection is open and returns what stands for its body; it reports its own failures."""
     connection = _PinnedConnection(parts.hostname, parts.port or 443, pin, timeout)
     all_headers = {"Host": parts.netloc, "Authorization": "Bearer " + token, "Connection": "close"}
     all_headers.update(headers or {})
@@ -349,9 +360,13 @@ def _exchange(parts, pin, token, method, path, body=None, headers=None, timeout=
             if deadline is not None:
                 connection.sock.settimeout(max(1.0, min(answer_timeout or FILE_TIMEOUT, deadline - time.monotonic())))
             response = connection.getresponse()
-            answer = response.read(64 * 1024)
+            answer = receive(response) if receive is not None else response.read(64 * 1024)
             return response.status, response, answer
         except (OSError, http.client.HTTPException) as error:
+            if method == "GET":
+                # A GET changes nothing on the server, so a lost answer is only a failure.
+                raise RefusedError("no answer from %s (%s)" % (_where(parts.hostname, parts.port or 443), _reason(error)
+                                   if isinstance(error, OSError) else "the answer was unreadable")) from None
             # The request may have reached the server: say so, and never retry it.
             raise UncertainError("no answer from %s (%s); the %s may or may not have arrived"
                                % (_where(parts.hostname, parts.port or 443), _reason(error) if isinstance(error, OSError)
@@ -522,3 +537,190 @@ def check(code, timeout=TIMEOUT):
     if status == 204:
         return Result("ok")
     raise _failure(status, response, answer, report=False)
+
+
+def check_file_id(file_id):
+    """Refuse, as fetch_file would before connecting, anything but a file id: 32 lowercase hex characters."""
+    if not isinstance(file_id, str) or not _FILE_ID.fullmatch(file_id):
+        raise SetupError("a file id is 32 lowercase hex characters (0-9, a-f)")
+
+
+def fetch_file(code, file_id, folder, timeout=TIMEOUT, answer_timeout=FILE_TIMEOUT):
+    """Download a file the owner sent this profile into ``folder`` (made if missing). Returns the path it was saved at.
+
+    A bad id is refused before connecting (SetupError). The file goes into a temporary file in ``folder`` first and is
+    renamed into place only once whole, its length the one the server gave; anything short of that leaves nothing. Its
+    name is the server's, cleaned again here, with " (2)", " (3)" ... before the extension when it is taken."""
+    check_file_id(file_id)
+    parts, pin, token = read_code(code)
+    folder = pathlib.Path(folder).absolute()
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        file = tempfile.NamedTemporaryFile("wb", prefix=".ml-report-", suffix=".part", dir=folder, delete=False)
+    except OSError as error:
+        raise RefusedError("can't save into %s (%s)" % (folder, _reason(error))) from None
+    temporary = pathlib.Path(file.name)
+    saved = None
+    try:
+        with file:
+            status, response, answer = _exchange(parts, pin, token, "GET", FILES_PATH + "/" + file_id, None, None,
+                                                 timeout, "file", answer_timeout, receive=lambda r: _receive(r, file))
+        if status != 200:
+            raise _fetch_failure(status, response, answer)
+        saved = _place(temporary, folder, answer)
+        return str(saved)
+    finally:
+        if saved is None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _fetch_failure(status, response, answer):
+    if status == 404:
+        return RefusedError("that file isn't there for this profile (deleted on the server's page, not one the owner sent "
+                            "it, or this code was turned off or replaced; ml-report check tells which)")
+    if status == 503:
+        # A GET changes nothing, so it is safe to run again: the server may be sending another file, starting or stopping.
+        return RefusedError("the server couldn't send it just now (busy with another file, starting or stopping); run the "
+                            "command again in a moment")
+    if 300 <= status < 400:
+        return _failure(status, response, answer, report=False)
+    return RefusedError("the server answered %d" % status)
+
+
+def _receive(response, file):
+    """A download's body, written to ``file`` a piece at a time. Returns the file's cleaned name; for any answer but 200,
+    the answer's first bytes instead."""
+    if response.status != 200:
+        return response.read(64 * 1024)
+    declared = (response.getheader("Content-Length") or "").strip()
+    if response.chunked or not (declared.isascii() and declared.isdigit()):
+        raise RefusedError("the server didn't say how large the file is, so it wasn't saved")
+    length = int(declared)
+    if length > MAX_FILE:
+        raise RefusedError("the server offered a file larger than %d MB, so it wasn't saved" % (MAX_FILE // (1024 * 1024)))
+    name = _clean_name(_disposition_name(response.getheader("Content-Disposition")))
+    got = 0
+    while got < length:
+        try:
+            piece = response.read(min(_CHUNK, length - got))
+        except (OSError, http.client.HTTPException) as error:
+            raise RefusedError("the download of %s broke off (%s), so nothing was saved" % (
+                name, _reason(error) if isinstance(error, OSError) else "the connection closed")) from None
+        if not piece:
+            break
+        try:
+            file.write(piece)
+        except OSError as error:
+            raise RefusedError("can't save %s (%s)" % (name, _reason(error))) from None
+        got += len(piece)
+    if got != length:
+        raise RefusedError("the download of %s ended after %d of %d bytes, so nothing was saved" % (name, got, length))
+    return name
+
+
+def _disposition_name(value):
+    """The name in a Content-Disposition header: filename*=UTF-8''... first, else filename=; "" for none."""
+    if not value:
+        return ""
+    match = re.search(r"(?:^|;)\s*filename\*\s*=\s*([^;]*)", value, re.IGNORECASE)
+    if match:
+        charset, _, rest = match.group(1).strip().partition("'")
+        encoded = rest.partition("'")[2]
+        if charset.lower() == "utf-8":
+            try:
+                return urllib.parse.unquote(encoded, encoding="utf-8", errors="strict")
+            except UnicodeDecodeError:
+                pass
+    match = re.search(r'(?:^|;)\s*filename\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^;\s]*))', value, re.IGNORECASE)
+    if not match:
+        return ""
+    return re.sub(r"\\(.)", r"\1", match.group(1)) if match.group(1) is not None else match.group(2)
+
+
+# Characters that change the order a name is shown in, so one can pass for another extension.
+_BIDI = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+_WINDOWS_DEVICE = re.compile(r"(con|prn|aux|nul|conin\$|conout\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(?:[ .].*)?", re.IGNORECASE)
+_NAME_BYTES = 200  # leaves room for " (n)" under the 255-byte limit most file systems have
+
+
+def _clean_name(name):
+    """A name safe to save under in a folder: its base name, with no control, line-breaking or bidirectional
+    characters, not "." or "..", at most _NAME_BYTES of UTF-8 (the extension kept); "file" when nothing is left."""
+    name = "".join(c for c in name or "" if unicodedata.category(c) not in ("Cc", "Zl", "Zp") and c not in _BIDI)
+    name = _base_name(name).strip()
+    if sys.platform == "win32":
+        # Windows: ":" would write a hidden stream of another file, and a device name or a trailing dot isn't a file.
+        name = re.sub(r'[<>:"|?*]', "_", name).rstrip(". ")
+        if _WINDOWS_DEVICE.fullmatch(name):
+            name = "_" + name
+    if name in ("", ".", ".."):
+        return "file"
+    if len(name.encode("utf-8")) <= _NAME_BYTES:
+        return name
+    stem, extension = _split(name)
+    if len(extension.encode("utf-8")) > 32:
+        stem, extension = name, ""
+    while len((stem + extension).encode("utf-8")) > _NAME_BYTES:
+        stem = stem[:-1]
+    return (stem.rstrip() or "file") + extension
+
+
+def _split(name):
+    """A name's stem and extension ("a.tar.gz": "a.tar", ".gz"; ".profile": ".profile", "")."""
+    dot = name.rfind(".")
+    if dot <= 0 or dot == len(name) - 1 or not name[:dot].strip("."):
+        return name, ""
+    return name[:dot], name[dot:]
+
+
+def _free_names(name):
+    """``name``, then "name (2).ext", "name (3).ext" ..."""
+    yield name
+    stem, extension = _split(name)
+    for number in range(2, 10000):
+        yield "%s (%d)%s" % (stem, number, extension)
+
+
+def _place(temporary, folder, name):
+    """Give a whole download the first free name in ``folder``, never over another file. Returns its path.
+
+    Where the file system has hard links, a link to a free name is made or refused in one step, so nothing written
+    there meanwhile is ever replaced. Elsewhere the name is claimed first and the download takes its place."""
+    links = True
+    for candidate in _free_names(name):
+        path = folder / candidate
+        if links:
+            try:
+                path.hardlink_to(temporary)
+            except FileExistsError:
+                continue
+            except OSError:
+                links = False  # no hard links here (FAT, some mounts): claim the name instead, below
+            else:
+                try:
+                    temporary.unlink()
+                except OSError:
+                    pass
+                return path
+        try:
+            # Claimed first, so a file that appears meanwhile is never replaced; then the download takes its place.
+            path.open("xb").close()
+        except FileExistsError:
+            continue
+        except OSError as error:
+            if path.is_symlink() or path.exists():
+                continue
+            raise RefusedError("can't save %s (%s)" % (candidate, _reason(error))) from None
+        try:
+            temporary.replace(path)
+        except OSError as error:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise RefusedError("can't save %s (%s)" % (candidate, _reason(error))) from None
+        return path
+    raise RefusedError("there are too many files named %s already" % name)

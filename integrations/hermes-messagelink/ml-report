@@ -1,18 +1,24 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Wrenchware. MIT License; see LICENSE.
-"""Send a report or a file to a Message Link server.
+"""Send a report or a file to a Message Link server, or get a file the owner sent.
 
     ml-report "text"                    send the text
     ml-report < file                    send standard input
     ml-report --file <path> ["caption"] send a file (1 byte to 100 MB, any type), with the words after it as its caption
     ml-report --key <id> ...            send at most once for this key (1-64 of A-Z a-z 0-9 . _ -)
+    ml-report --get <id> [--to <folder>]  save a file the owner sent, and print its path
     ml-report check                     test the connection code
     ml-report -- check                  send the word "check"
 
 The connection code is read from the environment only, so it never shows in a process list: MESSAGE_LINK_REPORTS,
-which Hermes passes to commands, else MESSAGELINK_CODE (the Hermes plugin's setting, which Hermes keeps from commands). Exit codes: 0 delivered (or already delivered) or check passed; 1 refused or failed (a file too large, or Message
-Link's space for Hermes files full, among them); 2 setup problem (the code is missing or malformed, the server's
-certificate doesn't match, or the server can't be reached). A file's caption is never read from standard input.
+which Hermes passes to commands, else MESSAGELINK_CODE (the Hermes plugin's setting, which Hermes keeps from commands). Exit codes: 0 delivered (or already delivered), saved, or check passed; 1 refused or failed (a file too large, Message
+Link's space for Hermes files full, or a file to get that isn't there, among them); 2 setup or usage problem (the code
+is missing or malformed, the server's certificate doesn't match, the server can't be reached, or a file id isn't 32
+lowercase hex characters). A file's caption is never read from standard input.
+
+ml-report --get saves into $HERMES_HOME/downloads/message-link (~/.hermes/downloads/message-link without HERMES_HOME)
+unless --to names a folder, under the file's own name, adding " (2)", " (3)" ... rather than replace a file. The
+path is the only thing it prints on standard output.
 """
 
 import os
@@ -26,8 +32,9 @@ ENV = "MESSAGE_LINK_REPORTS"
 # The plugin's name for the same code. Hermes keeps it from commands (a platform secret), so it counts only where ml-report
 # runs outside Hermes.
 OTHER_ENV = "MESSAGELINK_CODE"
-USAGE = ('usage: ml-report [--key <id>] "text" | ml-report [--key <id>] --file <path> ["caption"] | ml-report check '
-         '(text on standard input when none is given)')
+USAGE = ('usage: ml-report [--key <id>] "text" | ml-report [--key <id>] --file <path> ["caption"] | '
+         'ml-report --get <id> [--to <folder>] | ml-report check (text on standard input when none is given)')
+GET_USAGE = "usage: ml-report --get <id> [--to <folder>]"
 
 
 def say(line):
@@ -35,7 +42,73 @@ def say(line):
     sys.stderr.flush()
 
 
+def code_from_environment():
+    code = os.environ.get(ENV, "") or os.environ.get(OTHER_ENV, "")
+    if not code.strip():
+        say("%s isn't set. Set up reports from the Message Link server's page, "
+            "or put the connection code in the profile's .env and let commands see it." % ENV)
+        return None
+    return code
+
+
+def default_folder():
+    home = os.environ.get("HERMES_HOME", "").strip() or os.path.join(os.path.expanduser("~"), ".hermes")
+    return os.path.join(home, "downloads", "message-link")
+
+
+def get(argv):
+    file_id = None
+    folder = None
+    options = True
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if options and arg == "--":
+            options = False
+        elif options and arg == "--to":
+            if i + 1 >= len(argv):
+                say("--to needs a folder. " + GET_USAGE)
+                return 2
+            folder = argv[i + 1]
+            i += 1
+        elif options and arg.startswith("--to="):
+            folder = arg[len("--to="):]
+        elif options and arg.startswith("-"):
+            say("unknown option %s. %s" % (arg, GET_USAGE))
+            return 2
+        elif file_id is None:
+            file_id = arg
+        else:
+            say("one file id at a time. " + GET_USAGE)
+            return 2
+        i += 1
+    if file_id is None or (folder is not None and not folder.strip()):
+        say(("no file id. " if file_id is None else "--to needs a folder. ") + GET_USAGE)
+        return 2
+    try:
+        mlreport_client.check_file_id(file_id)
+    except mlreport_client.ReportError as error:
+        say(str(error) + ". " + GET_USAGE)
+        return 2
+    code = code_from_environment()
+    if code is None:
+        return 2
+    try:
+        path = mlreport_client.fetch_file(code, file_id, folder if folder is not None else default_folder())
+    except mlreport_client.ReportError as error:
+        say(str(error) + ".")
+        return mlreport_client.exit_code(error)
+    # The path alone on standard output, in the file system's own bytes, so a command can take it as it is.
+    sys.stdout.buffer.write(os.fsencode(path) + b"\n")
+    sys.stdout.flush()
+    say("saved.")
+    return 0
+
+
 def main(argv):
+    # An option, not a word: an ml-report from before it refuses an unknown option (exit 2) where it would send "get <id>" as a report.
+    if argv[:1] == ["--get"]:
+        return get(argv[1:])
     key = None
     path = None
     words = []
@@ -71,10 +144,8 @@ def main(argv):
             words.append(arg)
         i += 1
 
-    code = os.environ.get(ENV, "") or os.environ.get(OTHER_ENV, "")
-    if not code.strip():
-        say("%s isn't set. Set up reports from the Message Link server's page, "
-            "or put the connection code in the profile's .env and let commands see it." % ENV)
+    code = code_from_environment()
+    if code is None:
         return 2
 
     try:

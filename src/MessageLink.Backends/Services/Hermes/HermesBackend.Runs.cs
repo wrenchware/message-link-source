@@ -356,7 +356,8 @@ internal sealed partial class HermesBackend : IHermesReplies
         try
         {
             var message = Thread(profile).Messages.FirstOrDefault(m => m.Id == outgoingId);
-            return (message?.Kind ?? "message", message?.Text, message?.Run?.StopAsked == true);
+            // The words as first sent, the files' line included, for a turn sent again in a new session.
+            return (message?.Kind ?? "message", message is null ? null : TurnText(message.Text, message.Files ?? []), message?.Run?.StopAsked == true);
         }
         finally { gate.Release(); }
     }

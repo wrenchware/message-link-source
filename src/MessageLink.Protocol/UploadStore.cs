@@ -26,8 +26,7 @@ public sealed class UploadStore : IDisposable
     public const int MaxChunkBytes = 1024 * 1024;
 
     /// <summary>
-    /// The longest base64 text of a chunk of <see cref="MaxChunkBytes"/>. The most any provider here takes is 50 MB (Google
-    /// Messages, and Voice's source limit), so <see cref="MaxUploadBytes"/> leaves room above that.
+    /// The longest base64 text of a chunk of <see cref="MaxChunkBytes"/>.
     /// </summary>
     public static int MaxChunkText => (MaxChunkBytes + 2) / 3 * 4;
 
@@ -70,8 +69,11 @@ public sealed class UploadStore : IDisposable
         SweepOrphans();
     }
 
-    /// <summary>The longest file one upload may hold.</summary>
-    public long MaxUploadBytes { get; set; } = 64L * 1024 * 1024;
+    /// <summary>
+    /// The longest file one upload may hold. By default the largest file any service here takes: Hermes's 100 MB (#240). The others take 50 MB at most,
+    /// and each says so itself before a send.
+    /// </summary>
+    public long MaxUploadBytes { get; set; } = AgentReportRules.MaxFileBytes;
 
     /// <summary>The most bytes (declared lengths) held at once, across all uploads.</summary>
     public long MaxTotalBytes { get; set; } = 512L * 1024 * 1024;
