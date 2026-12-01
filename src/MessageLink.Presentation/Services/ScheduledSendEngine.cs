@@ -243,8 +243,8 @@ public sealed class ScheduledSendEngine : IDisposable
         IReadOnlyList<ScheduledFile>? files = null) =>
         ScheduleAsync(chatId, text, due, replyToId, replyPreview, id, null, files);
 
-    // onlyFor: the profile a client's command started under (ScheduledSends); the server's own schedule passes none.
-    internal async Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId, string? replyPreview, string? id, string? onlyFor, IReadOnlyList<ScheduledFile>? files = null)
+    // under: the profile epoch a client's command started under (ScheduledSends); the server's own schedule passes none.
+    internal async Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId, string? replyPreview, string? id, ProfileEpoch? under, IReadOnlyList<ScheduledFile>? files = null)
     {
         await LoadAsync();
         if (id is not null)
@@ -270,9 +270,9 @@ public sealed class ScheduledSendEngine : IDisposable
         var scope = conditions.TracksAccounts ? await conditions.AccountOfAsync(chatId) : null;
         if (scope is null && conditions.TracksAccounts && conditions.ExpectsAccount(chatId))
             throw new InvalidOperationException("Message Link can't tell which account this conversation belongs to yet. Try again in a moment.");
-        // A client's device joined its server again while this was being asked: the list here is another profile's now. Refused before it is added, so the new
-        // profile's list never keeps the earlier one's message, and the box keeps the words.
-        if (onlyFor is not null && profile != onlyFor) throw new InvalidOperationException(ScheduledSends.NotConnectedSentence);
+        // A client's device joined its server again while this was being asked: the list here is another profile's now, or the epoch it was asked under has ended.
+        // Refused before it is added, so the new profile's list never keeps the earlier one's message, and the box keeps the words.
+        if (under is not null && !under.Holds(profile)) throw new InvalidOperationException(ScheduledSends.NotConnectedSentence);
         var item = new ScheduledSend(id ?? "local:scheduled:" + Guid.NewGuid().ToString("N"), chatId, text, due, now, replyToId,
             replyToId is null ? null : replyPreview, Scope: scope, Files: files);
         // Scheduled only once it is kept: the composer says it was not, so it must not stay queued for the alarm to send,
@@ -361,16 +361,17 @@ public sealed class ScheduledSendEngine : IDisposable
     /// </summary>
     public Task<int> ForgetAsync(Func<string, bool> chat) => ForgetAsync(chat, null);
 
-    // onlyFor: the profile a reset started under. One loaded meanwhile (the device joined again) is not this reset's to empty.
-    internal async Task<int> ForgetAsync(Func<string, bool> chat, string? onlyFor)
+    // under: the profile epoch a reset started under. One loaded meanwhile (the device joined again) is not this reset's to empty.
+    internal async Task<int> ForgetAsync(Func<string, bool> chat, ProfileEpoch? under)
     {
         await LoadAsync();
-        if (onlyFor is not null && profile != onlyFor) return 0;
         var at = profile;
+        bool Mine() => under?.Holds(profile) ?? profile == at;
+        if (!Mine()) return 0;
         // Removed as the store holds them: a change of one of these conversations' messages that is on its way is waited for first.
         while (inFlight.Values.FirstOrDefault(change => chat(change.ChatId)) is { } busy) await busy.Done.Task;
         // Another profile was loaded while it waited: that list is not this reset's to empty.
-        if (profile != at) return 0;
+        if (!Mine()) return 0;
         var gone = Items().Where(item => item.State != ScheduledSendState.Sending && chat(item.ChatId)).ToArray();
         if (gone.Length == 0) return 0;
         System.Runtime.ExceptionServices.ExceptionDispatchInfo? failed = null;

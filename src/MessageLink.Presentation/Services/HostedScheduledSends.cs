@@ -15,67 +15,58 @@ namespace MessageLink.Presentation.Services;
 /// <para><b>Commands at a current rev.</b> Cancel, Edit and Send now of a row name the rev the replica gave it. A row drawn at rev 0 (a cached row not read back from a
 /// server yet) is not commanded: the server reads rev 0 as "discard this id" (a stand-in's command), so it is refused as unavailable and the replica read again.</para>
 /// <para><paramref name="track"/> runs work that is not a command's (following the replica, reading it again) where <see cref="ScheduledSends.Idle"/> sees it.</para>
-/// <para><b>One profile at a time.</b> <paramref name="follow"/> reads the profile and, when it changed, calls <see cref="Follow"/> before it returns. Every operation
-/// follows it at its start and keeps the generation it started under; an answer that arrives under a later one never enters the overlay, keeps no stand-in and redraws
-/// nothing.</para>
+/// <para><b>One profile at a time.</b> Every operation runs under one <see cref="ProfileEpoch"/> of <paramref name="profile"/>: a command under the one ScheduledSends
+/// hands it, read again as the command starts (a change nothing announced since is noticed there); a read of the replica under the one there is at its start. What is drawn is one <see cref="Shown"/> per epoch, made afresh the moment the profile changes,
+/// so an answer that arrives under a later epoch finds nothing of its own to enter, keeps no stand-in and redraws nothing; and the link reads and keeps this device's
+/// rows under the epoch's profile, never one read meanwhile.</para>
 /// </remarks>
-internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action<Func<Task>> track, Func<Task> follow, TimeProvider? time = null, Action<string>? log = null)
+internal sealed class HostedScheduledSends(IScheduledSendServerLink link, ScheduledProfile profile, Action<Func<Task>> track, TimeProvider? time = null, Action<string>? log = null)
     : IScheduledSchedule, IDisposable
 {
-    // How many times the profile has changed. Read and changed under the gate.
-    private long generation;
-
-    /// <summary>The profile changed: everything drawn for the earlier one goes at once, and the new one's rows and stand-ins are read at the next load.</summary>
-    public void Follow()
+    // Everything drawn for one profile: the replica's rows as last read; messages being scheduled (drawn as scheduling, with the id the server gives the message if
+    // it makes it); messages kept by an answer the replica has not shown yet; ids an answer took out; stand-ins (Placeholder); and one timer per deadline of these (a
+    // bridge's or a stand-in's), each raising Changed for its conversation when it ends, so the row changes without anything else redrawing it.
+    private sealed class Shown(ProfileEpoch epoch)
     {
-        ITimer[] ending;
-        lock (gate)
-        {
-            generation++;
-            replica = [];
-            scheduling.Clear(); kept.Clear(); taken.Clear(); placeholders.Clear();
-            loaded = false; standInsRead = false;
-            // Every deadline was one of the earlier profile's overlay: none of it redraws now.
-            ending = [.. deadlines];
-            deadlines.Clear();
-        }
-        foreach (var timer in ending) timer.Dispose();
+        public readonly ProfileEpoch Epoch = epoch;
+        public IReadOnlyList<HostedScheduledRow> Replica = [];
+        public readonly Dictionary<string, (ScheduledSend Item, string MadeId)> Scheduling = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, (HostedScheduledRow Row, DateTimeOffset Until)> Kept = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, DateTimeOffset> Taken = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, Placeholder> Placeholders = new(StringComparer.Ordinal);
+        public bool Loaded, StandInsRead;
+        public readonly List<ITimer> Deadlines = [];
     }
 
-    // Follows the profile, then names the generation this operation runs under.
-    internal async Task<long> GenerationAsync()
+    private Shown shown = new(profile.Current);
+
+    // What is drawn now, under the gate: made afresh when the profile changed since the last was, whose deadlines end with it (none of it redraws now); the new
+    // profile's rows and stand-ins are read at the next load.
+    private Shown Now()
     {
-        await follow().ConfigureAwait(false);
-        lock (gate) return generation;
+        var current = profile.Current;
+        if (shown.Epoch == current) return shown;
+        foreach (var timer in shown.Deadlines) timer.Dispose();
+        return shown = new(current);
     }
 
-    private bool Still(long at) { lock (gate) return generation == at; }
-    private async Task<bool> StillAsync(long at) { await follow().ConfigureAwait(false); return Still(at); }
+    // What is drawn for this epoch, under the gate; null once it is an earlier one's, which nothing enters.
+    private Shown? For(ProfileEpoch at) => Now() is var now && now.Epoch == at ? now : null;
 
     // How long what a command did is drawn from its answer before the replica must hold it (the shared event follows within milliseconds).
     private static readonly TimeSpan Bridge = TimeSpan.FromSeconds(5);
     private readonly TimeProvider clock = time ?? TimeProvider.System;
     private readonly SemaphoreSlim refreshing = new(1, 1), readingStandIns = new(1, 1);
-    private IReadOnlyList<HostedScheduledRow> replica = [];
-    // Messages being scheduled (drawn as scheduling, with the id the server gives the message if it makes it), messages kept by an answer the replica has not
-    // shown yet, and ids an answer took out.
-    private readonly Dictionary<string, (ScheduledSend Item, string MadeId)> scheduling = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, (HostedScheduledRow Row, DateTimeOffset Until)> kept = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, DateTimeOffset> taken = new(StringComparer.Ordinal);
     // A create whose outcome could not be told: a stand-in under the id the server would have made, drawn as scheduling for a while and then as not sent (unconfirmed), until the
     // replica shows the message (the server made it after all) or the person edits or cancels it. The words are kept here, in memory; the operation id asks again for the same create.
-    private readonly Dictionary<string, Placeholder> placeholders = new(StringComparer.Ordinal);
     // Held: the files of a create with photos or files, while this run has their bytes, for Edit to bring back (HeldFiles) when the server never made the message and has none
     // to read. Never uploaded again under the same operation: the journal holds the first create's upload ids and refuses a repeat named otherwise. A stand-in
     // read back after a restart has none.
     private sealed record Placeholder(ScheduledSend Item, string OperationId, DateTimeOffset Until, IReadOnlyList<ScheduledAttachment>? Held = null);
     private static readonly TimeSpan Unconfirming = TimeSpan.FromSeconds(15);
     private readonly object gate = new();
-    private bool loaded, listening, disposed;
-    private bool Loaded { get { lock (gate) return loaded; } }
-    // One timer per deadline of the overlay (a bridge's or a stand-in's), each raising Changed for its conversation when it ends, so the row changes without
-    // anything else redrawing it.
-    private readonly List<ITimer> deadlines = [];
+    private bool listening, disposed;
+    private bool Loaded { get { lock (gate) return Now().Loaded; } }
     public event EventHandler<string>? Changed;
 
     public IReadOnlyList<ScheduledSend> All => [.. Rows().OrderBy(row => row.Due)];
@@ -86,16 +77,17 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
     {
         lock (gate)
         {
+            var shown = Now();
             var now = clock.GetUtcNow();
-            foreach (var id in kept.Where(entry => entry.Value.Until <= now).Select(entry => entry.Key).ToArray()) kept.Remove(id);
-            foreach (var id in taken.Where(entry => entry.Value <= now).Select(entry => entry.Key).ToArray()) taken.Remove(id);
-            var rows = replica.Where(row => !taken.ContainsKey(row.Item.Id)).Select(row => row.Item).ToList();
-            foreach (var (id, entry) in kept)
-                if (!taken.ContainsKey(id) && rows.All(row => row.Id != id)) rows.Add(entry.Row.Item);
+            foreach (var id in shown.Kept.Where(entry => entry.Value.Until <= now).Select(entry => entry.Key).ToArray()) shown.Kept.Remove(id);
+            foreach (var id in shown.Taken.Where(entry => entry.Value <= now).Select(entry => entry.Key).ToArray()) shown.Taken.Remove(id);
+            var rows = shown.Replica.Where(row => !shown.Taken.ContainsKey(row.Item.Id)).Select(row => row.Item).ToList();
+            foreach (var (id, entry) in shown.Kept)
+                if (!shown.Taken.ContainsKey(id) && rows.All(row => row.Id != id)) rows.Add(entry.Row.Item);
             // One whose message the replica already shows (its event can overtake the create's answer) is that message, drawn once.
-            foreach (var (item, madeId) in scheduling.Values)
+            foreach (var (item, madeId) in shown.Scheduling.Values)
                 if (rows.All(row => row.Id != madeId)) rows.Add(item);
-            foreach (var (id, stand) in placeholders)
+            foreach (var (id, stand) in shown.Placeholders)
                 if (rows.All(row => row.Id != id)) rows.Add(Standing(stand, now));
             return rows;
         }
@@ -104,14 +96,16 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
     private static ScheduledSend Standing(Placeholder stand, DateTimeOffset now) =>
         now < stand.Until ? stand.Item : stand.Item with { State = ScheduledSendState.NotSent, Reason = ScheduledSendReason.Unconfirmed };
 
-    private (ScheduledSend Item, long Rev)? Drawn(string id)
+    // The row as drawn for this epoch; none once it has ended, so a command never finds a later profile's row of the same id, or an earlier one's.
+    private (ScheduledSend Item, long Rev)? Drawn(string id, ProfileEpoch at)
     {
         lock (gate)
         {
-            if (taken.ContainsKey(id)) return null;
-            if (replica.FirstOrDefault(row => row.Item.Id == id) is { } held) return (held.Item, held.Rev);
-            if (kept.TryGetValue(id, out var entry)) return (entry.Row.Item, entry.Row.Rev);
-            return placeholders.TryGetValue(id, out var stand) ? (Standing(stand, clock.GetUtcNow()), 0) : null;
+            if (For(at) is not { } shown) return null;
+            if (shown.Taken.ContainsKey(id)) return null;
+            if (shown.Replica.FirstOrDefault(row => row.Item.Id == id) is { } held) return (held.Item, held.Rev);
+            if (shown.Kept.TryGetValue(id, out var entry)) return (entry.Row.Item, entry.Row.Rev);
+            return shown.Placeholders.TryGetValue(id, out var stand) ? (Standing(stand, clock.GetUtcNow()), 0) : null;
         }
     }
 
@@ -127,57 +121,57 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
         finally { readingStandIns.Release(); }
     }
 
-    private bool StandInsRead { get { lock (gate) return standInsRead; } }
+    private bool StandInsRead { get { lock (gate) return Now().StandInsRead; } }
 
     private async Task ReadKeptStandInsAsync()
     {
-        var at = await GenerationAsync().ConfigureAwait(false);
+        var at = await profile.FollowAsync().ConfigureAwait(false);
         if (StandInsRead) return;
         // The stand-ins this device kept before it was closed: words of creates that may not have reached the server, back as messages not sent (unconfirmed) unless the replica
         // already shows them. Read once the replica is, so one the server did make is not drawn twice.
         IReadOnlyList<StandInRecord> kept;
-        try { kept = await link.ReadStandInsAsync().ConfigureAwait(false); }
+        try { kept = await link.ReadStandInsAsync(at.Profile).ConfigureAwait(false); }
         catch (Exception failure) { log?.Invoke($"scheduled-send hosted stand-ins unreadable error={failure.GetType().Name}"); return; }
         // The profile read again before the answer is applied: one changed with nothing else to notice it is noticed here.
-        await follow().ConfigureAwait(false);
+        await profile.FollowAsync().ConfigureAwait(false);
         var settled = new List<string>();
         HashSet<string> drawn = new(StringComparer.Ordinal);
         lock (gate)
         {
             // Read for a profile there no longer is: the next load reads the new one's.
-            if (generation != at) return;
-            standInsRead = true;
+            if (For(at) is not { } shown) return;
+            shown.StandInsRead = true;
             foreach (var record in kept)
             {
-                if (replica.Any(row => row.Item.Id == record.Item.Id)) settled.Add(record.Item.Id);
-                else if (placeholders.TryAdd(record.Item.Id, new Placeholder(record.Item with { Reason = ScheduledSendReason.Scheduling }, record.OperationId, DateTimeOffset.MinValue)))
+                if (shown.Replica.Any(row => row.Item.Id == record.Item.Id)) settled.Add(record.Item.Id);
+                else if (shown.Placeholders.TryAdd(record.Item.Id, new Placeholder(record.Item with { Reason = ScheduledSendReason.Scheduling }, record.OperationId, DateTimeOffset.MinValue)))
                     drawn.Add(record.Item.ChatId);
             }
         }
-        foreach (var id in settled) await ForgetQuietAsync(id).ConfigureAwait(false);
+        foreach (var id in settled) await ForgetQuietAsync(at, id).ConfigureAwait(false);
         foreach (var chatId in drawn) Raise(chatId);
     }
-
-    private bool standInsRead;
 
     // Registered before the handler returns, so an Idle awaited after the event includes the read.
     private void RowsChanged(object? sender, EventArgs e) => track(RefreshAsync);
 
-    private void RedrawAt(string chatId, DateTimeOffset at)
+    // A deadline of what is drawn for one epoch: one whose epoch has ended redraws nothing.
+    private void RedrawAt(Shown shown, string chatId, DateTimeOffset at)
     {
         var wait = at - clock.GetUtcNow();
         if (wait <= TimeSpan.Zero) return;
         ITimer? timer = null;
         timer = clock.CreateTimer(_ =>
         {
-            lock (gate) { if (timer is not null) deadlines.Remove(timer); }
+            bool current;
+            lock (gate) { if (timer is not null) shown.Deadlines.Remove(timer); current = For(shown.Epoch) == shown; }
             timer?.Dispose();
-            Raise(chatId);
+            if (current) Raise(chatId);
         }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         lock (gate)
         {
-            if (disposed) { timer.Dispose(); return; }
-            deadlines.Add(timer);
+            if (disposed || For(shown.Epoch) != shown) { timer.Dispose(); return; }
+            shown.Deadlines.Add(timer);
         }
         timer.Change(wait, Timeout.InfiniteTimeSpan);
     }
@@ -186,23 +180,23 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
     {
         ITimer[] ending;
         bool following;
-        lock (gate) { disposed = true; following = listening; ending = [.. deadlines]; deadlines.Clear(); }
+        lock (gate) { disposed = true; following = listening; ending = [.. shown.Deadlines]; shown.Deadlines.Clear(); }
         foreach (var timer in ending) timer.Dispose();
         if (following) link.RowsChanged -= RowsChanged;
     }
 
     // False when the device could not keep the stand-in: the words are then in memory only, and the caller must not let go of the box's copy.
-    private async Task<bool> KeepAsync(Placeholder stand)
+    private async Task<bool> KeepAsync(ProfileEpoch at, Placeholder stand)
     {
-        try { await link.KeepStandInAsync(new StandInRecord(stand.Item with { Reason = ScheduledSendReason.None }, stand.OperationId)).ConfigureAwait(false); return true; }
+        try { await link.KeepStandInAsync(at.Profile, new StandInRecord(stand.Item with { Reason = ScheduledSendReason.None }, stand.OperationId)).ConfigureAwait(false); return true; }
         catch (Exception failure) { log?.Invoke($"scheduled-send hosted stand-in not kept error={failure.GetType().Name}"); return false; }
     }
 
     public const string StandInNotKeptSentence = "The server hasn't said whether it kept this message, and this device couldn't keep a copy of your words either. Your text is still here: check the conversation before scheduling it again.";
 
-    private async Task ForgetQuietAsync(string id)
+    private async Task ForgetQuietAsync(ProfileEpoch at, string id)
     {
-        try { await link.ForgetStandInAsync(id).ConfigureAwait(false); }
+        try { await link.ForgetStandInAsync(at.Profile, id).ConfigureAwait(false); }
         catch (Exception failure) { log?.Invoke($"scheduled-send hosted stand-in not forgotten error={failure.GetType().Name}"); }
     }
 
@@ -217,33 +211,33 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
     {
         HashSet<string> changed = new(StringComparer.Ordinal);
         List<string> settledStandIns = [];
-        var at = await GenerationAsync().ConfigureAwait(false);
+        var at = await profile.FollowAsync().ConfigureAwait(false);
         await refreshing.WaitAsync().ConfigureAwait(false);
         try
         {
-            var read = await link.ReadRowsAsync().ConfigureAwait(false);
-            await follow().ConfigureAwait(false);
+            var read = await link.ReadRowsAsync(at.Profile).ConfigureAwait(false);
+            await profile.FollowAsync().ConfigureAwait(false);
             lock (gate)
             {
                 // Read for a profile there no longer is: nothing of it is drawn, and the new profile's read follows the change.
-                if (generation != at) return;
-                var before = replica.ToDictionary(row => row.Item.Id);
+                if (For(at) is not { } shown) return;
+                var before = shown.Replica.ToDictionary(row => row.Item.Id);
                 var after = read.ToDictionary(row => row.Item.Id);
                 foreach (var (id, row) in after)
                     if (!before.TryGetValue(id, out var was) || was.Rev != row.Rev || was.Item != row.Item) changed.Add(row.Item.ChatId);
                 foreach (var (id, row) in before)
                     if (!after.ContainsKey(id)) changed.Add(row.Item.ChatId);
-                replica = read;
+                shown.Replica = read;
                 // The replica holds it now: the answer's copy has done its part. A row an answer took out and the replica no longer holds is out for good.
-                foreach (var id in after.Keys) { kept.Remove(id); if (placeholders.Remove(id)) settledStandIns.Add(id); }
-                foreach (var id in taken.Keys.Where(id => !after.ContainsKey(id)).ToArray()) taken.Remove(id);
-                loaded = true;
+                foreach (var id in after.Keys) { shown.Kept.Remove(id); if (shown.Placeholders.Remove(id)) settledStandIns.Add(id); }
+                foreach (var id in shown.Taken.Keys.Where(id => !after.ContainsKey(id)).ToArray()) shown.Taken.Remove(id);
+                shown.Loaded = true;
             }
         }
         finally { refreshing.Release(); }
         // Told once the read is done, so a listener that reads again does not wait on this one.
         foreach (var chatId in changed) Raise(chatId);
-        foreach (var id in settledStandIns) await ForgetQuietAsync(id).ConfigureAwait(false);
+        foreach (var id in settledStandIns) await ForgetQuietAsync(at, id).ConfigureAwait(false);
     }
 
     private void Raise(string chatId)
@@ -252,14 +246,13 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
         catch (Exception) { /* a listener that fails must not drop the rows */ }
     }
 
-    /// <summary>Keeps this text for <paramref name="due"/> on the server. Throws, with the words safe to show, when it was not kept.</summary>
-    public async Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId = null, string? replyPreview = null,
+    /// <summary>Keeps this text for <paramref name="due"/> on the server, under <paramref name="at"/>. Throws, with the words safe to show, when it was not kept.</summary>
+    public async Task<ScheduledSend> ScheduleAsync(ProfileEpoch at, string chatId, string text, DateTimeOffset due, string? replyToId = null, string? replyPreview = null,
         IReadOnlyList<ScheduledAttachment>? files = null)
     {
-        var at = await GenerationAsync().ConfigureAwait(false);
         if (!Loaded) await RefreshAsync().ConfigureAwait(false);
         // The profile changed while the replica was read: nothing is asked of the server for the earlier one.
-        if (!Still(at)) throw new InvalidOperationException(ScheduledSends.NotConnectedSentence);
+        if (!at.IsCurrent) throw new InvalidOperationException(ScheduledSends.NotConnectedSentence);
         if (files is { Count: 0 }) files = null;
         if (string.IsNullOrWhiteSpace(text) && files is null || string.IsNullOrEmpty(chatId)) throw new ArgumentException("There is nothing to schedule.");
         if (files is { Count: > ScheduledFiles.MaxPerMessage }) throw new ArgumentException($"Attach up to {ScheduledFiles.MaxPerMessage} photos at a time.");
@@ -271,7 +264,7 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
             Reason: ScheduledSendReason.Scheduling, Files: files is null ? null : [.. files.Select(file => file.Described)]);
         // Named here rather than by the link, so the message is known by its server id while it is drawn as being scheduled (the same form the link would make).
         var operationId = Guid.NewGuid().ToString("N");
-        lock (gate) { if (generation == at) scheduling[drawing.Id] = (drawing, ScheduledIdPrefix + operationId); }
+        lock (gate) For(at)?.Scheduling[drawing.Id] = (drawing, ScheduledIdPrefix + operationId);
         Raise(chatId);
         ScheduledCommandResult result;
         try { result = await link.CreateAsync(chatId, text, due, replyToId, replyToId is null ? null : replyPreview, operationId, files).ConfigureAwait(false); }
@@ -282,17 +275,22 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
             var stand = new Placeholder(drawing with { Id = unknown.ItemId, Reason = ScheduledSendReason.Scheduling }, unknown.OperationId, clock.GetUtcNow() + Unconfirming, files);
             // The profile read again just before the stand-in is kept: one asked for an earlier profile keeps no stand-in of its words under this one, and is not drawn.
             // Not a success either, so the box keeps the words.
-            await follow().ConfigureAwait(false);
-            bool still;
-            lock (gate) { scheduling.Remove(drawing.Id); still = generation == at; if (still) placeholders[unknown.ItemId] = stand; }
-            if (!still)
+            await profile.FollowAsync().ConfigureAwait(false);
+            Shown? shown;
+            lock (gate)
+            {
+                shown = For(at);
+                shown?.Scheduling.Remove(drawing.Id);
+                shown?.Placeholders[unknown.ItemId] = stand;
+            }
+            if (shown is null)
             {
                 log?.Invoke($"scheduled-send hosted create outcome=unknown id={ScheduledSendEngine.Tag(unknown.ItemId)} chat={ScheduledSendEngine.Tag(chatId)} profile=changed");
                 throw new InvalidOperationException(StandInNotKeptSentence);
             }
-            RedrawAt(chatId, stand.Until);
+            RedrawAt(shown, chatId, stand.Until);
             // Kept on this device before the box lets go of the words: the stand-in is their only copy if the server never got the request, and a restart must not lose it.
-            var kept = await KeepAsync(stand).ConfigureAwait(false);
+            var kept = await KeepAsync(at, stand).ConfigureAwait(false);
             log?.Invoke($"scheduled-send hosted create outcome=unknown id={ScheduledSendEngine.Tag(unknown.ItemId)} chat={ScheduledSendEngine.Tag(chatId)}{(kept ? "" : " kept=0")}");
             Raise(chatId);
             track(RefreshAsync);
@@ -303,36 +301,36 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
         }
         catch (Exception failure)
         {
-            lock (gate) scheduling.Remove(drawing.Id);
-            if (Still(at)) Raise(chatId);
+            lock (gate) For(at)?.Scheduling.Remove(drawing.Id);
+            if (at.IsCurrent) Raise(chatId);
             // The composer shows the words of an invalid-operation failure and keeps the text; an outcome that could not be told reads the same way, with its own sentence.
             if (failure is IOException) throw new InvalidOperationException(failure.Message);
             throw;
         }
-        await follow().ConfigureAwait(false);
+        await profile.FollowAsync().ConfigureAwait(false);
         // An answer for an earlier profile is not drawn: the message is that profile's, kept on the server for it.
-        bool current;
+        Shown? answered;
         lock (gate)
         {
-            scheduling.Remove(drawing.Id);
-            current = generation == at;
-            if (current && result is { Status: ScheduledCommandStatus.Done, Item: { } row }) kept[row.Item.Id] = (row, clock.GetUtcNow() + Bridge);
+            answered = For(at);
+            answered?.Scheduling.Remove(drawing.Id);
+            if (result is { Status: ScheduledCommandStatus.Done, Item: { } row }) answered?.Kept[row.Item.Id] = (row, clock.GetUtcNow() + Bridge);
         }
-        if (current && result is { Status: ScheduledCommandStatus.Done, Item: not null }) RedrawAt(chatId, clock.GetUtcNow() + Bridge);
-        if (current) Raise(chatId);
+        if (answered is not null && result is { Status: ScheduledCommandStatus.Done, Item: not null }) RedrawAt(answered, chatId, clock.GetUtcNow() + Bridge);
+        if (answered is not null) Raise(chatId);
         if (result is not { Status: ScheduledCommandStatus.Done, Item: { } done })
             throw new InvalidOperationException("The server could not keep this message. Try again.");
         return done.Item;
     }
 
     /// <summary>Removes a message that has not started sending. False once it has, when another device changed it first, or when it is not here.</summary>
-    public async Task<bool> CancelAsync(string id)
+    public async Task<bool> CancelAsync(ProfileEpoch at, string id)
     {
-        var at = await GenerationAsync().ConfigureAwait(false);
-        if (Drawn(id) is not { Item: { State: not ScheduledSendState.Sending } item, Rev: var rev }) return false;
+        if (!await at.StillAsync().ConfigureAwait(false)) return false;
+        if (Drawn(id, at) is not { Item: { State: not ScheduledSendState.Sending } item, Rev: var rev }) return false;
         // A stand-in is cancelled on the server, by the id it was made with: the server may have made the message and the answer been lost, and the replica not have it
         // yet. Dropping it here alone would leave a message that sends.
-        if (StandIn(id)) return await CancelStandInAsync(id, item, at).ConfigureAwait(false);
+        if (StandIn(id, at)) return await CancelStandInAsync(id, item, at).ConfigureAwait(false);
         if (!Current(rev)) return false;
         var result = await CommandAsync(() => link.CancelAsync(id, rev), id, item.ChatId).ConfigureAwait(false);
         if (result.Status != ScheduledCommandStatus.Done) return false;
@@ -341,11 +339,11 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
     }
 
     /// <summary>Takes a message that has not started sending back for the composer: it is no longer scheduled. Null when it cannot be taken.</summary>
-    public async Task<ScheduledSend?> TakeForEditAsync(string id)
+    public async Task<ScheduledSend?> TakeForEditAsync(ProfileEpoch at, string id)
     {
-        var at = await GenerationAsync().ConfigureAwait(false);
-        if (Drawn(id) is not { Item: { State: not ScheduledSendState.Sending } item, Rev: var rev }) return null;
-        if (StandIn(id)) return await EditStandInAsync(id, item, at).ConfigureAwait(false);
+        if (!await at.StillAsync().ConfigureAwait(false)) return null;
+        if (Drawn(id, at) is not { Item: { State: not ScheduledSendState.Sending } item, Rev: var rev }) return null;
+        if (StandIn(id, at)) return await EditStandInAsync(id, item, at).ConfigureAwait(false);
         if (!Current(rev)) return null;
         ScheduledCommandResult result;
         try { result = await CommandAsync(() => link.EditAsync(id, rev), id, item.ChatId).ConfigureAwait(false); }
@@ -362,11 +360,11 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
     }
 
     /// <summary>Asks the server to send a waiting or not-sent message now. False when it cannot be asked: already sending, changed by another device, or not here.</summary>
-    public async Task<bool> SendNowAsync(string id)
+    public async Task<bool> SendNowAsync(ProfileEpoch at, string id)
     {
-        var at = await GenerationAsync().ConfigureAwait(false);
-        if (Drawn(id) is not { Item: { State: not ScheduledSendState.Sending } item, Rev: var rev }) return false;
-        if (StandIn(id))
+        if (!await at.StillAsync().ConfigureAwait(false)) return false;
+        if (Drawn(id, at) is not { Item: { State: not ScheduledSendState.Sending } item, Rev: var rev }) return false;
+        if (StandIn(id, at))
         {
             // Still waiting for the server's answer: nothing to press yet.
             if (item.Reason == ScheduledSendReason.Scheduling) return false;
@@ -387,14 +385,14 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
         return false;
     }
 
-    private bool StandIn(string id) { lock (gate) return placeholders.ContainsKey(id) && replica.All(row => row.Item.Id != id); }
+    private bool StandIn(string id, ProfileEpoch at) { lock (gate) return For(at) is { } shown && shown.Placeholders.ContainsKey(id) && shown.Replica.All(row => row.Item.Id != id); }
 
     // Dropped for the profile it was made under only: under a later one the overlay has none of it, and its stand-in is the earlier profile's to keep.
-    private async Task DroppedAsync(string id, string chatId, long at)
+    private async Task DroppedAsync(string id, string chatId, ProfileEpoch at)
     {
-        await follow().ConfigureAwait(false);
-        lock (gate) { if (generation != at) return; placeholders.Remove(id); }
-        await ForgetQuietAsync(id).ConfigureAwait(false);
+        await profile.FollowAsync().ConfigureAwait(false);
+        lock (gate) { if (For(at) is not { } shown) return; shown.Placeholders.Remove(id); }
+        await ForgetQuietAsync(at, id).ConfigureAwait(false);
         Raise(chatId);
     }
 
@@ -434,11 +432,12 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
     }
 
     /// <summary>The files of a stand-in as this run staged them, for its Edit; null for any other row, or one read back after a restart.</summary>
-    public IReadOnlyList<ScheduledAttachment>? HeldFiles(string id) => TryStand(id, out var stand) ? stand.Held : null;
+    public IReadOnlyList<ScheduledAttachment>? HeldFiles(string id) => TryStand(id, profile.Current, out var stand) ? stand.Held : null;
 
-    private bool TryStand(string id, out Placeholder stand)
+    private bool TryStand(string id, ProfileEpoch at, out Placeholder stand)
     {
-        lock (gate) return placeholders.TryGetValue(id, out stand!);
+        stand = null!;
+        lock (gate) return For(at)?.Placeholders.TryGetValue(id, out stand!) == true;
     }
 
     // Cancelling or editing a stand-in never asks the server to make the message again: made just before its time and removed just after, it would be sent by the person's own cancel. The
@@ -459,9 +458,9 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
     public const string GoneSentence = "That message has already gone from the server: it was sent, or canceled from another device. Check the conversation.";
     public const string GoneCopySentence = "This message has already gone from the server (it was sent, or canceled from another device), so what you see here is a copy of your words: check the conversation before scheduling it again.";
 
-    private async Task<bool> CancelStandInAsync(string id, ScheduledSend item, long at)
+    private async Task<bool> CancelStandInAsync(string id, ScheduledSend item, ProfileEpoch at)
     {
-        if (!TryStand(id, out var stand)) return false;
+        if (!TryStand(id, at, out var stand)) return false;
         ScheduledCommandResult result;
         try { result = await DiscardStandInAsync(stand, item.ChatId, "cancel", edit: false).ConfigureAwait(false); }
         catch (IOException) { throw new ScheduledAnswerLostException("Can't cancel yet: the server hasn't said whether it has this message. Try again in a moment."); }
@@ -480,9 +479,9 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
         }
     }
 
-    private async Task<ScheduledSend?> EditStandInAsync(string id, ScheduledSend item, long at)
+    private async Task<ScheduledSend?> EditStandInAsync(string id, ScheduledSend item, ProfileEpoch at)
     {
-        if (!TryStand(id, out var stand)) return null;
+        if (!TryStand(id, at, out var stand)) return null;
         var words = item with { State = ScheduledSendState.Waiting, Reason = ScheduledSendReason.None };
         ScheduledCommandResult result;
         // An answer that did not come: the words go back to the person as a copy, with the stand-in still here to press again (same command), and never dropped first.
@@ -503,9 +502,9 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
     }
 
     // Send now on a stand-in the server never confirmed: the create again, then the message is sent now, as any Send now is.
-    private async Task<bool> SendStandInAsync(string id, ScheduledSend item, long at)
+    private async Task<bool> SendStandInAsync(string id, ScheduledSend item, ProfileEpoch at)
     {
-        if (!TryStand(id, out var stand)) return false;
+        if (!TryStand(id, at, out var stand)) return false;
         var (row, retired) = await AskAgainAsync(stand, "send").ConfigureAwait(false);
         if (row is null)
         {
@@ -513,13 +512,18 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
             if (retired) await DroppedAsync(id, item.ChatId, at).ConfigureAwait(false);
             return false;
         }
-        await follow().ConfigureAwait(false);
-        bool current;
-        lock (gate) { current = generation == at; if (current) { placeholders.Remove(id); kept[row.Item.Id] = (row, clock.GetUtcNow() + Bridge); } }
-        if (current)
+        await profile.FollowAsync().ConfigureAwait(false);
+        Shown? shown;
+        lock (gate)
         {
-            RedrawAt(item.ChatId, clock.GetUtcNow() + Bridge);
-            await ForgetQuietAsync(id).ConfigureAwait(false);
+            shown = For(at);
+            shown?.Placeholders.Remove(id);
+            shown?.Kept[row.Item.Id] = (row, clock.GetUtcNow() + Bridge);
+        }
+        if (shown is not null)
+        {
+            RedrawAt(shown, item.ChatId, clock.GetUtcNow() + Bridge);
+            await ForgetQuietAsync(at, id).ConfigureAwait(false);
             Raise(item.ChatId);
         }
         // The profile changed meanwhile: the message is the earlier profile's (made once, under its operation id), and nothing more is asked for it.
@@ -527,12 +531,12 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
         return await SendNowMadeAsync(row, item.ChatId, at).ConfigureAwait(false) == true;
     }
 
-    // The Send now that follows a create of this press's, under the generation the press was made under. Null when it was not asked: the profile changed, or no current
+    // The Send now that follows a create of this press's, under the epoch the press was made under. Null when it was not asked: the profile changed, or no current
     // rev is known (the message then waits on the server, drawn, for the next press).
-    private async Task<bool?> SendNowMadeAsync(HostedScheduledRow row, string chatId, long at)
+    private async Task<bool?> SendNowMadeAsync(HostedScheduledRow row, string chatId, ProfileEpoch at)
     {
         // The profile read again after the rev is found: the replica read that finds it can wait on the disk after its own reading.
-        if (await AtCurrentRevAsync(row).ConfigureAwait(false) is not { } made || !await StillAsync(at).ConfigureAwait(false)) return null;
+        if (await AtCurrentRevAsync(row).ConfigureAwait(false) is not { } made || !await at.StillAsync().ConfigureAwait(false)) return null;
         var sent = await CommandAsync(() => link.SendNowAsync(made.Item.Id, made.Rev), made.Item.Id, chatId).ConfigureAwait(false);
         return sent.Status == ScheduledCommandStatus.Done;
     }
@@ -546,7 +550,7 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
         HostedScheduledRow? Held()
         {
             lock (gate)
-                return replica.FirstOrDefault(found => found.Item.Id == row.Item.Id && found.Rev > 0
+                return Now().Replica.FirstOrDefault(found => found.Item.Id == row.Item.Id && found.Rev > 0
                     && found.Item is { State: ScheduledSendState.Waiting } held && held.Due == row.Item.Due && held.Attempt == row.Item.Attempt);
         }
         if (Held() is { } current) return current;
@@ -557,43 +561,43 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
     /// <summary>
     /// Makes a message this PC kept for an older server on the server, and sends it now: a new operation, named for the message so asking again makes it once. It is made for a time
     /// long after anything, so that if the Send now that follows does not land it waits there for the person rather than going by itself. <paramref name="local"/> is fenced already (ScheduledSends).
-    /// <paramref name="at"/> is the generation the press was made under, read before the fence: once the profile has changed, nothing more is asked of the server.
+    /// <paramref name="at"/> is the epoch the press was made under, read before the fence: once the profile has changed, nothing more is asked of the server.
     /// <paramref name="removeLocal"/> takes the PC's own copy away once the server has the message, and never throws: a copy it could not remove goes at the next
     /// settle, and the Send now goes on.
     /// </summary>
-    public async Task<bool> SendMovedAsync(ScheduledSend local, long at, Func<Task> removeLocal)
+    public async Task<bool> SendMovedAsync(ScheduledSend local, ProfileEpoch at, Func<Task> removeLocal)
     {
         var operationId = "moved:" + local.Id;
         if (!Loaded) await RefreshAsync().ConfigureAwait(false);
         // Read after the replica is: a change of profile during the fence or that read asks nothing of the server under the new one.
-        if (!await StillAsync(at).ConfigureAwait(false)) return false;
+        if (!await at.StillAsync().ConfigureAwait(false)) return false;
         HostedScheduledRow? row = null;
-        // Looked up under the generation it was checked for: a change of profile on another thread since clears the replica, and a miss must not become a create under
-        // the new one. What is left is the instant between this and the link's own reading of the credential, as for a stand-in (#146, accepted residual risks).
-        lock (gate) { if (generation != at) return false; if (replica.FirstOrDefault(found => found.Item.Id == MovedId(local)) is { } held) row = held; }
+        // Looked up in what is drawn for the epoch it was checked for: a change of profile on another thread since draws another, and a miss must not become a create
+        // under the new one. What is left is the instant between this and the link's own reading of the credential for the command (#146, accepted residual risks).
+        lock (gate) { if (For(at) is not { } shown) return false; if (shown.Replica.FirstOrDefault(found => found.Item.Id == MovedId(local)) is { } held) row = held; }
         if (row is null)
         {
             var created = await link.CreateAsync(local.ChatId, local.Text, local.CreatedAt.AddYears(10), local.ReplyToId, local.ReplyPreview, operationId).ConfigureAwait(false);
             // The profile changed meanwhile: the PC's copy is the earlier profile's, not this one's to remove, and nothing more is asked for it.
-            if (!await StillAsync(at)) return false;
+            if (!await at.StillAsync()) return false;
             // The server has already finished with this message (it was sent, cancelled or taken back from another device): the PC's copy has nothing left to be, and goes.
             if (created.Status == ScheduledCommandStatus.Retired) { await removeLocal().ConfigureAwait(false); Raise(local.ChatId); return false; }
             if (created is not { Status: ScheduledCommandStatus.Done, Item: { } made }) return false;
             row = made;
-            bool current;
-            lock (gate) { current = generation == at; if (current) kept[made.Item.Id] = (made, clock.GetUtcNow() + Bridge); }
-            if (current) RedrawAt(local.ChatId, clock.GetUtcNow() + Bridge);
+            Shown? shown;
+            lock (gate) { shown = For(at); shown?.Kept[made.Item.Id] = (made, clock.GetUtcNow() + Bridge); }
+            if (shown is not null) RedrawAt(shown, local.ChatId, clock.GetUtcNow() + Bridge);
         }
-        if (!Still(at)) return false;
+        if (!at.IsCurrent) return false;
         await removeLocal().ConfigureAwait(false);
         Raise(local.ChatId);
         // The removal can wait on the disk: under a profile changed meanwhile nothing more is asked, and the message waits on the server for the profile it was made for.
-        if (!await StillAsync(at).ConfigureAwait(false)) return false;
+        if (!await at.StillAsync().ConfigureAwait(false)) return false;
         try
         {
             if (await SendNowMadeAsync(row, local.ChatId, at).ConfigureAwait(false) is { } sent) return sent;
             // Not asked: the profile changed, or no current rev is known. Made and kept by the server all the same, as below.
-            if (!Still(at)) return false;
+            if (!at.IsCurrent) return false;
         }
         // Made and kept by the server, not yet sent: it is a scheduled message there, and the person can send it from its row.
         catch (Exception failure) when (failure is IOException or InvalidOperationException) { }
@@ -631,28 +635,26 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Action
         return result;
     }
 
-    private async Task TookAsync(string id, string chatId, long at)
+    private async Task TookAsync(string id, string chatId, ProfileEpoch at)
     {
-        await follow().ConfigureAwait(false);
-        Took(id, chatId, at);
-    }
-
-    private void Took(string id, string chatId, long at)
-    {
-        lock (gate) { if (generation != at) return; taken[id] = clock.GetUtcNow() + Bridge; kept.Remove(id); }
-        RedrawAt(chatId, clock.GetUtcNow() + Bridge);
+        await profile.FollowAsync().ConfigureAwait(false);
+        Shown? shown;
+        lock (gate) { shown = For(at); if (shown is null) return; shown.Taken[id] = clock.GetUtcNow() + Bridge; shown.Kept.Remove(id); }
+        RedrawAt(shown, chatId, clock.GetUtcNow() + Bridge);
         Raise(chatId);
     }
 
-    /// <summary>Removes every message this predicate names that is not already sending (a Google reset); each is a command, and one that cannot be made is left.</summary>
-    public async Task<int> ForgetAsync(Func<string, bool> chat)
+    /// <summary>
+    /// Removes every message this predicate names that is not already sending (a Google reset), under <paramref name="at"/>; each is a command, and one that cannot be
+    /// made is left.
+    /// </summary>
+    public async Task<int> ForgetAsync(ProfileEpoch at, Func<string, bool> chat)
     {
-        await follow().ConfigureAwait(false);
         if (!Loaded) await RefreshAsync().ConfigureAwait(false);
         var gone = 0;
         foreach (var item in Rows().Where(row => row.State != ScheduledSendState.Sending && chat(row.ChatId)).ToArray())
         {
-            try { if (await CancelAsync(item.Id).ConfigureAwait(false)) gone++; }
+            try { if (await CancelAsync(at, item.Id).ConfigureAwait(false)) gone++; }
             catch (Exception) { /* left where it is; the reset says how many went */ }
         }
         return gone;

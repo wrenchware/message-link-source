@@ -66,8 +66,8 @@ internal sealed class ScheduledServerLink : IScheduledSendServerLink, IServerUns
         catch (Exception) { /* a listener that fails must not stop the others */ }
     }
 
-    public async Task<IReadOnlyList<HostedScheduledRow>> ReadRowsAsync(CancellationToken cancellationToken = default) =>
-        await NotificationIdentity.ProfileAsync(tokens, cancellationToken).ConfigureAwait(false) is { } profile ? await ReadRowsAsync(profile, cancellationToken).ConfigureAwait(false) : [];
+    public async Task<IReadOnlyList<HostedScheduledRow>> ReadRowsAsync(string? profile, CancellationToken cancellationToken = default) =>
+        profile is null ? [] : [.. (await Scheduled.RowsAsync(replica, profile, cancellationToken).ConfigureAwait(false)).Select(row => new HostedScheduledRow(row.Value, row.Rev))];
 
     /// <summary>
     /// The scheduled sends and the unsettled ones together, both read under the one profile signed in now (mlink's /queue, which reads them again on
@@ -81,9 +81,6 @@ internal sealed class ScheduledServerLink : IScheduledSendServerLink, IServerUns
         reading?.Invoke();
         return (await ReadRowsAsync(profile, cancellationToken).ConfigureAwait(false), await ReadUnsettledAsync(profile, cancellationToken).ConfigureAwait(false));
     }
-
-    private async Task<IReadOnlyList<HostedScheduledRow>> ReadRowsAsync(string profile, CancellationToken cancellationToken) =>
-        [.. (await Scheduled.RowsAsync(replica, profile, cancellationToken).ConfigureAwait(false)).Select(row => new HostedScheduledRow(row.Value, row.Rev))];
 
     private static ScheduledSend? Read(byte[] value)
     {
@@ -99,11 +96,8 @@ internal sealed class ScheduledServerLink : IScheduledSendServerLink, IServerUns
 
     private static string StandInKey(string profile, string itemId) => StandInPrefix + NotificationIdentity.Hash(profile + "\n" + itemId);
 
-    public async Task<IReadOnlyList<StandInRecord>> ReadStandInsAsync(CancellationToken cancellationToken = default)
-    {
-        if (await NotificationIdentity.ProfileAsync(tokens, cancellationToken).ConfigureAwait(false) is not { } profile) return [];
-        return [.. (await StandIns.RowsAsync(replica, profile, cancellationToken).ConfigureAwait(false)).Select(row => row.Value)];
-    }
+    public async Task<IReadOnlyList<StandInRecord>> ReadStandInsAsync(string? profile, CancellationToken cancellationToken = default) =>
+        profile is null ? [] : [.. (await StandIns.RowsAsync(replica, profile, cancellationToken).ConfigureAwait(false)).Select(row => row.Value)];
 
     private static readonly ReplicaCategory<StandInRecord> StandIns = new(StandInPrefix, ReadStandIn, (profile, record) => StandInKey(profile, record.Item.Id));
 
@@ -113,17 +107,12 @@ internal sealed class ScheduledServerLink : IScheduledSendServerLink, IServerUns
         catch (JsonException) { return null; }
     }
 
-    public async Task KeepStandInAsync(StandInRecord record, CancellationToken cancellationToken = default)
-    {
-        if (await NotificationIdentity.ProfileAsync(tokens, cancellationToken).ConfigureAwait(false) is not { } profile) throw new IOException("There is no key to keep the stand-in under.");
-        await replica.WriteAsync(StandInKey(profile, record.Item.Id), JsonSerializer.SerializeToUtf8Bytes(record), cancellationToken).ConfigureAwait(false);
-    }
+    public Task KeepStandInAsync(string? profile, StandInRecord record, CancellationToken cancellationToken = default) =>
+        profile is null ? Task.FromException(new IOException("There is no key to keep the stand-in under."))
+            : replica.WriteAsync(StandInKey(profile, record.Item.Id), JsonSerializer.SerializeToUtf8Bytes(record), cancellationToken);
 
-    public async Task ForgetStandInAsync(string itemId, CancellationToken cancellationToken = default)
-    {
-        if (await NotificationIdentity.ProfileAsync(tokens, cancellationToken).ConfigureAwait(false) is not { } profile) return;
-        await replica.DeleteAsync(StandInKey(profile, itemId), cancellationToken).ConfigureAwait(false);
-    }
+    public Task ForgetStandInAsync(string? profile, string itemId, CancellationToken cancellationToken = default) =>
+        profile is null ? Task.CompletedTask : replica.DeleteAsync(StandInKey(profile, itemId), cancellationToken);
 
     // ---- The server's unsettled sends ----
 

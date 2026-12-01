@@ -102,8 +102,11 @@ public interface IScheduledSendServerLink
     /// <summary>The answer of <see cref="ServerFiresAsync"/> may have changed. Raised on any thread.</summary>
     event EventHandler? ServerChanged;
 
-    /// <summary>Every scheduled message in the replica, with its rev.</summary>
-    Task<IReadOnlyList<HostedScheduledRow>> ReadRowsAsync(CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Every scheduled message in the replica filed under <paramref name="profile"/>, with its rev; none for no profile. The caller names the profile its operation
+    /// runs under (<see cref="ProfileEpoch"/>), so a read is never of one that changed meanwhile.
+    /// </summary>
+    Task<IReadOnlyList<HostedScheduledRow>> ReadRowsAsync(string? profile, CancellationToken cancellationToken = default);
     /// <summary>Rows of the replica changed (another device's, or the server's own: a message fired, a remote command). Raised on any thread.</summary>
     event EventHandler? RowsChanged;
 
@@ -128,9 +131,10 @@ public interface IScheduledSendServerLink
 
     /// <summary>
     /// The stand-ins this device kept (its own, never sent anywhere: a row of the device's replica that no category shares), so a restart does not lose the words of a create
-    /// that may not have reached the server. Kept until the replica shows the message or the person cancels or edits the stand-in.
+    /// that may not have reached the server. Kept until the replica shows the message or the person cancels or edits the stand-in. Each is filed under the
+    /// <paramref name="profile"/> its operation runs under: none is read or forgotten for no profile, and keeping one with none throws.
     /// </summary>
-    Task<IReadOnlyList<StandInRecord>> ReadStandInsAsync(CancellationToken cancellationToken = default);
-    Task KeepStandInAsync(StandInRecord record, CancellationToken cancellationToken = default);
-    Task ForgetStandInAsync(string itemId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<StandInRecord>> ReadStandInsAsync(string? profile, CancellationToken cancellationToken = default);
+    Task KeepStandInAsync(string? profile, StandInRecord record, CancellationToken cancellationToken = default);
+    Task ForgetStandInAsync(string? profile, string itemId, CancellationToken cancellationToken = default);
 }
