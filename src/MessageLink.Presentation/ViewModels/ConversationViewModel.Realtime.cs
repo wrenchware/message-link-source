@@ -263,6 +263,7 @@ public sealed partial class ConversationViewModel
     /// </summary>
     public async Task ApplyEventsAsync(IMessageSender lookup, IReadOnlyList<RealtimeEvent> events, bool full, CancellationToken token)
     {
+        NoteWaiting(events, full);
         var version = generation;
         IsBusy = true;
         try
@@ -278,6 +279,7 @@ public sealed partial class ConversationViewModel
     /// </summary>
     public void PassedBy(IReadOnlyList<RealtimeEvent> events, bool full)
     {
+        NoteWaiting(events, full);
         ForgetOpenCopy(events, full);
         ForgetQuotes(events);
     }
@@ -303,7 +305,7 @@ public sealed partial class ConversationViewModel
                 if (change.ChatId == open || merges?.DisplayId(change.ChatId!) == open) cache.Remove(open);
                 continue;
             }
-            foreach (var affected in (IsChatEvent(change) ? change.Ids ?? [] : []).Concat(change.ChatId is null ? [] : new[] { change.ChatId }))
+            foreach (var affected in KeptCopies.Names(change))
             {
                 if ((merges?.DisplayId(affected) ?? affected) != open) continue;
                 cache.Remove(open);
@@ -328,7 +330,7 @@ public sealed partial class ConversationViewModel
         var id = ActiveChatId; var version = generation;
         if (IsMerged)
         {
-            var relevant = events.Where(e => ContainsChat(e.ChatId) || IsChatEvent(e) && e.Ids?.Any(ContainsChat) == true).ToArray();
+            var relevant = events.Where(e => KeptCopies.Names(e).Any(ContainsChat)).ToArray();
             var affected = full || current is null || relevant.Length > 0;
             if (!affected) return;
             // A named message is already available from its provider. Paint it before details or linked history reads,
@@ -352,7 +354,7 @@ public sealed partial class ConversationViewModel
             // recovering one that is not only waiting on services (below), or a batch that names no linked service by its own
             // id, still asks every service.
             var named = full || current is null ? null : relevant
-                .SelectMany(e => (IsChatEvent(e) ? e.Ids ?? [] : []).Append(e.ChatId)).OfType<string>()
+                .SelectMany(KeptCopies.Names)
                 .Where(member => !MergedConversations.IsMerged(member) && ContainsChat(member)).ToHashSet(StringComparer.Ordinal);
             // Waiting only on linked services that have not answered, the batch asks those first, alone. Still not answering,
             // it goes on as an ordinary batch for the services it names besides them, and the conversation keeps waiting;
@@ -626,7 +628,7 @@ public sealed partial class ConversationViewModel
         if (waiting is null && (needsRecovery || awaitingProviderRefresh || prior.IsRefreshing || prior.UnavailableSources is { Count: > 0 })) return "recovery";
         if (named is not { Count: > 0 }) return "unnamed";
         if (relevant.Any(e => e.Kind is not (RealtimeKind.ChatChanged or RealtimeKind.MessageChanged or RealtimeKind.MessageDeleted))) return "kind";
-        if (relevant.Any(e => !(IsChatEvent(e) ? e.Ids ?? [] : []).Append(e.ChatId).OfType<string>()
+        if (relevant.Any(e => !KeptCopies.Names(e)
             .Any(member => named.Contains(member) || waiting?.Contains(member) == true))) return "unnamed";
         if (!detail.MemberChatIds.ToHashSet(StringComparer.Ordinal).SetEquals(prior.Chat.MemberChatIds)) return "members";
         var members = merges!.Members(detail.Id).Where(m => named.Contains(m.Id)).ToArray();

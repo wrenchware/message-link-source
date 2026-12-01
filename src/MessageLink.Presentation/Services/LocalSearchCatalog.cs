@@ -16,6 +16,29 @@ public sealed class LocalSearchCatalog
     private readonly TextSearchIndex index = new();
     private string? profile;
     private int generation;
+    // What invalidations removed, by message key or ChatKey, with the stamp they removed it at: a read's indexing can land
+    // after an invalidation (LocalSearchChatReader observes it later), and must not put back text the invalidation took out
+    // (#271). Kept a minute, far past any indexing still queued, and let go of oldest first.
+    private long stamp;
+    private readonly Dictionary<string, (long Stamp, long At)> removed = new(StringComparer.Ordinal);
+    private static readonly long RemovedKept = TimeSpan.FromMinutes(1).Ticks / TimeSpan.TicksPerMillisecond;
+    /// <summary>Taken when a read answers, and handed to Observe with what it brought.</summary>
+    public long Stamp { get { lock (sync) return stamp; } }
+    private static string ChatKey(string chatId) => "chat\n" + chatId;
+    private void Removed(string key)
+    {
+        var now = Environment.TickCount64;
+        removed[key] = (++stamp, now);
+        removedOrder.Enqueue((key, now));
+        // Oldest first, so letting go of the expired ones costs only them.
+        while (removedOrder.TryPeek(out var oldest) && now - oldest.At > RemovedKept)
+        {
+            removedOrder.Dequeue();
+            if (removed.TryGetValue(oldest.Key, out var held) && held.At == oldest.At) removed.Remove(oldest.Key);
+        }
+    }
+    private readonly Queue<(string Key, long At)> removedOrder = new();
+    private bool RemovedSince(string key, long answered) => removed.TryGetValue(key, out var at) && at.Stamp > answered;
     private const int Capacity = 20000;
     public int MessageCount { get { lock (sync) return messages.Count; } }
 
@@ -33,7 +56,7 @@ public sealed class LocalSearchCatalog
     // Saved copies are put in from it (SavedSearchSeeding).
     public event Action<IReadOnlyList<ChatSummary>>? ChatsObserved;
 
-    public void Observe(IEnumerable<ChatSummary> incoming, int expected)
+    public void Observe(IEnumerable<ChatSummary> incoming, int expected, long answered = long.MaxValue)
     {
         List<ChatSummary>? seen = null;
         lock (sync)
@@ -43,10 +66,11 @@ public sealed class LocalSearchCatalog
             {
                 if (MergedConversations.IsMerged(chat.Id)) continue;
                 if (chat.IsSpam) { RemoveChat(chat.Id); continue; }
+                if (RemovedSince(ChatKey(chat.Id), answered)) continue;
                 chats[chat.Id] = chat;
                 (seen ??= []).Add(chat);
                 // Voice call previews are the complete event; ordinary previews may have invented ids.
-                if (chat.IsCallHistory && chat.Preview is { } call) Observe([call], expected);
+                if (chat.IsCallHistory && chat.Preview is { } call) Observe([call], expected, answered);
             }
         }
         if (seen is not null) ChatsObserved?.Invoke(seen);
@@ -111,7 +135,8 @@ public sealed class LocalSearchCatalog
         }
     }
 
-    public void Observe(IEnumerable<ChatMessage> incoming, int expected)
+    // answered: Stamp when the read that brought these answered; what was removed after it is not put back.
+    public void Observe(IEnumerable<ChatMessage> incoming, int expected, long answered = long.MaxValue)
     {
         lock (sync)
         {
@@ -121,6 +146,7 @@ public sealed class LocalSearchCatalog
                 // Google has the full protected archive and its own incremental index.
                 if (message.ChatId.StartsWith("google-direct:", StringComparison.Ordinal)) continue;
                 var key = MessageIdentity.Key(message);
+                if (RemovedSince(key, answered) || RemovedSince(ChatKey(message.ChatId), answered)) continue;
                 if (message.IsHidden || message.IsDeleted) { RemoveMessage(key); continue; }
                 if (messages.TryGetValue(key, out var previous) && previous == message) continue;
                 messages[key] = message;
@@ -198,14 +224,14 @@ public sealed class LocalSearchCatalog
             }
             else if (change.Kind == RealtimeKind.ChatDeleted)
             {
-                foreach (var deletedId in (change.Ids ?? []).Concat(change.ChatId is { } singleId ? [singleId] : [])) { RemoveChat(deletedId); seeded.Remove(deletedId); }
+                foreach (var deletedId in (change.Ids ?? []).Concat(change.ChatId is { } singleId ? [singleId] : [])) { RemoveChat(deletedId); seeded.Remove(deletedId); Removed(ChatKey(deletedId)); }
             }
             // A receipt leaves the text as it was, so the message stays findable. Dropping it until the conversation was
             // read again made sent messages vanish from search once somebody read them.
             else if (change.Kind is RealtimeKind.MessageDeleted or RealtimeKind.MessageChanged && !change.ReceiptOnly && change.ChatId is { } chatId)
             {
                 // The ordinary refresh replaces edits/new arrivals. Until then, omit stale message text.
-                foreach (var id in change.Ids ?? []) RemoveMessage(MessageIdentity.Key(chatId, id));
+                foreach (var id in change.Ids ?? []) { var key = MessageIdentity.Key(chatId, id); RemoveMessage(key); Removed(key); }
             }
         }
     }
@@ -221,33 +247,36 @@ public sealed class LocalSearchCatalog
     }
 }
 
-public sealed class LocalSearchChatReader(IChatReader source, LocalSearchCatalog catalog, IAccessTokenStore tokens) : IChatReader, ILinkPreviewLoader
+// Every read is indexed for search as it passes, observed rather than waited for: a conversation's opening waited on each
+// page's indexing before it drew (#271). The indexing runs one at a time in the order the reads answered, so a later page
+// is never put in under an earlier one, and what an invalidation removed after a read answered stays out (Stamp); a
+// failure is logged and the read keeps its answer.
+public sealed class LocalSearchChatReader(IChatReader source, LocalSearchCatalog catalog, IAccessTokenStore tokens, Action<string>? log = null) : IChatReader, ILinkPreviewLoader
 {
+    private readonly object queue = new();
+    private Task indexing = Task.CompletedTask;
     private async Task<int> GenerationAsync(CancellationToken token) => catalog.SetProfile(await NotificationIdentity.ProfileAsync(tokens, token));
-    public async Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default)
+    private async Task<T> ReadAsync<T>(Func<Task<T>> read, Action<T, int, long> observe, CancellationToken token)
     {
-        var generation = await GenerationAsync(cancellationToken);
-        var page = await source.GetChatsAsync(olderThan, cancellationToken);
-        if (generation == await GenerationAsync(cancellationToken))
-            await Task.Run(() => catalog.Observe(page.Items, generation), cancellationToken);
-        return page;
+        var generation = await GenerationAsync(token);
+        // Stamped as the answer arrives, before its continuation waits its turn on the caller's thread.
+        long answered = 0;
+        var answer = await read().ContinueWith(done => { answered = catalog.Stamp; return done; }, CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default).Unwrap();
+        if (generation == await GenerationAsync(token))
+            lock (queue) indexing = indexing.ContinueWith(_ =>
+            {
+                try { observe(answer, generation, answered); }
+                catch (Exception failure) { log?.Invoke($"search observe failed error={failure.GetType().Name}"); }
+            }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        return answer;
     }
-    public async Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default)
-    {
-        var generation = await GenerationAsync(cancellationToken);
-        var chat = await source.GetChatAsync(chatId, cancellationToken);
-        if (generation == await GenerationAsync(cancellationToken))
-            await Task.Run(() => catalog.Observe([chat], generation), cancellationToken);
-        return chat;
-    }
-    public async Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default)
-    {
-        var generation = await GenerationAsync(cancellationToken);
-        var page = await source.GetMessagesAsync(chatId, olderThan, cancellationToken);
-        if (generation == await GenerationAsync(cancellationToken))
-            await Task.Run(() => catalog.Observe(page.Items, generation), cancellationToken);
-        return page;
-    }
+    public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) =>
+        ReadAsync(() => source.GetChatsAsync(olderThan, cancellationToken), (page, generation, answered) => catalog.Observe(page.Items, generation, answered), cancellationToken);
+    public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) =>
+        ReadAsync(() => source.GetChatAsync(chatId, cancellationToken), (chat, generation, answered) => catalog.Observe([chat], generation, answered), cancellationToken);
+    public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) =>
+        ReadAsync(() => source.GetMessagesAsync(chatId, olderThan, cancellationToken), (page, generation, answered) => catalog.Observe(page.Items, generation, answered), cancellationToken);
     public Task LoadLinkPreviewsAsync(string chatId, IReadOnlyList<string> messageIds, CancellationToken cancellationToken = default) =>
         source is ILinkPreviewLoader previews ? previews.LoadLinkPreviewsAsync(chatId, messageIds, cancellationToken) : Task.CompletedTask;
 }

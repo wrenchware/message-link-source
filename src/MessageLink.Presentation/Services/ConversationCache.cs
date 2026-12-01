@@ -11,7 +11,10 @@ public sealed class ConversationCache(PrivateState? state = null, Func<string, S
     // KeptAfter appended: a copy saved before it existed reads as one with every row from a read.
     private sealed record Saved(ChatSummary Chat, ChatMessage[] Messages, string? Cursor, bool HasMore, string[] Seen, bool AtLimit, bool Stalled,
         DateTimeOffset? KeptAfter = null);
-    public async Task<HistorySnapshot?> ReadSavedAsync(string chatId)
+    // On the thread pool: the store's read resumes on the caller's thread, and an opening's caller is the window's, which
+    // then parsed the whole copy while the conversation waited to be drawn (#271).
+    public Task<HistorySnapshot?> ReadSavedAsync(string chatId) => state is null ? Task.FromResult<HistorySnapshot?>(null) : Task.Run(() => ReadSavedCoreAsync(chatId));
+    private async Task<HistorySnapshot?> ReadSavedCoreAsync(string chatId)
     {
         if (state is null) return null;
         try
@@ -42,6 +45,10 @@ public sealed class ConversationCache(PrivateState? state = null, Func<string, S
     private readonly Dictionary<string, HistorySnapshot> snapshots = [];
     private readonly LinkedList<string> recency = [];
     public const int MaxMessages = 1000;
+    // Conversations held in memory, drawn at once on opening; one past these reads its saved copy and waits on the saved
+    // copy's grace before it shows (#271). Eight held: 31-38 MB managed in the memory line (2026-12-01); a copy is about a
+    // hundred rows, so 24 more cost a few MB.
+    public const int Held = 32;
     public int SnapshotCount => snapshots.Count;
     public HistorySnapshot? Get(string chatId)
     {
@@ -53,7 +60,7 @@ public sealed class ConversationCache(PrivateState? state = null, Func<string, S
     {
         snapshots[snapshot.Chat.Id] = snapshot;
         recency.Remove(snapshot.Chat.Id); recency.AddLast(snapshot.Chat.Id);
-        while (recency.Count > 8) { snapshots.Remove(recency.First!.Value); recency.RemoveFirst(); }
+        while (recency.Count > Held) { snapshots.Remove(recency.First!.Value); recency.RemoveFirst(); }
     }
     public void Remove(string chatId) { if (snapshots.Remove(chatId)) recency.Remove(chatId); }
     // A kept history read and written back without either counting as a use of it, so keeping it up to date while it is

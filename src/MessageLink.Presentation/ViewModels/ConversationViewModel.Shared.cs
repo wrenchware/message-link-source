@@ -12,6 +12,7 @@ public sealed partial class ConversationViewModel
     /// </summary>
     public bool ApplyShared(ReappliedChat row)
     {
+        NoteWaiting(row);
         if (!Details.Shared(row)) return false;
         if (current is { } held && held.Chat.Id == row.Chat.Id)
         {

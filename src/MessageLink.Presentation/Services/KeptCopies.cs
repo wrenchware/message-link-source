@@ -77,7 +77,7 @@ public sealed class KeptCopies(ConversationCache cache, MergedConversations? mer
             if (IsReceipt(change)) continue;
             // Only a chat event's ids are conversations. A message event's are its messages, and working out which merge
             // each belonged to walked every merge's members per id to find none — megabytes for one backfill batch.
-            foreach (var affected in (IsChatEvent(change) ? change.Ids ?? [] : []).Concat(change.ChatId is null ? [] : new[] { change.ChatId }))
+            foreach (var affected in Names(change))
             {
                 var display = merges?.DisplayId(affected) ?? affected;
                 if (cache.IsShowing(display)) continue;
@@ -103,7 +103,9 @@ public sealed class KeptCopies(ConversationCache cache, MergedConversations? mer
     public static bool IsReceipt(RealtimeEvent change) =>
         change is { ReceiptOnly: true, Kind: RealtimeKind.MessageChanged, ChatId: not null, Ids: not null };
 
-    private static bool IsChatEvent(RealtimeEvent change) => change.Kind is RealtimeKind.ChatChanged or RealtimeKind.ChatDeleted;
+    /// <summary>The conversations an event names, as their own ids: a chat event's ids, and the event's conversation. A message event's ids are messages.</summary>
+    public static IEnumerable<string> Names(RealtimeEvent change) =>
+        (change.Kind is RealtimeKind.ChatChanged or RealtimeKind.ChatDeleted ? change.Ids ?? [] : []).Concat(change.ChatId is null ? [] : [change.ChatId]);
 
     // Receipts change who has read rows a conversation already holds, not what it holds. A copy kept here of a conversation
     // not open takes the rows they name again from the service's own copy — Instagram answers from memory — instead of
