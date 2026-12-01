@@ -121,8 +121,8 @@ public sealed partial class ConversationViewModel
             var chat=WithEncryption(source, current.Messages.Where(item => item.ChatId == message.ChatId));
             // Newest across the whole timeline, as a render decides it: a merged conversation shows one receipt.
             var newest = !Messages.Skip(index + 1).Any(item => !item.Message.IsDeleted && item.Message.Type != "system" && !ScheduledSendRows.Is(item.Message));
-            row.ConfirmFrom(new MessageItemViewModel(message,index>0?Messages[index-1].Message:null,chat,lookup,
-                index+1<Messages.Count?Messages[index+1].Message:null,CarriesReceipt(Messages.Skip(index + 1), message, chat),newest, IsMerged, quotes));
+            row.ConfirmFrom(MessageRow.Derive(message, index > 0 ? Messages[index - 1].Message : null, chat, lookup,
+                CarriesReceipt(Messages.Skip(index + 1), message, chat), newest, IsMerged, quotes, mediaReloadVersion: mediaReloadVersion));
         }
         confirmations[message.ChatId + "\n" + message.Id] = message;
         Keep(confirmations, confirmationOrder, message.ChatId + "\n" + message.Id, 1000);
@@ -159,10 +159,10 @@ public sealed partial class ConversationViewModel
             // from any linked service, has come after it.
             var after = Messages.SkipWhile(row => row != local).Skip(1).ToArray();
             var newest = !after.Any(row => !row.Message.IsDeleted && row.Message.Type != "system" && !ScheduledSendRows.Is(row.Message));
-            var group = batch.Messages.Select((message, index) => new MessageItemViewModel(message,
+            var group = batch.Messages.Select((message, index) => MessageRow.Derive(message,
                 index == 0 ? prior : batch.Messages[index - 1], source, lookup,
-                index + 1 < batch.Messages.Count ? batch.Messages[index + 1] : null,
-                index == batch.Messages.Count - 1 && CarriesReceipt(after, message, source), newest && index == batch.Messages.Count - 1, IsMerged, quotes)).ToArray();
+                index == batch.Messages.Count - 1 && CarriesReceipt(after, message, source), newest && index == batch.Messages.Count - 1, IsMerged, quotes,
+                mediaReloadVersion: mediaReloadVersion)).ToArray();
             PhotoGroups.Apply(group, source.Network, exactPhotoBatches);
             // The existing collage remains the visible final row; hidden member rows can
             // now be inserted before it without passing through a one-photo layout.

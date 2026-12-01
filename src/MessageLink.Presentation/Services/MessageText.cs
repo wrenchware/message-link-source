@@ -87,6 +87,12 @@ public static class MessageText
         if (block) text.Append('\n');
     }
 
+    /// <summary>
+    /// Builds the patterns before a row needs them. They are made, and their matchers built, on first use, which was the first
+    /// conversation's first row on the interface thread; the app calls this off it as it starts.
+    /// </summary>
+    public static void Warm() => _ = Parse("Warm https://example.com/a www.example.com/b example.com/c mail@example.com &amp; <b>x</b>");
+
     public static IReadOnlyList<MessageTextRun> Parse(string text)
     {
         if (text.Length > 65536) text = text[..65536] + "…";

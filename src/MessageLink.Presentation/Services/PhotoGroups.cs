@@ -6,7 +6,7 @@ namespace MessageLink.Presentation.Services;
 // Presentation only: original rows/messages remain available to history, receipts, search and per-photo actions.
 public static class PhotoGroups
 {
-    private static bool Eligible(MessageItemViewModel row) =>
+    private static bool Eligible(MessageRow row) =>
         !row.Message.IsDeleted && !row.Message.IsHidden && !row.IsSystem && !row.IsEdited &&
         // Reactions and read positions do not split a set: the set row shows them together.
         string.IsNullOrWhiteSpace(row.Message.Text) && !row.HasReply &&
@@ -19,13 +19,14 @@ public static class PhotoGroups
     // was confirmed (2026-10-01). Its photos stay separate.
     private static bool Stacks(string? network) => !string.Equals(network, "Google Messages", StringComparison.OrdinalIgnoreCase);
 
-    public static void Apply(IReadOnlyList<MessageItemViewModel> rows, string? network = null,
+    /// <summary>Folds runs of single photos into sets, replacing their rows in place: the set's last row draws it, the others are hidden members.</summary>
+    public static void Apply(IList<MessageRow> rows, string? network = null,
         IReadOnlyDictionary<string, string>? exactBatches = null)
     {
         for (var start = 0; start < rows.Count;)
         {
             var end = start;
-            var batch = exactBatches?.GetValueOrDefault(MessageIdentity.Key(rows[start].Message));
+            var batch = exactBatches?.GetValueOrDefault(rows[start].Key);
             if (Eligible(rows[start]) && Stacks(network ?? rows[start].SourceNetwork))
                 while (end + 1 < rows.Count && end - start < (batch is null ? 5 : AttachmentBatchRules.ItemLimit - 1) && Eligible(rows[end + 1]) &&
                     rows[end + 1].Message.ChatId == rows[start].Message.ChatId &&
@@ -33,7 +34,7 @@ public static class PhotoGroups
                     rows[end + 1].IsOutgoing == rows[start].IsOutgoing &&
                     // Exact accepted-batch membership keeps a slow upload/send sequence
                     // together without widening the heuristic for unrelated photos.
-                    exactBatches?.GetValueOrDefault(MessageIdentity.Key(rows[end + 1].Message)) == batch &&
+                    exactBatches?.GetValueOrDefault(rows[end + 1].Key) == batch &&
                     (batch is not null || !rows[end + 1].ShowDate &&
                     // Messenger's native encrypted multi-select is a rapid sequence of individual image messages.
                     // Keep the window tight so ordinary photos sent separately remain separate.
@@ -42,9 +43,11 @@ public static class PhotoGroups
                     rows[end + 1].Message.Timestamp - rows[start].Message.Timestamp <= TimeSpan.FromMinutes(5))) end++;
             if (end > start)
             {
-                var messages = rows.Skip(start).Take(end - start + 1).Select(row => row.Message).ToArray();
-                for (var index = start; index < end; index++) rows[index].SetPhotoGroup([], true, rows[start]);
-                rows[end].SetPhotoGroup(messages, false, rows[start], rows.Skip(start).Take(end - start + 1).ToArray());
+                var first = rows[start];
+                var members = Enumerable.Range(start, end - start + 1).Select(index => rows[index]).ToArray();
+                var messages = members.Select(row => row.Message).ToArray();
+                for (var index = start; index < end; index++) rows[index] = rows[index].InPhotoGroup([], true, first);
+                rows[end] = rows[end].InPhotoGroup(messages, false, first, members);
             }
             start = end + 1;
         }

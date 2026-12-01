@@ -83,7 +83,7 @@ public sealed partial class MessageActionsViewModel(IMessageActions backend, IAc
             // Selecting a local quote can reuse the recent menu. Sending still validates remotely.
             if (profile == await NotificationIdentity.ProfileAsync(tokens))
             {
-                var preview = MessageItemViewModel.PreviewText(message);
+                var preview = MessageRow.PreviewText(message);
                 // The quoted message appearing above the composer is the confirmation; only failing to find one is news.
                 var selected = await composer.SelectReplyAsync(message.ChatId, message.Id, preview);
                 foreach (var other in composers.ToArray())

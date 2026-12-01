@@ -66,17 +66,17 @@ public sealed class ConsoleLineFormatter(MergedConversations? merges = null, Tim
     };
 
     /// <summary>
-    /// A message's words as the chat list's preview has them (MessageItemViewModel.PreviewText and ChatPreviewText), but
+    /// A message's words as the chat list's preview has them (MessageRow.PreviewText and ChatPreviewText), but
     /// with a text's own newlines kept and nothing cut off: the console wraps rather than shortens.
     /// </summary>
     public static string Words(ChatMessage message)
     {
         if (AgentApprovals.IsRequest(message)) return ApprovalWords(message.Approval!);
-        if (message.IsDeleted || message.IsHidden) return MessageItemViewModel.PreviewText(message);
+        if (message.IsDeleted || message.IsHidden) return MessageRow.PreviewText(message);
         var readable = MetaAiMessages.Text(message);
-        if (string.IsNullOrWhiteSpace(readable)) return MessageItemViewModel.PreviewText(message);
+        if (string.IsNullOrWhiteSpace(readable)) return MessageRow.PreviewText(message);
         var text = MessageText.PlainText(readable).Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Trim();
-        if (text.Length == 0) return MessageItemViewModel.PreviewText(message);
+        if (text.Length == 0) return MessageRow.PreviewText(message);
         // A caption keeps its words; a file deleted under it still says so.
         var words = ChatPreviewText.Format(false, text);
         return message.Attachments.Any(AttachmentAvailability.IsDeleted) ? words + " (File deleted)" : words;

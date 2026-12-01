@@ -9,8 +9,12 @@ public sealed class ChatItemViewModel(ChatSummary chat) : ObservableObject
     public ChatSummary Chat { get; private set; } = chat;
     private bool isLoading;
     public bool IsLoading => isLoading;
+    // Whether this row has ever loaded: the list makes the row's ring then (x:Load) and keeps it, so it can still fade out.
+    // Raised before IsLoading, so the ring is made hidden and fades in as any later loading does. Most rows never load.
+    public bool HasLoaded { get; private set; }
     internal void SetLoading(bool value)
     {
+        if (value && !HasLoaded) { HasLoaded = true; OnPropertyChanged(nameof(HasLoaded)); }
         if (!SetProperty(ref isLoading, value, nameof(IsLoading))) return;
         OnPropertyChanged(nameof(AccessibleName));
     }
@@ -114,7 +118,7 @@ public sealed class ChatItemViewModel(ChatSummary chat) : ObservableObject
     // The linked-conversations mark is a service mark like the others, so turning service icons off hides it too.
     public bool ShowNetworkBadge => showNetwork && !ShowNetworkWords;
     public string Preview => Chat.Preview is { IsHidden: false } message
-        ? MessageLink.Presentation.Services.ChatPreviewText.Format(message.IsOutgoing, MessageItemViewModel.PreviewText(message), PreviewSender(message)) : "";
+        ? MessageLink.Presentation.Services.ChatPreviewText.Format(message.IsOutgoing, MessageRow.PreviewText(message), PreviewSender(message)) : "";
     // In a group, who wrote the last message: the service's name for them, else the member with that id.
     private string? PreviewSender(ChatMessage message) => IsGroup && !message.IsOutgoing
         ? MessageLink.Presentation.Services.ChatPreviewText.Sender(

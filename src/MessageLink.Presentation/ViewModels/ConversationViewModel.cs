@@ -162,7 +162,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     }
     public ChatSummary? CurrentChat => Details.Current;
     public ObservableCollection<ConversationMember> Members { get; } = [];
-    public ObservableCollection<MessageItemViewModel> Messages { get; } = [];
+    public FillableCollection<MessageItemViewModel> Messages { get; } = [];
     public event EventHandler<bool>? HistoryChanged; // true = preserve the current reading anchor
     public bool IsContentOnlyUpdate { get; private set; }
     // Counts messages that arrived live at the end, so the view can tell a scroll for a new message (which glides) from
@@ -674,13 +674,14 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         var visible = ReceiptRules.DeriveReadMarks(DrawnMessages(current).Where(m => !m.IsHidden && (shown is null || shown.Contains(m.ChatId)))
             .Select(WithPending).OfType<ChatMessage>().ToArray());
         var lookups = visible.GroupBy(m => m.ChatId).ToDictionary(g => g.Key, g => (IReadOnlyDictionary<string, ChatMessage>)g.ToDictionary(m => m.Id));
+        var keys = Array.ConvertAll(visible, message => MessageFacts.Of(message).Key);
         // Reactions, receipts and edits must not be treated as newly arriving messages.
-        IsContentOnlyUpdate = IsLiveRender && Messages.Select(m => MessageIdentity.Key(m.Message)).SequenceEqual(visible.Select(MessageIdentity.Key));
+        IsContentOnlyUpdate = IsLiveRender && Messages.Count == keys.Length && Messages.Select(m => m.Key).SequenceEqual(keys, StringComparer.Ordinal);
         HistoryChanged?.Invoke(this, preserveAnchor);
         ChatMessage? previous = null;
-        var desired = new List<MessageItemViewModel>();
+        var desired = new List<MessageRow>(visible.Length);
         var newest=visible.LastOrDefault(m=>!m.IsDeleted && m.Type!="system" && !ScheduledSendRows.Is(m));
-        var newestKey = newest is null ? null : MessageIdentity.Key(newest);
+        var newestKey = newest is null ? null : MessageFacts.Of(newest).Key;
         // The lock goes under the newest message, as Google shows it, and only when encryption is positively known —
         // for that message's own conversation, since each linked service has its own answer.
         var chat=WithEncryption(current.Chat, current.Messages);
@@ -691,7 +692,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         // merged conversation is one conversation on screen: one receipt across every linked service, in that message's own
         // service's terms. A click on a bubble shows its own (ToggleReceipt); older ones are also in the tooltip and Message details.
         var lastSent = visible.LastOrDefault(m => m.IsOutgoing && !m.IsDeleted && m.Type != "system" && !ScheduledSendRows.Is(m));
-        var lastSentKey = lastSent is null ? null : MessageIdentity.Key(lastSent);
+        var lastSentKey = lastSent is null ? null : MessageFacts.Of(lastSent).Key;
         var replied = lastSent is not null && visible.SkipWhile(m => !ReferenceEquals(m, lastSent)).Skip(1).Any(m => !m.IsOutgoing && !m.IsDeleted && m.Type != "system");
         if (lastSent is not null && replied && ReceiptRules.IsDelivered(lastSent, sourceChats?.GetValueOrDefault(lastSent.ChatId) ?? chat)) lastSentKey = null;
         for(var index=0;index<visible.Length;index++)
@@ -699,47 +700,16 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
             var message=visible[index];
             var source = sourceChats?.GetValueOrDefault(message.ChatId) ?? chat;
             // By identity, not id: two linked services can use the same id for different messages.
-            var key = MessageIdentity.Key(message);
+            var key = keys[index];
             var isNewest = newestKey is not null && key == newestKey;
             var carries = key == lastSentKey || message.IsOutgoing && receiptsShown.Contains(key);
-            desired.Add(new(message,previous,source,lookups[message.ChatId],index+1<visible.Length?visible[index+1]:null,
-                carries, isNewest, IsMerged, quotes));
+            desired.Add(MessageRow.Derive(message, previous, source, lookups[message.ChatId], carries, isNewest, IsMerged, quotes,
+                mediaReloadVersion: mediaReloadVersion));
             previous=message;
         }
         PhotoGroups.Apply(desired, IsMerged ? null : chat.Network, exactPhotoBatches);
         PlaceUnreadDivider(visible, desired);
-        var wanted = desired.Select(m => MessageIdentity.Key(m.Message)).ToHashSet();
-        var removed = false;
-        int updatedRows = 0, insertedRows = 0, movedRows = 0, removedRows = 0;
-        for (var i = Messages.Count - 1; i >= 0; i--)
-            if (!wanted.Contains(MessageIdentity.Key(Messages[i].Message))) { Messages.RemoveAt(i); removed = true; removedRows++; }
-        for (var i = 0; i < desired.Count; i++)
-        {
-            var row = desired[i];
-            row.SetMediaReloadVersion(mediaReloadVersion);
-            if (i < Messages.Count && MessageIdentity.Key(Messages[i].Message) == MessageIdentity.Key(row.Message))
-            {
-                if (!Messages[i].HasSameContent(row)) { Messages[i].UpdateFrom(row); updatedRows++; }
-                continue;
-            }
-            var existing = -1;
-            for (var j = i + 1; j < Messages.Count; j++)
-                if (MessageIdentity.Key(Messages[j].Message) == MessageIdentity.Key(row.Message)) { existing = j; break; }
-            if (existing >= 0)
-            {
-                Messages.Move(existing, i); movedRows++;
-                if (!Messages[i].HasSameContent(row)) { Messages[i].UpdateFrom(row); updatedRows++; }
-            }
-            else
-            {
-                // Only a message arriving live at the end slides in. History loads, older inserts and a pending
-                // message replaced by its echo (a removal in the same render) don't.
-                row.AnimateEntrance = (IsLiveRender || arrivingAfterSaved) && !removed && i == Messages.Count;
-                if (row.AnimateEntrance) { LiveArrivals++; LastArrivalAt = DateTimeOffset.UtcNow; }
-                Messages.Insert(i, row); insertedRows++;
-            }
-        }
-        lastRenderChanges = new(updatedRows, insertedRows, movedRows, removedRows);
+        lastRenderChanges = Draw(desired);
         HasMore = window?.MoreOlder ?? current.HasMore;
         // A count of what loaded is useful when debugging and meaningless to anyone reading a conversation, so it never
         // reaches the notice bar. A history that will not advance, or that has nothing in it, still does.
@@ -760,14 +730,71 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         OnPropertyChanged(nameof(ShowInitialLoading)); OnPropertyChanged(nameof(ShowRecoveryLoading));
     }
 
+    // Puts the rows a render derived on screen: a drawn row whose derivation draws the same is left alone, one that changed
+    // takes the new derivation (raising only what changed), and the rest are inserted, moved or removed. A history with none
+    // of its rows drawn yet arrives whole, as one Reset.
+    private (int Updated, int Inserted, int Moved, int Removed) Draw(List<MessageRow> desired)
+    {
+        var wanted = new HashSet<string>(desired.Count, StringComparer.Ordinal);
+        foreach (var row in desired) wanted.Add(row.Key);
+        // Only a message arriving live at the end slides in. History loads, older inserts and a pending message replaced by
+        // its echo (a removal in the same render) don't.
+        var live = IsLiveRender || arrivingAfterSaved;
+        if (!Messages.Any(row => wanted.Contains(row.Key)))
+        {
+            var removedAll = Messages.Count;
+            var animate = live && removedAll == 0;
+            var rows = desired.ConvertAll(row => new MessageItemViewModel(row) { AnimateEntrance = animate });
+            if (animate && rows.Count > 0) { LiveArrivals += rows.Count; LastArrivalAt = DateTimeOffset.UtcNow; }
+            // A full replacement is a clear (one Reset) then a fill (one more), not a remove and an insert per row.
+            if (removedAll > 0) Messages.Clear();
+            Messages.Fill(rows);
+            return (0, rows.Count, 0, removedAll);
+        }
+        var removed = false;
+        int updatedRows = 0, insertedRows = 0, movedRows = 0, removedRows = 0;
+        for (var i = Messages.Count - 1; i >= 0; i--)
+            if (!wanted.Contains(Messages[i].Key)) { Messages.RemoveAt(i); removed = true; removedRows++; }
+        // What is drawn below the row being placed; a key not among them is new, so it is inserted without a search.
+        var drawn = new HashSet<string>(Messages.Count, StringComparer.Ordinal);
+        foreach (var row in Messages) drawn.Add(row.Key);
+        for (var i = 0; i < desired.Count; i++)
+        {
+            var row = desired[i];
+            if (i < Messages.Count && Messages[i].Key == row.Key)
+            {
+                if (Messages[i].Row != row) { Messages[i].UpdateFrom(row); updatedRows++; }
+                continue;
+            }
+            var existing = -1;
+            if (drawn.Contains(row.Key))
+                for (var j = i + 1; j < Messages.Count; j++)
+                    if (Messages[j].Key == row.Key) { existing = j; break; }
+            if (existing >= 0)
+            {
+                Messages.Move(existing, i); movedRows++;
+                if (Messages[i].Row != row) { Messages[i].UpdateFrom(row); updatedRows++; }
+            }
+            else
+            {
+                var animate = live && !removed && i == Messages.Count;
+                if (animate) { LiveArrivals++; LastArrivalAt = DateTimeOffset.UtcNow; }
+                Messages.Insert(i, new MessageItemViewModel(row) { AnimateEntrance = animate }); insertedRows++;
+                drawn.Add(row.Key);
+            }
+        }
+        return (updatedRows, insertedRows, movedRows, removedRows);
+    }
+
     // "New messages" on the row of the first message unread at the open; on a photo set's first photo when that message is
     // a later one in the set, which draws as the set.
-    private void PlaceUnreadDivider(IReadOnlyList<ChatMessage> visible, List<MessageItemViewModel> desired)
+    private void PlaceUnreadDivider(IReadOnlyList<ChatMessage> visible, List<MessageRow> desired)
     {
         var target = UnreadDivider.Anchor(visible, unreadAtOpen, openedAt) is { } anchor
-            ? desired.FindIndex(row => MessageIdentity.Key(row.Message) == anchor) : -1;
+            ? desired.FindIndex(row => row.Key == anchor) : -1;
         while (target > 0 && desired[target].IsPhotoGroupMember) target--;
-        for (var index = 0; index < desired.Count; index++) desired[index].SetUnreadDivider(index == target);
+        for (var index = 0; index < desired.Count; index++)
+            if (desired[index].ShowUnreadDivider != (index == target)) desired[index] = desired[index] with { ShowUnreadDivider = index == target };
     }
 
     private (long Version, CancellationToken Token) BeginSelection()
