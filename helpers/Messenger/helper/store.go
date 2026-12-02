@@ -1082,6 +1082,26 @@ func (s *store) mediaSize(id string) int64 {
 
 // Call with the lock held.
 func (s *store) attach(messageID string, item *attachment) {
+	// One share, one card (itemCardShare). Here rather than only in the assembly, so a message kept with both cards
+	// before comes back from the store with one, whichever is restored first.
+	if share := itemCardShare(item.id); share != "" {
+		list := s.attached[messageID]
+		kept := make([]*attachment, 0, len(list))
+		for _, old := range list {
+			if old.id == share {
+				delete(s.media, old.id)
+				continue
+			}
+			kept = append(kept, old)
+		}
+		s.attached[messageID] = kept
+	} else {
+		for _, old := range s.attached[messageID] {
+			if itemCardShare(old.id) == item.id {
+				return
+			}
+		}
+	}
 	if item.link != "" {
 		list := s.attached[messageID]
 		kept := make([]*attachment, 0, len(list))
@@ -1094,6 +1114,17 @@ func (s *store) attach(messageID string, item *attachment) {
 			if generatedLinkPreview(old.id) && serviceLinkCard(item.id, item.link) && !pictureless(item.id, item.link, item.mime) {
 				delete(s.media, old.id)
 				continue
+			}
+			// The service makes one card a message: its card of words gives way to its card with a picture, whichever
+			// comes first, a restore from the store included (shares.go's wordsCard).
+			if old.id != item.id && serviceLinkCard(old.id, old.link) && serviceLinkCard(item.id, item.link) {
+				if pictureless(item.id, item.link, item.mime) && !pictureless(old.id, old.link, old.mime) {
+					return
+				}
+				if pictureless(old.id, old.link, old.mime) && !pictureless(item.id, item.link, item.mime) {
+					delete(s.media, old.id)
+					continue
+				}
 			}
 			kept = append(kept, old)
 		}
@@ -1595,10 +1626,20 @@ func (s *store) view(current *thread) viewChat {
 		// Facebook's snippet for a laid-out card is the bare word "text" (Marketplace Assistant, 2026-11-14): its words as
 		// read (shares.go's template) say what it is. Taken when the newest message is that card and either the activity
 		// time names it or the snippet is that word, which named the card though the times did not agree.
+		// So is its snippet for a shared page's card that came with no words around it: the card's title says what it is.
+		cardWords := ""
+		if latest != nil {
+			cardWords = strings.TrimSpace(latest.cardText)
+			for _, item := range s.attached[latest.id] {
+				if cardWords == "" && strings.TrimSpace(current.snippet) == "text" && serviceLinkCard(item.id, item.link) {
+					cardWords = strings.TrimSpace(item.name)
+				}
+			}
+		}
 		if latest != nil && latest.sender != s.self && latest.sender != metaAIMessengerID && strings.TrimSpace(latest.text) == "" &&
-			strings.TrimSpace(latest.cardText) != "" && (strings.TrimSpace(current.snippet) == "text" ||
+			cardWords != "" && (strings.TrimSpace(current.snippet) == "text" ||
 			current.lastActivity >= latest.timestamp && current.lastActivity-latest.timestamp <= 1000) {
-			snippet, _, _ = strings.Cut(strings.TrimSpace(latest.cardText), "\n")
+			snippet, _, _ = strings.Cut(cardWords, "\n")
 		} else if strings.TrimSpace(current.snippet) == "text" && latest != nil && !s.previewNoted[current.key] {
 			// Once a conversation per run: why Facebook's bare "text" stayed its preview.
 			if s.previewNoted == nil {

@@ -164,13 +164,20 @@ func (s *store) applyShares(tbl *table.LSTable, note, card func(int64, string)) 
 			card(key.thread, key.message)
 		}
 		drawn := map[string]bool{}
-		for _, candidate := range rows.thumbnails(key) {
-			if candidate.source == "" || !strings.HasPrefix(candidate.mime, "image/") {
+		// Not for a laid-out card, whose words are the message's (above), Meta AI's, whose words are its reply, or
+		// Marketplace's receipt, which Messenger's phone app does not draw.
+		words := !templated && current != nil && current.sender != metaAIMessengerID && !rows.marketplaceReceipt()
+		for _, candidate := range rows.thumbnails(key, words) {
+			worded := pictureless(candidate.id, candidate.link, candidate.mime)
+			if !worded && (candidate.source == "" || !strings.HasPrefix(candidate.mime, "image/")) {
 				continue
 			}
 			// Identical visuals from a container/item are one card. Older builds stored a sole item under its FBID;
 			// reuse that cached ID only when its actual picture agrees, never merely because two FBIDs match.
 			for _, old := range s.attached[key.message] {
+				if worded {
+					break
+				}
 				if old.id == candidate.id {
 					break
 				}
@@ -263,8 +270,70 @@ func orderedShareKeys[T any](rows map[shareRowKey]T) []shareRowKey {
 	return keys
 }
 
-func (rows *shareRows) thumbnails(message shareMessageKey) []shareThumbnail {
+const itemCardMark = ":xma-item:"
+
+// The attachment id an item's card was made for (thumbnails names it), or "" for any other card. An item and a container
+// under one attachment id are two rows of one share: every pasted link whose card came twice had both, the item with
+// the larger picture, the two pictures at different addresses (2026-12-01, nine messages). The item's card is the
+// share's, and the container's, kept under the bare attachment id, gives way to it (store.attach).
+func itemCardShare(id string) string {
+	_, rest, ok := strings.Cut(id, itemCardMark)
+	if at := strings.LastIndexByte(rest, ':'); ok && at > 0 {
+		return rest[:at]
+	}
+	return ""
+}
+
+// The cards of a message's share, and with words set, the card of words Messenger draws for one that came with no picture.
+func (rows *shareRows) thumbnails(message shareMessageKey, words bool) []shareThumbnail {
+	result := rows.pictured(message)
+	if len(result) == 0 && words {
+		if card := rows.wordsCard(message); card != nil {
+			result = append(result, shareThumbnail{attachment: card})
+		}
+	}
+	return result
+}
+
+// A page shared from another app's share button comes as a message with no words of its own and Facebook's card for it,
+// sometimes with no picture: a title, a line under it, and a button to the page. Left out, the message had nothing to
+// draw and was missing from its conversation in the window and on the phone (2026-12-01). Messenger draws the card from
+// its words; so does this, with no mime (pictureless). One id a message: Facebook makes one card a message, and its card
+// with a picture, if one comes later, takes this one's place (store.attach).
+func (rows *shareRows) wordsCard(message shareMessageKey) *attachment {
+	worded := func(title, subtitle, link, action string) *attachment {
+		title, subtitle = strings.TrimSpace(title), strings.TrimSpace(subtitle)
+		if title == "" || shareWebLink(link) == "" {
+			return nil
+		}
+		if subtitle == title {
+			subtitle = ""
+		}
+		return &attachment{id: strconv.FormatInt(message.thread, 10) + ":" + message.message + ":xma-words",
+			name: title, description: subtitle, link: link, actionTitle: action}
+	}
+	for _, key := range orderedShareKeys(rows.items) {
+		row := rows.items[key]
+		link, action := rows.cardAction(key, row.DefaultActionUrl, firstOf(row.Cta1Title, row.DefaultCtaTitle),
+			row.DefaultCtaId, row.AttachmentCta1Id, row.AttachmentCta2Id, row.AttachmentCta3Id)
+		if card := worded(row.TitleText, row.SubtitleText, link, action); card != nil {
+			return card
+		}
+	}
+	for _, key := range orderedShareKeys(rows.containers) {
+		row := rows.containers[key]
+		link, action := rows.cardAction(key, row.ActionUrl, firstOf(row.Cta1Title, row.DefaultCtaTitle),
+			row.DefaultCtaId, row.AttachmentCta1Id, row.AttachmentCta2Id, row.AttachmentCta3Id)
+		if card := worded(row.TitleText, row.SubtitleText, link, action); card != nil {
+			return card
+		}
+	}
+	return nil
+}
+
+func (rows *shareRows) pictured(message shareMessageKey) []shareThumbnail {
 	var result []shareThumbnail
+	pictured := map[string]bool{}
 	for _, key := range orderedShareKeys(rows.items) {
 		row := rows.items[key]
 		// These fields explicitly describe pictures. PlayableUrl may be an MP4 and is never a JPEG fallback.
@@ -272,10 +341,11 @@ func (rows *shareRows) thumbnails(message shareMessageKey) []shareThumbnail {
 		if source == "" {
 			continue
 		}
+		pictured[key.fbid] = key.fbid != ""
 		link, action := rows.cardAction(key, row.DefaultActionUrl, firstOf(row.Cta1Title, row.DefaultCtaTitle),
 			row.DefaultCtaId, row.AttachmentCta1Id, row.AttachmentCta2Id, row.AttachmentCta3Id)
 		result = append(result, shareThumbnail{attachment: &attachment{
-			id:   strconv.FormatInt(message.thread, 10) + ":" + message.message + ":xma-item:" + key.fbid + ":" + strconv.FormatInt(key.index, 10),
+			id:   strconv.FormatInt(message.thread, 10) + ":" + message.message + itemCardMark + key.fbid + ":" + strconv.FormatInt(key.index, 10),
 			name: firstOf(row.TitleText, row.SubtitleText, "Shared link"), mime: previewType(row.PreviewUrlMimeType), source: source,
 			width: row.PreviewWidth, height: row.PreviewHeight, link: link, actionTitle: action,
 			// A share with something to play behind it is a reel or a video; the picture gets a play badge for it.
@@ -284,6 +354,9 @@ func (rows *shareRows) thumbnails(message shareMessageKey) []shareThumbnail {
 	}
 	for _, key := range orderedShareKeys(rows.containers) {
 		row := rows.containers[key]
+		if pictured[row.AttachmentFbid] {
+			continue
+		}
 		source := firstOf(row.PreviewUrlLarge, row.PreviewUrl, row.PreviewUrlFallback, row.ImageUrl, row.ImageUrlFallback)
 		if source == "" && row.XmaDataclass != "" {
 			// This container's own layout, never another card's on the same message.

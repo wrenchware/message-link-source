@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -488,6 +489,88 @@ func TestShareEquivalentContainerAndItemDrawOnce(t *testing.T) {
 			s.apply(containerRows)
 			shareTestMedia(t, s, "share", 1)
 		})
+	}
+}
+
+// A pasted web link as Facebook sends it (2026-12-01, counts only: nine messages, each doubled in the window): a container
+// and an item for the same attachment, the item with a larger picture than the container's. One share, one card, the
+// item's; and a message kept with both before stays one card when it is restored, in either order.
+func TestShareContainerAndItemOfOneAttachmentDrawOnce(t *testing.T) {
+	item := shareTestItem("share", "same-fbid")
+	item.PreviewUrlLarge = "https://example.test/large.jpg"
+	container := &table.LSInsertXmaAttachment{ThreadKey: 4, MessageId: "share", AttachmentFbid: "same-fbid",
+		AttachmentType: table.AttachmentTypeXMA, PreviewUrl: item.PreviewUrl, PreviewUrlMimeType: item.PreviewUrlMimeType,
+		ActionUrl: item.DefaultActionUrl, TitleText: item.TitleText, PreviewWidth: item.PreviewWidth, PreviewHeight: item.PreviewHeight}
+	for _, rows := range [][]*table.LSTable{
+		{{LSInsertXmaAttachment: []*table.LSInsertXmaAttachment{container}, LSInsertAttachmentItem: []*table.LSInsertAttachmentItem{item}}},
+		{{LSInsertXmaAttachment: []*table.LSInsertXmaAttachment{container}}, {LSInsertAttachmentItem: []*table.LSInsertAttachmentItem{item}}},
+		{{LSInsertAttachmentItem: []*table.LSInsertAttachmentItem{item}}, {LSInsertXmaAttachment: []*table.LSInsertXmaAttachment{container}}},
+	} {
+		s := newStore()
+		shareTestMessage(s, "share")
+		for _, part := range rows {
+			s.apply(part)
+		}
+		media := shareTestMedia(t, s, "share", 1)[0]
+		if media.Link != item.DefaultActionUrl {
+			t.Fatalf("the card lost its destination: %+v", media)
+		}
+		if source, _, _ := s.mediaSource(media.ID); source != item.PreviewUrlLarge {
+			t.Fatalf("the card is not the item's larger picture: %q", source)
+		}
+		// The same rows again change nothing, so the message is not announced as changed on every refresh.
+		if touched := s.apply(rows[len(rows)-1]); touched != nil && slices.Contains(touched.Messages["4"], "share") {
+			t.Fatalf("the same rows again announced the message as changed")
+		}
+	}
+	itemCard := &attachment{id: "4:share:xma-item:same-fbid:0", source: item.PreviewUrlLarge, mime: "image/jpeg", link: item.DefaultActionUrl}
+	containerCard := &attachment{id: "same-fbid", source: item.PreviewUrl, mime: "image/jpeg", link: item.DefaultActionUrl}
+	for _, order := range [][]*attachment{{itemCard, containerCard}, {containerCard, itemCard}} {
+		s := newStore()
+		shareTestMessage(s, "share")
+		for _, card := range order {
+			copied := *card
+			s.restoreAttachment("share", &copied, "")
+		}
+		if media := shareTestMedia(t, s, "share", 1)[0]; media.ID != itemCard.id {
+			t.Fatalf("restored the container's card instead of the item's: %+v", media)
+		}
+	}
+}
+
+// A page shared from another app's share button (2026-12-01, counts only: two in one group, neither in the window or
+// on the phone): a message with no words of its own, and Facebook's card for it, container and item, with a title, a
+// line under it and a button to the page, and no picture. Messenger draws the card from its words. So does the helper,
+// and the conversation's line names it rather than Facebook's bare "text".
+func TestSharePageWithNoPictureIsACardOfWords(t *testing.T) {
+	const page = "https://example.test/shop/item"
+	s := newStore()
+	s.setSelf(100)
+	s.apply(&table.LSTable{
+		LSDeleteThenInsertThread: []*table.LSDeleteThenInsertThread{
+			{ThreadKey: 4, Snippet: "text", LastActivityTimestampMs: 10, ThreadType: table.GROUP_THREAD, FolderName: "inbox"},
+		},
+		LSUpsertMessage: []*table.LSUpsertMessage{{ThreadKey: 4, MessageId: "share", SenderId: 200, TimestampMs: 10}},
+		LSInsertXmaAttachment: []*table.LSInsertXmaAttachment{{ThreadKey: 4, MessageId: "share", AttachmentFbid: "page-fbid",
+			AttachmentType: table.AttachmentTypeXMA, TitleText: "example.test", SubtitleText: "Example store", DefaultCtaId: 9}},
+		LSInsertAttachmentItem: []*table.LSInsertAttachmentItem{{ThreadKey: 4, MessageId: "share", AttachmentFbid: "page-fbid",
+			TitleText: "example.test", SubtitleText: "Example store", DefaultCtaId: 9}},
+		LSInsertAttachmentCta: []*table.LSInsertAttachmentCta{{ThreadKey: 4, MessageId: "share", AttachmentFbid: "page-fbid",
+			CtaId: 9, ActionUrl: "https://l.facebook.com/l.php?u=" + url.QueryEscape(page), Type_: "xma_web_url"}},
+	})
+	media := shareTestMedia(t, s, "share", 1)[0]
+	if media.Link != page || media.Name != "example.test" || media.Description != "Example store" || media.Mime != "" {
+		t.Fatalf("not a card of words leading to the page: %+v", media)
+	}
+	if chat, _ := s.chatByKey(4); chat.Preview != "example.test" {
+		t.Fatalf("the conversation's line is %q", chat.Preview)
+	}
+	// A picture arriving later makes it a pictured card, and the card of words goes.
+	touched := s.apply(&table.LSTable{LSInsertAttachmentItem: []*table.LSInsertAttachmentItem{{ThreadKey: 4, MessageId: "share",
+		AttachmentFbid: "page-fbid", TitleText: "example.test", PreviewUrl: "https://example.test/p.jpg", PreviewUrlMimeType: "image/jpeg"}}})
+	shareTestTouched(t, touched, "share")
+	if media := shareTestMedia(t, s, "share", 1)[0]; media.Mime == "" || media.Link != page {
+		t.Fatalf("the pictured card did not take the place of the words: %+v", media)
 	}
 }
 
