@@ -61,7 +61,7 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
     {
         this.browser = browser;
         this.protector = protector;
-        ageTimer = new(_ => CheckSignInAges(), null, AgeCheck, AgeCheck);
+        ageTimer = new(_ => _ = CheckSignInAgesAsync(), null, AgeCheck, AgeCheck);
     }
 
     // Whether any Voice account is saved on this PC, known before any of them has reconnected.
@@ -218,13 +218,23 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
     internal static bool IsKey(string key) => key is { Length: 16 } && key.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f');
 
     /// <summary>
+    /// What the host kept of a number it no longer has (its whole history's copies, its scheduled sends), by key: asked as a sign-out begins, so what it
+    /// forgets is only what was made before then, and the forgetting it answers is awaited, once the number is gone, before a sign-in of the same number
+    /// can be listed.
+    /// </summary>
+    internal Func<string, Func<Task>>? Forget { get; set; }
+
+    /// <summary>
     /// Signs a number out by its key, whether it is listed or only saved (its restore failed, #309): every generation of it stops, its saved session
     /// goes, and so does each browser profile it named that nothing else saved names; it no longer waits on a sign-in or renews early. A restore that read
-    /// its session before this ends, or while it runs, is not listed after it (SignOutMarks).
+    /// its session before this ends, or while it runs, is not listed after it (SignOutMarks). Unless a sign-in of the same number was listed meanwhile,
+    /// what the host kept of it goes too (Forget).
     /// </summary>
     public async Task SignOutAsync(string key)
     {
         if (!IsKey(key)) { GoogleVoiceLog.Write("sign out refused reason=key"); return; }
+        // A scheduled send a device makes while the old helper drains is no part of what this sign-out ends (#321).
+        var forget = Forget?.Invoke(key);
         GoogleVoiceAccount[] removed;
         await gate.WaitAsync();
         try
@@ -266,6 +276,13 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
                     // ending the sign-out half done.
                     try { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
                     catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { profiles += " folder=kept"; }
+                    // Still under gate, which a sign-in of the same number takes to be listed: what the host forgets is only this sign-in's, never rows a
+                    // new one made after the number was found gone (#321).
+                    if (forget is not null)
+                    {
+                        try { await forget(); }
+                        catch (Exception failure) when (failure is not OperationCanceledException) { profiles += " forget=failed"; }
+                    }
                 }
                 (profilesToDelete, var kept) = await UnnamedProfilesAsync(named);
                 profiles = $"deleted={profilesToDelete.Length} kept={kept}" + profiles;
@@ -531,10 +548,12 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
     private Task<GoogleRefreshResult> RefreshWithReasonFromBrowserAsync(string profileId, CancellationToken cancellationToken) =>
         browser.RefreshAsync(GoogleSignInProfile.VoiceService, profileId, cancellationToken);
 
-    // Every AgeCheck: an account whose sign-in has reached 110 minutes has it renewed before Google's two hours.
-    private void CheckSignInAges()
+    // Every AgeCheck: an account whose sign-in has reached 110 minutes has it renewed before Google's two hours. Returns the renewals it started,
+    // which never throw; the timer lets them run, and the harness, which looks without waiting for the timer, waits for them.
+    internal Task CheckSignInAgesAsync()
     {
         var now = DateTimeOffset.UtcNow;
+        var started = new List<Task>();
         foreach (var account in Accounts)
         {
             if (!account.IsConnected || account.IsDisposed || account.Key.Length == 0 || account.ProfileId is not { Length: > 0 } profileId) continue;
@@ -547,8 +566,9 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
             }
             bool due;
             lock (schedule) due = schedule.Due(now, made);
-            if (due) _ = RenewEarlyAsync(account, profileId, schedule, made!.Value);
+            if (due) started.Add(RenewEarlyAsync(account, profileId, schedule, made!.Value));
         }
+        return Task.WhenAll(started);
     }
 
     // The early renewal: the kept profile is loaded and, when Google issued a new sign-in, the running helper checks it and

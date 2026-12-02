@@ -32,6 +32,11 @@ internal sealed partial class ProviderAccounts
                 _ => await instagram.SavedIdentityAsync()
             };
             var legacySaved = service switch { "google" => google.Files.SessionSaved, "messenger" => messenger.SessionSaved, _ => instagram.HasSavedSession };
+            // A saved Messenger session whose account can't be told, even by its saved list, keeps the original slot for that account: another one signing in would take over its
+            // server history and scheduled sends (#320). Removing the account frees the slot. Google's older pairings, which never named an account, still
+            // pair again here.
+            if (key is null && service == "messenger" && legacySaved && legacy is null)
+                throw new BackendException(BackendFailure.AuthenticationRequired, "Sign in with the same account. To use another account, choose Add account.");
             if (key is not null && legacySaved && legacy is null)
                 throw new BackendException(BackendFailure.Unsupported, service == "google"
                     ? UnknownGoogleIdentity

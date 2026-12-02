@@ -271,17 +271,25 @@ internal sealed class ProtocolServer : IDisposable
             HelperRestarts: LockRestarts(unavailable?.HelperRestarts ?? new ServerHelperRestarter(google, options.Keeper, options.Messenger, options.Instagram, options.VoiceAccounts, log) { Accounts = accounts }, options.AccountLocks), KeptHistory: accounts is not null && options.HelperCells is { } cells ? new ProviderAccountKeptHistory(accounts, options.KeptHistory ?? new MessengerKeptHistory(() => options.Messenger.SelfId is { } self ? MessengerKeptAccount.For(self) : null, options.Messenger.KnownChat, log, cells), cells, log) : options.KeptHistory,
             MediaPreparer: media, IncomingCards: options.IncomingCards, ClientState: options.ClientState, Restores: options.Restores,
             GoogleSignedIn: options.Keeper.SignedIn, Logs: options.Logs, Admin: multiAdmin ?? options.Admin, Backup: options.Backup, SharedState: options.SharedState, Connections: roster, Scheduled: scheduled, HermesAccount: hermesAccount, Repeats: repeats, RemoteSignIn: options.RemoteSignIn, VoiceRemoteSignIn: options.VoiceRemoteSignIn, MetaRemoteSignIn: options.MetaRemoteSignIn,
-            AccountEnded: (account, key) =>
-            {
-                savedPhotos?.Ended(account, key);
-                history?.Ended(account, key);
-                scheduled?.Ended(account, key);
-            },
+            AccountEnded: (account, key) => _ = Forget(account, key),
             // A PC's choices taken into the shared state once: only a server with a shared state and an identity, and a key it adopts is put in its state.
             Imports: options.SharedState is { } importing && identity is not null
                 ? new ServerStateImport(importing, uploads, () => Task.Run(() => statePublisher.Refresh()), log) : null);
         services = services with { RequiredProtocol = () => accounts?.RequiresAccountProtocol == true ? ProtocolVersion.MultipleAccounts : ProtocolVersion.Minimum };
         if (multiAdmin is not null) multiAdmin.Ended = services.AccountEnded;
+        // What the server kept of an account that ended: of scheduled sends, those made before createdBefore when given. A Voice number's is forgotten by its
+        // own sign-out, which waits for it before the same number can be signed in again and keeps what was scheduled after it began (#321), so nobody tells
+        // AccountEnded of a number.
+        Task Forget(string account, string? key, DateTimeOffset? createdBefore = null)
+        {
+            savedPhotos?.Ended(account, key);
+            return Task.WhenAll(history?.Ended(account, key) ?? Task.CompletedTask, scheduled?.Ended(account, key, createdBefore) ?? Task.CompletedTask);
+        }
+        options.VoiceAccounts.Forget = key =>
+        {
+            var began = scheduled?.Now;
+            return () => Forget("voice", key, began);
+        };
         // Each commit to the shared state goes into the log in rev order, and the keys it may hold are judged under the profile the server files them under
         // now: the one its clients take as theirs from the state (IdentityAccessTokens), which with an identity is the space's (attached above). Without an
         // identity no single row is shared.

@@ -127,17 +127,14 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
 
     /// <summary>
     /// An account was signed out, removed from the server, or Google's local data was reset (<c>ProtocolServices.AccountEnded</c>): its conversations' copies
-    /// go. Never waits.
+    /// go. Never waits; the task ends when they have gone, for a Voice sign-out that lets no sign-in of the number in before then. It never fails.
     /// </summary>
-    public void Ended(string account, string? key)
-    {
-        foreach (var prefix in ServiceTags.EndedPrefixes(account, key)) Forget(account, prefix);
-    }
+    public Task Ended(string account, string? key) => Task.WhenAll(ServiceTags.EndedPrefixes(account, key).Select(prefix => Forget(account, prefix)));
 
-    private void Forget(string account, string prefix)
+    private Task Forget(string account, string prefix)
     {
         bool Matches(string id) => ServiceTags.EndedOwns(prefix, id);
-        _ = Task.Run(async () =>
+        return Task.Run(async () =>
         {
             try
             {

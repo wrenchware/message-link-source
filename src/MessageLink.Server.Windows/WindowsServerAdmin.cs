@@ -79,13 +79,10 @@ internal sealed class WindowsServerAdmin(WindowsServerAdmin.Parts parts) : Messa
                     parts.Log("server account remove provider=google-voice outcome=none");
                     return new(false);
                 }
-                // What the server kept of the number goes only when the number is gone: a sign-in of it again meanwhile keeps its own.
-                if (!await parts.Voice.SignOutGoneAsync(key).ConfigureAwait(false))
-                {
-                    parts.Log("server account remove provider=google-voice outcome=removed kept=signed_in_again");
-                    return new(true);
-                }
-                return Told("google-voice", "voice", key);
+                // What the server kept of the number goes with the sign-out, only when the number is gone: a sign-in of it again meanwhile keeps its own (#321).
+                var gone = await parts.Voice.SignOutGoneAsync(key).ConfigureAwait(false);
+                parts.Log("server account remove provider=google-voice outcome=removed" + (gone ? "" : " kept=signed_in_again"));
+                return new(true);
             case ServerAccountProviders.Messenger:
                 if (!await UnderLoginGateAsync(RestoreOnce.Messenger, async () =>
                 {

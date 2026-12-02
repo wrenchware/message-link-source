@@ -212,24 +212,28 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
 
     /// <summary>
     /// An account was signed out, removed from the server, or Google's local data was reset (<c>ProtocolServices.AccountEnded</c>): its scheduled messages go with their
-    /// files, as its conversations' copies do (owner, 2026-11-30); left, they could never be sent. One already sending finishes as it would. Never waits.
+    /// files, as its conversations' copies do (owner, 2026-11-30); left, they could never be sent. One already sending finishes as it would. Never waits;
+    /// the task ends when they have gone, for a Voice sign-out that lets no sign-in of the number in before then. It never fails.
     /// </summary>
-    public void Ended(string account, string? key)
+    public Task Ended(string account, string? key, DateTimeOffset? createdBefore = null)
     {
         var prefixes = ServiceTags.EndedPrefixes(account, key);
-        if (prefixes.Count == 0) return;
+        if (prefixes.Count == 0) return Task.CompletedTask;
         bool Owned(string chatId) => prefixes.Any(prefix => ServiceTags.EndedOwns(prefix, chatId));
-        _ = Task.Run(async () =>
+        return Task.Run(async () =>
         {
             try
             {
-                var gone = await serial.Run(() => engine.ForgetAsync(Owned), stopping.Token).ConfigureAwait(false);
+                var gone = await serial.Run(() => engine.ForgetAsync(Owned, createdBefore), stopping.Token).ConfigureAwait(false);
                 log($"scheduled account ended removed={gone}");
             }
             catch (Exception failure) when (!stopping.IsCancellationRequested) { log($"scheduled account ended remove failed error={failure.GetType().Name}"); }
             catch (Exception) { }
         });
     }
+
+    /// <summary>Now on the schedule's clock, which stamps a message's <see cref="ScheduledSend.CreatedAt"/>.</summary>
+    public DateTimeOffset Now => clock.GetUtcNow();
 
     /// <summary>The latest pass of the schedule's alarm; the harness awaits it after moving the clock.</summary>
     public Task Idle => engine.Idle;

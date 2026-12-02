@@ -359,10 +359,13 @@ public sealed class ScheduledSendEngine : IDisposable
     /// Removes every scheduled message this predicate names that is not already sending (a Google reset). When the removal is not kept, none is removed: they are
     /// all back as they were, the store's failure is thrown as it came, and nothing kept at all (the profile changed meanwhile) returns 0.
     /// </summary>
-    public Task<int> ForgetAsync(Func<string, bool> chat) => ForgetAsync(chat, null);
+    public Task<int> ForgetAsync(Func<string, bool> chat) => ForgetAsync(chat, (ProfileEpoch?)null);
+
+    /// <summary>As <see cref="ForgetAsync(Func{string, bool})"/>, keeping the messages made at or after createdBefore when it is given.</summary>
+    public Task<int> ForgetAsync(Func<string, bool> chat, DateTimeOffset? createdBefore) => ForgetAsync(chat, null, createdBefore);
 
     // under: the profile epoch a reset started under. One loaded meanwhile (the device joined again) is not this reset's to empty.
-    internal async Task<int> ForgetAsync(Func<string, bool> chat, ProfileEpoch? under)
+    internal async Task<int> ForgetAsync(Func<string, bool> chat, ProfileEpoch? under, DateTimeOffset? createdBefore = null)
     {
         await LoadAsync();
         var at = profile;
@@ -372,7 +375,7 @@ public sealed class ScheduledSendEngine : IDisposable
         while (inFlight.Values.FirstOrDefault(change => chat(change.ChatId)) is { } busy) await busy.Done.Task;
         // Another profile was loaded while it waited: that list is not this reset's to empty.
         if (!Mine()) return 0;
-        var gone = Items().Where(item => item.State != ScheduledSendState.Sending && chat(item.ChatId)).ToArray();
+        var gone = Items().Where(item => item.State != ScheduledSendState.Sending && chat(item.ChatId) && (createdBefore is null || item.CreatedAt < createdBefore)).ToArray();
         if (gone.Length == 0) return 0;
         System.Runtime.ExceptionServices.ExceptionDispatchInfo? failed = null;
         bool saved;

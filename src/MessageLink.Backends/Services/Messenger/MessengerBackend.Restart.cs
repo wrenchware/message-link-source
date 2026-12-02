@@ -53,9 +53,9 @@ internal sealed partial class MessengerBackend
         {
             if (closing) return "closing";
             if (recovering || expected is not null && !ReferenceEquals(helper, expected)) return "superseded";
-            try { cookies = await ReadSavedCookiesAsync(); }
-            catch (Exception) { return "saved_session_unreadable"; }
-            if (cookies is null) return "saved_session_unreadable";
+            // Read before the running helper is put down, so a session that can't be used leaves it running.
+            if (await ReadSavedSessionAsync() is not MessengerSavedSession.Usable saved) return "saved_session_unreadable";
+            cookies = saved.Cookies;
             if (closing) return "closing";
             if (expected is not null && !ReferenceEquals(helper, expected)) return "superseded";
             restarting = true;

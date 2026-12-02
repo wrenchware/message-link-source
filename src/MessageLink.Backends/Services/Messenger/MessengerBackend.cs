@@ -35,8 +35,24 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     // The last known conversations, so the list keeps them at launch instead of dropping them until Messenger reconnects.
     private string ChatsPath => Path.Combine(Path.GetDirectoryName(SessionFile)!, "chats.protected");
     internal Func<string?, CancellationToken, Task>? ValidateAccount { get; set; }
-    internal static string? CookieIdentity(IReadOnlyDictionary<string,string> cookies) => cookies.TryGetValue("c_user", out var id) && id.Length > 0 && id.All(char.IsAsciiDigit) ? ProviderAccounts.Identity("messenger", id) : null;
-    internal async Task<string?> SavedIdentityAsync() => await ReadSavedCookiesAsync() is { } cookies ? CookieIdentity(cookies) : null;
+    internal static string? CookieIdentity(IReadOnlyDictionary<string,string> cookies) => cookies.TryGetValue("c_user", out var id) && id is { Length: > 0 } && id.All(char.IsAsciiDigit) ? ProviderAccounts.Identity("messenger", id) : null;
+    // Whose the saved session is, for a sign-in into this slot (ProviderAccounts.BindAsync); null when nothing is saved or it can't be told. One that can't say
+    // (unreadable, or with no account cookie) is told by the saved conversation list instead, which the slot's last connect wrote and its sign-out deletes
+    // with the session (#320). Not by the helper's account stores: they outlive a sign-out, so one can name an account removed from this slot long ago.
+    internal async Task<string?> SavedIdentityAsync()
+    {
+        var saved = await ReadSavedSessionAsync();
+        if (saved is MessengerSavedSession.Usable usable && CookieIdentity(usable.Cookies) is { } known) return known;
+        if (saved is MessengerSavedSession.None) return null;
+        try
+        {
+            if (!File.Exists(ChatsPath)) return null;
+            var stored = await protector.UnprotectAsync(await File.ReadAllBytesAsync(ChatsPath));
+            try { return SelfOf(JsonSerializer.Deserialize<MessengerChat[]>(stored, Json) ?? []) is { } self ? ProviderAccounts.Identity("messenger", self) : null; }
+            finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(stored); }
+        }
+        catch (Exception) { return null; }
+    }
     internal bool SessionSaved => File.Exists(SessionFile);
     private bool restored;
     // Set while the saved list is being read. restored is set before that read, so a second reader arriving during it
@@ -81,22 +97,41 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(plain); }
     }
 
-    public async Task<Dictionary<string, string>?> ReadSavedCookiesAsync()
+    // The wait before the second read of a session file another program holds; the third waits twice as long. A property so the harness need not sit through it.
+    internal TimeSpan SessionReadRetry { get; set; } = TimeSpan.FromMilliseconds(500);
+
+    internal async Task<MessengerSavedSession> ReadSavedSessionAsync()
     {
-        if (!SessionSaved) return null;
-        byte[] sealedSession;
-        // Signed out between the look and the read: nothing saved, as if the look had seen it.
-        try { sealedSession = await File.ReadAllBytesAsync(SessionFile); }
-        catch (Exception missing) when (missing is FileNotFoundException or DirectoryNotFoundException) { return null; }
-        var stored = await protector.UnprotectAsync(sealedSession);
-        try
+        for (var attempt = 1; ; attempt++)
         {
-            using var saved = JsonDocument.Parse(stored);
-            return saved.RootElement.GetProperty("cookies").Deserialize<Dictionary<string, string>>();
+            if (!SessionSaved) return MessengerSavedSession.Nothing;
+            byte[] sealedSession;
+            try { sealedSession = await File.ReadAllBytesAsync(SessionFile); }
+            // Signed out between the look and the read: nothing saved, as if the look had seen it.
+            catch (Exception missing) when (missing is FileNotFoundException or DirectoryNotFoundException) { return MessengerSavedSession.Nothing; }
+            // Held by another program (a scanner, a copy): a moment may free it, so it is read twice more. One still held after that is unusable, a sign-in
+            // stop, rather than a failure the launch's restore retries and then drops with no word to the person (#320).
+            catch (IOException) when (attempt < 3) { await Task.Delay(SessionReadRetry * attempt); continue; }
+            catch (IOException) { return new MessengerSavedSession.Unusable("held"); }
+            catch (UnauthorizedAccessException) { return new MessengerSavedSession.Unusable("denied"); }
+            byte[] stored;
+            try { stored = await protector.UnprotectAsync(sealedSession); }
+            catch (Exception failure) when (failure is System.Security.Cryptography.CryptographicException || SealedFraming.IsDamaged(failure))
+            {
+                return new MessengerSavedSession.Unusable("unsealed");
+            }
+            try
+            {
+                using var saved = JsonDocument.Parse(stored);
+                // A cookie with no value ("c_user": null) is no session either: every reader takes the values as text.
+                return saved.RootElement.GetProperty("cookies").Deserialize<Dictionary<string, string?>>() is { } cookies && cookies.Values.All(value => value is not null)
+                    ? new MessengerSavedSession.Usable(cookies!) : new MessengerSavedSession.Unusable("unparsed");
+            }
+            catch (Exception) { return new MessengerSavedSession.Unusable("unparsed"); }
+            finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(stored); }
         }
-        catch (Exception) { return null; }
-        finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(stored); }
     }
+
 
     // Returns how many conversations Messenger reported.
     public Task<int> ConnectAsync(Dictionary<string, string> cookies, CancellationToken cancellationToken = default, bool adoptLegacy = false) =>
@@ -142,19 +177,15 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         // A session still there that can't be read (cut short, sealed elsewhere) is no sign-out: only signing in again replaces it (#316).
         if (adoptLegacy)
         {
-            Dictionary<string, string>? saved;
-            // Sealed with another key, or cut short: as unusable as one that doesn't parse. Read so only here, where it can't be mistaken for no session:
-            // whoever asks the saved account's identity (a sign-in into this slot) still hears the failure.
-            try { saved = await ReadSavedCookiesAsync(); }
-            catch (Exception failure) when (failure is System.Security.Cryptography.CryptographicException || SealedFraming.IsDamaged(failure)) { saved = null; }
-            if (saved is null)
+            switch (await ReadSavedSessionAsync())
             {
-                if (!SessionSaved) throw new InvalidOperationException(MessengerFailure.SessionGone);
-                MessengerLog.Write("saved session unusable");
-                realtime.Writer.TryWrite(new(RealtimeKind.AuthenticationRequired));
-                throw new InvalidOperationException(MessengerFailure.SessionUnusable);
+                case MessengerSavedSession.Usable usable: cookies = usable.Cookies; break;
+                case MessengerSavedSession.Unusable unusable:
+                    MessengerLog.Write($"saved session unusable reason={unusable.Reason}");
+                    realtime.Writer.TryWrite(new(RealtimeKind.AuthenticationRequired));
+                    throw new InvalidOperationException(MessengerFailure.SessionUnusable);
+                default: throw new InvalidOperationException(MessengerFailure.SessionGone);
             }
-            cookies = saved;
         }
         try { await ConnectHelperLockedAsync(cookies, cancellationToken, adoptLegacy); }
         // Facebook refused the saved session (at launch, in a recovery or a history restart): Messenger stops until the person signs in again, which the feed
@@ -532,8 +563,8 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         {
             await Task.Delay(RecoveryStep * attempt);
             if (closing) return;
-            if (await ReadSavedCookiesAsync() is not { } cookies
-                || await ConnectCoreAsync(cookies, CancellationToken.None, adoptLegacy: true, automatic: true, stoppedGeneration) < 0) return;
+            // The saved session is read under the connect's lock, which says why none could be used (session_gone, session_unusable) in the failure below.
+            if (await ConnectCoreAsync([], CancellationToken.None, adoptLegacy: true, automatic: true, stoppedGeneration) < 0) return;
             // A new helper knows none of the media the old one had registered. ConnectAsync already says every
             // conversation changed once it is ready, so the app reads them again and picks up ids this helper has.
             if (helper is not null) MessengerLog.Write($"helper recovered; {chats.Length} conversations asked for again");

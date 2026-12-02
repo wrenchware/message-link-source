@@ -17,10 +17,9 @@ internal sealed class MessengerAccount(MessengerBackend messenger) : IMessengerA
 
     public async Task<bool> HasUsableSavedSessionAsync(CancellationToken cancellationToken = default)
     {
-        var cookies = await messenger.ReadSavedCookiesAsync();
-        var usable = cookies is not null;
-        cookies?.Clear();
-        return usable;
+        if (await messenger.ReadSavedSessionAsync() is not MessengerSavedSession.Usable usable) return false;
+        usable.Cookies.Clear();
+        return true;
     }
 
     // A saved session is adopted as the helper's own (adoptLegacy); a new sign-in's cookies are not.

@@ -77,7 +77,7 @@ internal sealed class LinuxServerAdmin(LinuxServerAdmin.Parts parts) : MessageLi
 
     /// <summary>
     /// Told of an account removed here, as a client's sign-out tells the server (<c>ProtocolServices.AccountEnded</c>: <c>messenger</c>, <c>instagram</c>, or
-    /// <c>voice</c> with its key), so what the server keeps of it goes too: the whole history's copies of its conversations.
+    /// <c>google-reset</c>), so what the server keeps of it goes too: the whole history's copies of its conversations. A Voice number's sign-out forgets its own.
     /// </summary>
     public Action<string, string?>? Ended { get; set; }
 
@@ -88,9 +88,8 @@ internal sealed class LinuxServerAdmin(LinuxServerAdmin.Parts parts) : MessageLi
             case ServerAccountProviders.GoogleMessages:
                 return Told(await RemoveGoogleAsync(cancellationToken).ConfigureAwait(false), "google-reset", null);
             case ServerAccountProviders.GoogleVoice:
-                // What the server kept of the number goes only when the number is gone: a sign-in of it again meanwhile keeps its own.
-                var (removed, gone) = await RemoveVoiceAsync(key).ConfigureAwait(false);
-                return gone ? Told(removed, "voice", key) : removed;
+                // What the server kept of the number goes with the sign-out, only when the number is gone: a sign-in of it again meanwhile keeps its own (#321).
+                return await RemoveVoiceAsync(key).ConfigureAwait(false);
             case ServerAccountProviders.Messenger:
             case ServerAccountProviders.Instagram:
                 return Told(await RemoveSignedInAsync(provider, cancellationToken).ConfigureAwait(false), provider == ServerAccountProviders.Messenger ? "messenger" : "instagram", null);
@@ -110,7 +109,7 @@ internal sealed class LinuxServerAdmin(LinuxServerAdmin.Parts parts) : MessageLi
         return removed;
     }
 
-    private async Task<(AccountRemoved Removed, bool Gone)> RemoveVoiceAsync(string? key)
+    private async Task<AccountRemoved> RemoveVoiceAsync(string? key)
     {
         if (!parts.VoiceRuns || string.IsNullOrEmpty(key))
         {
@@ -121,11 +120,11 @@ internal sealed class LinuxServerAdmin(LinuxServerAdmin.Parts parts) : MessageLi
         if (!parts.Voice.KnownAccountKeys.Contains(key, StringComparer.Ordinal))
         {
             parts.Log("server account remove provider=google-voice outcome=none");
-            return (new(false), false);
+            return new(false);
         }
         var gone = await parts.Voice.SignOutGoneAsync(key).ConfigureAwait(false);
         parts.Log("server account remove provider=google-voice outcome=removed" + (gone ? "" : " kept=signed_in_again"));
-        return (new(true), gone);
+        return new(true);
     }
 
     // The phone is asked to drop the server when it can be; the pairing is forgotten either way (GoogleMessagesBackend.RemoveAsync).

@@ -40,14 +40,13 @@ internal sealed partial class MessengerBackend
     // Who this account is, for the server's page, from the conversations already loaded.
     internal string? OwnName => MessageLink.Core.Messaging.AccountIdentity.Of(chats.SelectMany(c => c.Participants).Where(p => p.Self).Select(p => ((string?)p.Id, (string?)p.Name)));
 
-    internal string? SelfId
+    internal string? SelfId => SelfOf(chats);
+
+    private static string? SelfOf(IEnumerable<MessengerChat> list)
     {
-        get
-        {
-            var identities = chats.SelectMany(c => c.Participants).Where(p => p.Self && !string.IsNullOrEmpty(p.Id))
-                .Select(p => p.Id).Distinct(StringComparer.Ordinal).Take(2).ToArray();
-            return identities is [var self] && self.All(char.IsAsciiDigit) ? self : null;
-        }
+        var identities = list.SelectMany(c => c.Participants).Where(p => p.Self && !string.IsNullOrEmpty(p.Id))
+            .Select(p => p.Id).Distinct(StringComparer.Ordinal).Take(2).ToArray();
+        return identities is [var self] && self.All(char.IsAsciiDigit) ? self : null;
     }
 
     internal static string AccountKey(string facebookId) => MessengerKeptAccount.StoreKey(facebookId);
