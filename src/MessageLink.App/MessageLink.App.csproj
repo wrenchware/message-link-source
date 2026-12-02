@@ -37,6 +37,11 @@
     <!-- Only explicitly requested development bundles default to isolated data. Normal releases reuse saved accounts. -->
     <DefineConstants Condition="'$(MergedDevelopmentBuild)' == 'true'">$(DefineConstants);MERGED_DEVELOPMENT_BUILD</DefineConstants>
   </PropertyGroup>
+  <!-- The native probes (docs/probes.md) are test code: only Debug builds carry them, so the published app and the
+       Store package hold none. tools\Run-Probes.ps1 and the Probe-*.ps1 scripts run only the Debug exe. -->
+  <ItemGroup Condition="'$(Configuration)' != 'Debug'">
+    <Compile Remove="Probes/**" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
     <ProjectReference Include="../MessageLink.Presentation/MessageLink.Presentation.csproj" />
