@@ -6,7 +6,7 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Server.Network;
 
-// A file from Hermes (wire format in PROVIDERS.md, Hermes): POST /v1/reports/files, behind everything the report route
+// A file from Hermes (wire format in docs/PROVIDERS.md, Hermes): POST /v1/reports/files, behind everything the report route
 // checks first (the place, the token, the server stopping). The body is multipart/form-data with a length: an optional
 // "caption" part, a report's text, then one "file" part named by its filename* (or filename) and typed by its
 // Content-Type. The file is read into memory, never onto the disk in the clear, and kept sealed by the backend only

@@ -9,7 +9,7 @@ namespace MessageLink.App.Services.Hermes;
 // model's provider refused a turn with HTTP 400 {"detail":"Bad Request"} after a web_extract result, and since Hermes
 // keeps a failed turn's tool rows and stores its own failure text as the assistant's reply, every later request sent
 // the same history and got the same 400 within a second. The API server has no undo or compress, and a fork copies the
-// history, so only a new session gets out of it (PROVIDERS.md, Hermes).
+// history, so only a new session gets out of it (docs/PROVIDERS.md, Hermes).
 //
 // A turn that ends in error with a provider status of 400, 413 or 422 moves the thread to a new session, with a
 // "Conversation restarted" line and a handoff: the recent messages from this side's own copy of the thread since the

@@ -14,7 +14,7 @@ using MessageLink.Protocol;
 namespace MessageLink.Server;
 
 /// <summary>
-/// What every server is built from (GLOSSARY.md, "Server composition"): its stores where <see cref="ServerLayout"/>
+/// What every server is built from (docs/GLOSSARY.md, "Server composition"): its stores where <see cref="ServerLayout"/>
 /// puts them, the backends and the routers over them, the protocol server and its backup, and each account's restore
 /// step. The app's <c>OnLaunched</c> without anything that draws: no window, no notifications, no decorators (merges,
 /// labels, local preferences, the search catalogue and the conversation cache stay in the client). A platform adds only

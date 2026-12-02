@@ -181,7 +181,7 @@ public sealed record AgentReportResult(AgentReportOutcome Outcome, string? Messa
 public sealed record AgentReportsState(string Profile, bool On, DateTimeOffset? Since = null, string? LastRefusal = null, DateTimeOffset? LastRefusalAt = null,
     string? Address = null, DateTimeOffset? LastReportAt = null, string? SetupFrom = null, AgentReportPlace? Place = null);
 
-/// <summary>The wire rules of a report (docs/research/hermes-reports-plan.md, section 5): the token, the text and the
+/// <summary>The wire rules of a report: the token, the text and the
 /// idempotency key.</summary>
 public static class AgentReportRules
 {

@@ -92,7 +92,7 @@ public sealed record HermesRunStatus(string Status, string Output, string? Sessi
 }
 
 /// <summary>
-/// Hermes Agent's API server, as PROVIDERS.md (Hermes) records it: each profile at its own route on one port
+/// Hermes Agent's API server, as docs/PROVIDERS.md (Hermes) records it: each profile at its own route on one port
 /// (<c>/v1/...</c> for the default profile, <c>/p/&lt;profile&gt;/v1/...</c> for the others when Hermes multiplexes
 /// them), each with its own <c>API_SERVER_KEY</c> as a bearer token. A thread keeps one Hermes session; each turn is a
 /// run (<c>POST /v1/runs</c>) in it with only the new message, which Hermes admits durably and runs whether or not
@@ -557,7 +557,7 @@ public sealed class HermesClient(HttpClient http)
 
     private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
-    // Hermes's own error codes as PROVIDERS.md (Hermes) records them. Only these reach a log line or a decision:
+    // Hermes's own error codes as docs/PROVIDERS.md (Hermes) records them. Only these reach a log line or a decision:
     // anything else Hermes says, even a word that looks like a code, could be a prompt or a key echoed back.
     private static readonly HashSet<string> KnownCodes = new(StringComparer.Ordinal)
     {

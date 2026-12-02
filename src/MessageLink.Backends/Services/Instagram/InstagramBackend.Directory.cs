@@ -121,7 +121,7 @@ internal sealed partial class InstagramBackend : IContactBackend, IDirectChatLoo
         catch (OperationCanceledException) { throw; }
         // Unlike opening a conversation, this one sends, so a failure whose outcome is unknown must say so: the message
         // may already be in somebody's conversation, and nothing here may offer to send it again. Logged by its outcome
-        // alone, so the first live one says whether Instagram took the person's messaging id (PROVIDERS.md).
+        // alone, so the first live one says whether Instagram took the person's messaging id (docs/PROVIDERS.md).
         catch (Exception failure)
         {
             InstagramLog.Write($"instagram first message outcome=refused code={InstagramRefusal.LogCode(failure)}");

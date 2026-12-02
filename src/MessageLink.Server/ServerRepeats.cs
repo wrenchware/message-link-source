@@ -9,7 +9,7 @@ namespace MessageLink.Server;
 
 /// <summary>
 /// The server's repeating sends (protocol 31): "weekdays at 7:00, ask: Morning brief", in Hermes threads only. Hermes's
-/// own cron cannot deliver into an API session and Hermes has no push of its own (PROVIDERS.md, Hermes), so the server
+/// own cron cannot deliver into an API session and Hermes has no push of its own (docs/PROVIDERS.md, Hermes), so the server
 /// asks at the time and the answer arrives as an ordinary reply with its notification. The rows are the server's own
 /// (<c>repeat:</c>), drawn by every client like the scheduled sends.
 /// </summary>

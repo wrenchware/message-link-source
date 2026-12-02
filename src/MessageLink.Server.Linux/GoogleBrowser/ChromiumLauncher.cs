@@ -146,7 +146,7 @@ internal sealed class ChromiumLauncher(string executable, bool noSandbox, bool h
 
     /// <summary>
     /// What the browser is started with. For a renewal, never a debugging port or address, never automation switches
-    /// beyond the pipe itself, never a flag that hides what it is (PROVIDERS.md: no spoofed user agent, no hidden
+    /// beyond the pipe itself, never a flag that hides what it is (docs/PROVIDERS.md: no spoofed user agent, no hidden
     /// automation). For the sign-in (<paramref name="devToolsPort"/>, always headed) the pipe is replaced by DevTools
     /// on a loopback port the browser picks itself and writes to <c>DevToolsActivePort</c> in the profile: only the
     /// pipe marks a page as automated, and the person is signing in there. Nothing else differs: no flag is added that

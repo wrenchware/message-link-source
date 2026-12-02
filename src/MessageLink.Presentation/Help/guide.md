@@ -1,6 +1,6 @@
 # The Message Link guide
 
-Everything Message Link does, from the first sign-in to the last keyboard shortcut. Use the contents on the left, or search: every word in every chapter is searchable. Press <kbd>F1</kbd> anywhere in Message Link to come back here.
+Use the contents on the left, or search every chapter with the box above them. Press <kbd>F1</kbd> anywhere in Message Link to come back here.
 
 > **Tip:** New to Message Link? The two-minute tour points out what's easy to miss. Choose **Take a tour** under the contents, or **More options → Quick tour** in the main window.
 
@@ -14,7 +14,7 @@ Everything Message Link does, from the first sign-in to the last keyboard shortc
 - **Instagram**: your direct messages.
 - **Hermes**: a conversation with each of your Hermes assistants.
 
-It is a real Windows app, not a web page wrapped in a window. A browser window appears only when a service asks you to sign in or you open your server's page. It follows Windows' own settings: animations switch off with Windows' *Animation effects*, high contrast uses your system colors, and every button has a name for screen readers.
+A browser window appears only when a service asks you to sign in or you open your server's page. It follows Windows' own settings: animations switch off with Windows' *Animation effects*, high contrast uses your system colors, and every button has a name for screen readers.
 
 ### The window at a glance {#window}
 
@@ -242,7 +242,7 @@ Pins, mutes, labels, reminders, unread marks and the names and photos you give c
 
 - Mute for 1 hour, 8 hours, 1 week, or until you unmute. A muted chat shows a bell; hover it to see when the mute ends.
 - A timed mute ends by itself, even across sleep, and the conversation notifies again.
-- Muted conversations still count as unread; they just don't notify.
+- Muted conversations still count as unread; they don't notify.
 
 ### Remind me later {#remind-me-later}
 
@@ -311,7 +311,7 @@ The emoji button beside Send opens a picker with three tabs.
 - The message appears at the end of the conversation. Its footer says **Scheduled for 8:00 PM**, with **Send now**, **Edit** (back into the box, unsent) and **Cancel** links. Right-click it for the same, plus Copy. When one of them can't be done, for example because the message is already sending, a notice above the box says why. If Message Link can't tell whether some of the message already went, **Edit** gives it back as a copy and the notice says to check the conversation before scheduling it again.
 - Send later takes what **Send** would send now: text, a reply, or photos and files with any words (up to 10, with the same limits as Send, and not as a reply). It isn't offered while you edit a message. Up to 200 messages can be scheduled.
 - A message scheduled with photos or files, here or on the phone, shows them in the conversation. Its files are kept on the server until it sends, and **Edit** brings them back into the box with its words. If some of them went and the rest didn't, it says **Not sent**, and **Send now** sends only what's left. On the phone, the photos and files of a scheduled message the server turns down stay in the conversation marked **Not sent**, with **Remove** but no **Retry**, which would send them at once.
-- With a Message Link Server, the server sends it at its time, even with Message Link closed everywhere. Without one, **Message Link has to be running** at the time. If it was closed, the message goes when Message Link next starts, but only within about ten minutes of its time; after that it stays in the conversation, clearly **Not sent — Message Link was closed at …**, for you to send or cancel. Nothing goes without you knowing. A scheduled message only ever sends from the account it was scheduled on.
+- With a Message Link Server, the server sends it at its time, even with Message Link closed everywhere. Without one, **Message Link has to be running** at the time. If it was closed, the message goes when Message Link next starts, but only within about ten minutes of its time; after that it stays in the conversation as **Not sent — Message Link was closed at …**, for you to send or cancel. A scheduled message only ever sends from the account it was scheduled on.
 
 ### Undo send {#undo-send}
 
@@ -328,7 +328,7 @@ The emoji button beside Send opens a picker with three tabs.
 
 ### Safety nets {#safety-nets}
 
-Message Link never sends anything twice behind your back.
+Message Link never sends anything twice on its own.
 
 - If a service turns a message, photo or file down, it stays in the conversation marked **Not sent** in red; point at the words to see why. **Retry** sends it again from there, once. **Edit** (text only) puts the words back in the message box, and **Remove** takes it out of the conversation. Nothing is sent again unless you choose Retry.
 - "**Not confirmed yet** · It won't be sent twice" means the service hasn't answered yet. **Check again** in the message's menu asks it, without resending.
@@ -672,7 +672,7 @@ The chat console is Message Link in a terminal: every service's messages as one 
 
 Opening a conversation, the tour and pausing notifications are in the Message Link app.
 
-> **Safe:** Only four things send: plain text you type, `/r`, `/reply` and `/w`. They go through the same careful path as the message box. A send is never chained, piped, aliased or repeated by `!!`, and the console never shows you as typing. Once its line has scrolled, a send's outcome is printed on a line of its own: "sent", or a note when it was not sent or its outcome is unknown. Nothing is sent again by itself, except a repeat you set up with `/repeat`, which the server sends to Hermes at its times until you cancel it.
+> **Safe:** Only four things send: plain text you type, `/r`, `/reply` and `/w`. They go through the same path as the message box. A send is never chained, piped, aliased or repeated by `!!`, and the console never shows you as typing. Once its line has scrolled, a send's outcome is printed on a line of its own: "sent", or a note when it was not sent or its outcome is unknown. Nothing is sent again by itself, except a repeat you set up with `/repeat`, which the server sends to Hermes at its times until you cancel it.
 
 > **Real people see these:** `/react`, `/like`, `/unreact`, `/reply`, `/edit`, `/unsend`, `/delete` and `/block` act on real conversations: a reaction, a reply or an edit is seen by everyone in the conversation, a delete changes your account and can't be undone, and a block reports the number to Google. Each runs only when you type it on a line of its own, never from a chain, a pipe, an alias or `!!`, and never twice by itself.
 
@@ -754,7 +754,7 @@ Add `--help` (or `-h`) to any command, such as `/delete 3 --help`, to see its ma
 
 ### Console apps {#console-apps}
 
-These take over the terminal's screen until you press <kbd>q</kbd> or <kbd>Esc</kbd>; the scroll is waiting exactly as you left it. Pasted text goes only into an app's filter line; anywhere else it does nothing.
+These take over the terminal's screen until you press <kbd>q</kbd> or <kbd>Esc</kbd>; the scroll is as you left it. Pasted text goes only into an app's filter line; anywhere else it does nothing.
 
 - `/top`: a live monitor with three pages (<kbd>Tab</kbd> or <kbd>1</kbd>–<kbd>3</kbd>): **overview** (services, their helpers' memory and processor use on the server, messages per minute, sends in flight, recent activity), **workers** and **queues** (sends in flight and scheduled). `/workers` and `/queues` open it on that page; <kbd>p</kbd> pauses it.
 - `/chats`: a full-screen conversation browser. <kbd>Up</kbd>/<kbd>Down</kbd> move, <kbd>Enter</kbd> or <kbd>t</kbd> makes it your target, <kbd>i</kbd> and <kbd>s</kbd> inspect it, <kbd>m</kbd> mutes, <kbd>/</kbd> filters as you type, <kbd>Tab</kbd> changes view, <kbd>1</kbd>–<kbd>4</kbd> choose a service. <kbd>r</kbd> marks read only after you answer <kbd>y</kbd>.
@@ -801,7 +801,7 @@ While you type a command, its syntax shows under the prompt.
 
 ## 17. Settings {#settings}
 
-Open Settings with <kbd>Ctrl+,</kbd>, the tray menu or Commands (which can open each page directly). It always opens on **Accounts**. In a narrow window it shows the list of pages first. **Back to conversations** returns to your chats.
+Open Settings with <kbd>Ctrl+,</kbd>, the tray menu or Commands (which can open each page directly). It always opens on **Connections**. In a narrow window it shows the list of pages first. **Back to conversations** returns to your chats.
 
 Settings uses Windows' page entrance when you open it or choose a section: the outgoing content fades away and the new section enters from below. Turn off **Animation effects** in Windows Settings → Accessibility → Visual effects to show it immediately.
 
@@ -832,7 +832,7 @@ On a phone, choose **I have a server**, then **Scan your server's code**. Open *
 
 A Message Link Server is a small program you run at home so Message Link stays connected all day. On a PC that runs its own server and has nothing set up yet, the screen starts with **This PC's server** and **Open server page**; **Use a server elsewhere** opens the address form and Tailscale, and opens by itself when you chose **Connect to a Message Link Server** on the welcome. Once a server elsewhere is set up, it shows the address and the way to the server's page.
 
-- **Not set up.** Enter the server's **Address** (its name or address and its port, like `server.lan:8787`) and choose **Connect**. The server's page opens in your browser, where you approve this PC. While it waits, this PC shows a short code; approve only if the code on the page is the same. Once approved, the page shows a **finish code**: paste it here, or type it and choose **Finish** (within 5 minutes). It proves the approval came from the real server, so this PC keeps nothing until it matches. The request holds for 10 minutes, and **Cancel** stops asking. Asking works only from the server's home network, or through Tailscale; through Tailscale the page doesn't open on this PC, so approve on it from a device that reaches it. Or choose **Use a pairing code instead**, enter the server's **Fingerprint** and a **Pairing code** from its page, and choose **Connect**. Have the line from **Add a PC** on the server's page? Paste it into **Address**: the address, fingerprint and pairing code fill in by themselves, and **Connect** joins. A phone's join link pasted there works the same way. Either way Message Link checks that the server answers, then remembers it. A new server takes requests only once its page has a password; until then a device uses the pairing code shown when the server was installed.
+- **Not set up.** Enter the server's **Address** (its name or address and its port, like `server.lan:8787`) and choose **Connect**. The server's page opens in your browser, where you approve this PC. While it waits, this PC shows a short code; approve only if the code on the page is the same. Once approved, the page shows a **finish code**: paste it here, or type it and choose **Finish** (within 5 minutes). It proves the approval came from the real server, so this PC keeps nothing until it matches. The request holds for 10 minutes, and **Cancel** stops asking. Asking works only from the server's home network, or through Tailscale; through Tailscale the page doesn't open on this PC, so approve on it from a device that reaches it. Or choose **Use a pairing code instead**, enter the server's **Fingerprint** and a **Pairing code** from its page, and choose **Connect**. To use the line from **Add a PC** on the server's page, paste it into **Address**: the address, fingerprint and pairing code fill in by themselves, and **Connect** joins. A phone's join link pasted there works the same way. Either way Message Link checks that the server answers, then remembers it. A new server takes requests only once its page has a password; until then a device uses the pairing code shown when the server was installed.
 - **Connected.** A card shows the server, with **Manage server…**, which opens its page. **Forget this server** removes the saved details.
 - **Tailscale.** Away from home, this PC reaches the server through Tailscale, which Message Link runs itself, so there's no Tailscale app to install. Choose **Sign in to Tailscale** on the same screen and sign in, in your browser, with the Tailscale account your server uses. If your Tailscale network asks for new devices to be approved, or uses Tailnet Lock, the card says what to do. Once signed in, Message Link finds the server on your Tailscale network by itself (**Find the server again** looks once more), then uses whichever answers first: the home address at home, Tailscale away. The card shows the account, this PC's name on your Tailscale network, how it reaches the server (**At home**, **Direct**, or **Through Tailscale's relay**), and the day Tailscale signs this PC out unless its key expiry is turned off. **Open this PC in Tailscale** opens its page in Tailscale's admin console: choose **Machine settings**, then **Disable key expiry**. **Use another account** and **Sign out** take this PC off your Tailscale network; it then reaches the server only at home.
 - **On Connections.** The server's card says which network carries the connection: **Local network**, **Tailscale**, or **Tailscale relay** (slower). When it isn't connected, it says what Tailscale is waiting for. Until Tailscale is set up, **Reach your server from anywhere** under the card leads here with **Set up**; **Hide** removes that row for good, and Tailscale stays on this screen.
@@ -1005,7 +1005,7 @@ Everything is in Message Link's own folder on your PC. Uninstalling Message Link
 - **Facebook wants to confirm it's you**: finish its steps at facebook.com, then choose **Sign in again** for Messenger on the server's page.
 - **"Facebook has signed Message Link out"** or **"Instagram has signed Message Link out"**: choose **Sign in again** for that account on the server's page.
 - **"Instagram requires an account check"**: complete it in the Instagram app, then choose **Sign in again** for Instagram on the server's page. The server does not reconnect a session Instagram has flagged by itself, even after a restart.
-- **Instagram messages arrive late**: by design, Instagram is checked every few seconds — up to about 20 seconds, a minute while Message Link is hidden or the PC is locked, and up to ten minutes for older conversations.
+- **Instagram messages arrive late**: Instagram is checked every few seconds, so a new message takes up to about 20 seconds, a minute while Message Link is hidden or the PC is locked, and up to ten minutes in older conversations.
 - **An Instagram conversation stays unread**: it's a spam or request conversation, which Message Link never marks read so the sender isn't told.
 - **An Instagram message request is missing**: requests aren't shown; open Instagram to see and accept them.
 - **A Messenger encrypted chat can't send**: wait for Messenger to reconnect. If Settings → Connections says encrypted conversations aren't on, sign in to Messenger again on the server's page.

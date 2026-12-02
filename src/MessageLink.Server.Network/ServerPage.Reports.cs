@@ -172,7 +172,7 @@ internal sealed partial class ServerPage
         .Append("<h3>Set up Hermes</h3><ol class=\"steps\">")
         .Append("<li><a href=\"").Append(ReportScriptPath).Append("\">Download ml-report</a> and put its files in the profile's scripts folder, <span class=\"copy\">$HERMES_HOME/scripts/</span>. Make the folder if there isn't one.</li>")
         // MESSAGE_LINK_REPORTS, not the plugin's MESSAGELINK_CODE: Hermes keeps a platform plugin's password from
-        // commands (PROVIDERS.md, Hermes).
+        // commands (docs/PROVIDERS.md, Hermes).
         .Append("<li>Add <span class=\"copy\">MESSAGE_LINK_REPORTS=</span> followed by the code to the profile's <span class=\"copy\">.env</span> file.</li>")
         .Append("<li>Let Hermes's commands see it: add <span class=\"copy\">MESSAGE_LINK_REPORTS</span> to <span class=\"copy\">terminal.env_passthrough</span> in the profile's <span class=\"copy\">config.yaml</span>, then restart Hermes once. Or add the included SKILL.md to the profile's skills.</li>")
         .Append("<li>Run <span class=\"copy\">ml-report check</span> in the profile's terminal. Then <span class=\"copy\">ml-report \"Hello\"</span> posts a message here.</li></ol>")

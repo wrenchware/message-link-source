@@ -2,7 +2,7 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services.Hermes;
 
-// Reports set up in one command (docs/research/hermes-reports-plan.md, "Setup in one command"): the page shows a
+// Reports set up in one command: the page shows a
 // command carrying a setup code; where Hermes runs, the installer makes the profile's report token itself and sends
 // only its hash with the setup code, which then stops working. The server keeps a pending code's hash in memory only (a
 // restart loses it, and the server's owner makes another), and a used one's hash on the token row, so a setup whose

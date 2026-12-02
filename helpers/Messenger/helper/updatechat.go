@@ -33,7 +33,7 @@ func (t *unarchiveThreadTask) GetLabel() string      { return unarchiveThreadLab
 func (t *unarchiveThreadTask) Create() (any, string) { return t, "unarchive_thread" }
 
 // How long a move waits for Messenger to say the conversation is in its new folder, before its acknowledgement is taken
-// instead (PROVIDERS.md). A statement arriving after this is still applied, as any other folder change is.
+// instead (docs/PROVIDERS.md). A statement arriving after this is still applied, as any other folder change is.
 var folderEchoWait = 3 * time.Second
 
 // An encrypted conversation's mailbox tasks go to its own sync group, as marking read and deleting do.

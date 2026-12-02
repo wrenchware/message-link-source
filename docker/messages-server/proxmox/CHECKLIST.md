@@ -1,7 +1,9 @@
 # Checking install-proxmox.sh on a Proxmox host
 
-A run from nothing to a phone joined and the Facebook test account signed in, on a fresh container. Use the Facebook
-test account only: no real account is signed in on this test server, and nothing is sent anywhere but the test thread.
+A test run for the maintainer or a tester, from nothing to a phone joined and a Facebook test account signed in, on a
+fresh container. Use the Facebook test account only: no real account is signed in on this test server, and nothing is
+sent anywhere but a Messenger test thread set aside for tests. Each "Report" line lists what to send back to the
+maintainer.
 
 The setup code, the first-run steps and the QR code (part 3) come with the server's first run and the Tailscale
 screen. With a package from before them, set the page password at the script's question instead, sign Tailscale
@@ -76,7 +78,7 @@ Report all of it. The two things this run is for:
      screen shows on the page (do not sign a real Google account in).
 4. **Add a phone**: on the page, show the QR code. On the phone, in Message Link, scan it. Wanted: the phone signs in to
    Tailscale, joins without typing a code, and shows the test account's conversations.
-5. On the phone, open the owner-designated Messenger test thread and send one message there. Nowhere else.
+5. On the phone, open the Messenger test thread and send one message there. Nowhere else.
 
 Report: each step's result, the time from scanning to conversations shown, and the phone's Settings, Tailscale section
 (direct or relayed).
@@ -104,7 +106,7 @@ After part 3 (a phone joined). Follow only what the page says, and its "See thes
 user would. Take a screenshot of each page on the way. Start a stopwatch.
 
 1. On the page, open the notifications step (the checklist, or Manage → Notifications).
-2. **Open Firebase**, signed in as the second account. Add a project named as the page says. Wanted: Firebase shows its
+2. **Open Firebase**, signed in as the Google account kept for this run. Add a project named as the page says. Wanted: Firebase shows its
    terms once (first time on this account); Google Analytics can be turned off.
 3. Add an Android app with the one package name the page shows (`com.wrenchware.messages`, its Copy button). Skip the
    steps after it's registered.
@@ -121,8 +123,8 @@ page didn't explain, a Firebase screen the page didn't mention), and what the pa
 ## 6. Messenger and Instagram signed in from the Windows app
 
 The server's own Chrome signs Messenger and Instagram in, shown in the Windows app's window, on a throwaway profile
-that is deleted afterwards. **Facebook test account only.** Instagram is never signed in here: the owner's only
-Instagram is the real account, so its part stops at the login page.
+that is deleted afterwards. **Facebook test account only.** Instagram is never signed in here, because there is no
+Instagram test account, so its part stops at the login page.
 
 Needs: a package and a Windows build from the same commit (protocol 27), Google on in the container (the sandbox line
 in part 2 says `server google enabled browser=chrome`), and the Facebook test account signed out of the server (on the
@@ -179,7 +181,7 @@ the window that looked wrong (a frozen picture, keys that did not type, the Done
 1. On the page, remove the Facebook test account (so Facebook forgets the server's device).
 2. Remove the `messages-server` machine in Tailscale's admin console.
 3. `pct stop <id> && pct destroy <id>`, then `rm -rf /mnt/messages-backups-test`.
-4. The phone's node in the second account's Tailscale, the Firebase project (unless kept for the next run), and the
+4. The phone's node in the test Google account's Tailscale, the Firebase project (unless kept for the next run), and the
    sideloaded app if not wanted.
 
 Report anything that was left behind.

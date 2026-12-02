@@ -8,7 +8,7 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Server.Network;
 
-// The report route (IAgentReports; wire format in PROVIDERS.md, Hermes): POST /v1/reports puts a plain-text message
+// The report route (IAgentReports; wire format in docs/PROVIDERS.md, Hermes): POST /v1/reports puts a plain-text message
 // into the thread the bearer token picks, and GET /v1/reports/check says whether a token is live. From the home
 // network, as the page is, or, for a token set up in one command through the tailnet door, from that one tailnet device
 // through the door (AgentReportPlace): the door names a device only after Tailscale said it belongs to the server's

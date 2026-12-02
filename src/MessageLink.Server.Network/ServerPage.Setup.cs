@@ -381,7 +381,7 @@ internal sealed partial class ServerPage
         switch (step)
         {
             case "start":
-                // Setup's introduction (docs/onboarding-review.md): what the server is, why Tailscale and Firebase are
+                // Setup's introduction: what the server is, why Tailscale and Firebase are
                 // the person's own, what it takes, who can do what.
                 body.Append("<section><h2>Before you start</h2>")
                     .Append(Para("This server connects to your messaging accounts and keeps your history in one place. Message Link on your phone and PCs connects to it, so every device shows the same conversations."))

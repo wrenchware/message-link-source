@@ -322,7 +322,7 @@ internal sealed class ChromiumGoogleBrowser(IChromiumLauncher launcher, Action<s
     /// <summary>How long a seeded cookie is kept. The client hands over values only, not Google's expiry, and a cookie
     /// seeded without one would be a session cookie, which the browser drops when it closes, leaving the profile
     /// nothing to renew from at the two hours. 400 days, the most Chromium keeps any cookie, and not the year Google
-    /// gave the renewed <c>__Secure-1PSIDTS</c> (PROVIDERS.md): a <c>sidts=</c> above 525600 minutes in the log is the
+    /// gave the renewed <c>__Secure-1PSIDTS</c> (docs/PROVIDERS.md): a <c>sidts=</c> above 525600 minutes in the log is the
     /// seeded cookie untouched, not one Google issued (with <c>rotated=</c> beside it, which compares the values). The
     /// whole jar of a client's browser (<c>profileCookies</c>) carries each cookie's own expiry, session cookies
     /// included, and is seeded with this all the same: the seeded profile is only ever read back by a browser that must

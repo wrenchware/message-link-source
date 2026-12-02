@@ -8,4 +8,4 @@ Templates for Unraid's Community Applications.
 - `ca_profile.xml`: the maintainer profile Community Applications shows.
 
 The server's source: https://github.com/wrenchware/message-link-source. The templates in this repository are under
-the MIT License (`LICENSE`); the server has its own licences.
+the MIT License (`LICENSE`); the server has its own licenses.

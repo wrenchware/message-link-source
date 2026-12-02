@@ -10,7 +10,7 @@ namespace MessageLink.Server.Linux;
 /// The providers this host does not run, refused rather than half-working:
 /// <list type="bullet">
 /// <item>Google Messages: Google refuses a copied sign-in at two hours and only a kept browser profile renews it
-/// (<c>PROVIDERS.md</c>). The Linux renewal (<see cref="ChromiumGoogleBrowser"/>) runs only with the hidden
+/// (<c>docs/PROVIDERS.md</c>). The Linux renewal (<see cref="ChromiumGoogleBrowser"/>) runs only with the hidden
 /// <c>MESSAGES_GOOGLE=1</c> (<see cref="PortsWithGoogle"/>) until Google is shown to renew a profile seeded on the
 /// server; without it a session here would die within two hours of every sign-in.</item>
 /// <item>Google Voice: its renewal needs a browser profile of each account's own, which only the server's own Chrome

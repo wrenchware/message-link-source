@@ -41,7 +41,7 @@ says `server google refused reason=sandbox_unavailable` instead, and `google chr
 
 `/etc/messages-server/environment` (root only), then `sudo systemctl restart messages-server`:
 
-- `MESSAGES_HOSTNAMES`: the names and addresses devices reach the server by (for example `server.lan,192.168.1.20`).
+- `MESSAGES_HOSTNAMES`: the names and addresses devices reach the server by (for example `server.lan,192.0.2.20`).
   They go into the certificate made on the first start, so set them before then.
 - `MESSAGES_PORT`: the HTTPS port, 8787 by default. Allow it in the firewall for the home network only.
 - `MESSAGES_ADMIN_PASSWORD`: the server's own page at `https://<this server>:8787/` (12 characters or more, used

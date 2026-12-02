@@ -10,7 +10,7 @@ its first visit and then walks you through Tailscale, your accounts, your phone 
   built on the server ("Build the image"). Backups go to the `backups` share, `/mnt/user/backups/messages`. The
   Community Applications template in `unraid/ca/templates/` installs with no console step: data and keys in Docker
   volumes, backups to a network share chosen on the page, and Chrome's sandbox kept with `seccomp=unconfined`
-  ("Chrome's sandbox"). It is not listed until the image is public (`docs/release.md`, "Community Applications listing").
+  ("Chrome's sandbox"). Its listing is described in `docs/release.md`, "Community Applications listing".
 - **Proxmox VE.** In the node's **Shell**:
 
   ```sh
@@ -36,12 +36,12 @@ its first visit and then walks you through Tailscale, your accounts, your phone 
 - **Linux with systemd and no Docker** (Debian, Ubuntu, an LXC you made yourself):
   `tar -xzf messages-server-<version>-linux-x64.tar.gz && sudo ./messages-server-<version>-linux-x64/install.sh --google`
   (`systemd/README.md`; without `--google` there is no Chrome, so the page can't connect any account).
-- **Windows.** Message Link for Windows connects your accounts on the PC itself, with no server; it can also use any server
-  above (Settings, Message Link Server).
+- **Windows.** Message Link for Windows installs its own server, `MessageLinkServer.exe`, beside the app, with the same
+  page. It can use any server above instead (Settings, Message Link Server).
 
-## Build the image (on the Unraid server)
+## Build the image on Unraid
 
-Unraid has no git, so copy the committed source over. On the PC, in the repository:
+Unraid has no git, so copy the committed source over. On a computer with a clone of the repository:
 
 ```powershell
 git archive -o messages-source.tar.gz main
@@ -76,14 +76,14 @@ Local builds remain the default. To publish images from a copy of this repositor
    image on every main push and each Sunday at 06:23 UTC; runs from other branches cannot publish.
 3. Make the `messages-server` package **Public** (its Package settings, Change visibility). GHCR creates new packages
    private; the workflow refuses to publish while `latest` can't be pulled with no login, as servers pull it that way, and
-   it never changes visibility itself. Public since 2026-11-11: the source of every image is already published
-   (`docs/release.md`, Source offer), and a pull token's expiry had stopped Unraid's updates.
+   it never changes visibility itself. The package is public because the source of every image is already published
+   (`docs/release.md`, Source offer), and a private package needs a pull token, whose expiry stops servers' updates.
 
 Every build is signed keylessly with [cosign](https://docs.sigstore.dev/cosign/signing/overview/): Sigstore certifies
 the run's GitHub identity, and the signature goes to Sigstore's public log with the repository, workflow, commit and run.
 The promote workflow moves `latest` only to an image this repository's image workflow signed on `main`. Package access
-is granted to the repository, not to a branch, so a workflow on another branch, or the owner's own account, could still
-push `latest` directly; a signature check shows whether what `latest` names was signed. To check one yourself:
+is granted to the repository, not to a branch, so a workflow on another branch, or the account that owns the package, could
+still push `latest` directly; a signature check shows whether what `latest` names was signed. To check one yourself:
 
 ```sh
 cosign verify ghcr.io/wrenchware/messages-server:latest \
@@ -103,9 +103,9 @@ runtime package installation is repeated and `CHROME_REFRESH` changes on every b
 Chrome and the base's own packages (`apt-get upgrade` in both runtime stages), not those pins.
 
 The package is public, so Unraid pulls it with no login. Do not log Docker in to ghcr.io for it: a saved ghcr.io login that
-has expired makes GitHub refuse every ghcr.io pull, public images included (seen 2026-11-11, `denied: denied`, with every
-ghcr.io container showing "not available" in Unraid's Docker tab). `docker logout ghcr.io` removes one, and any line that
-restores it at boot (as `/boot/config/go` did) goes too.
+has expired makes GitHub refuse every ghcr.io pull, public images included (as of November 2026: `denied: denied`, with
+every ghcr.io container showing "not available" in Unraid's Docker tab). `docker logout ghcr.io` removes one. Also remove
+any line that restores the login at boot, such as one in `/boot/config/go`.
 
 Copy the new `install-unraid.sh` beside the existing `install.env`. No source archive
 is needed for this mode. The script runs as root, so it refuses a folder, script or `install.env` that another account
@@ -125,8 +125,8 @@ checks install assets before replacing the running container, retains its data a
 user template. That template keeps the LAN bind, Google options, limits and shutdown timeout when Unraid recreates
 the container. The sandbox profile stays at `/boot/config/plugins/dockerMan/messages-server/chrome-seccomp.json`.
 
-In **Auto Update Applications**, enable `messages-server` in the existing nightly 03:00 schedule and set **Docker
-stop timeout/delay to at least 60 seconds**: the plugin otherwise supplies its own shorter timeout, even when the
+In **Auto Update Applications**, enable `messages-server` in the plugin's schedule and set **Docker stop
+timeout/delay to at least 60 seconds**: the plugin otherwise supplies its own shorter timeout, even when the
 container has a 60-second stop timeout. An update restarts the server and restores the same saved sign-ins.
 
 For an exact build, set `MESSAGES_GHCR_TAG=<tag>` in `install.env` or the environment. The image is always
@@ -164,11 +164,11 @@ another server is refused too (`key_mismatch`).
 An install from before this layout has its keys, certificate and Messenger files moved into the keys volume at the
 first start (`server key moved`, `server tls moved`, `server helper store moved` in the log).
 
-The owner's Message Link keeps copies of the server's logs (`server.log` and the run before it, Google Messages and its
+Message Link for Windows keeps copies of the server's logs (`server.log` and the run before it, Google Messages and its
 sign-in history, Google Voice, Instagram, and the Messenger helper's log from the keys volume), refreshed about once a
 minute while it is connected, in `ServerLogs` under its data folder (`%LOCALAPPDATA%\Message Link\ServerLogs`)
-and in its log viewer as "Server · …". Any paired device can read them, and only by those names; nothing
-else on either volume is ever served. No shell or copy loop on the server is needed to read them.
+and in its log viewer as "Server · …". The server serves these logs only by those names; nothing else on either
+volume is ever served. You need no shell on the server to read them.
 
 ## Run it
 
@@ -321,7 +321,7 @@ no more than 64 open connections in all.
 
 Chrome runs as the same account that can read the keys volume, so a page's code that broke out of a renderer would have
 every provider's secrets. A container with every capability dropped can't give Chrome the user namespaces its sandbox is
-made of, so `install-unraid.sh` widens Docker's filter just enough, and does so by default (since 2026-11-19):
+made of, so `install-unraid.sh` widens Docker's filter by default, by four system calls:
 
 ```sh
 bash /root/messages-server/install-unraid.sh --ghcr
@@ -330,8 +330,8 @@ bash /root/messages-server/install-unraid.sh --ghcr
 What it changes, and nothing more: the container is started with `docker/messages-server/chrome-seccomp.json` (Docker's own
 default seccomp profile (from github.com/moby/profiles), plus one rule that allows `chroot`, `clone`,
 `setns` and `unshare` without a capability) and without `MESSAGES_CHROMIUM_NO_SANDBOX=1`. It is not `--privileged` and gets no
-`SYS_ADMIN`; every capability is still dropped and `no-new-privileges` still holds. The cost is real: the container can now
-create user namespaces, a kernel feature with its own bug history, in exchange for the browser's renderers being jailed.
+`SYS_ADMIN`; every capability is still dropped and `no-new-privileges` still holds. The cost: the container can now
+create user namespaces, a kernel feature with its own bug history. In exchange, the browser's renderers are jailed.
 
 What the server does about it: before it starts Chrome with the sandbox on it asks the container to make a user namespace, and
 refuses to start Chrome if it cannot (`server google refused reason=sandbox_unavailable detail=userns_disabled|userns_denied|userns_restricted`),
@@ -345,11 +345,11 @@ four calls. The user, `--cap-drop=ALL` and `no-new-privileges` stay, and the ser
 are the same. Chrome opens Facebook's and Instagram's sign-in pages as well as Google's, so without its sandbox a page
 that broke out of a renderer would reach every sign-in on the server.
 
-**What you must do on Unraid:** nothing, if the kernel allows unprivileged user namespaces, which the script checks first
+**On Unraid** you need to do nothing if the kernel allows unprivileged user namespaces, which the script checks first
 (`cat /proc/sys/user/max_user_namespaces` must be above 0, as it is on Unraid's stock kernel). If it
 says they are off, enable them, or run it with `--no-chrome-sandbox` to keep Chrome without its sandbox.
 
-**Docker Compose** (`compose.yaml`) runs Chrome with its sandbox too (since 2026-11-30): its `security_opt` names
+**Docker Compose** (`compose.yaml`) runs Chrome with its sandbox too: its `security_opt` names
 `chrome-seccomp.json` beside it, so keep the two files together. On a kernel without unprivileged user namespaces, or
 Ubuntu 24.04's AppArmor rule that confines them, the log says `sandbox_unavailable` and Chrome doesn't start; set
 `MESSAGES_CHROMIUM_NO_SANDBOX=1` in `.env` to run it without its sandbox.
@@ -379,8 +379,7 @@ app shows matches the one in the log before you accept it.
 Devices are added and removed on the server's page, with its password. No device outranks another: each reads and sends, and can remove itself.
 
 To start over with no device: stop the container, delete `devices.json` in the data folder and start it again. That
-unpairs every device, and the log shows a new pairing code. With the server's page on (below), a lost owner PC is
-removed there instead, and the next oldest device takes over.
+unpairs every device, and the log shows a new pairing code. To remove one lost device, use the server's page (below).
 
 ## The server's page
 
@@ -414,19 +413,19 @@ tailnet to reach it from outside.
 
 To set the password where the server is installed instead, set `MESSAGES_ADMIN_PASSWORD`: in Unraid, edit the container, choose **Add another Path, Port, Variable,
 Label or Device**, pick **Variable**, give it the key `MESSAGES_ADMIN_PASSWORD`, set **Password Mask** to Yes, enter the
-password and apply (a template from the install script already has the field). The page is off, and the log says
+password and apply. A template from the install script already has the field. The page is off, and the log says
 `server page off reason=` why, for a password that is under 12 characters, over 128 bytes, or one Unraid would
 change between its editor and the container: two spaces in a row, a space at either end, a tab or line break, or an
 `&`-code such as `&amp;` (Unraid collapses the first and decodes the last when it recreates the container, so the
 password would stop working at the next update).
 
-Keeping the password in the template has a cost: **Mask** only hides the field. Unraid
+Keeping the password in the template has a cost, because **Mask** only hides the field. Unraid
 puts every variable on the `docker run` command line when you apply or update the container, shows that command in the
 window it prints, and other programs on the Unraid box can see it while it runs; the template sits on the flash drive,
 so keep the flash share private. Use a password you use nowhere else. A reinstall with the install script keeps the
 running container's password (or, when no container is left, the saved template's), and keeps it empty when it was
 cleared; it passes the value to Docker by name, so its own command line never holds it. `install.env` can't hold it:
-that file is rewritten by every publish, and the script refuses it there.
+that file is replaced whenever the install folder is updated, and the script refuses the password there.
 
 - **Check the certificate before you type the password.** The browser warns the first time, because the certificate is
   the server's own. Open the browser's certificate viewer (the warning page, or the padlock) and compare its SHA-256

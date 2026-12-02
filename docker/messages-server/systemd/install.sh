@@ -172,7 +172,7 @@ if [ -n "$missing" ]; then
     fi
 fi
 
-# Google: official Google Chrome (never Chromium, never a flag that hides what it is: PROVIDERS.md), the virtual display
+# Google: official Google Chrome (never Chromium, never a flag that hides what it is: docs/PROVIDERS.md), the virtual display
 # it draws on, and the policy for Google, Facebook and Instagram sign-in, as the image has it (Dockerfile.google).
 if [ "$google" = on ]; then
     apt_update

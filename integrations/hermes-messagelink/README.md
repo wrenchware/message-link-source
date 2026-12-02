@@ -1,7 +1,7 @@
 # Message Link reports for Hermes
 
 `ml-report` lets a Hermes profile send a short report, or a file, into its own conversation in Message Link: a
-background job that finished, a scheduled script's result, or something that needs the owner. It is a Python 3 script
+background job that finished, a scheduled script's result, or something that needs you. It is a Python 3 script
 (3.10 or later, standard library only). `mlreport_client.py` holds the code it shares with the Hermes plugin. Tested with Hermes
 v0.23.1.
 
@@ -21,10 +21,10 @@ The setup command makes it inside the profile (below); setting up by hand, the s
   any, then the file, read from disk as it is sent. A file is any type, from 1 byte to 100 MB, and counts as one report
   against the server's limits. When the server's space for Hermes files is full, it refuses new files with exit 1 until
   files are deleted on its page.
-- `ml-report --get <id> [--to <folder>]` downloads a file the owner sent this profile from `GET /v1/reports/files/<id>`
+- `ml-report --get <id> [--to <folder>]` downloads a file you sent this profile from `GET /v1/reports/files/<id>`
   and prints where it saved it: `$HERMES_HOME/downloads/message-link` unless `--to` says otherwise, under the file's
-  own name, never over another file. The server gives a profile only the files the owner sent it; one deleted on the
-  server's page is gone. The owner's message with a file names the command to run.
+  own name, never over another file. The server gives a profile only the files you sent it; one deleted on the
+  server's page is gone. A message you send with a file names the command to run.
 
 Exit codes: 0 delivered (or already delivered), 1 refused or failed, 2 setup problem (the code is missing or malformed,
 the certificate doesn't match, or the server can't be reached). The reason is printed on standard error. Neither the
@@ -38,7 +38,7 @@ not in the container's console. On a PC that runs its own Message Link Server, t
 
 The command works once, within 10 minutes. It downloads the installer over a connection pinned to the server's key,
 checks the installer's SHA-256 against the one in the command, and only then runs it. With Hermes in Docker, it finds
-the Hermes container (and asks which one if there are several) and runs the rest inside it, as the owner of the
+the Hermes container (and asks which one if there are several) and runs the rest inside it, as the user that owns the
 profile's folder and with Hermes's own Python. Then, inside the profile:
 
 1. It finds an address where Hermes reaches the server: the one the profile's current code names, the server's
@@ -119,9 +119,9 @@ If the profile's terminal runs over SSH, use the Message Link plugin for Hermes 
 
 The `messagelink` plugin lets Hermes itself deliver into Message Link: `hermes send --to messagelink "..."` and
 scheduled jobs with `--deliver messagelink`. The plugin reads the code through Hermes's settings for the profile, not
-from the process environment, and Hermes keeps it from commands. (Commands get the same code as
-`MESSAGE_LINK_REPORTS`, for `ml-report`.) The
-plugin only sends: chat with Hermes in Message Link as before. Built against Hermes v0.23.1.
+from the process environment, and Hermes keeps it from commands. Commands get the same code as
+`MESSAGE_LINK_REPORTS`, for `ml-report`. The plugin only sends; you chat with Hermes in Message Link as before. Built
+against Hermes v0.23.1.
 
 The setup command sets it up. By hand, for each profile:
 

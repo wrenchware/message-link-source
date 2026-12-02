@@ -7,7 +7,7 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Server.Network;
 
-// Reports set up in one command (docs/research/hermes-reports-plan.md, "Setup in one command"): Set up and New code ask
+// Reports set up in one command: Set up and New code ask
 // for the password again, then show one command to run where Hermes runs. It downloads the installer over a connection
 // pinned to this server's public key, checks its SHA-256 against the one the command names and only then runs it (never
 // piped into a shell); the installer makes the profile's code there and sends the server only its token's hash, with
@@ -172,7 +172,7 @@ internal sealed partial class ServerPage
     // The command for the form's answer and what its page says of where to run it. Hermes on Windows gets PowerShell at
     // the server's addresses, Linux, macOS and WSL get sh. The Windows server's This PC is its loopback: WSL shares it
     // only with mirrored networking, and a Docker Desktop container reaches it at host.docker.internal, arriving from
-    // 127.0.0.1 (measured; PROVIDERS.md, Hermes). Another computer reaches this PC at its tailnet address through its
+    // 127.0.0.1 (measured; docs/PROVIDERS.md, Hermes). Another computer reaches this PC at its tailnet address through its
     // door, whose token is then taken from that computer alone (AgentReportPlace). Adding an assistant also has the
     // server reach Hermes, which WSL's default networking blocks from outside it.
     private (string Command, string Where) SetupCommand(HttpRequest request, string code, string profile, string? kept, bool add, SetupAnswer answer)

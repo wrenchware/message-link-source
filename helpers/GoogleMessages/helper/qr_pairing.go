@@ -14,7 +14,7 @@ import (
 // Pairing by QR code: the phone scans a code (Google Messages > Device pairing > QR code scanner), as the upstream
 // bridge's QR login does (mautrix-gmessages pkg/connector/login.go, whose QRLoginProcess is switched off there but is the
 // reference for the numbers below). The session that results holds no Google-account cookie and no Gaia pairing id, so it
-// has no sign-in to expire: Google's two-hour refusal of copied account sign-ins (PROVIDERS.md) never applies to it, and
+// has no sign-in to expire: Google's two-hour refusal of copied account sign-ins (docs/PROVIDERS.md) never applies to it, and
 // connecting with it is the "connect" the helper already has (libgm treats a session without a Gaia pairing as a plain
 // device pairing: IsGoogleAccount is false, so no cookie is asked for).
 //

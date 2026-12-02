@@ -271,7 +271,7 @@ Every package in `src/MessageLink.App/packages.lock.json`, which includes those 
 | SQLitePCLRaw.provider.e_sqlite3 | 2.1.13 | Apache-2.0 | Copyright 2014-2024 SourceGear, LLC |
 | System.Numerics.Tensors | 9.0.0 | MIT | © Microsoft Corporation. All rights reserved. |
 
-## NuGet packages not installed with Messages
+## NuGet packages not installed with Message Link
 
 Build-time packages (marked as development dependencies) and packages used only by development, test and diagnostic projects.
 
