@@ -100,8 +100,8 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
         }
         if (change.Kind == RealtimeKind.ChatDeleted) { await WithdrawAsync(change, token); return; }
         if (!preferences.Enabled || change.Kind != RealtimeKind.MessageChanged || change.ChatId is null || change.IsNewMessage == false) return;
-        var profile = await NotificationIdentity.ProfileAsync(tokens, token);
-        if (profile is null) return;
+        var at = await ProfileEpochs.ReadAsync(tokens, token);
+        if (at.Profile is not { } profile) return;
         var chat = await chats.GetChatAsync(change.ChatId, token);
         if (readHere is not null) await readHere.EnsureLoadedAsync();
         if (unarchiving) chat = chat with { IsArchived = false };
@@ -142,7 +142,7 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
             if (message.ChatId != chat.Id || message.Id != messageId || message.IsOutgoing || message.IsHidden || message.IsDeleted || message.Type == "system" || message.Timestamp < since ||
                 message.Timestamp > DateTimeOffset.UtcNow.AddMinutes(1) || message.EditedAt is not null || AlreadyRead(chat, message)) continue;
             var id = NotificationIdentity.Hash(profile + "\n" + sourceScope + "\n" + chat.Id + "\n" + message.Id);
-            if (!await PublishAsync(chat, message, profile, id, null, sourceScope, serviceKey, token, refusals)) continue;
+            if (!await PublishAsync(chat, message, at, id, null, sourceScope, serviceKey, token, refusals)) continue;
             if (change.ReceivedAt is { } received)
                 lock (delayLock)
                 {
@@ -164,8 +164,8 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
     {
         if (!preferences.Enabled || chat.UnreadCount == 0 || chat.IsArchived || chat.IsSpam) return false;
         if (await LatestIncomingAsync(chat, token) is not { } message) return false;
-        var profile = await NotificationIdentity.ProfileAsync(tokens, token);
-        if (profile is null) return false;
+        var at = await ProfileEpochs.ReadAsync(tokens, token);
+        if (at.Profile is not { } profile) return false;
         var source = chat.Id == message.ChatId ? chat : merges?.Members(chat.Id).FirstOrDefault(member => member.Id == message.ChatId);
         // The service the reminder's message came from; a merged conversation's own row names no single service.
         var serviceKey = NotificationOptions.ServiceKey(source ?? chat);
@@ -183,7 +183,7 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
         // and a conversation snoozed a second time is reminded a second time.
         var id = NotificationIdentity.Hash(profile + "\n" + sourceScope + "\n" + chat.Id + "\n" + message.Id + "\nreminder\n" + until.ToUnixTimeSeconds());
         var attribution = chat.UnreadCount > 1 ? $"Snoozed reminder · {chat.UnreadCount} unread" : "Snoozed reminder";
-        return await PublishAsync(chat, message, profile, id, attribution, sourceScope, serviceKey, token);
+        return await PublishAsync(chat, message, at, id, attribution, sourceScope, serviceKey, token);
     }
 
     /// <summary>"Remind me about this message": one notification for a saved message whose time has come.</summary>
@@ -385,10 +385,10 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
     // Shared by a message as it arrives and by a snooze reminder: claim the identity once, learn what the
     // conversation allows, and decide between a banner and a silent Notification Center entry.
     /// <param name="refusals">Given, Windows refusing to show it is added here and it counts as not shown, instead of being thrown.</param>
-    private async Task<bool> PublishAsync(ChatSummary chat, ChatMessage message, string profile, string id, string? attribution, string? sourceScope, string serviceKey, CancellationToken token,
+    private async Task<bool> PublishAsync(ChatSummary chat, ChatMessage message, ProfileEpoch at, string id, string? attribution, string? sourceScope, string serviceKey, CancellationToken token,
         List<Exception>? refusals = null)
     {
-        if (await store.UpdateAsync(id, prior => (prior, prior is not null), token)) return false;
+        if (at.Profile is not { } profile || await store.UpdateAsync(id, prior => (prior, prior is not null), token)) return false;
         var reply = false; var read = false;
         try
         {
@@ -400,10 +400,10 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
         var owner = accountScopes is null ? null : await accountScopes.ForChatAsync(message.ChatId, token);
         // A reminder (attribution) whose account or connection can't be told after these lookups is not refused: false would
         // end its snooze with nothing raised, so it throws and the snooze tries again within its grace (RemindAsync).
-        if (attribution is not null && (accountScopes is not null && owner is null || profile != await NotificationIdentity.ProfileAsync(tokens, token)))
+        if (attribution is not null && (accountScopes is not null && owner is null || !await at.StillAsync(token)))
             throw new InvalidOperationException("The reminder's account is not known yet.");
         if (accountScopes is not null && (sourceScope is null || sourceScope != owner)) return false;
-        if (profile != await NotificationIdentity.ProfileAsync(tokens, token)) return false;
+        if (!await at.StillAsync(token)) return false;
         // A shared private read may arrive while message/action lookups await. Re-check without writing a read marker or making another provider read.
         if (attribution is null && AlreadyRead(chat, message)) return false;
         var groupId = NotificationIdentity.Hash(profile + "\n" + (merges?.DisplayId(message.ChatId) ?? message.ChatId));

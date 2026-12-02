@@ -82,7 +82,7 @@ internal interface IScheduledSchedule
 /// fire, and how the PC's rows are drawn: as they are, or, once the server holds custody, as moved sends (not sent, moved), which nobody fires.</para>
 /// <para><b>Moved sends</b> are claimed, fenced on the PC (saved as not sent, moved), made on the server, removed from the PC and sent, in that order. Each settle
 /// removes a fenced one the server holds and, under the server's custody, records a PC row left sending that nothing will settle as an interrupted send.</para>
-/// <para><b>One profile at a time</b> (the hash of this device's credential to its server, which changes when it joins again), held by one <see cref="ScheduledProfile"/>:
+/// <para><b>One profile at a time</b> (the hash of this device's credential to its server, which changes when it joins again), held by one <see cref="ProfileEpochs"/> of its own:
 /// read at start, at each settle, refresh and command, before a stand-in is kept and at each of the engine's own reads. Each operation runs under the epoch it read and asks it whether it is still
 /// current. When it changed, nothing of the earlier one is drawn or commanded: the server's schedule draws the new profile's rows and stand-ins, and the PC's list is
 /// drawn again once the engine has loaded the new one's. An answer for an earlier profile is not drawn. With none, nothing is drawn and nothing can be scheduled.</para>
@@ -120,7 +120,7 @@ public sealed class ScheduledSends : IDisposable
 
     private const string SignInSentence = "Sign in to a service before scheduling a message.";
     // The profile both schedules are drawn for: the store's (the hash of this device's credential to its server). Without a link there is one, always.
-    private readonly ScheduledProfile profile;
+    private readonly ProfileEpochs profile;
     private readonly Lock profileGate = new();
     // The epoch whose list the engine has loaded and tidied: from start, the one read then. While another is current, the PC's list is an earlier profile's (PcStale).
     // reloading: a load is on its way.
@@ -151,7 +151,7 @@ public sealed class ScheduledSends : IDisposable
         link = hostLink;
         this.log = log;
         this.dispatcher = dispatcher;
-        profile = new ScheduledProfile(hostLink is null ? () => Task.FromResult<string?>("") : state!.ProfileAsync, Followed);
+        profile = new ProfileEpochs(hostLink is null ? _ => Task.FromResult<string?>("") : _ => state!.ProfileAsync(), Followed);
         // A client's engine reads the profile through the epochs too (#290): read from the store beside them, a newer profile's list could be loaded, and drawn, under
         // the epoch read just before it. Without a link the store's own profile is the one list there is.
         Func<Task<string?>>? profileOf = hostLink is null ? null : async () =>

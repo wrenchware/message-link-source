@@ -20,7 +20,7 @@ namespace MessageLink.Presentation.Services;
 /// so an answer that arrives under a later epoch finds nothing of its own to enter, keeps no stand-in and redraws nothing; and the link reads and keeps this device's
 /// rows under the epoch's profile, never one read meanwhile.</para>
 /// </remarks>
-internal sealed class HostedScheduledSends(IScheduledSendServerLink link, ScheduledProfile profile, Action<Func<Task>> track, TimeProvider? time = null, Action<string>? log = null)
+internal sealed class HostedScheduledSends(IScheduledSendServerLink link, ProfileEpochs profile, Action<Func<Task>> track, TimeProvider? time = null, Action<string>? log = null)
     : IScheduledSchedule, IDisposable
 {
     // Everything drawn for one profile: the replica's rows as last read; messages being scheduled (drawn as scheduling, with the id the server gives the message if

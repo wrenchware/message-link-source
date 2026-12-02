@@ -40,6 +40,7 @@ public static class ProxyMembers
         ["IProviderConnectionState.IsScopeConnected"] = new(SyncAnswer.Pushed, "A flag per scope."),
         ["IProviderConnectionState.IsConfigured"] = new(SyncAnswer.Pushed, "A flag per scope: a session is saved."),
         ["IProviderConnectionState.NeedsSignInOnly"] = new(SyncAnswer.Pushed, "A flag of the Google scope."),
+        ["IProviderConnectionState.WaitsOnSignIn"] = new(SyncAnswer.Pushed, "A flag per scope, set by the server's state publisher; a conversation id finds its scope's."),
         ["IMessagePeek.HoldsPartialCopies"] = new(SyncAnswer.Pushed, "A flag per scope (Instagram keeps some messages in part)."),
         ["IMessageActions.HasLocalActionOptions"] = new(SyncAnswer.Pushed, "A constant of the host."),
         ["IFirstMessageStarter.MaxFirstMessageLength"] = new(SyncAnswer.Pushed, "A constant of the host."),

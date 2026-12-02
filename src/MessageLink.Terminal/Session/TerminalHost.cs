@@ -59,12 +59,12 @@ internal sealed partial class TerminalHost : IConsoleHost
         return rows;
     }
 
-    // Sign-in needed when the server says only its sign-in was refused, or the feed said so.
+    // Sign-in needed when the server says only its sign-in was refused, or that the service waits on one.
     private ConsoleServiceState StateOf(string scope)
     {
         if (State.IsScopeConnected(scope)) return ConsoleServiceState.Connected;
         if (!State.IsConfigured(scope)) return ConsoleServiceState.Unconfigured;
-        return State.NeedsSignInOnly(scope) || parts.Pump.NeedsSignIn(scope) ? ConsoleServiceState.SignInNeeded : ConsoleServiceState.Offline;
+        return State.NeedsSignInOnly(scope) || State.WaitsOnSignIn(scope) ? ConsoleServiceState.SignInNeeded : ConsoleServiceState.Offline;
     }
 
     public ConsoleSystemStatus SystemStatus

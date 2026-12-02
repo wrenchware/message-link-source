@@ -67,8 +67,8 @@ internal sealed partial class GoogleMediaBackend
 
     private async Task<byte[]> ReadAvatarAsync(string nativeChat, CancellationToken token)
     {
-        var profile = await NotificationIdentity.ProfileAsync(tokens, token);
-        if (profile is null || string.IsNullOrWhiteSpace(nativeChat)) throw AvatarUnknown();
+        var at = await ProfileEpochs.ReadAsync(tokens, token);
+        if (at.Profile is not { } profile || string.IsNullOrWhiteSpace(nativeChat)) throw AvatarUnknown();
         var key = profile + "\n" + nativeChat;
         if (TryMemoryAvatar(key, out var remembered)) return remembered ?? throw AvatarUnknown();
         // Disk is consulted once per chat per session; the outcome is then remembered in memory. Each read opens the cache
@@ -79,7 +79,7 @@ internal sealed partial class GoogleMediaBackend
         var checkedRecently = await ReadAvatarDiskAsync(profile, "avatar-checked:" + nativeChat, token) is not null;
         var failedRecently = AvatarCachePolicy.FailureMatters(photo is not null, noPhoto, checkedRecently) &&
             await ReadAvatarDiskAsync(profile, "avatar-failed:" + nativeChat, token) is not null;
-        await VerifyProfileAsync(profile, token);
+        await VerifyAsync(at, token);
         var (action, refresh) = AvatarCachePolicy.Decide(photo is not null, noPhoto, checkedRecently, failedRecently);
         switch (action)
         {
@@ -90,20 +90,20 @@ internal sealed partial class GoogleMediaBackend
                 {
                     // Photos saved under the old 1-day lifetime are renewed while they are shown.
                     await SaveCacheAsync(profile, PhotoKey + nativeChat, photo!, AvatarCachePolicy.PhotoLifetime, token);
-                    QueueAvatarRefresh(profile, nativeChat, hasPhoto: true);
+                    QueueAvatarRefresh(at, nativeChat, hasPhoto: true);
                 }
                 return photo!;
             case AvatarCacheAction.UseNoPhoto:
                 Interlocked.Increment(ref avatarDiskHits);
                 RememberAvatar(key, [], TimeSpan.FromHours(12));
-                if (refresh) QueueAvatarRefresh(profile, nativeChat, hasPhoto: false);
+                if (refresh) QueueAvatarRefresh(at, nativeChat, hasPhoto: false);
                 return [];
             case AvatarCacheAction.WaitAfterFailure:
                 Interlocked.Increment(ref avatarSkipped);
                 RememberAvatar(key, null, TimeSpan.FromMinutes(10));
                 throw AvatarUnknown();
             default:
-                return await FetchAvatarAsync(profile, nativeChat, hasPhoto: false, background: false, token) ?? throw AvatarUnknown();
+                return await FetchAvatarAsync(at, nativeChat, hasPhoto: false, background: false, token) ?? throw AvatarUnknown();
         }
     }
 
@@ -113,8 +113,9 @@ internal sealed partial class GoogleMediaBackend
         return disk.ReadAsync(profile, id, token);
     }
 
-    private void QueueAvatarRefresh(string profile, string nativeChat, bool hasPhoto)
+    private void QueueAvatarRefresh(ProfileEpoch at, string nativeChat, bool hasPhoto)
     {
+        if (at.Profile is not { } profile) return;
         var key = profile + "\n" + nativeChat;
         lock (avatarRefreshing) if (!avatarRefreshing.Add(key)) return;
         _ = Task.Run(async () =>
@@ -122,7 +123,7 @@ internal sealed partial class GoogleMediaBackend
             try
             {
                 await Task.Delay(AvatarRefreshDelay); // Startup work (chat list, visible images) goes first.
-                await FetchAvatarAsync(profile, nativeChat, hasPhoto, background: true, CancellationToken.None);
+                await FetchAvatarAsync(at, nativeChat, hasPhoto, background: true, CancellationToken.None);
             }
             catch { /* The saved avatar stays; a later check tries again. */ }
             finally { lock (avatarRefreshing) avatarRefreshing.Remove(key); }
@@ -131,8 +132,9 @@ internal sealed partial class GoogleMediaBackend
 
     // Returns null when skipped or failed. A background check of a saved photo also returns null when
     // Google reports no photo, because the saved photo is kept rather than hidden on a possibly brief gap.
-    private async Task<byte[]?> FetchAvatarAsync(string profile, string nativeChat, bool hasPhoto, bool background, CancellationToken token)
+    private async Task<byte[]?> FetchAvatarAsync(ProfileEpoch at, string nativeChat, bool hasPhoto, bool background, CancellationToken token)
     {
+        if (at.Profile is not { } profile) return null;
         var key = profile + "\n" + nativeChat;
         await avatarGate.WaitAsync(token);
         try
@@ -160,7 +162,7 @@ internal sealed partial class GoogleMediaBackend
             catch (BackendException ex) when (ex.Waits) { Interlocked.Increment(ref avatarNotReady); throw; }
             catch (BackendException ex) { bytes = null; lastAvatarFailure = ex.Failure.ToString(); }
             catch (Exception ex) { bytes = null; lastAvatarFailure = ex.GetType().Name; }
-            if (profile != await NotificationIdentity.ProfileAsync(tokens, token)) return null;
+            if (!await at.StillAsync(token)) return null;
             if (bytes is null)
             {
                 avatarFailures++;

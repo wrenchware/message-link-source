@@ -284,21 +284,15 @@ internal sealed partial class ServerPage
             await PageAsync(call.Context, StatusCodes.Status200OK, title, page.ToString()).ConfigureAwait(false);
             return;
         }
-        var (deleted, gone, failed) = (0, 0, 0);
-        string? firstFailure = null;
-        foreach (var file in chosen)
-            try
-            {
-                // Not the request's token: a confirmed delete finishes even if the browser goes away, rather than stopping part-way.
-                if (await HermesFiles.DeleteFileAsync(file.Id, CancellationToken.None).ConfigureAwait(false)) deleted++;
-                else gone++;
-            }
-            // A backend closing under it (the server stopping) fails each file left, quickly, and says so.
-            catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException or SendException or ObjectDisposedException)
-            {
-                failed++;
-                firstFailure ??= problem.GetType().Name;
-            }
+        HermesFilesDeleted outcome;
+        // Not the request's token: a confirmed delete finishes even if the browser goes away, rather than stopping part-way.
+        try { outcome = await HermesFiles.DeleteFilesAsync([.. chosen.Select(file => file.Id)], CancellationToken.None).ConfigureAwait(false); }
+        // A backend closing under it (the server stopping) fails the delete quickly, and says so.
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException or SendException or ObjectDisposedException)
+        {
+            outcome = new(0, 0, chosen.Length, problem.GetType().Name);
+        }
+        var (deleted, gone, failed, firstFailure) = outcome;
         log($"server page hermes files outcome={(failed > 0 ? "delete_failed" : deleted > 0 ? "deleted" : "gone")} deleted={deleted} gone={gone} failed={failed}"
             + (firstFailure is null ? "" : " type=" + firstFailure));
         var several = chosen.Length > 1;

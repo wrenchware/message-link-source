@@ -213,7 +213,8 @@ public sealed class VisibleRead(ConversationViewModel history, ChatListViewModel
         try
         {
             await Task.Delay(Settle, request.Token);
-            var profile = await NotificationIdentity.ProfileAsync(tokens, request.Token);
+            var at = await ProfileEpochs.ReadAsync(tokens, request.Token);
+            var profile = at.Profile;
             var key = profile + "\n" + chatId + "\n" + message.Id;
             if (profile is null || !ReadableNow() || history.ActiveChatId != chatId || ReloadAwaited(chatId)) return;
             // The newest message was already marked read here; newer list activity (such as a delayed chat update) is not
@@ -246,7 +247,7 @@ public sealed class VisibleRead(ConversationViewModel history, ChatListViewModel
             }
             writing = true;
             await ports.Reads().MarkReadAsync(chatId, message.Id, request.Token);
-            if (profile != await NotificationIdentity.ProfileAsync(tokens)) return;
+            if (!await at.StillAsync()) return;
             acknowledged = key; acknowledgedAt = clock.GetTimestamp();
             // Google's was shown pending (localAttempt); another service's is shown here for the first time, already taken.
             if (chat is not null) { chats.ApplyAcknowledgedRead(chatId, activityAtRead, localAttempt); confirmed = true; }
@@ -277,7 +278,8 @@ public sealed class VisibleRead(ConversationViewModel history, ChatListViewModel
         try
         {
             await Task.Delay(Settle, request.Token);
-            var profile = await NotificationIdentity.ProfileAsync(tokens, request.Token);
+            var at = await ProfileEpochs.ReadAsync(tokens, request.Token);
+            var profile = at.Profile;
             if (profile is null || history.ActiveChatId != displayId || !ReadableNow()) return;
             writing = true;
             var anyRead = false;
@@ -340,7 +342,7 @@ public sealed class VisibleRead(ConversationViewModel history, ChatListViewModel
                         if (!isKnown)
                         {
                             await ports.Reads().MarkReadAsync(message.ChatId, message.Id, request.Token);
-                            if (profile != await NotificationIdentity.ProfileAsync(tokens, request.Token)) { stopped = "profile"; return; }
+                            if (!await at.StillAsync(request.Token)) { stopped = "profile"; return; }
                             mergedAcknowledgements.Add(profile + "\n" + MessageIdentity.Key(message));
                             if (mergedAcknowledgements.Count > 2000) mergedAcknowledgements.Remove(mergedAcknowledgements.First());
                             marked++; told.Add(message.ChatId);

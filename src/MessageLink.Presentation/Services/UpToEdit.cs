@@ -21,7 +21,7 @@ public interface IUpToEditScreen
 }
 
 /// <summary>The message Up edits, with what the view begins the composer edit with.</summary>
-public sealed record UpToEditStart(ChatMessage Message, string? Profile, int MaxEditLength);
+public sealed record UpToEditStart(ChatMessage Message, ProfileEpoch? Epoch, int MaxEditLength);
 
 /// <summary>
 /// Up in an empty message box: edit your newest message in the composer, on Messenger and Instagram where the service says it
@@ -61,14 +61,14 @@ public sealed class UpToEdit(ConversationViewModel history, ComposerViewModel co
         try
         {
             var route = history.SendChatId;
-            var (options, profile) = await actions.GetMenuAsync(message, reuseRecent: true);
+            var (options, epoch) = await actions.GetMenuAsync(message, reuseRecent: true);
             if (screen.Closed) return null;
             if (!options.CanEdit) { log($"edit shortcut none reason={EditTarget.NotEditable}"); return null; }
             // Whatever moved while the service was asked — another route, another window in front, words typed — wins.
             if (history.SendChatId != route || !screen.Active || !string.IsNullOrEmpty(screen.Text) || composer.HasReply ||
                 composer.IsEditing || screen.DialogOpen)
             { log("edit shortcut none reason=changed"); return null; }
-            return new(message, profile, options.MaxEditLength);
+            return new(message, epoch, options.MaxEditLength);
         }
         finally { underWay = false; }
     }

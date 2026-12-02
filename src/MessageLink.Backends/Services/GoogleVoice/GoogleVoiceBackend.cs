@@ -116,13 +116,18 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
             pages.Count(page => page.Failed), pages.Where(page => page.Failed).Select(page => GoogleVoiceModels.Qualify(page.Key, "")).ToArray());
     }
 
-    private readonly Dictionary<string, bool> connectionStates = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, RealtimeKind> connectionStates = new(StringComparer.Ordinal);
     private void OnAccountsChanged(object? sender, EventArgs args)
     {
-        var snapshot = accounts.Accounts;
-        var keys = snapshot.Select(account => account.Key).ToHashSet(StringComparer.Ordinal);
         lock (connectionStates)
         {
+            // Read under the lock: two changes raised together each publish what they read, and a snapshot read outside it could publish an older standing
+            // after a newer one (a number told disconnected after its reconnect).
+            var snapshot = accounts.Accounts;
+            // A saved number whose restore Google refused is not listed, and stands as waiting on a sign-in all the same.
+            (string Key, bool Connected, bool NeedsSignIn)[] now = [.. snapshot.Select(account => (account.Key, account.IsConnected, account.NeedsSignIn)),
+                .. accounts.RefusedAtRestore.Where(key => snapshot.All(account => account.Key != key)).Select(key => (key, false, true))];
+            var keys = now.Select(account => account.Key).ToHashSet(StringComparer.Ordinal);
             var removed = connectionStates.Keys.Where(key => !keys.Contains(key)).ToHashSet(StringComparer.Ordinal);
             if (removed.Count > 0)
             {
@@ -130,14 +135,28 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
                 foreach (var chat in chats.Keys)
                     if (GoogleVoiceModels.Parse(chat) is { } id && removed.Contains(id.Key)) chats.TryRemove(chat, out _);
             }
-            foreach (var key in connectionStates.Keys.Concat(keys).Distinct().ToArray())
-            {
-                var connected = snapshot.Any(account => account.Key == key && account.IsConnected);
-                if (!connectionStates.TryGetValue(key, out var before) || before != connected)
-                    realtime.Writer.TryWrite(new(connected ? RealtimeKind.Connected : RealtimeKind.Disconnected, Scope: GoogleVoiceModels.Qualify(key, "")));
-                if (keys.Contains(key)) connectionStates[key] = connected; else connectionStates.Remove(key);
-            }
+            foreach (var change in ConnectionChanges(connectionStates, now))
+                realtime.Writer.TryWrite(change);
         }
+    }
+
+    /// <summary>
+    /// The connection events a change of accounts raises, one per account whose standing moved, and <paramref name="known"/> brought up to date. An
+    /// account whose sign-in the browser could not renew stops for authorization (<c>AuthenticationRequired</c>), which a client tells apart from a drop
+    /// Voice recovers by itself: the recovery has already said Disconnected, so only the standing, not the connected flag, changes then.
+    /// </summary>
+    internal static IReadOnlyList<RealtimeEvent> ConnectionChanges(Dictionary<string, RealtimeKind> known,
+        IReadOnlyList<(string Key, bool Connected, bool NeedsSignIn)> now)
+    {
+        var changes = new List<RealtimeEvent>();
+        foreach (var key in known.Keys.Concat(now.Select(account => account.Key)).Distinct(StringComparer.Ordinal).ToArray())
+        {
+            var kind = now.Any(account => account.Key == key && account.Connected) ? RealtimeKind.Connected
+                : now.Any(account => account.Key == key && account.NeedsSignIn) ? RealtimeKind.AuthenticationRequired : RealtimeKind.Disconnected;
+            if (!known.TryGetValue(key, out var before) || before != kind) changes.Add(new(kind, Scope: GoogleVoiceModels.Qualify(key, "")));
+            if (now.Any(account => account.Key == key)) known[key] = kind; else known.Remove(key);
+        }
+        return changes;
     }
 
     public async Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken)

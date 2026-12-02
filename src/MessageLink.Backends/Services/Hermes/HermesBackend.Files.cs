@@ -24,13 +24,14 @@ internal sealed partial class HermesBackend : IHermesFiles
         return new(file.Name, file.MimeType, bytes);
     }
 
-    public async Task<bool> DeleteFileAsync(string id, CancellationToken cancellationToken = default)
+    public async Task<HermesFilesDeleted> DeleteFilesAsync(IReadOnlyCollection<string> ids, CancellationToken cancellationToken = default)
     {
         await LoadAsync().ConfigureAwait(false);
         await EnsureFilesAsync(cancellationToken).ConfigureAwait(false);
         // A set-up profile's thread that couldn't be read is read again first, as a send's is.
-        if (threads.FindFile(id) is { } asked && Has(asked.Profile)) await ReadHeldThreadAsync(asked.Profile, cancellationToken).ConfigureAwait(false);
-        return await threads.DeleteFileAsync(id, cancellationToken).ConfigureAwait(false);
+        foreach (var profile in ids.Select(threads.FindFile).OfType<HermesFile>().Select(f => f.Profile).Distinct(StringComparer.Ordinal).Where(Has).ToArray())
+            await ReadHeldThreadAsync(profile, cancellationToken).ConfigureAwait(false);
+        return await threads.DeleteFilesAsync(ids, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>The most the owner may set: well past any disk this runs on, so the number stays a plain one.</summary>

@@ -78,8 +78,6 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
     public AttachmentSending Prepare(string target, IReadOnlyList<StagedAttachment> batch, string text, IAttachmentSendView view) =>
         new(accepted => RunAsync(target, batch, text, view, accepted));
 
-    private Task<string?> ProfileAsync() => NotificationIdentity.ProfileAsync(tokens);
-
     // One attachment's single submission, built from its own values only. The outbox keeps it for Retry while its row is refused,
     // and a lambda over RunAsync's locals would keep every file of the set, and their bytes, alive with it.
     private static Func<CancellationToken, Task<SendReceipt>> SendOne(IAttachmentBackend backend, string chatId, AttachmentFile file, string? caption) =>
@@ -100,8 +98,8 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
         var allAccepted = false; Task<bool>? separateAccepted = null;
         try
         {
-            var profile = await ProfileAsync();
-            if (batch.Any(photo => photo.Profile != profile)) { view.Notice("Connection changed. Remove these attachments and choose them again."); return false; }
+            var at = await ProfileEpochs.ReadAsync(tokens);
+            if (batch.Any(photo => photo.Profile != at.Profile)) { view.Notice("Connection changed. Remove these attachments and choose them again."); return false; }
             var files = batch.Select(photo => photo.SendFile).ToArray();
             foreach (var file in files)
             {
@@ -128,7 +126,7 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
                 plan = SendPlan.Make(files, text, replies: false, caption, album: true);
             if (plan.Pieces is [SendPiece.Album, ..] && batchBackend is not null)
             {
-                if (profile != await ProfileAsync())
+                if (!await at.StillAsync())
                 { view.Notice("Connection changed. Unsent attachments were kept in this conversation."); return false; }
                 view.Drawn(Ids(batch));
                 var sendingBatch = outbox.SendOperationAsync(target, $"{files.Length} Photos", ct => batchBackend.SendBatchAsync(target, files, ct),
@@ -144,7 +142,7 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
                 // The same one-photo sends as below, in the same order, but every photo is drawn when Send is pressed: the
                 // strip empties once and the photos appear together, each confirmed in place, with the words under them,
                 // instead of each photo leaving the strip and arriving on its own as the one before it finished (2026-10-01).
-                if (profile != await ProfileAsync())
+                if (!await at.StillAsync())
                 { view.Notice("Connection changed. Unsent attachments were kept in this conversation."); return false; }
                 var began = System.Diagnostics.Stopwatch.GetTimestamp();
                 view.Drawn(Ids(batch));
@@ -152,7 +150,7 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
                     async (index, ct) =>
                     {
                         // As before each photo below: a changed connection stops the set before the next one goes.
-                        if (index > 0 && profile != await ProfileAsync()) return null;
+                        if (index > 0 && !await at.StillAsync()) return null;
                         return await backend.SendAsync(target, files[index], ct);
                     }, index => SendOne(backend, target, files[index], null));
                 // The words are drawn under the photos now and sent once every photo has been accepted, so the other
@@ -179,7 +177,7 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
                     // Not let go (a photo not sent, a changed connection): the finally withholds them and puts them back in
                     // the composer, beside any photos that are back there too.
                     if (!allSent) return false;
-                    if (profile != await ProfileAsync())
+                    if (!await at.StillAsync())
                     { view.Notice("The connection changed after the photos went, so the text wasn't sent. It's still in the message box."); return false; }
                     if (!WordsHeld()) return false;
                     separateSent = true; separateReady.TrySetResult(true);
@@ -198,7 +196,7 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
             {
                 foreach (var piece in plan.Pieces.OfType<SendPiece.One>())
                 {
-                    if (profile != await ProfileAsync())
+                    if (!await at.StillAsync())
                     { view.Notice("Connection changed. Unsent attachments were kept in this conversation."); return false; }
                     var index = piece.Item; var photo = batch[index]; var file = files[index];
                     var useCaption = piece.Captioned;
@@ -241,7 +239,7 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
                 // are not let go. A rejected text is then restorable from the outbox like any other.
                 if (separateReady is null)
                 { view.Notice("The send didn't finish. Check the conversation: anything that wasn't sent is still in the message box."); return false; }
-                if (profile != await ProfileAsync())
+                if (!await at.StillAsync())
                 { view.Notice("The connection changed after the photos went, so the text wasn't sent. It's still in the message box."); return false; }
                 if (!WordsHeld()) return false;
                 separateSent = true; separateReady.TrySetResult(true);

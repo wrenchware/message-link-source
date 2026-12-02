@@ -16,10 +16,10 @@ internal sealed partial class GoogleMediaBackend(GoogleMessagesBackend backend, 
     private readonly Dictionary<string, byte[]> images = [];
     private readonly object imageLock = new();
     internal (int Count, long Bytes) HeldImages { get { lock (imageLock) return (images.Count, images.Values.Sum(v => (long)v.Length)); } }
-    private async Task VerifyProfileAsync(string profile, CancellationToken token)
+    private static async Task VerifyAsync(MessageLink.Presentation.Services.ProfileEpoch at, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (profile != await MessageLink.Presentation.Services.NotificationIdentity.ProfileAsync(tokens,token)) throw new OperationCanceledException("Media account changed.");
+        if (!await at.StillAsync(token)) throw new OperationCanceledException("Media account changed.");
     }
     private async Task SaveCacheAsync(string profile, string id, byte[] bytes, TimeSpan lifetime, CancellationToken token)
     {
@@ -40,7 +40,8 @@ internal sealed partial class GoogleMediaBackend(GoogleMessagesBackend backend, 
     {
         if(attachment.SourceUrl?.StartsWith("google-avatar:",StringComparison.Ordinal)==true)
             return await ReadAvatarAsync(backend.Slot.Ids.Native(attachment.SourceUrl)[14..],cancellationToken);
-        var profile = await MessageLink.Presentation.Services.NotificationIdentity.ProfileAsync(tokens, cancellationToken);
+        var at = await MessageLink.Presentation.Services.ProfileEpochs.ReadAsync(tokens, cancellationToken);
+        var profile = at.Profile;
         if (profile is null || !CanSave(attachment)) throw new BackendException(BackendFailure.Unavailable,"This attachment isn't available right now.");
         var id = (attachment.Id ?? "") + (attachment.Type == "video" ? ":thumbnail" : "");
         var key = profile + "\n" + id;
@@ -51,7 +52,7 @@ internal sealed partial class GoogleMediaBackend(GoogleMessagesBackend backend, 
         // Read again pushes its thirty days out, so a picture still being looked at is not fetched from the phone again.
         // An empty copy is a miss: one was kept for 30 days before DownloadAsync refused them (2026-10-19).
         if (!preview && await disk.ReadAsync(profile, id, cancellationToken, renewFor: TimeSpan.FromDays(30)) is { Length: > 0 } saved)
-        { await VerifyProfileAsync(profile,cancellationToken); return saved; }
+        { await VerifyAsync(at,cancellationToken); return saved; }
         var queued = DateTimeOffset.UtcNow;
         var readSlots = attachment.Id?.StartsWith("google-media:link-preview:", StringComparison.Ordinal) == true ? previewDownloadSlots : downloadSlots;
         await readSlots.WaitAsync(cancellationToken);
@@ -65,7 +66,7 @@ internal sealed partial class GoogleMediaBackend(GoogleMessagesBackend backend, 
             catch (Exception ex) when (ex is not OperationCanceledException) { RecordDownloadFailure(DateTimeOffset.UtcNow - queued, ex); throw; }
             RecordDownload(started - queued, ready, DateTimeOffset.UtcNow - started);
             var bytes=data.ToArray();
-            if (profile != await MessageLink.Presentation.Services.NotificationIdentity.ProfileAsync(tokens, cancellationToken)) throw new OperationCanceledException();
+            if (!await at.StillAsync(cancellationToken)) throw new OperationCanceledException();
             lock (imageLock)
             {
                 while (images.Count > 0 && (images.Count >= 128 || images.Values.Sum(v=>(long)v.Length)+bytes.Length>128L*1024*1024)) images.Remove(images.Keys.First());
@@ -78,9 +79,10 @@ internal sealed partial class GoogleMediaBackend(GoogleMessagesBackend backend, 
     }
     public async Task CopyToAsync(MessageAttachment attachment,Stream destination,CancellationToken cancellationToken=default)
     {
-        var profile = await MessageLink.Presentation.Services.NotificationIdentity.ProfileAsync(tokens, cancellationToken);
+        var at = await MessageLink.Presentation.Services.ProfileEpochs.ReadAsync(tokens, cancellationToken);
+        var profile = at.Profile;
         if (profile is not null && CanSave(attachment) && await disk.ReadAsync(profile, attachment.Id!, cancellationToken, renewFor: TimeSpan.FromDays(30)) is { Length: > 0 } cached)
-        { await VerifyProfileAsync(profile,cancellationToken); await destination.WriteAsync(cached,cancellationToken); return; }
+        { await VerifyAsync(at,cancellationToken); await destination.WriteAsync(cached,cancellationToken); return; }
         var readSlots = attachment.Id?.StartsWith("google-media:link-preview:", StringComparison.Ordinal) == true ? previewDownloadSlots : downloadSlots;
         await readSlots.WaitAsync(cancellationToken);
         try
@@ -88,9 +90,9 @@ internal sealed partial class GoogleMediaBackend(GoogleMessagesBackend backend, 
             using var data = new MemoryStream();
             await DownloadAsync(attachment,data,cancellationToken);
             var bytes = data.ToArray();
-            if (profile is not null) await VerifyProfileAsync(profile,cancellationToken);
+            if (profile is not null) await VerifyAsync(at,cancellationToken);
             await destination.WriteAsync(bytes,cancellationToken);
-            if (profile is not null && profile == await MessageLink.Presentation.Services.NotificationIdentity.ProfileAsync(tokens,cancellationToken))
+            if (profile is not null && await at.StillAsync(cancellationToken))
                 await SaveCacheAsync(profile,attachment.Id!,bytes,TimeSpan.FromDays(30),cancellationToken);
         }
         finally {readSlots.Release();}

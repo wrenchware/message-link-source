@@ -122,7 +122,8 @@ public sealed class IncomingMessageUnarchiver(IChatSettingsBackend settings, IMe
         if (newest is not null && group is not null) await merges!.ObserveIncomingMessagesAsync(group.Id, [newest]);
         // Remember arrivals even in the inbox, so a later reaction cannot undo a deliberate archive.
         if (newest is null || !(group?.Archived ?? chatSettings.Chat.IsArchived)) return default;
-        var profile = await state.ProfileAsync();
+        var at = await state.EpochAsync();
+        var profile = at.Profile;
         if (profile is null) return default;
         var attempt = await state.ReadAsync<Attempt>(profile, Category, chatId);
         var ids = new HashSet<string>(seen[chatId].Ids, StringComparer.Ordinal);
@@ -144,7 +145,7 @@ public sealed class IncomingMessageUnarchiver(IChatSettingsBackend settings, IMe
         // One watermark per conversation keeps this bounded by conversations, not message history.
         await state.WriteAsync(profile, Category, chatId, new Attempt(newest.Timestamp, ids));
         token.ThrowIfCancellationRequested();
-        if (profile != await state.ProfileAsync()) return default;
+        if (!await at.StillAsync()) return default;
         if (group is not null)
         {
             await merges!.SetAsync(group.Id, current => current with { Archived = false });

@@ -15,6 +15,9 @@ namespace MessageLink.Protocol;
 /// </list>
 /// An unchanged state appends nothing. The first look (<see cref="Start"/>) happens before any reader subscribes, so a subscriber always
 /// has a state to be followed by.
+/// <para>It also owns which scopes wait on the user to sign in again (<see cref="ScopeState.WaitsOnSignIn"/>): a scope's
+/// <c>AuthenticationRequired</c> starts the wait, and the scope seen connected, or no longer set up, ends it. Clients read that flag rather than keep
+/// the events themselves, since a client that restarts or resumes its feed is not told an <c>AuthenticationRequired</c> again.</para>
 /// </summary>
 public sealed class StatePublisher : IDisposable
 {
@@ -24,6 +27,8 @@ public sealed class StatePublisher : IDisposable
     private readonly object gate = new();
     private readonly List<Action> detach = [];
     private readonly Timer timer;
+    // Scopes whose AuthenticationRequired has been heard and which have not been seen connected since. Under the gate.
+    private readonly HashSet<string> signInStops = new(StringComparer.Ordinal);
     private int messenger, instagram, google, voice;
     private string? lastJson;
     private (ServerState State, long Seq)? latest;
@@ -63,7 +68,7 @@ public sealed class StatePublisher : IDisposable
         {
             if (disposed) return false;
             ServerState state;
-            try { state = build() with { Revisions = new AccountRevisions(messenger, instagram, google, voice) }; }
+            try { state = SignInWaits(build() with { Revisions = new AccountRevisions(messenger, instagram, google, voice) }); }
             catch (Exception)
             {
                 Write("protocol state build failed");
@@ -79,14 +84,26 @@ public sealed class StatePublisher : IDisposable
         }
     }
 
+    // Under the gate. A wait ends when its scope is seen connected (or no longer set up), not at its Connected event: a Connected the ports do not yet
+    // agree with ends nothing, and a later drop of a scope that did connect is only a drop.
+    private ServerState SignInWaits(ServerState state)
+    {
+        if (signInStops.Count == 0) return state;
+        // A scope gone from the state (a Voice number signed out) ends its wait too: added back later, it starts afresh.
+        signInStops.RemoveWhere(stopped => state.Scopes.FirstOrDefault(scope => scope.Scope == stopped) is not { Connected: false, Configured: true });
+        return state with { Scopes = [.. state.Scopes.Select(scope => signInStops.Contains(scope.Scope) ? scope with { WaitsOnSignIn = true } : scope)] };
+    }
+
     /// <summary>The newest state appended and the sequence number it was given, or none before the first look.</summary>
     public (ServerState State, long Seq)? Latest { get { lock (gate) return latest; } }
 
     /// <summary>
-    /// Wire this to <see cref="EventLog.BeforeSourceEvent"/>: a connection change looks again now, so the state precedes the event.
+    /// Wire this to <see cref="EventLog.BeforeSourceEvent"/>: a connection change looks again now, so the state precedes the event. A scope's
+    /// <c>AuthenticationRequired</c> starts its wait on sign-in (<see cref="ScopeState.WaitsOnSignIn"/>).
     /// </summary>
     public void Watch(RealtimeEvent change)
     {
+        if (change is { Kind: RealtimeKind.AuthenticationRequired, Scope: { } stopped }) lock (gate) signInStops.Add(stopped);
         if (change.Kind is RealtimeKind.Connected or RealtimeKind.Disconnected or RealtimeKind.AuthenticationRequired or RealtimeKind.ResyncRequired) Refresh();
     }
 

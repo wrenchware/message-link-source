@@ -92,8 +92,11 @@ public interface IHermesFiles
     Task<HermesFilesState> FilesAsync(CancellationToken cancellationToken = default);
     /// <summary>A file's name, type and bytes; null when it isn't kept.</summary>
     Task<HermesFileContent?> ReadFileAsync(string id, CancellationToken cancellationToken = default);
-    /// <summary>Deletes a file: its bytes go, and the message that carried it stays, its attachment saying the file was deleted. False when it wasn't kept.</summary>
-    Task<bool> DeleteFileAsync(string id, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Deletes files: their bytes go, and the messages that carried them stay, each attachment saying the file was deleted. All in one go: each conversation
+    /// naming some is saved once. A conversation that can't be saved fails only its own files; the others are deleted.
+    /// </summary>
+    Task<HermesFilesDeleted> DeleteFilesAsync(IReadOnlyCollection<string> ids, CancellationToken cancellationToken = default);
     /// <summary>The space every Hermes file may take together. Lower than what is used, it refuses new files only.</summary>
     Task SetFilesLimitAsync(long bytes, CancellationToken cancellationToken = default);
 }
@@ -102,6 +105,9 @@ public interface IHermesFiles
 public sealed record HermesFileRow(string Id, string Profile, string Assistant, string Name, string MimeType, long Size, bool FromHermes, DateTimeOffset At);
 
 public sealed record HermesFilesState(IReadOnlyList<HermesFileRow> Files, long Used, long Limit);
+
+/// <summary>How a delete of several files went: deleted, no longer kept (gone), or not deleted (still listed, to try again), with the first failure's type for the log.</summary>
+public sealed record HermesFilesDeleted(int Deleted, int Gone, int Failed, string? Failure = null);
 
 public sealed record HermesFileContent(string Name, string MimeType, byte[] Bytes)
 {

@@ -28,7 +28,8 @@ public sealed partial class NewChatViewModel(IContactBackend backend, IAccessTok
     private readonly Dictionary<string, Task<IReadOnlyList<ContactPerson>?>> frequentAsked = [];
     private CancellationTokenSource? request;
     private int generation;
-    private string? profile;
+    // The profile New chat was loaded under: a lookup, start or group is refused once it is not the one there is now.
+    private ProfileEpoch? loadedUnder;
     // The service picked outright from the pills. Null means every connected service at once.
     private string? accountId;
     // The service the first recipient settled, while All services is still what is being searched. Searching stays
@@ -228,7 +229,7 @@ public sealed partial class NewChatViewModel(IContactBackend backend, IAccessTok
         var token = request.Token;
         try
         {
-            var capturedProfile = await NotificationIdentity.ProfileAsync(tokens);
+            var captured = await ProfileEpochs.ReadAsync(tokens);
             if (version != generation) return;
             foreach (var account in available)
             {
@@ -243,7 +244,7 @@ public sealed partial class NewChatViewModel(IContactBackend backend, IAccessTok
             if (version != generation) return;
             await LoadFrequentAsync(token);
             if (version != generation) return;
-            profile = capturedProfile;
+            loadedUnder = captured;
             CanSearch = options.Values.Any(option => option.CanSearch);
             Status = CanSearch ? "Search across every connected service." : "No connected service can be searched.";
             ShowDefaults();
@@ -262,14 +263,14 @@ public sealed partial class NewChatViewModel(IContactBackend backend, IAccessTok
         var token = request.Token;
         try
         {
-            var capturedProfile = await NotificationIdentity.ProfileAsync(tokens);
+            var captured = await ProfileEpochs.ReadAsync(tokens);
             if (version != generation) return;
             var chosen = await backend.GetContactOptionsAsync(id, token);
             if (version != generation) return;
             var groupOptions = groups is null ? GroupOptions : await groups.GetGroupOptionsAsync(id, token);
             if (version != generation) return;
             GroupOptions = groupOptions;
-            profile = capturedProfile;
+            loadedUnder = captured;
             options[id] = chosen;
             await LoadFrequentAsync(token);
             if (version != generation) return;
@@ -405,7 +406,7 @@ public sealed partial class NewChatViewModel(IContactBackend backend, IAccessTok
         var found = new List<NewChatResult>();
         try
         {
-            if (profile != await NotificationIdentity.ProfileAsync(tokens)) throw new SendException(false, "Connection changed. Close and reopen New chat.");
+            if (loadedUnder is not { } at || !await at.StillAsync()) throw new SendException(false, "Connection changed. Close and reopen New chat.");
             if (version != generation) return;
             // The service's frequent people who match come first, in the service's own order, ahead of every other
             // match; first in this list also wins when the same person turns up again below.
@@ -571,7 +572,7 @@ public sealed partial class NewChatViewModel(IContactBackend backend, IAccessTok
         IsStarting = true; IsBusy = true;
         try
         {
-            if (profile != await NotificationIdentity.ProfileAsync(tokens)) throw new SendException(false, "Connection changed. Close and reopen New chat.");
+            if (loadedUnder is not { } at || !await at.StillAsync()) throw new SendException(false, "Connection changed. Close and reopen New chat.");
             return await backend.StartDirectAsync(contact, allowInvite);
         }
         // Not a failure: the provider is saying this conversation begins with a message rather than with an opening.
@@ -593,7 +594,7 @@ public sealed partial class NewChatViewModel(IContactBackend backend, IAccessTok
         IsStarting = true; IsBusy = true;
         try
         {
-            if (profile != await NotificationIdentity.ProfileAsync(tokens)) throw new SendException(false, "Connection changed. Close and reopen New chat.");
+            if (loadedUnder is not { } at || !await at.StillAsync()) throw new SendException(false, "Connection changed. Close and reopen New chat.");
             var started = await starter.StartDirectWithMessageAsync(contact, text.Trim());
             NeedsFirstMessage = null;
             return started;
@@ -616,7 +617,7 @@ public sealed partial class NewChatViewModel(IContactBackend backend, IAccessTok
         IsStarting = true; IsBusy = true;
         try
         {
-            if (profile != await NotificationIdentity.ProfileAsync(tokens)) throw new SendException(false, "Connection changed. Reopen group creation.");
+            if (loadedUnder is not { } at || !await at.StillAsync()) throw new SendException(false, "Connection changed. Reopen group creation.");
             return await groups.CreateGroupAsync(EffectiveAccount!, Participants.ToArray(), title);
         }
         catch (SendException ex) { Close(ex); Status = ex.Message; return null; }

@@ -14,7 +14,8 @@ public sealed class LocalSearchCatalog
     private readonly LinkedList<string> recency = [];
     private readonly Dictionary<string, LinkedListNode<string>> nodes = new(StringComparer.Ordinal);
     private readonly TextSearchIndex index = new();
-    private string? profile;
+    // The epoch the rows are of: compared by identity, so rows read before a change of profile are never taken as the new one's, even back on the same profile.
+    private ProfileEpoch? profile;
     private int generation;
     // What invalidations removed, by message key or ChatKey, with the stamp they removed it at: a read's indexing can land
     // after an invalidation (LocalSearchChatReader observes it later), and must not put back text the invalidation took out
@@ -42,11 +43,16 @@ public sealed class LocalSearchCatalog
     private const int Capacity = 20000;
     public int MessageCount { get { lock (sync) return messages.Count; } }
 
-    public int SetProfile(string? value)
+    // What SetProfile answers for an epoch that has already ended: no generation is ever this, so nothing read under it is indexed.
+    public const int EndedGeneration = -1;
+
+    public int SetProfile(ProfileEpoch value)
     {
         lock (sync)
         {
             if (profile == value) return generation;
+            // A read that waited before getting here while the profile changed and came back: the epoch it read ended, and the rows held are the one there is now's.
+            if (!value.IsCurrent) return EndedGeneration;
             profile = value; generation++; chats.Clear(); messages.Clear(); recency.Clear(); nodes.Clear(); index.Clear(); seeded.Clear();
             return generation;
         }
@@ -255,7 +261,7 @@ public sealed class LocalSearchChatReader(IChatReader source, LocalSearchCatalog
 {
     private readonly object queue = new();
     private Task indexing = Task.CompletedTask;
-    private async Task<int> GenerationAsync(CancellationToken token) => catalog.SetProfile(await NotificationIdentity.ProfileAsync(tokens, token));
+    private async Task<int> GenerationAsync(CancellationToken token) => catalog.SetProfile(await ProfileEpochs.ReadAsync(tokens, token));
     private async Task<T> ReadAsync<T>(Func<Task<T>> read, Action<T, int, long> observe, CancellationToken token)
     {
         var generation = await GenerationAsync(token);

@@ -21,26 +21,26 @@ public sealed partial class MessageActionsViewModel
     public void ClearState() { editDrafts.Clear(); uncertainChanges.Clear(); uncertainReactions.Clear(); pending.Clear(); Status = ""; }
     /// <summary>Null while any dialog is open or a change is on its way; dispose it when the dialog closes.</summary>
     public DialogGate.Lease? BeginDialog() => IsBusy ? null : Dialogs.TryTake(this);
-    public string? SavedEdit(ChatMessage message, string? profile) => editDrafts.GetValueOrDefault((profile, message.ChatId, message.Id));
-    public Task<MessageMutationOutcome> EditAsync(ChatMessage message, string text, string? profile) => ChangeAsync(message, text, null, profile);
-    public Task<MessageMutationOutcome> DeleteAsync(ChatMessage message, bool everyone, string? profile) => ChangeAsync(message, null, everyone, profile);
+    public string? SavedEdit(ChatMessage message, ProfileEpoch? epoch) => editDrafts.GetValueOrDefault((epoch?.Profile, message.ChatId, message.Id));
+    public Task<MessageMutationOutcome> EditAsync(ChatMessage message, string text, ProfileEpoch? epoch) => ChangeAsync(message, text, null, epoch);
+    public Task<MessageMutationOutcome> DeleteAsync(ChatMessage message, bool everyone, ProfileEpoch? epoch) => ChangeAsync(message, null, everyone, epoch);
 
-    private async Task<MessageMutationOutcome> ChangeAsync(ChatMessage message, string? text, bool? everyone, string? profile)
+    private async Task<MessageMutationOutcome> ChangeAsync(ChatMessage message, string? text, bool? everyone, ProfileEpoch? epoch)
     {
-        var operation = (profile, message.ChatId, message.Id, everyone is null ? "edit" : everyone.Value ? "deleteEveryone" : "deleteMe");
+        var operation = (epoch?.Profile, message.ChatId, message.Id, everyone is null ? "edit" : everyone.Value ? "deleteEveryone" : "deleteMe");
         if (uncertainChanges.Contains(operation)) { Status = UnknownChangeStatus; return MessageMutationOutcome.Unknown; }
         if (!Available(message.ChatId) || IsBusy || mutations is null) { Status = "Reconnect before changing this message."; return MessageMutationOutcome.Rejected; }
         IsBusy = true;
         try
         {
-            if (profile != await NotificationIdentity.ProfileAsync(tokens)) { Status = "Connection changed. Reopen the message menu."; return MessageMutationOutcome.Rejected; }
+            if (!await MenuCurrentAsync(epoch)) { Status = "Connection changed. Reopen the message menu."; return MessageMutationOutcome.Rejected; }
             if (uncertainChanges.Count >= 128 || editDrafts.Count >= 128) { Status = "Review saved changes before editing more messages."; return MessageMutationOutcome.Rejected; }
             ChangeSubmitting?.Invoke(message, text, everyone);
             if (text is not null)
             {
-                editDrafts[(profile, message.ChatId, message.Id)] = text;
+                editDrafts[(epoch?.Profile, message.ChatId, message.Id)] = text;
                 await mutations.EditAsync(message.ChatId, message.Id, message.Text, text);
-                editDrafts.Remove((profile, message.ChatId, message.Id));
+                editDrafts.Remove((epoch?.Profile, message.ChatId, message.Id));
             }
             else await mutations.DeleteAsync(message.ChatId, message.Id, everyone!.Value);
             // Nothing is said when a change works. The message vanishing or changing in the conversation is the report,

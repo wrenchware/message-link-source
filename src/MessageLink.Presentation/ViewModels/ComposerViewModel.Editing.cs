@@ -16,10 +16,10 @@ namespace MessageLink.Presentation.ViewModels;
 // and keep the words for this session, so nothing is resent).
 public sealed partial class ComposerViewModel
 {
-    private sealed class EditSession(ChatMessage message, string? profile, int maxLength, string original, string savedDraft)
+    private sealed class EditSession(ChatMessage message, ProfileEpoch? epoch, int maxLength, string original, string savedDraft)
     {
         public ChatMessage Message { get; } = message;
-        public string? Profile { get; } = profile;
+        public ProfileEpoch? Epoch { get; } = epoch;
         public int MaxLength { get; } = maxLength;
         public string Original { get; } = original;
         // What the box held when editing began; it goes back when editing ends. Kept current when a send's words come
@@ -42,7 +42,7 @@ public sealed partial class ComposerViewModel
     /// has no conversation ready or is saving an edit already. <paramref name="savedEdit"/> is words an earlier attempt at
     /// this edit left with the message actions, which come back in place of the message's own.
     /// </summary>
-    public bool BeginEdit(ChatMessage message, string? profile, int maxLength, string? savedEdit = null)
+    public bool BeginEdit(ChatMessage message, ProfileEpoch? epoch, int maxLength, string? savedEdit = null)
     {
         if (!IsReady || chatId is null || savingEdit is not null) return false;
         if (editing is { } current)
@@ -52,7 +52,7 @@ public sealed partial class ComposerViewModel
         }
         queuedSend = null;
         var original = MessageText.PlainText(message.Text ?? "");
-        editing = new(message, profile, Math.Min(maxLength, TextLimit.Default), original, Text);
+        editing = new(message, epoch, Math.Min(maxLength, TextLimit.Default), original, Text);
         SetBoxQuietly(savedEdit ?? original);
         NotifyEditing();
         return true;
@@ -74,7 +74,7 @@ public sealed partial class ComposerViewModel
         if (text == session.Original) { EndEdit(); return null; }
         savingEdit = session; NotifyEditing();
         MessageMutationOutcome outcome;
-        try { outcome = await actions.EditAsync(session.Message, text, session.Profile); }
+        try { outcome = await actions.EditAsync(session.Message, text, session.Epoch); }
         finally { savingEdit = null; NotifyEditing(); }
         // A switch while the call ran has already put the other conversation's draft in the box and ended this edit.
         if (!ReferenceEquals(editing, session)) return outcome;

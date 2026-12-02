@@ -63,9 +63,9 @@ public sealed class LocalAvatarRows : IDisposable
     }
 
     /// <summary>Keeps the chosen picture (null: the provider's) for <paramref name="overrideId"/>, and clears the older per-chat slot so removing a migrated override cannot reveal it again.</summary>
-    public async Task StoreAsync(string profile, string overrideId, string legacyChatId, byte[]? bytes)
+    public async Task StoreAsync(ProfileEpoch at, string overrideId, string legacyChatId, byte[]? bytes)
     {
-        if (profile != await state.ProfileAsync()) throw new InvalidOperationException("Connection changed. Choose the photo again.");
+        if (at.Profile is not { } profile || !await at.StillAsync()) throw new InvalidOperationException("Connection changed. Choose the photo again.");
         Note(profile, overrideId);
         await state.WriteAsync(profile, Category, overrideId, new Saved(bytes));
         // Clear the old per-chat slot so removing a migrated override cannot reveal it again.

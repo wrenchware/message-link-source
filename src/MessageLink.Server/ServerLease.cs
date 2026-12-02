@@ -27,9 +27,8 @@ public sealed class ServerLease : IDisposable
         {
             return new ServerLease(new FileStream(Path.Combine(dataRoot, FileName), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None));
         }
-        // ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION: held by another process, or by another lease in this one. Off Windows .NET takes
-        // an flock for FileShare.None, and a held one is EWOULDBLOCK (11 on Linux), carried as the exception's HResult.
-        catch (IOException failure) when (OperatingSystem.IsWindows() ? (failure.HResult & 0xFFFF) is 32 or 33 : failure.HResult == 11)
+        // Held by another process, or by another lease in this one.
+        catch (IOException failure) when (MessageLink.Storage.FileInUse.Is(failure))
         {
             return null;
         }

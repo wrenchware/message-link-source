@@ -100,7 +100,7 @@ public sealed record ConsoleActionResult(ConsoleActionOutcome Outcome, string? M
 /// value, which the console never reads). A command reads it once and acts on it, so the offer is checked in one place and
 /// the server is asked once; the menu's own actions still refuse it if the account changed meanwhile.
 /// </summary>
-public sealed record ConsoleMessageMenu(ChatMessage Message, MessageActionOptions Options, string Profile);
+public sealed record ConsoleMessageMenu(ChatMessage Message, MessageActionOptions Options, ProfileEpoch Epoch);
 
 /// <summary>How an answer to a held command ended: the request's state (MessageLink.Core.Messaging.AgentApprovalStates) when the server said, its words when it refused.</summary>
 public sealed record ConsoleApprovalResult(ConsoleActionOutcome Outcome, string? State = null, string? Message = null)

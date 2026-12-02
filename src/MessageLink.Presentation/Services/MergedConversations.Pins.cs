@@ -19,8 +19,9 @@ public sealed partial class MergedConversations
 
     /// <summary>
     /// Whether a conversation's service has stopped and is waiting on the user — its session expired, a checkpoint, a
-    /// pairing the phone removed, a sign-in Google no longer accepts — given the connection scope ("instagram:",
-    /// "gvoice:&lt;account&gt;:"). Set by the app from what the services report; unset, nothing is.
+    /// pairing the phone removed, a sign-in Google no longer accepts — given the conversation's id, which the server's
+    /// state reads by its own scope (an added account's apart from its service's first). Set by the app from what the
+    /// server says; unset, nothing is.
     /// </summary>
     /// <remarks>
     /// A pin to such a conversation is passed over, as a read-only one is, without being ended: the composer and the chat
@@ -31,8 +32,7 @@ public sealed partial class MergedConversations
     public Func<string, bool>? ServiceNeedsSignIn { get; set; }
 
     /// <summary>Whether this conversation's service is waiting on the user to sign in again (<see cref="ServiceNeedsSignIn"/>).</summary>
-    public bool NeedsSignIn(ChatSummary member) =>
-        ServiceNeedsSignIn is { } waiting && ServiceScopes.Scope(member.Id) is { } scope && waiting(scope);
+    public bool NeedsSignIn(ChatSummary member) => ServiceNeedsSignIn is { } waiting && waiting(member.Id);
 
     /// <summary>Said once when a pinned service is passed over because it needs signing in again.</summary>
     public static string PinWaitingText(string service) =>

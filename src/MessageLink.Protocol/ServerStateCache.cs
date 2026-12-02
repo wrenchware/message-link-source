@@ -271,6 +271,10 @@ public sealed class ServerStateCache
         scope.StartsWith(ProviderScopes.Google, StringComparison.Ordinal) && current is { } snapshot
         && snapshot.Scopes.TryGetValue(scope, out var found) && found.NeedsSignInOnly;
 
+    // A scope's own row, or a conversation's by the server's scope for it (an added account's own, not its service's first).
+    public bool WaitsOnSignIn(string scopeOrChatId) =>
+        (current is { } snapshot && snapshot.Scopes.TryGetValue(scopeOrChatId, out var own) ? own : ScopeOf(scopeOrChatId)) is { WaitsOnSignIn: true };
+
     // ---- What a scope's conversations and attachments can do ----
 
     public bool HoldsPartialCopies(string chatId) => ScopeOf(chatId) is { HoldsPartialCopies: true };

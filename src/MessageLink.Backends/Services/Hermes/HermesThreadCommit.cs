@@ -1,4 +1,3 @@
-using System.Runtime.ExceptionServices;
 using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services.Hermes;
@@ -147,58 +146,79 @@ internal sealed partial class HermesThreadCommit
             string[] ids;
             lock (kept) ids = [.. kept];
             if (ids.Length == 0) return;
-            await owner.HoldAsync(async _ =>
-            {
-                foreach (var id in ids)
-                    if (owner.files.Pending(id)) await owner.ForgetAsync(id).ConfigureAwait(false);
-            }).ConfigureAwait(false);
+            await owner.HoldAsync(async _ => await owner.ForgetAsync([.. ids.Where(owner.files.Pending)]).ConfigureAwait(false)).ConfigureAwait(false);
         }
     }
 
     /// <summary>
-    /// Deletes a file on the server's page: the message naming it is marked first (its bytes are removed by that commit), so a crash between the two leaves
-    /// a file no message names, which the next start removes. False when no listed file has that id. Throws when the message can't be saved (nothing
-    /// changes), or when the bytes can't be removed (the message stays marked, and told; the file stays listed, to be deleted again).
+    /// Deletes files on the server's page, in one hold of the gate (#291). Each thread naming some is saved once with all of them marked; once every thread
+    /// is, all their bytes are removed with one index write, so a crash between the two leaves files no message names, which the next start removes. An id
+    /// not listed is counted gone. A thread that can't be read or saved fails its own files and changes nothing of them; bytes that can't be removed fail
+    /// theirs, the message staying marked, and told, and the file listed, to be deleted again.
     /// </summary>
-    public Task<bool> DeleteFileAsync(string id, CancellationToken cancellationToken = default) =>
+    public Task<HermesFilesDeleted> DeleteFilesAsync(IReadOnlyCollection<string> ids, CancellationToken cancellationToken = default) =>
         HoldAsync(async book =>
         {
-            if (files.Find(id) is not { } file) return false;
-            var profile = file.Profile;
-            // The thread held here when there is one (a removed profile's stays in memory, and is the one brought back if it is added again), else the one
-            // on disk, saved back without being held. One that couldn't be read is refused: its message would keep naming the file, its bytes gone.
-            var held = threads.ContainsKey(profile) || setUp(profile);
-            var thread = held ? store.ThreadHeld(profile) ? null : book.Thread(profile) : await store.ReadThreadAsync(profile).ConfigureAwait(false);
-            if (thread is null && store.ThreadHeld(profile)) throw new IOException("hermes_store_unreadable");
-            // The message naming the file, marked now; or by an earlier try whose bytes couldn't go, when only the bytes are left to remove.
-            if (thread?.Messages.FirstOrDefault(m => m.Files?.Any(f => f.Id == id && f.Deleted is null) == true) is { } message)
-            {
-                var now = clock.GetUtcNow();
-                await book.CommitAsync(held ? threads.GetValueOrDefault(profile) : thread, thread with
+            var asked = ids.Distinct(StringComparer.Ordinal).ToArray();
+            var found = asked.Select(files.Find).OfType<HermesFile>().ToArray();
+            var failed = new Dictionary<string, Exception>(StringComparer.Ordinal);
+            var forgetting = new List<string>();
+            book.DeferForgetting();
+            foreach (var group in found.GroupBy(f => f.Profile, StringComparer.Ordinal))
+                try { forgetting.AddRange(await MarkDeletedAsync(book, group.Key, group.Select(f => f.Id).ToHashSet(StringComparer.Ordinal)).ConfigureAwait(false)); }
+                // Whatever stopped it (the file unreadable, the disk, the protector refusing its key), nothing of this thread's files changed.
+                catch (Exception exception) when (exception is not OutOfMemoryException)
                 {
-                    Messages = [.. thread.Messages.Select(m => m.Id != message.Id ? m : m with { Files = [.. m.Files!.Select(f => f.Id == id ? f with { Deleted = now } : f)] })],
-                }, null).ConfigureAwait(false);
-                book.Unremoved(id)?.Throw();
+                    foreach (var file in group) failed[file.Id] = exception;
+                }
+            foreach (var (id, failure) in await ForgetAsync([.. forgetting.Concat(book.Deferred()).Distinct(StringComparer.Ordinal)]).ConfigureAwait(false)) failed[id] = failure;
+            foreach (var group in found.GroupBy(f => f.Profile, StringComparer.Ordinal))
+            {
+                var gone = group.Where(f => !failed.ContainsKey(f.Id)).ToArray();
+                var refused = group.Where(f => failed.ContainsKey(f.Id)).Select(f => failed[f.Id]).ToArray();
+                log($"hermes files outcome={(refused.Length > 0 ? "delete_failed" : "deleted")} profile={HermesBackend.Tag(group.Key)} files={gone.Length} bytes={gone.Sum(f => f.Size)}"
+                    + (refused.Length > 0 ? $" failed={refused.Length} error={refused[0].GetType().Name}" : ""));
             }
-            else await files.DeleteAsync(id).ConfigureAwait(false);
-            log($"hermes files outcome=deleted profile={HermesBackend.Tag(profile)} bytes={file.Size}");
-            return true;
+            var first = found.Select(f => failed.GetValueOrDefault(f.Id)).OfType<Exception>().FirstOrDefault();
+            return new HermesFilesDeleted(found.Length - failed.Count, asked.Length - found.Length, failed.Count, first?.GetType().Name);
         }, cancellationToken);
 
-    // A file no saved message names any more. One whose bytes couldn't go stays listed, where the page can delete it, never counted and hidden.
-    private async Task<Exception?> ForgetAsync(string id)
+    // One profile's files: the messages naming them marked in one save, their bytes left to the hold's one forget. Answers the files no message names any
+    // more (marked by an earlier try whose bytes couldn't go), whose bytes are all that is left to remove. Throws, with nothing changed, when the thread
+    // can't be read or saved.
+    private async Task<IEnumerable<string>> MarkDeletedAsync(Book book, string profile, HashSet<string> wanted)
     {
-        try
+        // The thread held here when there is one (a removed profile's stays in memory, and is the one brought back if it is added again), else the one on
+        // disk, saved back without being held. One that couldn't be read is refused: its messages would keep naming the files, their bytes gone.
+        var held = threads.ContainsKey(profile) || setUp(profile);
+        var thread = held ? store.ThreadHeld(profile) ? null : book.Thread(profile) : await store.ReadThreadAsync(profile).ConfigureAwait(false);
+        if (thread is null && store.ThreadHeld(profile)) throw new IOException("hermes_store_unreadable");
+        var marking = (thread?.Messages ?? []).SelectMany(m => m.Files ?? []).Where(f => f.Deleted is null && wanted.Contains(f.Id)).Select(f => f.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        if (marking.Count > 0)
         {
-            await files.DeleteAsync(id).ConfigureAwait(false);
-            return null;
+            var now = clock.GetUtcNow();
+            await book.CommitAsync(held ? threads.GetValueOrDefault(profile) : thread, thread! with
+            {
+                Messages = [.. thread.Messages.Select(m => m.Files?.Any(f => marking.Contains(f.Id) && f.Deleted is null) != true ? m
+                    : m with { Files = [.. m.Files!.Select(f => marking.Contains(f.Id) && f.Deleted is null ? f with { Deleted = now } : f)] })],
+            }, null).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
+        return wanted.Where(id => !marking.Contains(id));
+    }
+
+    // Files no saved message names any more, with one index write. One whose bytes couldn't go stays listed, where the page can delete it, never counted and
+    // hidden. Answers those, and why.
+    private async Task<IReadOnlyDictionary<string, Exception>> ForgetAsync(IReadOnlyCollection<string> ids)
+    {
+        if (ids.Count == 0) return new Dictionary<string, Exception>();
+        var unremoved = await files.DeleteAsync(ids).ConfigureAwait(false);
+        foreach (var (id, failure) in unremoved)
         {
             files.Commit(id);
-            log($"hermes files outcome=forget_failed error={exception.GetType().Name}");
-            return exception;
+            log($"hermes files outcome=forget_failed error={failure.GetType().Name}");
         }
+        return unremoved;
     }
 
     // Under the gate: the index is read and made to agree with the threads once (HermesFiles.LoadAsync); a load that failed is tried again by the next file.
@@ -214,8 +234,8 @@ internal sealed partial class HermesThreadCommit
     internal sealed class Book(HermesThreadCommit owner)
     {
         private List<RealtimeEvent>? told = [];
-        // Files whose bytes a commit of this hold couldn't remove, and why.
-        private Dictionary<string, Exception>? unremoved;
+        // While a batch defers them (DeleteFilesAsync): the files a commit of this hold stopped naming, gathered to be forgotten together, not at each commit.
+        private List<string>? deferred;
 
         private HermesThreadCommit Owner => told is null ? throw Closed() : owner;
         private List<RealtimeEvent> Said => told ?? throw Closed();
@@ -228,8 +248,16 @@ internal sealed partial class HermesThreadCommit
             return said;
         }
 
-        internal ExceptionDispatchInfo? Unremoved(string id) =>
-            unremoved?.GetValueOrDefault(id) is { } failure ? ExceptionDispatchInfo.Capture(failure) : null;
+        /// <summary>From here, the files a commit stops naming are gathered for <see cref="Deferred"/> instead of forgotten at once.</summary>
+        internal void DeferForgetting() => deferred ??= [];
+
+        /// <summary>The files gathered since <see cref="DeferForgetting"/>, for the caller to forget; commits after it forget their own again.</summary>
+        internal IReadOnlyList<string> Deferred()
+        {
+            var gathered = deferred ?? [];
+            deferred = null;
+            return gathered;
+        }
 
         /// <summary>The profile's thread as it stands: a new, empty one when none is here yet (none saved, or its file couldn't be read).</summary>
         /// <remarks>Only a set-up profile keeps that stand-in: a removed profile's thread in memory is always one it had, so a delete of its file never
@@ -283,8 +311,9 @@ internal sealed partial class HermesThreadCommit
             var was = Named(before);
             var now = Named(after);
             foreach (var id in now.Where(id => !was.Contains(id))) owner.files.Commit(id);
-            foreach (var id in was.Where(id => !now.Contains(id)))
-                if (await owner.ForgetAsync(id).ConfigureAwait(false) is { } failure) (unremoved ??= new(StringComparer.Ordinal))[id] = failure;
+            string[] unnamed = [.. was.Where(id => !now.Contains(id))];
+            if (deferred is not null) deferred.AddRange(unnamed);
+            else await owner.ForgetAsync(unnamed).ConfigureAwait(false);
         }
 
         private static HashSet<string> Named(HermesThread? thread) =>

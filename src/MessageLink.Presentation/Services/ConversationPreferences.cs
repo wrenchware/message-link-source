@@ -90,11 +90,11 @@ public sealed class ConversationPreferences(ILocalChatPreferences preferences, I
                 if (Open) chats.RebuildMerged();
                 return ConsoleActionResult.Done;
             }
-            if (await NotificationIdentity.ProfileAsync(tokens) is not { } profile) return GivenUp;
+            if (await ProfileEpochs.ReadAsync(tokens) is not { Profile: { } profile } at) return GivenUp;
             if (setting == ChatSetting.Muted && !on && chat.ServiceMute is { } serviceMute)
                 await preferences.SetAsideServiceMuteAsync(profile, chat.Id, serviceMute);
             else await preferences.SetAsync(profile, chat.Id, setting, on);
-            if (await MovedAsync(profile)) return GivenUp;
+            if (await MovedAsync(at)) return GivenUp;
             chats.ApplyLocalSetting(chat.Id, setting, on);
             return ConsoleActionResult.Done;
         }
@@ -120,10 +120,10 @@ public sealed class ConversationPreferences(ILocalChatPreferences preferences, I
             }
             else
             {
-                if (await NotificationIdentity.ProfileAsync(tokens) is not { } profile) return GivenUp;
+                if (await ProfileEpochs.ReadAsync(tokens) is not { Profile: { } profile } at) return GivenUp;
                 if (!muted && chat.ServiceMute is { } serviceMute) await preferences.SetAsideServiceMuteAsync(profile, chat.Id, serviceMute);
                 else await preferences.SetMutedAsync(profile, chat.Id, muted, until);
-                if (await MovedAsync(profile)) return GivenUp;
+                if (await MovedAsync(at)) return GivenUp;
                 chats.ApplyMute(chat.Id, muted, until);
             }
             if (duration is not null) log($"chat mute set duration={duration}");
@@ -141,10 +141,10 @@ public sealed class ConversationPreferences(ILocalChatPreferences preferences, I
     {
         try
         {
-            if (await NotificationIdentity.ProfileAsync(tokens) is not { } profile) return GivenUp;
+            if (await ProfileEpochs.ReadAsync(tokens) is not { Profile: { } profile } at) return GivenUp;
             await snoozes.SetAsync(profile, chat.Id, until);
             if (MergedConversations.IsMerged(chat.Id)) await merges.SetAsync(chat.Id, group => group with { SnoozedUntil = until });
-            if (await MovedAsync(profile)) return GivenUp;
+            if (await MovedAsync(at)) return GivenUp;
             chats.ApplySnooze(chat.Id, until);
             return ConsoleActionResult.Done;
         }
@@ -167,5 +167,5 @@ public sealed class ConversationPreferences(ILocalChatPreferences preferences, I
     // belongs to the profile it was read under.
     private static readonly ConsoleActionResult GivenUp = new(ConsoleActionOutcome.Refused);
 
-    private async Task<bool> MovedAsync(string profile) => !Open || profile != await NotificationIdentity.ProfileAsync(tokens);
+    private async Task<bool> MovedAsync(ProfileEpoch at) => !Open || !await at.StillAsync();
 }

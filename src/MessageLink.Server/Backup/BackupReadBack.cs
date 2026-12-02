@@ -145,10 +145,8 @@ internal static class BackupReadBack
     private static BackupCheckOutcome? Failed(Exception e) => e switch
     {
         FileNotFoundException or DirectoryNotFoundException => BackupCheckOutcome.Missing,
-        // ERROR_SHARING_VIOLATION or ERROR_LOCK_VIOLATION: another program has the file open, or a range of it locked. On Linux .NET says a lock another
-        // holds as the raw errno EWOULDBLOCK (11).
-        IOException { HResult: unchecked((int)0x80070020) or unchecked((int)0x80070021) } => BackupCheckOutcome.InUse,
-        IOException { HResult: 11 } when OperatingSystem.IsLinux() => BackupCheckOutcome.InUse,
+        // Another program has the file open, or a range of it locked.
+        IOException io when MessageLink.Storage.FileInUse.Is(io) => BackupCheckOutcome.InUse,
         // Anything else that stops it being read (access refused, a read error on the disk or share) is a backup that could not be read back, as a restore would
         // find it; and what decompressing or parsing a part throws once it has authenticated: the file holds something no backup has.
         IOException or UnauthorizedAccessException or InvalidDataException or JsonException or NotSupportedException => BackupCheckOutcome.Unreadable,

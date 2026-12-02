@@ -5,17 +5,23 @@ public sealed class PrivateState
 {
     private readonly IPrivateStateStore store;
     private readonly Func<Task<string?>> profile;
+    private readonly ProfileEpochs epochs;
 
-    public PrivateState(IPrivateStateStore store, IAccessTokenStore tokens) : this(store, () => NotificationIdentity.ProfileAsync(tokens)) { }
+    public PrivateState(IPrivateStateStore store, IAccessTokenStore tokens) : this(store, () => NotificationIdentity.ProfileAsync(tokens), ProfileEpochs.Of(tokens)) { }
 
     /// <summary>Over a store that knows the profile its rows are filed under without a key to derive it from (a server's shared space).</summary>
-    public PrivateState(IPrivateStateStore store, Func<Task<string?>> profile)
+    public PrivateState(IPrivateStateStore store, Func<Task<string?>> profile) : this(store, profile, new ProfileEpochs(_ => profile())) { }
+
+    private PrivateState(IPrivateStateStore store, Func<Task<string?>> profile, ProfileEpochs epochs)
     {
         this.store = store;
         this.profile = profile;
+        this.epochs = epochs;
     }
 
     public Task<string?> ProfileAsync() => profile();
+    /// <summary>The profile's epoch there is now (<see cref="ProfileEpochs"/>): over access tokens, the one every holder of them shares.</summary>
+    public Task<ProfileEpoch> EpochAsync(CancellationToken cancellationToken = default) => epochs.FollowAsync(cancellationToken);
     private static string Key(string profile, string category, string id) => category + ":" + NotificationIdentity.Hash(profile + "\n" + id);
     // A row's stored key, as ReadCategoryAsync returns it, so an index read by category can find one conversation's row.
     public static string KeyOf(string profile, string category, string id) => Key(profile, category, id);

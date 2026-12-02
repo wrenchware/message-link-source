@@ -173,8 +173,8 @@ public sealed class EventLog : IDisposable
 
     /// <summary>
     /// Starts a feed for one reader. With the <paramref name="epoch"/> and <paramref name="since"/> of the last event it saw, and
-    /// the ring still holding everything after it, the feed begins with exactly those events; otherwise with a resync. Live
-    /// events follow either way. Starts the source feed if this is its first reader.
+    /// the ring still holding everything after it, the feed begins with exactly those events; otherwise with a resync. Either way
+    /// the current state follows, then live events. Starts the source feed if this is its first reader.
     /// </summary>
     public EventSubscription Subscribe(long? since = null, string? epoch = null)
     {
@@ -183,10 +183,12 @@ public sealed class EventLog : IDisposable
             ObjectDisposedException.ThrowIf(disposed, this);
             var resumable = since is { } last && string.Equals(epoch, Epoch, StringComparison.Ordinal) && last >= head - held && last <= head;
             var queue = new EventQueue(subscriberQueue);
+            // Every feed opens up to date with the current state, when there is one: after a resync, and after a resumed reader's replay too, since a reader
+            // that resumes from a cursor it kept across its own restart (the phone) holds no state yet, and the replay has one only if the state changed.
+            IEnumerable<EventItem> current = latestState is { } state ? [new EventItem(head, null, state)] : [];
             if (resumable)
-                queue.Prefill(Enumerable.Range(1, (int)(head - since!.Value)).Select(offset => ring[(since.Value + offset - 1) % ring.Length]));
-            // A resync is always followed by the current state, when there is one.
-            else queue.Prefill(latestState is { } current ? [new EventItem(head, null), new EventItem(head, null, current)] : [new EventItem(head, null)]);
+                queue.Prefill(Enumerable.Range(1, (int)(head - since!.Value)).Select(offset => ring[(since.Value + offset - 1) % ring.Length]).Concat(current));
+            else queue.Prefill([new EventItem(head, null), .. current]);
             var subscription = new EventSubscription(this, queue, Epoch, head, !resumable);
             subscribers.Add(subscription);
             if (pump is null)

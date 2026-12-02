@@ -34,8 +34,8 @@ public sealed class ProviderAvatarReader(IChatReader chats, IMediaReader media, 
     // photo, which must never cause a service to be asked anything.
     public async Task<byte[]?> ReadKeptAsync(string? chatId, string? supplied, CancellationToken token, string? keepAs = null, bool check = true)
     {
-        var profile = await NotificationIdentity.ProfileAsync(tokens, token);
-        return profile is null ? null : await ReadKeptAsync(profile, chatId, supplied, keepAs ?? chatId, token, check);
+        var at = await ProfileEpochs.ReadAsync(tokens, token);
+        return await ReadKeptAsync(at, chatId, supplied, keepAs ?? chatId, token, check);
     }
 
     public async Task<byte[]?> ReadAsync(string? chatId, string? supplied, CancellationToken token, string? keepAs = null) =>
@@ -48,23 +48,24 @@ public sealed class ProviderAvatarReader(IChatReader chats, IMediaReader media, 
 
     public async Task<AvatarRead> ReadOrWaitAsync(string? chatId, string? supplied, CancellationToken token, string? keepAs = null)
     {
-        var profile = await NotificationIdentity.ProfileAsync(tokens, token);
-        if (profile is null) return default;
+        var at = await ProfileEpochs.ReadAsync(tokens, token);
+        if (at.Profile is not { } profile) return default;
         var keep = keepAs ?? chatId;
-        if (await ReadKeptAsync(profile, chatId, supplied, keep, token) is { } kept) return new(kept, null);
-        var (fetched, _, waiting) = await FetchAsync(profile, chatId, supplied, token);
+        if (await ReadKeptAsync(at, chatId, supplied, keep, token) is { } kept) return new(kept, null);
+        var (fetched, _, waiting) = await FetchAsync(at, chatId, supplied, token);
         if (fetched is not null && keep is not null) await disk.WriteAsync(profile, ChatKey(keep), fetched, KeptFor, token);
         return new(fetched, fetched is null ? waiting : null);
     }
 
-    private async Task<byte[]?> ReadKeptAsync(string profile, string? chatId, string? supplied, string? keep, CancellationToken token, bool check = true)
+    private async Task<byte[]?> ReadKeptAsync(ProfileEpoch at, string? chatId, string? supplied, string? keep, CancellationToken token, bool check = true)
     {
+        if (at.Profile is not { } profile) return null;
         // The list's saved ChatSummary contains the stable helper media id. Read that encrypted cache entry before
         // asking either the conversation service or helper, so startup does not show an initials-only pass first.
         if (supplied is { Length: > 0 } savedSource && Cacheable(savedSource) &&
             await disk.ReadAsync(profile, CacheKey(savedSource), token) is { Length: > 0 and <= 4 * 1024 * 1024 } saved)
         {
-            if (check) QueueRefresh(profile, savedSource, saved);
+            if (check) QueueRefresh(at, savedSource, saved);
             return saved;
         }
         // Only where the source cannot find the picture itself. A stable source that misses means the picture has
@@ -72,7 +73,7 @@ public sealed class ProviderAvatarReader(IChatReader chats, IMediaReader media, 
         if (keep is not null && (string.IsNullOrWhiteSpace(supplied) || !Cacheable(supplied)) &&
             await disk.ReadAsync(profile, ChatKey(keep), token) is { Length: > 0 and <= 4 * 1024 * 1024 } kept)
         {
-            if (check) QueueChatRefresh(profile, keep, chatId, supplied, kept);
+            if (check) QueueChatRefresh(at, keep, chatId, supplied, kept);
             return kept;
         }
         return null;
@@ -81,9 +82,10 @@ public sealed class ProviderAvatarReader(IChatReader chats, IMediaReader media, 
     // Absent: every source asked answered, and answered with no picture. A failure anywhere is not proof of that.
     // keptHash: a later check of a kept picture. A source that answers with those same bytes renews its entry rather
     // than rewriting it (Renew). WaitingFor: the service that could not be asked because it had not connected yet.
-    private async Task<(byte[]? Bytes, bool Absent, string? WaitingFor)> FetchAsync(string profile, string? chatId, string? supplied, CancellationToken token,
+    private async Task<(byte[]? Bytes, bool Absent, string? WaitingFor)> FetchAsync(ProfileEpoch at, string? chatId, string? supplied, CancellationToken token,
         byte[]? keptHash = null)
     {
+        if (at.Profile is not { } profile) return (null, false, null);
         var candidates = new List<string>();
         var uncertain = false;
         string? waiting = null;
@@ -132,7 +134,7 @@ public sealed class ProviderAvatarReader(IChatReader chats, IMediaReader media, 
             try
             {
                 var bytes = await media.ReadImageAsync(AvatarSource(source), token);
-                if (profile != await NotificationIdentity.ProfileAsync(tokens, token)) return (null, false, null);
+                if (!await at.StillAsync(token)) return (null, false, null);
                 if (bytes is { Length: 0 }) continue;
                 if (bytes is not { Length: > 0 and <= 4 * 1024 * 1024 }) { uncertain = true; continue; }
                 if (Cacheable(source)) await KeepAsync(profile, CacheKey(source), bytes, keptHash, token);
@@ -152,8 +154,9 @@ public sealed class ProviderAvatarReader(IChatReader chats, IMediaReader media, 
     // announced under the conversation id; the same one, or no answer at all, leaves what is on screen alone. A service
     // that answers that there is no picture any more takes the kept one away: kept forever, it was the face of whoever
     // the conversation used to be.
-    private void QueueChatRefresh(string profile, string keep, string? chatId, string? supplied, byte[] kept)
+    private void QueueChatRefresh(ProfileEpoch at, string keep, string? chatId, string? supplied, byte[] kept)
     {
+        if (at.Profile is not { } profile) return;
         var key = profile + "\nchat\n" + keep;
         lock (refreshing) if (!refreshing.Add(key)) return;
         StartSummary();
@@ -163,8 +166,8 @@ public sealed class ProviderAvatarReader(IChatReader chats, IMediaReader media, 
             try
             {
                 await Task.Delay(RefreshDelay, lifetime.Token);
-                var (bytes, absent, _) = await FetchAsync(profile, chatId, supplied, lifetime.Token, keptHash);
-                if (profile != await NotificationIdentity.ProfileAsync(tokens, lifetime.Token)) return;
+                var (bytes, absent, _) = await FetchAsync(at, chatId, supplied, lifetime.Token, keptHash);
+                if (!await at.StillAsync(lifetime.Token)) return;
                 if (absent)
                 {
                     await disk.DeleteAsync(profile, [ChatKey(keep)], lifetime.Token);
@@ -233,8 +236,9 @@ public sealed class ProviderAvatarReader(IChatReader chats, IMediaReader media, 
         });
     }
 
-    private void QueueRefresh(string profile, string source, byte[] saved)
+    private void QueueRefresh(ProfileEpoch at, string source, byte[] saved)
     {
+        if (at.Profile is not { } profile) return;
         var key = profile + "\n" + source;
         lock (refreshing) if (!refreshing.Add(key)) return;
         StartSummary();
@@ -245,7 +249,7 @@ public sealed class ProviderAvatarReader(IChatReader chats, IMediaReader media, 
             {
                 await Task.Delay(RefreshDelay, lifetime.Token);
                 var bytes = await media.ReadImageAsync(AvatarSource(source), lifetime.Token);
-                if (bytes is not { Length: > 0 and <= 4 * 1024 * 1024 } || profile != await NotificationIdentity.ProfileAsync(tokens, lifetime.Token)) return;
+                if (bytes is not { Length: > 0 and <= 4 * 1024 * 1024 } || !await at.StillAsync(lifetime.Token)) return;
                 if (await KeepAsync(profile, CacheKey(source), bytes, savedHash, lifetime.Token)) Interlocked.Increment(ref same);
                 else { Interlocked.Increment(ref changed); Changed?.Invoke(this, source); }
             }

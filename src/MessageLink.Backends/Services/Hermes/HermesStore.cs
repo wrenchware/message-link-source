@@ -224,9 +224,10 @@ public sealed class HermesStore(string root, IStateProtector protector)
         catch (Exception exception) when (exception is IOException or CryptographicException or UnauthorizedAccessException) { return null; }
     }
 
-    /// <summary>Fixed words for the server's log: a file that couldn't be read, by its kind only.</summary>
+    /// <summary>Fixed words for the server's log: a file that couldn't be read or replaced at once, by its kind only.</summary>
     internal Action<string>? Log { get; set; }
-    internal TimeSpan ReadRetryDelay { get; set; } = TimeSpan.FromMilliseconds(250);
+    /// <summary>How long a read, or a replace, that another process refused waits before its one more try (<see cref="RetryBusyAsync"/>).</summary>
+    internal TimeSpan RetryDelay { get; set; } = TimeSpan.FromMilliseconds(250);
     // Files that are there but couldn't be read (still failing after one retry): nothing is written over them in this run.
     // Read as missing, a thread was started afresh and greeted, and that save replaced the session id, the report sequence,
     // the handoff, the read mark and the approvals; unreadable settings read as none, and the next save lost every key.
@@ -263,14 +264,20 @@ public sealed class HermesStore(string root, IStateProtector protector)
         finally { gate.Release(); }
     }
 
-    // A read that fails for a moment (another process has it open) is tried once more before the path is held.
-    private async Task<byte[]> ReadBytesAsync(string path)
+    // A read that fails for a moment is tried once more before the path is held.
+    private Task<byte[]> ReadBytesAsync(string path) => RetryBusyAsync(path, "read", () => File.ReadAllBytesAsync(path));
+
+    // Another process with the file open for a moment (an indexer, antivirus, a backup tool) refuses a read of it, or a rename over it, until it lets go:
+    // the step is tried once more after RetryDelay. Only the file step itself, never the sealing, so a protector's failure is never taken for a busy file;
+    // and only a refusal (Windows answers a rename over a file open without delete sharing as access denied), never a disk's own error.
+    private async Task<T> RetryBusyAsync<T>(string path, string step, Func<Task<T>> work)
     {
-        try { return await File.ReadAllBytesAsync(path); }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException && exception is not (FileNotFoundException or DirectoryNotFoundException))
+        try { return await work(); }
+        catch (Exception exception) when (exception is UnauthorizedAccessException || MessageLink.Storage.FileInUse.Is(exception))
         {
-            await Task.Delay(ReadRetryDelay);
-            return await File.ReadAllBytesAsync(path);
+            Log?.Invoke($"hermes store busy file={Kind(path)} step={step} outcome=retry error={exception.GetType().Name}");
+            await Task.Delay(RetryDelay);
+            return await work();
         }
     }
 
@@ -292,7 +299,8 @@ public sealed class HermesStore(string root, IStateProtector protector)
     }
 
     private string Kind(string path) =>
-        path == SettingsPath ? "settings" : path == ReportsPath ? "reports" : path == FilesPath ? "files" : Path.GetDirectoryName(path)?.EndsWith("threads", StringComparison.Ordinal) == true ? "thread" : "other";
+        path == SettingsPath ? "settings" : path == ReportsPath ? "reports" : path == FilesPath ? "files"
+            : Path.GetFileName(Path.GetDirectoryName(path)) switch { "threads" => "thread", "media" => "media", _ => "other" };
 
     private async Task WriteAsync<T>(string path, T value)
     {
@@ -308,11 +316,23 @@ public sealed class HermesStore(string root, IStateProtector protector)
     }
 
     // Flushed to the disk before the rename: renamed unflushed, a power cut could leave the new name over bytes never
-    // written, which is the likeliest way a file here became unreadable.
-    private static async Task ReplaceAsync(string path, byte[] bytes)
+    // written, which is the likeliest way a file here became unreadable. A rename still refused after its retry leaves the folder as it was.
+    private async Task ReplaceAsync(string path, byte[] bytes)
     {
         var temporary = path + ".tmp";
         await MessageLink.Storage.DurableFile.WriteAsync(temporary, bytes);
-        File.Move(temporary, path, overwrite: true);
+        try
+        {
+            await RetryBusyAsync(path, "replace", () =>
+            {
+                File.Move(temporary, path, overwrite: true);
+                return Task.FromResult(true);
+            });
+        }
+        catch
+        {
+            try { File.Delete(temporary); } catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
     }
 }

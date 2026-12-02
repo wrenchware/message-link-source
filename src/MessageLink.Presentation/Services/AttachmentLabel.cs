@@ -19,8 +19,9 @@ public static class AttachmentLabel
     }
 
     // What Windows runs, installs, mounts or follows when the file is opened: programs, scripts, shortcuts, disk images, help
-    // files. Read as Windows reads it, so the longer ones and those with a dash, which Extension passes over, count too.
-    private static readonly HashSet<string> RunnableExtensions = new(StringComparer.Ordinal)
+    // files. Read as Windows reads it, so the longer ones and those with a dash, which Extension passes over, count too. The phone's ReceivedNames
+    // never takes one of these from its own type map (Fixtures/file-types.json, which FileTypeChecks writes).
+    internal static readonly IReadOnlySet<string> RunnableExtensions = new HashSet<string>(StringComparer.Ordinal)
     {
         "exe", "scr", "com", "bat", "cmd", "ps1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "msi", "msix", "appx", "appinstaller",
         "lnk", "url", "pif", "cpl", "reg", "jar", "iso", "img", "vhd", "vhdx", "dll", "sys", "chm", "scf", "application", "gadget", "msc",

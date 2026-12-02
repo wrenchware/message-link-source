@@ -550,19 +550,31 @@ internal sealed class HistoryCopy
     // ---- Reads of the copy ----
 
     /// <summary>Messages strictly before a position, from the copy, reading further back from the service while the copy runs out before <paramref name="limit"/>.</summary>
-    public async Task<(IReadOnlyList<ChatMessage> Messages, bool More)> OlderPageAsync(HeldChat chat, Position before, int limit, CancellationToken cancellationToken)
+    /// <summary>The page before a position, whether there is more, and whether the conversation is whole, as the state the page was answered under says.</summary>
+    public async Task<(IReadOnlyList<ChatMessage> Messages, bool More, bool Complete)> OlderPageAsync(HeldChat chat, Position before, int limit, CancellationToken cancellationToken)
     {
         var pages = 0;
         while (true)
         {
             var state = chat.State;
             var rows = await HeldBeforeAsync(chat.ChatId, state, before, limit + 1, cancellationToken).ConfigureAwait(false);
-            if (rows.Count > limit) return (rows.TakeLast(limit).ToArray(), true);
-            if (state.Complete || pages >= MaxOlderPages) return (rows, !state.Complete);
-            if (!await ExtendAsync(chat, cancellationToken).ConfigureAwait(false)) return (rows, !chat.State.Complete);
+            if (rows.Count > limit) return (rows.TakeLast(limit).ToArray(), true, state.Complete);
+            if (state.Complete || pages >= MaxOlderPages) return (rows, !state.Complete, state.Complete);
+            // A read that had the conversation's turn first (a whole read, another page's) may have moved the floor while this one waited for it: what is held
+            // is read again then. Answered from the read before it, a page asked during a whole read came back empty and said there was nothing older (#303).
+            // Only what bounds what is held below: a newer message arriving meanwhile is no reason to ask the service again.
+            if (!await ExtendAsync(chat, cancellationToken).ConfigureAwait(false))
+            {
+                // Forgotten while it waited (deleted on the service, its account signed out): what it read before is gone from the store, and none of it is
+                // served (#306).
+                if (chat.Forgotten) return ([], false, false);
+                if (Below(chat.State) == Below(state)) return (rows, !state.Complete, state.Complete);
+            }
             pages++;
         }
     }
+
+    private static (Position? Floor, string? Cursor, bool Complete) Below(HeldState state) => (state.Floor, state.Cursor, state.Complete);
 
     // One page older than the floor from the service, kept, and the floor moved down to it once written. False when nothing more could be read now (it
     // changes nothing then: a page the service has not loaded is read again on the next ask).

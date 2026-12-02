@@ -195,9 +195,20 @@ public sealed class HistoryCopies
         {
             var under = Done(reader);
             if (older is null) { Count(ref forwarded); return null; }
+            var answered = older.Messages.Where(message => HistoryPosition.Of(message).CompareTo(oldest) < 0).ToList();
+            // Another older page from the same end extended the copy while this one was read: the copy answers, as it would a page asked after it, when it
+            // reaches as far back as the read brought (a copy near full keeps only part of its answer). Kept to its own answer, this one
+            // dropped what the copy now holds there: one that came back empty was an empty page saying there was more (#307).
+            if (copies.GetValueOrDefault(chatId) is { Messages.Count: > 0 } extended && ReferenceEquals(extended, reader) && Answers(extended)
+                && HistoryPosition.Of(extended.Messages[0]).CompareTo(oldest) < 0
+                && (answered.Count == 0 || HistoryPosition.Of(extended.Messages[0]).CompareTo(answered.Min(HistoryPosition.Of)) <= 0))
+            {
+                var held = Before(extended.Messages, before);
+                Count(ref synced);
+                return Page(held.TakeLast(PageSize).ToList(), held.Count > PageSize || extended.MoreOlder);
+            }
             // As the changes made while it was read say, not as it was when read: one edited or reacted to, one removed, and one put in among these (a
             // message the server took in between two of them would otherwise never be read again: its change is past the copy's revision; review, 2026-10-30).
-            var answered = older.Messages.Where(message => HistoryPosition.Of(message).CompareTo(oldest) < 0).ToList();
             var low = older.More && answered.Count > 0 ? answered.Select(HistoryPosition.Of).Min() : (HistoryPosition?)null;
             var added = under?.Values.OfType<ChatMessage>().Where(message => HistoryPosition.Of(message).CompareTo(oldest) < 0
                 && (low is not { } floor || HistoryPosition.Of(message).CompareTo(floor) >= 0)) ?? [];

@@ -137,8 +137,21 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     private async Task ConnectLockedAsync(Dictionary<string, string> cookies, CancellationToken cancellationToken = default, bool adoptLegacy = false)
     {
         // A saved session's cookies (adoptLegacy) are read again under this lock, whatever the caller read before taking it: a sign-out that held it meanwhile (a server's removal,
-        // Settings' Sign out) has deleted the session, or a new sign-in has replaced it, and the caller's cookies would sign the old account back in behind either.
+        // Settings' Sign out) has deleted the session, or a new sign-in has replaced it, and the caller's cookies would sign the old account back in behind either. Read
+        // ahead of the refusal below: a session gone from here is no refusal of Facebook's.
         if (adoptLegacy) cookies = await ReadSavedCookiesAsync() ?? throw new InvalidOperationException("missing_cookies");
+        try { await ConnectHelperLockedAsync(cookies, cancellationToken, adoptLegacy); }
+        // Facebook refused the saved session (at launch, in a recovery or a history restart): Messenger stops until the person signs in again, which the feed
+        // says as every service says it, so the server's state counts it as waiting on a sign-in (#305). Said once per refusal; nothing is tried again for it.
+        catch (InvalidOperationException failure) when (adoptLegacy && MessengerFailure.IsLoginRefusal(failure.Message))
+        {
+            realtime.Writer.TryWrite(new(RealtimeKind.AuthenticationRequired));
+            throw;
+        }
+    }
+
+    private async Task ConnectHelperLockedAsync(Dictionary<string, string> cookies, CancellationToken cancellationToken, bool adoptLegacy)
+    {
         if (ValidateAccount is { } validate) await validate(CookieIdentity(cookies), cancellationToken);
         if (!Helpers.Installed) throw new InvalidOperationException("helper_missing");
         try

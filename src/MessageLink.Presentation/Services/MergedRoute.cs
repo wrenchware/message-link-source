@@ -96,7 +96,8 @@ public sealed record MergedRoute(ChatSummary Chat, MergedRouteBasis Basis, ChatS
 
     /// <summary>Whether <see cref="ChooseAsync"/> reads older pages for this answer, given that some are there.</summary>
     /// <remarks>Not while a pin waits: the route must leave the stopped service now rather than after a read. A choice already older than what is loaded
-    /// can't be ended by anything further back.</remarks>
+    /// can't be ended by anything further back. Android's (MergedRoute.kt) also takes how far back every member is read, and looks back from an answer
+    /// below that: its members' copies reach back different distances, where these pages are whole across the members by construction.</remarks>
     public bool LooksBack(IEnumerable<ChatMessage> loaded) => WaitingPin is null &&
         (FromPreviews || Choice is { } choice && !loaded.Any(message => message.Timestamp <= choice.ChosenAt));
 

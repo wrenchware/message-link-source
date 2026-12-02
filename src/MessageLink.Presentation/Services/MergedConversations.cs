@@ -114,10 +114,10 @@ public sealed partial class MergedConversations
         await gate.WaitAsync();
         try
         {
-            var next = await state.ProfileAsync();
+            var now = await state.EpochAsync();
             // Do not keep another profile's membership if loading the new one fails. The same profile's conversations,
             // seen on the list, are still its own.
-            if (next != profile)
+            if (!now.Holds(profile))
             {
                 known.Clear();
                 KnownChanged();
@@ -615,7 +615,7 @@ public sealed partial class MergedConversations
         try
         {
             // Stale: a client of a server whose replica could not bring it to the server's row refuses changes until it has read the row again.
-            if (profile is null || row.Stale || profile != await state.ProfileAsync()) throw new InvalidOperationException(Refused);
+            if (profile is null || row.Stale || !(await state.EpochAsync()).Holds(profile)) throw new InvalidOperationException(Refused);
             switch (row.Change(update, new Note(makes, members ?? []), out saved))
             {
                 case SharedRowChange.Unavailable: throw new InvalidOperationException(Refused);

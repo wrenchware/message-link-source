@@ -151,25 +151,36 @@ internal sealed partial class HermesThreadCommit
         public Task<byte[]?> ReadAsync(string id) => store.ReadMediaAsync(id);
 
         /// <summary>
-        /// Forgets a file and removes its bytes; answers its record, or null when it wasn't kept. Throws when the bytes can't be removed (nothing changes),
-        /// or when the index can't be written (forgotten here all the same, and in the index at the next start).
+        /// Forgets files and removes their bytes, with one index write however many there are (#291); one not kept is passed over. Answers the files whose
+        /// bytes couldn't be removed, and why: each stays kept, as it was. A file whose bytes are gone is deleted, whether or not the index can be written then:
+        /// it is forgotten here at once, and in the index by the next write or the next start.
         /// </summary>
-        public async Task<HermesFile?> DeleteAsync(string id)
+        public async Task<IReadOnlyDictionary<string, Exception>> DeleteAsync(IReadOnlyCollection<string> ids)
         {
             await gate.WaitAsync().ConfigureAwait(false);
             try
             {
-                if (files.FirstOrDefault(f => f.Id == id) is not { } file) return null;
-                // The bytes first, and for certain (a file another process holds open refuses): a delete that says done has removed them. Once they are gone, a
-                // failed index save leaves an entry no message names, which the next start forgets.
-                store.RemoveMedia(id);
-                // Gone from here at once: listed or counted without its bytes, it could be neither read nor deleted again (code review of #261). The index on
-                // disk follows, or the next start forgets the entry.
-                HermesFile[] next = [.. files.Where(f => f.Id != id)];
+                var unremoved = new Dictionary<string, Exception>(StringComparer.Ordinal);
+                var removed = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var id in ids.Where(id => files.Any(f => f.Id == id)))
+                    // The bytes first, and for certain (a file another process holds open refuses): a delete that says done has removed them. Once they are
+                    // gone, a failed index save leaves an entry no message names, which the next start forgets.
+                    try
+                    {
+                        store.RemoveMedia(id);
+                        removed.Add(id);
+                    }
+                    catch (Exception exception) when (exception is not OutOfMemoryException) { unremoved[id] = exception; }
+                if (removed.Count == 0) return unremoved;
+                // Gone from here at once: listed or counted without its bytes, a file could be neither read nor deleted again (code review of #261). The index
+                // on disk follows, or the next start forgets the entries.
+                HermesFile[] next = [.. files.Where(f => !removed.Contains(f.Id))];
                 Volatile.Write(ref files, next);
-                pending.TryRemove(id, out _);
-                await store.SaveFileIndexAsync(new(next)).ConfigureAwait(false);
-                return file;
+                foreach (var id in removed) pending.TryRemove(id, out _);
+                // Said as a failure, a delete whose bytes were gone left the page saying to try again on files it no longer listed.
+                try { await store.SaveFileIndexAsync(new(next)).ConfigureAwait(false); }
+                catch (Exception exception) when (exception is not OutOfMemoryException) { log($"hermes files index_save_failed error={exception.GetType().Name}"); }
+                return unremoved;
             }
             finally { gate.Release(); }
         }

@@ -22,7 +22,10 @@ public interface IFeedConversations
     /// <summary>How soon a pass offers held events again while nothing new arrives, or null when nothing is held.</summary>
     TimeSpan? HoldRetry { get; }
 
-    /// <summary>A service started or stopped waiting on a sign-in (<see cref="FeedBatcher.NeedsSignIn"/>).</summary>
+    /// <summary>
+    /// A service may have started or stopped waiting on a sign-in (<see cref="IProviderConnectionState.WaitsOnSignIn"/>): a pass carried its
+    /// <c>AuthenticationRequired</c> or <c>Connected</c>, which the server's state saying so precedes.
+    /// </summary>
     void SignInChanged();
 
     /// <summary>The pass found nothing connected. The batch was not applied (its connection events still reached the tap).</summary>
@@ -94,7 +97,6 @@ public sealed class FeedBatcher : IDisposable
     private readonly IFeedConversations? conversations;
     private readonly bool resyncAtStart;
     private readonly Dictionary<string, RealtimeKind> unavailable = new(StringComparer.Ordinal);
-    private readonly HashSet<string> signInWaiting = new(StringComparer.Ordinal);
     // When each realtime event reached the batcher, as a monotonic stamp, for the window's "sync event_applied" line. Not RealtimeEvent.ReceivedAt: that
     // is wall-clock, set by only some backends. By reference, so a stamp goes with its event and needs no cleaning up.
     private readonly ConditionalWeakTable<RealtimeEvent, StrongBox<long>> arrivals = new();
@@ -150,12 +152,6 @@ public sealed class FeedBatcher : IDisposable
 
     /// <summary>Set up here and not connected now, or nothing to tell by.</summary>
     public bool IsUnavailable(string scope) => connections is null || connections.IsConfigured(scope) && !connections.IsScopeConnected(scope);
-
-    /// <summary>
-    /// Whether a service (by its connection scope) has stopped and waits on the user: it said authorization is needed (a session expired, a checkpoint, a
-    /// pairing or sign-in Google no longer accepts) and has not connected since. A connection that only dropped is not this. On the loop.
-    /// </summary>
-    public bool NeedsSignIn(string scope) => signInWaiting.Contains(scope) && IsUnavailable(scope);
 
     /// <summary>Started and not yet stopped.</summary>
     public bool IsRunning => running is { IsCompleted: false };
@@ -273,13 +269,9 @@ public sealed class FeedBatcher : IDisposable
                     foreach (var change in batch)
                     {
                         if (change.Scope is not { } scope) continue;
-                        if (change.Kind == RealtimeKind.Connected && (connections is null || !IsUnavailable(scope)))
-                        {
-                            unavailable.Remove(scope);
-                            signInChanged |= signInWaiting.Remove(scope);
-                        }
+                        if (change.Kind == RealtimeKind.Connected && (connections is null || !IsUnavailable(scope))) unavailable.Remove(scope);
                         else if (change.Kind is RealtimeKind.Disconnected or RealtimeKind.AuthenticationRequired) unavailable[scope] = change.Kind;
-                        if (change.Kind == RealtimeKind.AuthenticationRequired) signInChanged |= signInWaiting.Add(scope);
+                        signInChanged |= change.Kind is RealtimeKind.Connected or RealtimeKind.AuthenticationRequired;
                     }
                     if (signInChanged) conversations?.SignInChanged();
                     if (connections is not null) online = connections.AnyConnected;

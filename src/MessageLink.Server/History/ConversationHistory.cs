@@ -200,11 +200,14 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
         if (request.HeldOnly == true)
         {
             // Export's count and copy: what the server holds and nothing more, so no service is asked anything past the fill above.
-            var held = await copy.HeldBeforeAsync(chat.ChatId, chat.State, before, limit + 1, cancellationToken).ConfigureAwait(false);
-            return new(held.TakeLast(limit).ToArray(), held.Count > limit, chat.State.Complete);
+            // Whole or not as the state the rows were read under says: a whole read finishing meanwhile called it whole with the rows it wrote unread (#303).
+            var state = chat.State;
+            var held = await copy.HeldBeforeAsync(chat.ChatId, state, before, limit + 1, cancellationToken).ConfigureAwait(false);
+            return new(held.TakeLast(limit).ToArray(), held.Count > limit, state.Complete);
         }
         var page = await copy.OlderPageAsync(chat, before, limit, cancellationToken).ConfigureAwait(false);
-        return new(page.Messages, page.More, chat.State.Complete);
+        // Whole as the state the page was answered under says, not as the conversation stands after it: a forgotten one answers nothing and is not whole (#306).
+        return new(page.Messages, page.More, page.Complete);
     }
 
     public Task<HistoryChangesResult> ChangesAsync(HistoryChangesParams request, CancellationToken cancellationToken = default) =>
@@ -346,7 +349,8 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
         var state = chat.State;
         (IReadOnlyList<ChatMessage> Messages, bool More) result = olderThan is null
             ? await copy.NewestAsync(chatId, state, WholeHistoryLimits.DefaultPage, cancellationToken).ConfigureAwait(false)
-            : HistoryPosition.ReadCursor(olderThan) is { } before ? await copy.OlderPageAsync(chat, before, WholeHistoryLimits.DefaultPage, cancellationToken).ConfigureAwait(false)
+            : HistoryPosition.ReadCursor(olderThan) is { } before
+                ? await copy.OlderPageAsync(chat, before, WholeHistoryLimits.DefaultPage, cancellationToken).ConfigureAwait(false) is var older ? (older.Messages, older.More) : default
             : throw new ArgumentException("Invalid page position.");
         log($"history serve method=page chat={Tag(chatId)} older={(olderThan is not null ? 1 : 0)} rows={result.Messages.Count} more={(result.More ? 1 : 0)} ms={Ms(clock)}");
         return new(result.Messages, result.More, result.More && result.Messages.Count > 0 ? HistoryPosition.Cursor(result.Messages[0]) : null, null);

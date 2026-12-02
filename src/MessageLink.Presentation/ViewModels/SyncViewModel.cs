@@ -115,12 +115,11 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
     }
 
     /// <summary>
-    /// Whether a service (by its connection scope) has stopped and waits on the user: it said authorization is needed — a
-    /// session expired, a checkpoint, a pairing or sign-in Google no longer accepts — and has not connected since. A
-    /// connection that only dropped is not this, nor is the helper stopping after such a refusal the end of it. On the
-    /// interface thread, where the batches are applied.
+    /// Whether a service has stopped and waits on the user, by its connection scope or one of its conversations' ids, as the server's state says
+    /// (<see cref="IProviderConnectionState.WaitsOnSignIn"/>): it said authorization is needed (a session expired, a checkpoint, a pairing or sign-in
+    /// Google no longer accepts, a Voice sign-in that could not be renewed) and has not connected since. A connection that only dropped is not this.
     /// </summary>
-    public bool NeedsSignIn(string scope) => Batcher.NeedsSignIn(scope);
+    public bool NeedsSignIn(string scopeOrChatId) => sender is IProviderConnectionState connections && connections.WaitsOnSignIn(scopeOrChatId);
     // Google Messages that needs pairing again says so: "unavailable" read as something to wait out, and a pairing the
     // phone had removed was waited on for three quarters of an hour. Other services keep the general notice; Google Voice
     // in particular recovers its own sign-in, so telling someone to sign in again there would be premature. A Google

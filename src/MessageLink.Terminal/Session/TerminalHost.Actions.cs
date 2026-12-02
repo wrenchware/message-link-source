@@ -94,8 +94,8 @@ internal sealed partial class TerminalHost
     // the offer against it and hands it back to one action below, which the menu's own action rechecks for the account and the connection only.
     public async Task<ConsoleMessageMenu?> MessageMenuAsync(ChatMessage message)
     {
-        var (options, profile) = await parts.Actions.GetMenuAsync(message);
-        return profile is null ? null : new(message, options, profile);
+        var (options, epoch) = await parts.Actions.GetMenuAsync(message);
+        return epoch is not { Profile: not null } ? null : new(message, options, epoch);
     }
 
     private ConsoleActionResult Mutation(MessageMutationOutcome outcome) => outcome switch
@@ -108,13 +108,13 @@ internal sealed partial class TerminalHost
     private static string? NonEmpty(string text) => string.IsNullOrWhiteSpace(text) ? null : text;
 
     public async Task<ConsoleActionResult> ReactAsync(ConsoleMessageMenu menu, string reaction, bool remove) =>
-        Mutation(await parts.Actions.ReactAsync(menu.Message, reaction, remove, menu.Profile));
+        Mutation(await parts.Actions.ReactAsync(menu.Message, reaction, remove, menu.Epoch));
 
     public async Task<ConsoleActionResult> EditAsync(ConsoleMessageMenu menu, string text) =>
-        Mutation(await parts.Actions.EditAsync(menu.Message, text, menu.Profile));
+        Mutation(await parts.Actions.EditAsync(menu.Message, text, menu.Epoch));
 
     public async Task<ConsoleActionResult> DeleteMessageAsync(ConsoleMessageMenu menu, bool everyone) =>
-        Mutation(await parts.Actions.DeleteAsync(menu.Message, everyone, menu.Profile));
+        Mutation(await parts.Actions.DeleteAsync(menu.Message, everyone, menu.Epoch));
 
     // The account a saved message belongs to, as the server names it (App.SavedMessageScopeAsync): none for a row that outlived an account switch.
     private async Task<string?> SavedScopeAsync(ChatSummary source)

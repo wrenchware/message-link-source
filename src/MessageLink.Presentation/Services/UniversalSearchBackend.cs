@@ -38,7 +38,7 @@ public sealed class UniversalSearchBackend(ISearchBackend archive, LocalSearchCa
             cancellationToken.ThrowIfCancellationRequested();
             request = request with { Filters = request.Filters with { LinkedChatIds = merges.SearchMemberIds(person) } };
         }
-        var generation = catalog.SetProfile(await NotificationIdentity.ProfileAsync(tokens, cancellationToken));
+        var generation = catalog.SetProfile(await ProfileEpochs.ReadAsync(tokens, cancellationToken));
         var signature = NotificationIdentity.Hash(JsonSerializer.Serialize(request));
         Cursor state;
         try
@@ -98,7 +98,7 @@ public sealed class UniversalSearchBackend(ISearchBackend archive, LocalSearchCa
             else { hits.Add(b!); offset++; state = state with { LastLocal = PlaceOf(b!) }; }
         }
         cancellationToken.ThrowIfCancellationRequested();
-        if (generation != catalog.SetProfile(await NotificationIdentity.ProfileAsync(tokens, cancellationToken)))
+        if (generation != catalog.SetProfile(await ProfileEpochs.ReadAsync(tokens, cancellationToken)))
             throw new BackendException(BackendFailure.NotReady, "The connected accounts changed. Search again.");
         var more = state.Buffer.Length > 0 || !state.ArchiveDone || offset < local.Length;
         return new(hits, more, more ? Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(state)) : null, null, Warning: warning);

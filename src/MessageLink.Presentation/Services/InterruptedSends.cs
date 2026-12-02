@@ -34,7 +34,7 @@ public sealed class InterruptedSends : IDisposable
     // Replaced, never changed in place: a save or a draw enumerates it from whatever thread raised it while an answer is applied on the dispatcher (the
     // harness caught a save enumerating it while an outcome changed it).
     private List<InterruptedSend> carried = [];
-    private string? profile;
+    private ProfileEpoch? loadedFor;
     private bool loaded;
     public event EventHandler<string>? Changed;
     // The carried list has just been read from disk for the signed-in account, with the operation ids it holds (OperationIds): what a
@@ -134,11 +134,11 @@ public sealed class InterruptedSends : IDisposable
             catch (Exception) { /* read again at the next change */ }
         }
         if (state is null) return;
-        var current = await state.ProfileAsync();
-        if (loaded && current == profile) return;
-        var saved = current is null ? null : await state.ReadAsync<InterruptedSend[]>(current, Category, Id);
+        var at = await state.EpochAsync();
+        if (loaded && at == loadedFor) return;
+        var saved = at.Profile is not { } current ? null : await state.ReadAsync<InterruptedSend[]>(current, Category, Id);
         var open = outbox.Unsettled.Select(m => m.LocalId).ToHashSet();
-        profile = current; loaded = true; looked.Clear();
+        loadedFor = at; loaded = true; looked.Clear();
         carried = (saved ?? []).Where(send => DateTimeOffset.UtcNow - send.CreatedAt < Retention && !open.Contains(send.LocalId)).ToList();
         Changed?.Invoke(this, "");
         try { Loaded?.Invoke(this, OperationIds); }
@@ -267,7 +267,7 @@ public sealed class InterruptedSends : IDisposable
 
     private async Task SaveAsync()
     {
-        if (state is null || !loaded || profile is null) return;
+        if (state is null || !loaded || loadedFor is not { Profile: { } profile } at) return;
         // A message still waiting for Undo send has reached no provider: after a crash it was certainly not sent, and
         // "may not have sent" would say otherwise.
         var records = outbox.Unsettled.Where(m => m.State != OutgoingState.Held)
@@ -277,7 +277,7 @@ public sealed class InterruptedSends : IDisposable
         try
         {
             // A different account on this PC keeps its own record; nothing carries across profiles.
-            if (await state.ProfileAsync() != profile) return;
+            if (!await at.StillAsync()) return;
             await state.WriteAsync(profile, Category, Id, records);
         }
         finally { writing.Release(); }

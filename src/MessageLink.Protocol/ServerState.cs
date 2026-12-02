@@ -25,8 +25,10 @@ public enum WindowReads
 /// <param name="HoldsPartialCopies">Some of its messages are kept only in part (Instagram's list words for a photo).</param>
 /// <param name="CanSave">Attachments of this scope can be saved now.</param>
 /// <param name="DrawsPhotosAtOnce">Several still photos can all be drawn the moment Send is pressed (Google Messages).</param>
+/// <param name="WaitsOnSignIn">The service stopped for authorization and waits on the user to sign in again, until it connects
+/// (<see cref="StatePublisher"/> sets it). Appended: a client that does not know it skips it, and a server from before it says false.</param>
 public sealed record ScopeState(string Scope, bool Connected, bool Configured, bool NeedsSignInOnly = false, bool HoldsPartialCopies = false,
-    WindowReads WindowReads = WindowReads.Never, bool CanSave = false, bool DrawsPhotosAtOnce = false);
+    WindowReads WindowReads = WindowReads.Never, bool CanSave = false, bool DrawsPhotosAtOnce = false, bool WaitsOnSignIn = false);
 
 /// <summary>The server's fixed limits and capabilities that do not depend on a conversation. Zero and false are the conservative answers.</summary>
 /// <param name="GoogleAbsent">This server does not run Google Messages at all (a Linux server), so a client says so instead of offering a

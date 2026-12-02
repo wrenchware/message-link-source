@@ -145,6 +145,7 @@ public sealed class MessagingProxy(ProtocolClient client, ServerStateCache state
     public bool IsScopeConnected(string scope) => state.IsScopeConnected(scope);
     public bool IsConfigured(string scope) => state.IsConfigured(scope);
     public bool NeedsSignInOnly(string scope) => state.NeedsSignInOnly(scope);
+    public bool WaitsOnSignIn(string scopeOrChatId) => state.WaitsOnSignIn(scopeOrChatId);
 
     // ---- IMessagePeek: display-only and never throws in one process, so a connection that fails is a miss, not an error ----
     public async ValueTask<ChatMessage?> PeekAsync(string chatId, string messageId, CancellationToken cancellationToken = default)

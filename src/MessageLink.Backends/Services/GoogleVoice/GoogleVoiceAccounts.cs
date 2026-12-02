@@ -23,6 +23,27 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
     private readonly List<GoogleVoiceAccount> accounts = [];
     public event EventHandler? Changed;
     public IReadOnlyList<GoogleVoiceAccount> Accounts { get { lock (accounts) return accounts.ToArray(); } }
+
+    // Saved numbers whose restore Google refused with nothing to renew it: never listed, so no account of theirs can say it waits on a sign-in
+    // (GoogleVoiceAccount.NeedsSignIn). Gone when one is listed again.
+    private readonly HashSet<string> refusedAtRestore = new(StringComparer.Ordinal);
+
+    /// <summary>The saved numbers, by key, that stopped at restore for a sign-in: the backend tells them as waiting (#305) until one is listed or no longer saved.</summary>
+    internal IReadOnlyList<string> RefusedAtRestore
+    {
+        get
+        {
+            string[] refused;
+            lock (refusedAtRestore) refused = [.. refusedAtRestore];
+            if (refused.Length == 0) return refused;
+            // Read in Changed's handlers: a folder that goes while it is listed (a server's restore) leaves the refusals as they were rather than throwing into
+            // whoever raised the change.
+            IReadOnlyList<string> known;
+            try { known = KnownAccountKeys; }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { return refused; }
+            return [.. refused.Where(key => known.Contains(key, StringComparer.Ordinal))];
+        }
+    }
     // How often sign-in ages are looked at, and how long a helper has to check and take a renewed sign-in.
     private static readonly TimeSpan AgeCheck = TimeSpan.FromSeconds(30), HandOverBudget = TimeSpan.FromSeconds(90);
     private readonly Timer ageTimer;
@@ -104,11 +125,7 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
                 if (saved.ProfileId is { Length: > 0 } kept && GoogleVoiceSignIn.StaleAtLaunch(saved.MadeAt, DateTimeOffset.UtcNow))
                 {
                     GoogleVoiceLog.Write($"restore account={tag} browser=refreshing age_min={(int)(DateTimeOffset.UtcNow - saved.MadeAt!.Value).TotalMinutes}");
-                    GoogleRefreshResult result;
-                    // A browser that fails outright (WebView2 could not start, its process ended) is no reason to skip
-                    // the saved sign-in, which Google may still accept.
-                    try { result = await RefreshWithReasonFromBrowserAsync(kept, cancellationToken); }
-                    catch (Exception failure) when (failure is not OperationCanceledException) { result = new(null, GoogleVoiceLog.Reason(failure)); }
+                    var result = await RenewAtRestoreAsync(kept, cancellationToken);
                     renewed = result.Cookies;
                     GoogleVoiceLog.Write(renewed is null ? $"restore account={tag} browser=unavailable reason={result.Reason}"
                         : $"restore account={tag} browser=refreshed changed=[{string.Join(',', GoogleVoiceSignIn.Changed(saved.Cookies!, renewed))}] sidts_lifetime_min={result.SidtsLifetime}");
@@ -121,7 +138,8 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
                     catch (InvalidOperationException failure) when (failure.Message == "auth_required" && saved.ProfileId is { Length: > 0 } profileId)
                     {
                         GoogleVoiceLog.Write($"restore account={tag} browser=recovering");
-                        var refreshed = await RefreshFromBrowserAsync(profileId, cancellationToken);
+                        var refreshed = (await RenewAtRestoreAsync(profileId, cancellationToken)).Cookies;
+                        // Not renewed: the refusal stands, and the number waits on a sign-in (RefusedAtRestore).
                         if (refreshed is null) throw;
                         try { account = await StartAsync(saved with { Cookies = refreshed }, expectedKey, null, cancellationToken); }
                         finally { refreshed.Clear(); }
@@ -133,7 +151,18 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
             }
             catch (OperationCanceledException) { throw; }
             // One account that cannot restore leaves the others running; Settings explains it.
-            catch (Exception failure) { var reason = GoogleVoiceLog.Reason(failure); GoogleVoiceLog.Write($"restore account={tag} failed reason={reason}"); failures.Add(reason); }
+            catch (Exception failure)
+            {
+                var reason = GoogleVoiceLog.Reason(failure);
+                GoogleVoiceLog.Write($"restore account={tag} failed reason={reason}");
+                failures.Add(reason);
+                // Google refused the saved sign-in and the kept profile could not renew it: only signing in again helps.
+                if (reason == "auth_required")
+                {
+                    lock (refusedAtRestore) refusedAtRestore.Add(Path.GetFileName(folder));
+                    NotifyChanged();
+                }
+            }
         }
         return failures;
     }
@@ -224,6 +253,7 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
                         foreach (var old in replaced) accounts.Remove(old);
                         accounts.Add(account);
                     }
+                    lock (refusedAtRestore) refusedAtRestore.Remove(account.Key);
                 }
                 finally { gate.Release(); }
             }
@@ -354,6 +384,19 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
 
     private async Task<Dictionary<string, string>?> RefreshFromBrowserAsync(string profileId, CancellationToken cancellationToken) =>
         (await RefreshWithReasonFromBrowserAsync(profileId, cancellationToken)).Cookies;
+
+    // A restore's renewal from the kept profile. A browser that fails outright (WebView2 could not start, its process ended) renews nothing, said by its
+    // reason as one that came back empty: before the start that is no reason to skip a saved sign-in Google may still accept, and after a refusal the
+    // refusal stands. Early renewal keeps its own words for a browser's failure.
+    private async Task<GoogleRefreshResult> RenewAtRestoreAsync(string profileId, CancellationToken cancellationToken)
+    {
+        try { return await RefreshWithReasonFromBrowserAsync(profileId, cancellationToken); }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            GoogleVoiceLog.Write($"restore browser=failed reason={GoogleVoiceLog.Reason(failure)}");
+            return new(null, GoogleVoiceLog.Reason(failure));
+        }
+    }
 
     private Task<GoogleRefreshResult> RefreshWithReasonFromBrowserAsync(string profileId, CancellationToken cancellationToken) =>
         browser.RefreshAsync(GoogleSignInProfile.VoiceService, profileId, cancellationToken);
