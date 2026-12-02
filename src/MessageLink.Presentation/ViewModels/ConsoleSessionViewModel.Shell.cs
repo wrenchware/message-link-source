@@ -201,7 +201,7 @@ public sealed partial class ConsoleSessionViewModel
     public bool LooksLikeCommand(string line, out string word) =>
         ConsoleCatalog.LooksLikeCommand(line, name => Aliases.ContainsKey(name), IsFirstName, out word);
 
-    // A word that begins a conversation's name as a whole word: "lauren" for Lauren Smith, not "the" for Theo.
+    // A word that begins a conversation's name as a whole word: "robin" for Robin Smith, not "the" for Theo.
     private bool IsFirstName(string word) =>
         word.Length > 1 && targets.Entries().Any(t => t.Title.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() is { } first &&
             first.Equals(word, StringComparison.CurrentCultureIgnoreCase));

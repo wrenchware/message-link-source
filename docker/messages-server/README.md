@@ -209,7 +209,7 @@ where Tailscale has no address yet (no internet).
 To turn it on:
 
 1. On Unraid's Docker tab, edit messages-server. Extra Parameters keep the port on the LAN address (for example
-   `-p 10.13.37.103:8788:8787`). Set **Reach from your tailnet** to `1` (a template without the field: **Add another
+   `-p 192.0.2.10:8788:8787`). Set **Reach from your tailnet** to `1` (a template without the field: **Add another
    Path, Port, Variable, Label or Device**, Variable, key `MESSAGES_TAILNET`, value `1`). Apply. With compose, set
    `MESSAGES_TAILNET=1` in `.env` and `docker compose up -d`; on Linux or Proxmox, `MESSAGES_TAILNET=1` in
    `/etc/messages-server/environment` and `systemctl restart messages-server` (the Proxmox script turns it on when

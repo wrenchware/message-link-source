@@ -679,7 +679,7 @@ Opening a conversation, the tour and pausing notifications are in the Message Li
 ### The screen {#console-screen}
 
 - **The scroll** opens like a fresh terminal: the last login, `/neofetch`, then new messages as they arrive, each with its time, its service (in its color) and the message. The lines go into your terminal's own scrollback.
-- **The prompt** sits under the last line: `messages>`, or `messages:Lauren>` once you've chosen someone. Above it, a status line shows who's typing and hints; under it, Tab's choices or the syntax of the command you're typing.
+- **The prompt** sits under the last line: `messages>`, or `messages:Robin>` once you've chosen someone. Above it, a status line shows who's typing and hints; under it, Tab's choices or the syntax of the command you're typing.
 - **Themes**: `/theme campbell`, `phosphor` (green screen), `amber`, `ice` or `mono`. Service colors stay their own in every theme.
 
 ### Talking {#console-talking}

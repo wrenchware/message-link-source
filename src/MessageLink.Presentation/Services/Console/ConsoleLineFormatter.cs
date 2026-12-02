@@ -257,7 +257,7 @@ public sealed class ConsoleLineFormatter(MergedConversations? merges = null, Tim
             plain ? null : spans, wide);
     }
 
-    /// <summary>"messages:Lauren&gt; /route Lauren": a command line echoed after the prompt it was typed at.</summary>
+    /// <summary>"messages:Robin&gt; /route Robin": a command line echoed after the prompt it was typed at.</summary>
     public ConsoleLine Command(string prompt, string input, DateTimeOffset at, long seq, bool withDate)
     {
         var flat = input.Replace('\n', ' ');
