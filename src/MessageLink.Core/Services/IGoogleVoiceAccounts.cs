@@ -30,3 +30,17 @@ public interface IGoogleVoiceAccounts
 
     Task SignOutAsync(string key);
 }
+
+public static class GoogleVoiceSignOut
+{
+    /// <summary>
+    /// Signs the number out and answers whether it is gone: not when the same number was signed in again while the sign-out ran, which keeps the new
+    /// sign-in's session. Only then may the host forget what it kept of the number (its history, its scheduled sends). For the host's own accounts, whose
+    /// <see cref="IGoogleVoiceAccounts.KnownAccountKeys"/> is read from disk, never a client's pushed copy.
+    /// </summary>
+    public static async Task<bool> SignOutGoneAsync(this IGoogleVoiceAccounts voice, string key)
+    {
+        await voice.SignOutAsync(key).ConfigureAwait(false);
+        return !voice.KnownAccountKeys.Contains(key, StringComparer.Ordinal);
+    }
+}

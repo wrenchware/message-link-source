@@ -118,17 +118,18 @@ internal sealed class GoogleSignInProfile
         catch (UnauthorizedAccessException) { return []; }
     }
 
-    internal static Task DeleteAsync(string id, string service = VoiceService) => TryOpen(id, out var profile, service) && profile is not null
-        ? profile.DeleteAsync()
+    internal static Task DeleteAsync(string id, string service = VoiceService, int attempts = 10) => TryOpen(id, out var profile, service) && profile is not null
+        ? profile.DeleteAsync(attempts)
         : Task.CompletedTask;
 
     // Between tries; a check sets it rather than sitting through ten of them.
     internal static TimeSpan DeleteRetryDelay { get; set; } = TimeSpan.FromMilliseconds(200);
 
-    public async Task DeleteAsync()
+    // attempts: a server's start sweeps with one, so a profile something still holds waits for the next start rather than holding the start up.
+    public async Task DeleteAsync(int attempts = 10)
     {
         if (!TryGetPath(Id, service, out var profilePath) || !string.Equals(profilePath, path, StringComparison.OrdinalIgnoreCase)) return;
-        for (var attempt = 0; attempt < 10; attempt++)
+        for (var attempt = 0; attempt < attempts; attempt++)
         {
             try
             {
@@ -140,7 +141,7 @@ internal sealed class GoogleSignInProfile
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
-            await Task.Delay(DeleteRetryDelay);
+            if (attempt + 1 < attempts) await Task.Delay(DeleteRetryDelay);
         }
         // Still there after every try (a browser that has not let go of it, a file another program holds): a folder that holds
         // a whole Google sign-in is not left without a word. Fixed words only, never its path or id.
@@ -157,6 +158,13 @@ internal sealed class GoogleSignInProfile
         var full = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(folder));
         if (Interlocked.CompareExchange(ref profilesRoot, full, null) is { } chosen && chosen != full)
             throw new InvalidOperationException("The profiles folder was already chosen.");
+    }
+
+    // Whether the service's profiles folder is itself a link (a junction into another data root's): its profiles are then not this root's to sweep.
+    internal static bool RootIsLink(string service)
+    {
+        try { var root = Root(service); return Directory.Exists(root) && (File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0; }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { return true; }
     }
 
     // Only the two known services name a directory, so no caller can steer a profile outside the app's data.

@@ -51,9 +51,13 @@ internal static class MessengerFailure
         _ => "The archive result is unknown. Refresh chats before trying again.",
     };
 
-    // A connect with the saved session found none usable on this disk (signed out, removed from a server, or replaced by one it cannot read, meanwhile). Its own word, not the helper's
+    // A connect with the saved session found none on this disk (signed out, or removed from a server, meanwhile). Its own word, not the helper's
     // missing_cookies, which is Facebook's session lacking a cookie it needs and so a refusal (#311).
     public const string SessionGone = "session_gone";
+
+    // A saved session still on this disk that can't be read (cut short, or sealed elsewhere): only a new sign-in replaces it, so it stops for one as a
+    // refusal does (#316).
+    public const string SessionUnusable = "session_unusable";
 
     // Facebook's own answer to a saved session, which signing in again with it cannot change: only the person can,
     // at facebook.com or by connecting afresh. login_failed is deliberately not here. It is also how a network that is
@@ -64,7 +68,7 @@ internal static class MessengerFailure
     // A connect attempt that a second one moments later cannot fix: a login refusal, a helper missing from the install or
     // from another version, or one Windows refused to start (HelperStartFailure).
     public static bool IsDefiniteConnectFailure(Exception failure) => failure is InvalidOperationException { Message: var code } &&
-        (IsLoginRefusal(code) || code is "unsupported_protocol" || MessageLink.App.Services.HelperStartFailure.Sentence(code) is not null);
+        (IsLoginRefusal(code) || code is "unsupported_protocol" or SessionUnusable || MessageLink.App.Services.HelperStartFailure.Sentence(code) is not null);
 
     // What Settings says when connecting fails, by the fixed code. saved: whether a saved sign-in was used, which is what
     // decides how to sign in afresh: with one saved, Connect only uses it again, so the way back is Sign out and Connect.
@@ -74,6 +78,7 @@ internal static class MessengerFailure
         "checkpoint_required" => "Facebook wants to confirm it's you. Open facebook.com in your browser, follow its steps, then connect again.",
         "challenge_required" => "Facebook asked for an extra security check. Complete it at facebook.com, then connect again.",
         "consent_required" => "Facebook is waiting for you to accept something. Accept it at facebook.com, then connect again.",
+        SessionUnusable => "Message Link can't read its saved Facebook sign-in. Sign in again on your Message Link Server's page.",
         "session_expired" or "missing_cookies" or SessionGone when saved => "Facebook has signed Message Link out. Sign in again on your Message Link Server's page.",
         "session_expired" => "Facebook didn't accept this sign-in. Choose Connect to try again.",
         "missing_cookies" or SessionGone => "The Facebook sign-in didn't finish. Choose Connect to try again.",

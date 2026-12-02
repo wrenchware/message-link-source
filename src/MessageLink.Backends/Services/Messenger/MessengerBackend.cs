@@ -139,7 +139,23 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         // A saved session's cookies (adoptLegacy) are read again under this lock, whatever the caller read before taking it: a sign-out that held it meanwhile (a server's removal,
         // Settings' Sign out) has deleted the session, or a new sign-in has replaced it, and the caller's cookies would sign the old account back in behind either. Read
         // ahead of the refusal below: a session gone from here is no refusal of Facebook's.
-        if (adoptLegacy) cookies = await ReadSavedCookiesAsync() ?? throw new InvalidOperationException(MessengerFailure.SessionGone);
+        // A session still there that can't be read (cut short, sealed elsewhere) is no sign-out: only signing in again replaces it (#316).
+        if (adoptLegacy)
+        {
+            Dictionary<string, string>? saved;
+            // Sealed with another key, or cut short: as unusable as one that doesn't parse. Read so only here, where it can't be mistaken for no session:
+            // whoever asks the saved account's identity (a sign-in into this slot) still hears the failure.
+            try { saved = await ReadSavedCookiesAsync(); }
+            catch (Exception failure) when (failure is System.Security.Cryptography.CryptographicException || SealedFraming.IsDamaged(failure)) { saved = null; }
+            if (saved is null)
+            {
+                if (!SessionSaved) throw new InvalidOperationException(MessengerFailure.SessionGone);
+                MessengerLog.Write("saved session unusable");
+                realtime.Writer.TryWrite(new(RealtimeKind.AuthenticationRequired));
+                throw new InvalidOperationException(MessengerFailure.SessionUnusable);
+            }
+            cookies = saved;
+        }
         try { await ConnectHelperLockedAsync(cookies, cancellationToken, adoptLegacy); }
         // Facebook refused the saved session (at launch, in a recovery or a history restart): Messenger stops until the person signs in again, which the feed
         // says as every service says it, so the server's state counts it as waiting on a sign-in (#305). Said once per refusal; nothing is tried again for it.

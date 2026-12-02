@@ -54,12 +54,12 @@ internal sealed class LinuxServerAdmin(LinuxServerAdmin.Parts parts) : MessageLi
         IMessengerAccount Messenger, Func<Task<string?>> MessengerKey, IInstagramAccount Instagram, IGoogleVoiceAccounts Voice, bool VoiceRuns, bool GoogleRuns,
         Func<bool> GooglePaired, Func<bool> GoogleConnected, Func<string, SemaphoreSlim> LoginGate, string MessengerKeysRoot, TimeProvider Time,
         Action<string> Log, string? EncryptedFlag = null, Func<string?>? GoogleNumber = null, Func<string?>? MessengerName = null, Func<bool>? GoogleNeedsSignIn = null,
-        Func<CancellationToken, Task<string>>? GoogleRemove = null);
+        Func<CancellationToken, Task<string>>? GoogleRemove = null, Func<string, Task<string?>>? VoiceSavedNumber = null);
 
     public Task<ServerStatus> StatusAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(new ServerStatus(parts.App, ProtocolVersion.Current, ProtocolVersion.Supported, parts.Started, parts.ChromeSandbox(), parts.Image.Channel, parts.Image.Revision, parts.Image.Built));
 
-    public Task<IReadOnlyList<ServerAccount>> AccountsAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<ServerAccount>> AccountsAsync(CancellationToken cancellationToken = default)
     {
         var accounts = new List<ServerAccount>();
         if (parts.GoogleRuns && parts.GooglePaired())
@@ -71,10 +71,8 @@ internal sealed class LinuxServerAdmin(LinuxServerAdmin.Parts parts) : MessageLi
         var instagram = parts.Instagram.State;
         if (instagram.Saved || instagram.Connected)
             accounts.Add(new(ServerAccountProviders.Instagram, instagram.Connected ? ServerAccountStates.Connected : ServerAccountStates.Saved, Removable: true, Name: instagram.AccountName));
-        if (parts.VoiceRuns)
-            foreach (var voice in parts.Voice.Accounts)
-                accounts.Add(new(ServerAccountProviders.GoogleVoice, voice.Connected ? ServerAccountStates.Connected : ServerAccountStates.Saved, Removable: true, voice.Key, voice.Number));
-        return Task.FromResult<IReadOnlyList<ServerAccount>>(accounts);
+        if (parts.VoiceRuns) accounts.AddRange(await VoiceAccountRows.OfAsync(parts.Voice, parts.VoiceSavedNumber).ConfigureAwait(false));
+        return accounts;
     }
 
     /// <summary>
@@ -90,7 +88,9 @@ internal sealed class LinuxServerAdmin(LinuxServerAdmin.Parts parts) : MessageLi
             case ServerAccountProviders.GoogleMessages:
                 return Told(await RemoveGoogleAsync(cancellationToken).ConfigureAwait(false), "google-reset", null);
             case ServerAccountProviders.GoogleVoice:
-                return Told(await RemoveVoiceAsync(key).ConfigureAwait(false), "voice", key);
+                // What the server kept of the number goes only when the number is gone: a sign-in of it again meanwhile keeps its own.
+                var (removed, gone) = await RemoveVoiceAsync(key).ConfigureAwait(false);
+                return gone ? Told(removed, "voice", key) : removed;
             case ServerAccountProviders.Messenger:
             case ServerAccountProviders.Instagram:
                 return Told(await RemoveSignedInAsync(provider, cancellationToken).ConfigureAwait(false), provider == ServerAccountProviders.Messenger ? "messenger" : "instagram", null);
@@ -110,7 +110,7 @@ internal sealed class LinuxServerAdmin(LinuxServerAdmin.Parts parts) : MessageLi
         return removed;
     }
 
-    private async Task<AccountRemoved> RemoveVoiceAsync(string? key)
+    private async Task<(AccountRemoved Removed, bool Gone)> RemoveVoiceAsync(string? key)
     {
         if (!parts.VoiceRuns || string.IsNullOrEmpty(key))
         {
@@ -121,11 +121,11 @@ internal sealed class LinuxServerAdmin(LinuxServerAdmin.Parts parts) : MessageLi
         if (!parts.Voice.KnownAccountKeys.Contains(key, StringComparer.Ordinal))
         {
             parts.Log("server account remove provider=google-voice outcome=none");
-            return new(false);
+            return (new(false), false);
         }
-        await parts.Voice.SignOutAsync(key).ConfigureAwait(false);
-        parts.Log("server account remove provider=google-voice outcome=removed");
-        return new(true);
+        var gone = await parts.Voice.SignOutGoneAsync(key).ConfigureAwait(false);
+        parts.Log("server account remove provider=google-voice outcome=removed" + (gone ? "" : " kept=signed_in_again"));
+        return (new(true), gone);
     }
 
     // The phone is asked to drop the server when it can be; the pairing is forgotten either way (GoogleMessagesBackend.RemoveAsync).

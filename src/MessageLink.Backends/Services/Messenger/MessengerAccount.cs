@@ -27,8 +27,10 @@ internal sealed class MessengerAccount(MessengerBackend messenger) : IMessengerA
     public async Task<int> ConnectAsync(Dictionary<string, string>? cookies, CancellationToken cancellationToken = default)
     {
         if (cookies is not null) return await messenger.ConnectAsync(cookies, cancellationToken, adoptLegacy: false);
-        var saved = await messenger.ReadSavedCookiesAsync() ?? throw new InvalidOperationException(MessengerFailure.SessionGone);
-        return await messenger.ConnectAsync(saved, cancellationToken, adoptLegacy: true);
+        // Nothing saved: no connect reopens a signed-out backend for it. The session itself is read under the backend's lock, which tells one gone since
+        // (session_gone) from one it can't read (session_unusable).
+        if (!messenger.SessionSaved) throw new InvalidOperationException(MessengerFailure.SessionGone);
+        return await messenger.ConnectAsync([], cancellationToken, adoptLegacy: true);
     }
 
     public async Task<AccountRestore> RestoreAsync(Func<bool> stopped)

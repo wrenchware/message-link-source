@@ -176,20 +176,13 @@ internal sealed record LinuxGoogle(ChromiumGoogleBrowser Browser, string Profile
                     .Select(path => new GoogleAccountBrowserProfile(path).PointerPath).Prepend(GoogleMessagesBrowserProfile.PointerPath);
                 var readable = true;
                 foreach (var pointer in pointers) { if (!ReadPointer(pointer, out var id)) { readable = false; break; } if (id is not null) kept.Add(id); }
-                if (readable) Sweep(GoogleSignInProfile.MessagesService, kept, log);
+                if (readable) GoogleProfileSweep.Sweep(GoogleSignInProfile.MessagesService, kept, log);
                 else log("browser sweep skipped reason=pointer_unreadable");
             }
             catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { log("browser sweep skipped reason=pointer_unreadable"); }
         }
-        if (voiceKept is null) { Sweep(GoogleSignInProfile.VoiceService, (string?)null, log); return; }
-        SweepVoice(voiceKept(), log);
-    }
-
-    /// <summary>Google Voice's half of <see cref="SweepProfiles"/>, given the profile ids its saved sessions name (null: they could not be read, so nothing is deleted).</summary>
-    internal static void SweepVoice(IReadOnlySet<string>? named, Action<string> log)
-    {
-        if (named is null) { log($"browser sweep skipped reason=sessions_unreadable service={GoogleSignInProfile.VoiceService}"); return; }
-        Sweep(GoogleSignInProfile.VoiceService, named, log);
+        if (voiceKept is null) { GoogleProfileSweep.Sweep(GoogleSignInProfile.VoiceService, (string?)null, log); return; }
+        GoogleProfileSweep.SweepVoice(voiceKept(), log);
     }
 
     /// <summary>Google Messages' half of <see cref="SweepProfiles"/>, given where the pairing and the pointer are.</summary>
@@ -198,7 +191,7 @@ internal sealed record LinuxGoogle(ChromiumGoogleBrowser Browser, string Profile
         var service = GoogleSignInProfile.MessagesService;
         if (Presence(sessionPath) is not { } paired) { log($"browser sweep skipped reason=session_unreadable service={service}"); return; }
         if (!ReadPointer(pointerPath, out var named)) { log($"browser sweep skipped reason=pointer_unreadable service={service}"); return; }
-        Sweep(service, paired ? named : null, log);
+        GoogleProfileSweep.Sweep(service, paired ? named : null, log);
     }
 
     // Whether the file is there: true, false, or null when that cannot be told. File.Exists says false for a file it is not allowed to see, which is
@@ -240,22 +233,5 @@ internal sealed record LinuxGoogle(ChromiumGoogleBrowser Browser, string Profile
             return true;
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return false; }
-    }
-
-    internal static void Sweep(string service, string? keep, Action<string> log) => Sweep(service, keep is null ? new HashSet<string>() : new HashSet<string>(StringComparer.Ordinal) { keep }, log);
-
-    internal static void Sweep(string service, IReadOnlySet<string> keep, Action<string> log)
-    {
-        int kept = 0, removed = 0, left = 0, other = 0;
-        foreach (var name in GoogleSignInProfile.Names(service))
-        {
-            if (keep.Contains(name)) { kept++; continue; }
-            // Only what is shaped as a profile is ever deleted (TryOpen's rules: an opaque id, a real folder, never a link).
-            if (!GoogleSignInProfile.TryOpen(name, out _, service)) { other++; continue; }
-            GoogleSignInProfile.DeleteAsync(name, service).GetAwaiter().GetResult();
-            if (GoogleSignInProfile.TryOpen(name, out _, service)) left++;
-            else removed++;
-        }
-        if (kept + removed + left + other > 0) log($"server google profiles service={service} kept={kept} removed={removed} left={left} other={other}");
     }
 }

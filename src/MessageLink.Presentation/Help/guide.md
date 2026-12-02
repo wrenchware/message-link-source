@@ -849,7 +849,7 @@ Removing an account takes it off the server: the server signs out of it and forg
 
 ### Signing in on the server {#server-sign-in}
 
-You can add separate accounts for Google Messages, Messenger, Google Voice and Instagram from **Accounts** on the server page. A service with no account has **Connect** in its line. Each account's **⋯** menu has **Sign in again**, **Add account** and **Remove**; a Google Voice number's has **Add a number** and **Remove**. Sign in again with the same account; use **Add account** for a different one. Google Messages accounts must identify different phones. Google's paired-device limit still applies.
+You can add separate accounts for Google Messages, Messenger, Google Voice and Instagram from **Accounts** on the server page. A service with no account has **Connect** in its line. Each account's **⋯** menu has **Sign in again**, **Add account** and **Remove**; a Google Voice number's has **Add a number** and **Remove**. A saved Google Voice number that didn't connect when the server started is listed as **Not connected**, with its number when its saved sign-in can still be read. Sign in again with the same account; use **Add account** for a different one. Google Messages accounts must identify different phones. Google's paired-device limit still applies.
 
 Update Message Link on every PC and phone before adding another account. Existing accounts keep working with older apps until an additional account is added. After that, older apps must be updated to reconnect, even if the added account is later removed. The account names in New chat and the service filters show which account you are using.
 

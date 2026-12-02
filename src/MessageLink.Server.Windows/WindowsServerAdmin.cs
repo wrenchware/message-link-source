@@ -21,7 +21,8 @@ internal sealed class WindowsServerAdmin(WindowsServerAdmin.Parts parts) : Messa
 
     internal sealed record Parts(string App, DateTimeOffset Started, IMessengerAccount Messenger, IInstagramAccount Instagram, IGoogleVoiceAccounts Voice,
         Func<bool> GooglePaired, Func<bool> GoogleConnected, Action<string> Log, Func<string?>? GoogleNumber = null, Func<string?>? MessengerName = null,
-        Func<bool>? GoogleNeedsSignIn = null, Func<CancellationToken, Task<string>>? GoogleRemove = null, Func<string, SemaphoreSlim>? LoginGate = null);
+        Func<bool>? GoogleNeedsSignIn = null, Func<CancellationToken, Task<string>>? GoogleRemove = null, Func<string, SemaphoreSlim>? LoginGate = null,
+        Func<string, Task<string?>>? VoiceSavedNumber = null);
 
     /// <summary>The administration over a composed server's backends. Its removals of Messenger and Instagram take the start's restore lock.</summary>
     internal static WindowsServerAdmin Over(MessageLink.Server.ServerBackends backends, string version, Action<string> log)
@@ -30,7 +31,7 @@ internal sealed class WindowsServerAdmin(WindowsServerAdmin.Parts parts) : Messa
         return new(new Parts(version, DateTimeOffset.UtcNow, backends.Services.GetRequiredService<IMessengerAccount>(),
             backends.Services.GetRequiredService<IInstagramAccount>(), backends.Services.GetRequiredService<IGoogleVoiceAccounts>(), () => MessageLink.App.Services.GoogleMessages.GoogleSessionProfile.HasSavedSession,
             backends.GoogleConnected, log, () => google.OwnNumber, () => backends.Messenger.OwnName,
-            () => google.PairingLost || google.SignInExpired && !google.SignInPresumed, google.RemoveAsync, backends.LoginGate));
+            () => google.PairingLost || google.SignInExpired && !google.SignInPresumed, google.RemoveAsync, backends.LoginGate, backends.Voice.SavedNumberAsync));
     }
 
     /// <summary>Told of an account removed here, so what the server kept of it goes too (<c>ProtocolServices.AccountEnded</c>).</summary>
@@ -39,7 +40,7 @@ internal sealed class WindowsServerAdmin(WindowsServerAdmin.Parts parts) : Messa
     public Task<ServerStatus> StatusAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(new ServerStatus(parts.App, ProtocolVersion.Current, ProtocolVersion.Supported, parts.Started, Channel: Channel));
 
-    public Task<IReadOnlyList<ServerAccount>> AccountsAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<ServerAccount>> AccountsAsync(CancellationToken cancellationToken = default)
     {
         var accounts = new List<ServerAccount>();
         if (parts.GooglePaired())
@@ -50,9 +51,8 @@ internal sealed class WindowsServerAdmin(WindowsServerAdmin.Parts parts) : Messa
         var instagram = parts.Instagram.State;
         if (instagram.Saved || instagram.Connected)
             accounts.Add(new(ServerAccountProviders.Instagram, instagram.Connected ? ServerAccountStates.Connected : ServerAccountStates.Saved, Removable: true, Name: instagram.AccountName));
-        foreach (var voice in parts.Voice.Accounts)
-            accounts.Add(new(ServerAccountProviders.GoogleVoice, voice.Connected ? ServerAccountStates.Connected : ServerAccountStates.Saved, Removable: true, voice.Key, voice.Number));
-        return Task.FromResult<IReadOnlyList<ServerAccount>>(accounts);
+        accounts.AddRange(await VoiceAccountRows.OfAsync(parts.Voice, parts.VoiceSavedNumber).ConfigureAwait(false));
+        return accounts;
     }
 
     public async Task<AccountRemoved> RemoveAccountAsync(string provider, string? key, CancellationToken cancellationToken = default)
@@ -79,7 +79,12 @@ internal sealed class WindowsServerAdmin(WindowsServerAdmin.Parts parts) : Messa
                     parts.Log("server account remove provider=google-voice outcome=none");
                     return new(false);
                 }
-                await parts.Voice.SignOutAsync(key).ConfigureAwait(false);
+                // What the server kept of the number goes only when the number is gone: a sign-in of it again meanwhile keeps its own.
+                if (!await parts.Voice.SignOutGoneAsync(key).ConfigureAwait(false))
+                {
+                    parts.Log("server account remove provider=google-voice outcome=removed kept=signed_in_again");
+                    return new(true);
+                }
                 return Told("google-voice", "voice", key);
             case ServerAccountProviders.Messenger:
                 if (!await UnderLoginGateAsync(RestoreOnce.Messenger, async () =>

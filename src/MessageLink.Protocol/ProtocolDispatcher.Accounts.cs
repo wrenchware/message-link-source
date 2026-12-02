@@ -188,7 +188,8 @@ public sealed partial class ProtocolDispatcher
         routes[ProtocolMethods.AccountsVoiceAdd] = PageOnly(ProtocolMethods.AccountsVoiceAdd, AccountMutation<IGoogleVoiceAccounts, VoiceAddParams, GoogleVoiceAccountState>(
             s => s.VoiceAccounts, (port, p, ct) => port.AddAsync(p.Cookies, p.ProfileId, ct)));
         routes[ProtocolMethods.AccountsVoiceSignOut] = PageOnly(ProtocolMethods.AccountsVoiceSignOut, Mutation<IGoogleVoiceAccounts, VoiceSignOutParams, Done>(s => s.VoiceAccounts,
-            (services, port, p, _, _) => Coded(async () => { await port.SignOutAsync(p.Key).ConfigureAwait(false); Ended(services, "voice", p.Key); return new Done(); }), null, true));
+            // What the server kept of the number goes only when it is gone: a sign-in of it again meanwhile keeps its own.
+            (services, port, p, _, _) => Coded(async () => { if (await port.SignOutGoneAsync(p.Key).ConfigureAwait(false)) Ended(services, "voice", p.Key); return new Done(); }), null, true));
 
         // ---- What the proxies once asked the object in this process ----
         routes[ProtocolMethods.HistoryCanReadWindow] = Of<IHistoryWindowReader, ChatIdParams, bool>(s => s.History, (port, p, _) => Task.FromResult(port.CanReadWindow(p.ChatId)));

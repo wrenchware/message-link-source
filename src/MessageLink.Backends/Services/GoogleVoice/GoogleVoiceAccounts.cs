@@ -197,6 +197,23 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
         finally { cookies.Clear(); }
     }
 
+    /// <summary>
+    /// The number a saved session holds, for the server's page to name a saved number that didn't come back (#314); null when it isn't saved or can't
+    /// be read. The cookies are cleared at once; the number is shown, never logged.
+    /// </summary>
+    internal async Task<string?> SavedNumberAsync(string key)
+    {
+        if (!IsKey(key)) return null;
+        try
+        {
+            var saved = await ReadAsync(Path.Combine(Root, key, "session.protected"));
+            saved?.Cookies?.Clear();
+            // A session naming another number than its folder's is not this number's (RestoreAsync refuses it as account_mismatch).
+            return saved?.Number is { Length: > 0 } number && KeyFor(number) == key ? number : null;
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException) { return null; }
+    }
+
     // A number's key as KeyFor makes it. Anything else could name another folder under Root, or one outside it.
     internal static bool IsKey(string key) => key is { Length: 16 } && key.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f');
 
@@ -237,8 +254,8 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
                 {
                     var folder = Path.Combine(Root, key);
                     var path = Path.Combine(folder, "session.protected");
-                    // A number that was never listed names its profile only in its saved session. One that can't be read keeps its profile: only the
-                    // Linux server's start deletes the profiles no saved session names.
+                    // A number that was never listed names its profile only in its saved session. One that can't be read keeps its profile until a server's
+                    // start deletes the profiles no saved session names (GoogleProfileSweep).
                     if (File.Exists(path))
                     {
                         try { var saved = await ReadAsync(path); named.Add(saved?.ProfileId); saved?.Cookies?.Clear(); }
