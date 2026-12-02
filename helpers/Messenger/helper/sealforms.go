@@ -6,14 +6,14 @@ import (
 	"sync/atomic"
 )
 
-// Every form a kept cell has been sealed in, on either platform: this build's own (protectedPrefix), Windows' before
-// the seal was renamed (NBP 1, 2026-11), Windows' now (MLP 1), the Linux server's before its rename (MSP 2, until
-// 2026-11-28) and the Linux server's now (MLS 1). A store copied from another platform or an older build can hold any of
-// them. None of the others is plaintext: the startup migration leaves such a cell exactly as it is, and a read refuses
-// it. Until #130 the startup migration opened the Linux server's MSP 2 and sealed it again as MLS 1; every store had
-// been migrated (resealed=0 on 2026-11-28), so MSP 2 is now refused like any foreign seal.
-var retiredSealPrefix = []byte{'N', 'B', 'P', 1}
-var knownSealPrefixes = [][]byte{{'M', 'L', 'P', 1}, retiredSealPrefix, {'M', 'S', 'P', 2}, {'M', 'L', 'S', 1}}
+// Every form a kept cell has been sealed in, on either platform: this build's own (protectedPrefix), Windows' (MLP 1),
+// the Linux server's before its rename (MSP 2, until 2026-11-28) and the Linux server's now (MLS 1). A store copied from
+// another platform or an older build can hold any of them. None of the others is plaintext: the startup migration leaves
+// such a cell exactly as it is, and a read refuses it. Until #130 the startup migration opened the Linux server's MSP 2
+// and sealed it again as MLS 1; every store had been migrated (resealed=0 on 2026-11-28), so MSP 2 is now refused like
+// any foreign seal. Windows' seal from before its 2026-11 rename is DPAPI output under another four-byte prefix, which
+// the header test below refuses; no store held one when it was renamed (owner, 2026-11-27).
+var knownSealPrefixes = [][]byte{{'M', 'L', 'P', 1}, {'M', 'S', 'P', 2}, {'M', 'L', 'S', 1}}
 
 // What CryptProtectData output begins with: dwVersion 1, then the provider GUID df9d8cd0-1501-11d1-8c7a-00c04fc297eb.
 // A cell that carries it, bare or after a four-byte prefix, is a DPAPI seal of some form even when its prefix is unknown.
@@ -22,7 +22,6 @@ var dpapiBlobHeader = []byte{1, 0, 0, 0, 0xd0, 0x8c, 0x9d, 0xdf, 0x01, 0x15, 0xd
 const (
 	sealOwn     = ""
 	sealPlain   = "plain"
-	sealRetired = "retired-seal"
 	sealUnknown = "unknown-seal"
 )
 
@@ -31,8 +30,6 @@ func sealForm(value []byte) string {
 	switch {
 	case bytes.HasPrefix(value, protectedPrefix):
 		return sealOwn
-	case bytes.HasPrefix(value, retiredSealPrefix):
-		return sealRetired
 	}
 	for _, prefix := range knownSealPrefixes {
 		if bytes.HasPrefix(value, prefix) {
@@ -48,16 +45,13 @@ func sealForm(value []byte) string {
 // Cells refused because they are sealed in a form this build does not open, by why. Each reason is logged once per
 // run with its count so far; the rest are counted. Plaintext met by a read is counted under "plain".
 var (
-	refusedRetired, refusedUnknown, refusedPlain atomic.Int64
-	refusalLogged                                sync.Map
+	refusedUnknown, refusedPlain atomic.Int64
+	refusalLogged                sync.Map
 )
 
 func refuseSeal(reason string) {
 	counter := &refusedUnknown
-	switch reason {
-	case sealRetired:
-		counter = &refusedRetired
-	case sealPlain:
+	if reason == sealPlain {
 		counter = &refusedPlain
 	}
 	count := counter.Add(1)

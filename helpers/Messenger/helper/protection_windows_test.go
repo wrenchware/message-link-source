@@ -89,7 +89,6 @@ func TestSealFormsAreToldApart(t *testing.T) {
 		form  string
 	}{
 		{"own", own, sealOwn},
-		{"retired", append([]byte{'N', 'B', 'P', 1}, dpapi...), sealRetired},
 		{"server before the rename", []byte{'M', 'S', 'P', 2, 9, 9, 9}, sealUnknown},
 		{"server", []byte{'M', 'L', 'S', 1, 9, 9, 9}, sealUnknown},
 		{"bare dpapi", dpapi, sealUnknown},
@@ -125,21 +124,21 @@ func TestWindowsProtectionRoundTrip(t *testing.T) {
 	}
 }
 
-func TestWindowsProtectionRefusesRetiredSeal(t *testing.T) {
-	before := refusedRetired.Load()
-	retired := sealWith(t, []byte("synthetic"), []byte{'N', 'B', 'P', 1}, []byte("retired Messenger kept-history entropy v1"))
-	if plain, err := unprotectLocal(retired); err == nil || plain != nil || !errors.Is(err, errRetiredSeal) {
-		t.Fatal("a retired cell was opened")
+func TestWindowsProtectionRefusesAnotherSeal(t *testing.T) {
+	before := refusedUnknown.Load()
+	foreign := sealWith(t, []byte("synthetic"), []byte{'X', 'Y', 'Z', 1}, []byte("other Messenger kept-history entropy v1"))
+	if plain, err := unprotectLocal(foreign); err == nil || plain != nil || !errors.Is(err, errUnknownSeal) {
+		t.Fatal("a foreign cell was opened")
 	}
-	if text, err := unprotectString(retired); err == nil || text != "" {
-		t.Fatal("a retired cell was read as text")
+	if text, err := unprotectString(foreign); err == nil || text != "" {
+		t.Fatal("a foreign cell was read as text")
 	}
-	if refusedRetired.Load() != before+2 {
-		t.Fatal("retired refusals were not counted")
+	if refusedUnknown.Load() != before+2 {
+		t.Fatal("foreign refusals were not counted")
 	}
-	// The new prefix over the old entropy is not a way in either: DPAPI refuses it.
-	if _, err := unprotectLocal(sealWith(t, []byte("synthetic"), protectedPrefix, []byte("retired Messenger kept-history entropy v1"))); err == nil {
-		t.Fatal("the old entropy opened")
+	// This build's prefix over another entropy is not a way in either: DPAPI refuses it.
+	if _, err := unprotectLocal(sealWith(t, []byte("synthetic"), protectedPrefix, []byte("other Messenger kept-history entropy v1"))); err == nil {
+		t.Fatal("another entropy opened")
 	}
 }
 
@@ -190,10 +189,10 @@ func TestWindowsProtectionRefusalLogsOneFixedLinePerReason(t *testing.T) {
 		diagnostics.mu.Unlock()
 		file.Close()
 	}()
-	retired := sealWith(t, []byte("synthetic secret words"), []byte{'N', 'B', 'P', 1}, []byte("retired Messenger kept-history entropy v1"))
+	foreign := sealWith(t, []byte("synthetic secret words"), []byte{'X', 'Y', 'Z', 1}, []byte("other Messenger kept-history entropy v1"))
 	server := append([]byte{'M', 'S', 'P', 2}, []byte("synthetic secret words")...)
 	for range 3 {
-		unprotectString(retired)
+		unprotectString(foreign)
 		unprotectString(server)
 		unprotectString([]byte("plain synthetic secret words"))
 	}
@@ -209,9 +208,8 @@ func TestWindowsProtectionRefusalLogsOneFixedLinePerReason(t *testing.T) {
 			lines = append(lines, rest)
 		}
 	}
-	if len(lines) != 3 || !strings.HasPrefix(lines[0], "kept cell refused reason=retired-seal count=") ||
-		!strings.HasPrefix(lines[1], "kept cell refused reason=unknown-seal count=") ||
-		!strings.HasPrefix(lines[2], "kept cell refused reason=plain count=") {
+	if len(lines) != 2 || !strings.HasPrefix(lines[0], "kept cell refused reason=unknown-seal count=") ||
+		!strings.HasPrefix(lines[1], "kept cell refused reason=plain count=") {
 		t.Fatalf("refusals logged %d lines in an unexpected form", len(lines))
 	}
 	if strings.Contains(string(data), "secret") || strings.Contains(string(data), "synthetic") {

@@ -327,7 +327,7 @@ func TestKeptRowOpensEveryCellWhenOneFails(t *testing.T) {
 	backupMust(t, err)
 	defer store.db.Close()
 	backupMust(t, store.rememberChecked(ctx, 7, "kept", 42, "synthetic body", "", 1700))
-	foreign := append([]byte("NBP\x01"), []byte("synthetic retired seal")...)
+	foreign := append([]byte("MSP\x02"), []byte("synthetic foreign seal")...)
 	_, err = store.db.Exec(`UPDATE encrypted_message SET body = ? WHERE id = 'kept'`, foreign)
 	backupMust(t, err)
 	before := unsealedCells.Load()

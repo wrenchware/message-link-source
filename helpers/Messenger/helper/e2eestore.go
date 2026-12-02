@@ -216,7 +216,7 @@ func (m *messageStore) protectExisting(ctx context.Context) (err error) {
 					rows.Close()
 					return err
 				}
-				// Only plaintext is sealed. A cell sealed in any other form (the retired Windows one, a Linux server's, an
+				// Only plaintext is sealed. A cell sealed in any other form (an earlier Windows one, a Linux server's, an
 				// unknown DPAPI prefix) is left byte for byte as it is: sealed again, its ciphertext would open as its text.
 				// Every seal is written as a BLOB (protectLocal's []byte) and legacy text as TEXT, so a TEXT cell is
 				// plaintext whatever its first bytes are: text that happens to begin like a seal is still sealed.
@@ -913,7 +913,7 @@ func (m *messageStore) absorb(ctx context.Context, path string, into *store) int
 			outcomes[absorbHeld], outcomes[absorbDeleted], outcomes[absorbDeletedChat], outcomes[absorbUnreadable])
 	}
 	if outcomes[absorbUnreadable] > 0 {
-		// A kept copy this build cannot open (a retired or foreign seal, refused and left as it is) makes the old row
+		// A kept copy this build cannot open (a foreign seal, refused and left as it is) makes the old row
 		// the only readable one. It is not resealed over the kept bytes, which are never rewritten, nor dropped: the
 		// table stays for a run that can open the kept copy, or for someone to decide.
 		logf("e2ee migration kept the old table: %d kept copies do not open", outcomes[absorbUnreadable])

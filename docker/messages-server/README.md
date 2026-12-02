@@ -49,9 +49,10 @@ docker build -f docker/messages-server/Dockerfile -t messages-server:local .
 The build downloads the Go and .NET build images and packages and takes several minutes the first time. Run it again
 with a newer archive to update; the container picks up the new image when it is recreated.
 
-The simpler way is `tools\Publish-ServerBundle.ps1 -Share <folder> -HostNames <names> -BindAddress <the server's LAN
-address>` on the PC, then on the server copy that folder off the share and run it from the copy (`cp -r <that folder>
-/root/`, then `bash /root/<folder name>/install-unraid.sh`; it refuses a folder another account can change): it builds
+The simpler way is a folder on a share holding that archive as `messages-source.tar.gz`, `install-unraid.sh` and
+`uninstall-unraid.sh` with Unix line endings, and an `install.env` of `MESSAGES_HOSTNAMES=<names>`,
+`MESSAGES_BIND_IP=<the server's LAN address>` and `MESSAGES_PORT=8787` lines. On the server, copy that folder off the
+share and run it from the copy (`cp -r <that folder> /root/`, then `bash /root/<folder name>/install-unraid.sh`; it refuses a folder another account can change): it builds
 the image, prepares both folders below and (re)starts the container.
 
 ## Updates from GitHub's registry
@@ -96,10 +97,10 @@ has expired makes GitHub refuse every ghcr.io pull, public images included (seen
 ghcr.io container showing "not available" in Unraid's Docker tab). `docker logout ghcr.io` removes one, and any line that
 restores it at boot (as `/boot/config/go` did) goes too.
 
-Copy the new `install-unraid.sh` beside the existing `install.env` (the publisher also copies it). No source archive
+Copy the new `install-unraid.sh` beside the existing `install.env`. No source archive
 is needed for this mode. The script runs as root, so it refuses a folder, script or `install.env` that another account
 could change, which a share's files usually are: copy the folder off the share and run it from there, right after
-publishing it (the copy is only what the share held at that moment; bash reads a script as it runs, so running it from
+putting it there (the copy is only what the share held at that moment; bash reads a script as it runs, so running it from
 the share would let a change made mid-run take effect). `install.env`
 holds plain `KEY=VALUE` lines of the settings named in the script, read as data, never run. Chrome runs in its own
 sandbox (README, Chrome's sandbox):

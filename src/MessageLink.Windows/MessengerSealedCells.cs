@@ -6,7 +6,7 @@ namespace MessageLink.WindowsPlatform;
 
 // The helper's protectLocal in reverse (protection_windows.go): "MLP" and a version byte, then CryptProtectData output
 // sealed to this Windows user with the helper's own entropy. Opening needs nothing else and writes nothing. A cell with
-// any other prefix, the retired "NBP" one included, does not open: it is counted unreadable, never read as plaintext.
+// any other prefix does not open: it is counted unreadable, never read as plaintext.
 public sealed class MessengerSealedCells : IHelperCellUnprotector
 {
     // Both match the helper's protectedPrefix and protectedEntropy byte for byte; the contract harness compares them.

@@ -183,7 +183,7 @@ func TestLegacyMigrationRetryKeepsADeletedConversationOut(t *testing.T) {
 	}
 }
 
-// A kept copy in a seal this build refuses (here the retired one) is left exactly as it is, and the old table, which
+// A kept copy in a seal this build refuses (here the Linux server's before its rename) is left exactly as it is, and the old table, which
 // then holds the only readable copy, is not dropped.
 func TestLegacyMigrationKeepsTheOldTableBehindARefusedSeal(t *testing.T) {
 	ctx := context.Background()
@@ -194,8 +194,8 @@ func TestLegacyMigrationKeepsTheOldTableBehindARefusedSeal(t *testing.T) {
 		t.Fatalf("moved %d of 3", moved)
 	}
 	writeLegacyMessages(t, e2ee)
-	retired := append(append([]byte{}, retiredSealPrefix...), 1, 2, 3, 4, 5, 6, 7, 8)
-	_, err := a.kept.db.ExecContext(ctx, `UPDATE encrypted_message SET body = ? WHERE id = 'legacy-a'`, retired)
+	foreign := []byte{'M', 'S', 'P', 2, 1, 2, 3, 4, 5, 6, 7, 8}
+	_, err := a.kept.db.ExecContext(ctx, `UPDATE encrypted_message SET body = ? WHERE id = 'legacy-a'`, foreign)
 	backupMust(t, err)
 
 	backupRelogin(a)
@@ -204,7 +204,7 @@ func TestLegacyMigrationKeepsTheOldTableBehindARefusedSeal(t *testing.T) {
 	}
 	var kept []byte
 	backupMust(t, a.kept.db.QueryRow(`SELECT body FROM encrypted_message WHERE id = 'legacy-a'`).Scan(&kept))
-	if !bytes.Equal(kept, retired) {
+	if !bytes.Equal(kept, foreign) {
 		t.Fatal("the refused seal was rewritten")
 	}
 	if !legacyTableLeft(t, e2ee) {

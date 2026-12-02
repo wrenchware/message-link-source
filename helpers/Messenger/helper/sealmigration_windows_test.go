@@ -17,7 +17,7 @@ const (
 )
 
 // A kept store holding one body in each form a copied or older store can carry: plaintext from before cells were sealed,
-// this build's own seal, the retired Windows seal and a Linux server's. Synthetic text only. Answers each id's body
+// this build's own seal, DPAPI under another prefix and a Linux server's. Synthetic text only. Answers each id's body
 // bytes as written.
 func seedForeignSealStore(t *testing.T, path string, viewer int64) map[string][]byte {
 	t.Helper()
@@ -33,7 +33,7 @@ func seedForeignSealStore(t *testing.T, path string, viewer int64) map[string][]
 	bodies := map[string][]byte{
 		"plain":   []byte(migrationPlainText),
 		"own":     own,
-		"retired": sealWith(t, []byte("Synthetic retired body"), []byte{'N', 'B', 'P', 1}, []byte("retired Messenger kept-history entropy v1")),
+		"foreign": sealWith(t, []byte("Synthetic foreign body"), []byte{'X', 'Y', 'Z', 1}, []byte("other Messenger kept-history entropy v1")),
 		"server":  server,
 	}
 	at := int64(1000)
@@ -53,7 +53,7 @@ func checkMigrated(t *testing.T, written, stored map[string][]byte) {
 	if len(stored) != len(written) {
 		t.Fatalf("the store holds %d bodies, not %d", len(stored), len(written))
 	}
-	for _, id := range []string{"own", "retired", "server"} {
+	for _, id := range []string{"own", "foreign", "server"} {
 		if !bytes.Equal(stored[id], written[id]) {
 			t.Fatalf("the migration rewrote the %s body", id)
 		}
@@ -79,14 +79,14 @@ func TestStartupMigrationLeavesForeignSealsUntouched(t *testing.T) {
 			t.Fatalf("open %d failed", pass)
 		}
 		// Each foreign body is counted once per open (the reply and card columns are empty), and nothing is plaintext.
-		if got := refusalsNow().since(before); got != (refusalCounts{retired: 1, unknown: 1}) {
+		if got := refusalsNow().since(before); got != (refusalCounts{unknown: 2}) {
 			t.Fatalf("open %d counted %+v", pass, got)
 		}
 		before = refusalsNow()
 		into := newStore()
 		restored := kept.restore(ctx, into)
 		backupMust(t, kept.db.Close())
-		if got := refusalsNow().since(before); got != (refusalCounts{retired: 1, unknown: 1}) {
+		if got := refusalsNow().since(before); got != (refusalCounts{unknown: 2}) {
 			t.Fatalf("restore %d counted %+v", pass, got)
 		}
 		if restored != 2 {
@@ -96,7 +96,7 @@ func TestStartupMigrationLeavesForeignSealsUntouched(t *testing.T) {
 		if messages["plain"] == nil || messages["plain"].text != migrationPlainText || messages["own"] == nil || messages["own"].text != migrationOwnText {
 			t.Fatal("the plaintext and own bodies did not restore as their text")
 		}
-		if messages["retired"] != nil || messages["server"] != nil {
+		if messages["foreign"] != nil || messages["server"] != nil {
 			t.Fatal("a foreign-sealed body was restored")
 		}
 		stored := storedBodies(t, path)
@@ -120,7 +120,7 @@ func TestOfflineBackupOpenLeavesForeignSealsUntouched(t *testing.T) {
 		t.Fatalf("backup open answered %q", code)
 	}
 	// The migration counts each foreign body once and the open's restore once more.
-	if got := refusalsNow().since(before); got != (refusalCounts{retired: 2, unknown: 2}) {
+	if got := refusalsNow().since(before); got != (refusalCounts{unknown: 4}) {
 		t.Fatalf("backup open counted %+v", got)
 	}
 	checkMigrated(t, written, storedBodies(t, path))
@@ -129,7 +129,7 @@ func TestOfflineBackupOpenLeavesForeignSealsUntouched(t *testing.T) {
 	if !strings.Contains(all, migrationPlainText) || !strings.Contains(all, migrationOwnText) {
 		t.Fatal("the export lost a body that opened")
 	}
-	if strings.Contains(all, `"retired"`) || strings.Contains(all, `"server"`) || strings.Contains(all, "Synthetic retired body") {
+	if strings.Contains(all, `"foreign"`) || strings.Contains(all, `"server"`) || strings.Contains(all, "Synthetic foreign body") {
 		t.Fatal("the export carried a foreign-sealed body")
 	}
 }

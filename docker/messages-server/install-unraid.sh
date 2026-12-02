@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds and (re)starts the Message Link Server container on Unraid from the bundle beside this script by default.
 # --ghcr pulls the published image from GitHub's registry instead (public since 2026-11-11, so no login; README, Updates from GitHub's registry).
-# (tools\Publish-ServerBundle.ps1 puts both in a share). It runs as root and refuses a folder anyone else can write, so copy the folder off
+# (README, Build the image, puts both in a share). It runs as root and refuses a folder anyone else can write, so copy the folder off
 # the share first, then run it from Unraid's terminal:
 #
 #   cp -r /mnt/user/tmp/messages-server /root/

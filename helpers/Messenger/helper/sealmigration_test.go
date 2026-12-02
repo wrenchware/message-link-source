@@ -29,20 +29,21 @@ func storedBodies(t *testing.T, path string) map[string][]byte {
 	return found
 }
 
-type refusalCounts struct{ retired, unknown, plain int64 }
+type refusalCounts struct{ unknown, plain int64 }
 
 func refusalsNow() refusalCounts {
-	return refusalCounts{refusedRetired.Load(), refusedUnknown.Load(), refusedPlain.Load()}
+	return refusalCounts{refusedUnknown.Load(), refusedPlain.Load()}
 }
 
 func (c refusalCounts) since(before refusalCounts) refusalCounts {
-	return refusalCounts{c.retired - before.retired, c.unknown - before.unknown, c.plain - before.plain}
+	return refusalCounts{c.unknown - before.unknown, c.plain - before.plain}
 }
 
-// A cell in the retired Windows seal: refused on every platform, so it stands for a contact field that does not open.
-func retiredCell(t *testing.T) []byte {
+// A cell in the Linux server's seal from before its rename: refused on every platform, so it stands for a contact field
+// that does not open.
+func foreignCell(t *testing.T) []byte {
 	t.Helper()
-	cell := append([]byte{'N', 'B', 'P', 1}, make([]byte, 40)...)
+	cell := append([]byte{'M', 'S', 'P', 2}, make([]byte, 40)...)
 	_, err := rand.Read(cell[4:])
 	backupMust(t, err)
 	return cell
@@ -57,7 +58,7 @@ func TestStartupMigrationSealsTextThatBeginsLikeASeal(t *testing.T) {
 	texts := map[string]string{
 		"windows": "MLP\x01 synthetic legacy text",
 		"server":  "MSP\x02 synthetic legacy text",
-		"retired": "NBP\x01 synthetic legacy text",
+		"linux":   "MLS\x01 synthetic legacy text",
 	}
 	at := int64(1000)
 	for id, text := range texts {
@@ -65,7 +66,7 @@ func TestStartupMigrationSealsTextThatBeginsLikeASeal(t *testing.T) {
 		backupMust(t, err)
 		at++
 	}
-	blob := retiredCell(t)
+	blob := foreignCell(t)
 	backupMust(t, kept.rememberChecked(ctx, 7, "sealed", 555, "placeholder", "", at))
 	_, err = kept.db.ExecContext(ctx, `UPDATE encrypted_message SET body = ? WHERE id = 'sealed'`, blob)
 	backupMust(t, err)
@@ -137,7 +138,7 @@ func TestContactSaveKeepsAFieldItDidNotLoad(t *testing.T) {
 
 	t.Run("name did not open", func(t *testing.T) {
 		path, kept := seed(t)
-		_, err := kept.db.ExecContext(ctx, `UPDATE thread_contact SET name = ? WHERE id = 555`, retiredCell(t))
+		_, err := kept.db.ExecContext(ctx, `UPDATE thread_contact SET name = ? WHERE id = 555`, foreignCell(t))
 		backupMust(t, err)
 		backupMust(t, kept.db.Close())
 		kept, into := reopen(t, path)
@@ -158,7 +159,7 @@ func TestContactSaveKeepsAFieldItDidNotLoad(t *testing.T) {
 
 	t.Run("picture did not open", func(t *testing.T) {
 		path, kept := seed(t)
-		unreadable := retiredCell(t)
+		unreadable := foreignCell(t)
 		_, err := kept.db.ExecContext(ctx, `UPDATE thread_contact SET picture = ? WHERE id = 555`, unreadable)
 		backupMust(t, err)
 		backupMust(t, kept.db.Close())

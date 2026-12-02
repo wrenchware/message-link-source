@@ -15,7 +15,6 @@ var protectedEntropy = []byte("Message Link Messenger retained history v1")
 
 var (
 	errNotProtected   = errors.New("value is not protected")
-	errRetiredSeal    = errors.New("value carries the retired NBP seal, which this helper no longer opens")
 	errUnknownSeal    = errors.New("value is not sealed in a form this helper opens")
 	errUnknownPayload = errors.New("protected value has an unknown format")
 )
@@ -48,9 +47,8 @@ func protectLocal(value []byte) ([]byte, error) {
 }
 
 func unprotectLocal(value []byte) ([]byte, error) {
-	// No such NBP cell was left on any PC when the seal was renamed (owner, 2026-11-27), so one is refused like any other
-	// foreign value; it is told apart only so the refusal says what it met. Plaintext is refused and counted too: the
-	// startup migration seals every plaintext cell, so one met by a read is a store changed behind the helper's back.
+	// Plaintext is refused and counted too: the startup migration seals every plaintext cell, so one met by a read is a
+	// store changed behind the helper's back.
 	switch form := sealForm(value); form {
 	case sealOwn:
 	case sealPlain:
@@ -58,9 +56,6 @@ func unprotectLocal(value []byte) ([]byte, error) {
 			refuseSeal(form)
 		}
 		return nil, errNotProtected
-	case sealRetired:
-		refuseSeal(form)
-		return nil, errRetiredSeal
 	default:
 		refuseSeal(form)
 		return nil, errUnknownSeal
