@@ -20,11 +20,7 @@ internal sealed class GoogleVoiceAccountsPort(GoogleVoiceAccounts voice) : IGoog
     public async Task<GoogleVoiceAccountState> AddAsync(Dictionary<string, string> cookies, string profileId, CancellationToken cancellationToken = default) =>
         Snapshot(await voice.AddAsync(cookies, profileId, cancellationToken));
 
-    // Every generation of the account is retired by its key (GoogleVoiceAccounts.SignOutAsync); an account no longer listed has nothing left to sign out.
-    public async Task SignOutAsync(string key)
-    {
-        if (voice.Accounts.FirstOrDefault(account => account.Key == key) is { } listed) await voice.SignOutAsync(listed);
-    }
+    public Task SignOutAsync(string key) => voice.SignOutAsync(key);
 
     private static GoogleVoiceAccountState Snapshot(GoogleVoiceAccount account) =>
         new(account.Key, account.Number, account.State, account.ConversationCount, account.IsConnected);

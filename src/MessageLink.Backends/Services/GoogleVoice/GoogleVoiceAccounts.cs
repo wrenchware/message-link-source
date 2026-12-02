@@ -28,6 +28,10 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
     // (GoogleVoiceAccount.NeedsSignIn). Gone when one is listed again.
     private readonly HashSet<string> refusedAtRestore = new(StringComparer.Ordinal);
 
+    // A restore reads a saved session and starts its helper before it takes gate, so a sign-out meanwhile would otherwise be undone when the restore
+    // writes the session back and lists the number.
+    private readonly SignOutMarks signOuts = new();
+
     /// <summary>The saved numbers, by key, that stopped at restore for a sign-in: the backend tells them as waiting (#305) until one is listed or no longer saved.</summary>
     internal IReadOnlyList<string> RefusedAtRestore
     {
@@ -67,7 +71,8 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
     public IReadOnlyList<string> KnownAccountKeys => Accounts.Select(account => account.Key)
         .Concat(Directory.Exists(Root) ? Directory.EnumerateDirectories(Root)
             .Where(folder => File.Exists(Path.Combine(folder, "session.protected")))
-            .Select(Path.GetFileName).OfType<string>() : [])
+            // Only folders a number's key names: a sign-out refuses any other name (IsKey), so one would be offered for removal and never removed.
+            .Select(Path.GetFileName).OfType<string>().Where(IsKey) : [])
         .Distinct(StringComparer.Ordinal).ToArray();
 
     // The folder for one account. The number itself is never used as a path, so it does not appear on disk in the clear.
@@ -109,12 +114,14 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
             var path = Path.Combine(folder, "session.protected");
             if (!File.Exists(path)) continue;
             cancellationToken.ThrowIfCancellationRequested();
-            var tag = GoogleVoiceLog.Tag(Path.GetFileName(folder));
+            var expectedKey = Path.GetFileName(folder);
+            var tag = GoogleVoiceLog.Tag(expectedKey);
+            // Read before the session is: a sign-out from here on wins over this restore (signOuts).
+            var signOutsSeen = signOuts.Seen(expectedKey);
             try
             {
                 var saved = await ReadAsync(path);
                 if (saved?.Cookies is not { Count: > 0 }) { GoogleVoiceLog.Write($"restore account={tag} failed reason=unreadable"); failures.Add("unreadable"); continue; }
-                var expectedKey = Path.GetFileName(folder);
                 if (saved.Number is not { Length: > 0 } || KeyFor(saved.Number) != expectedKey)
                     throw new InvalidOperationException("account_mismatch");
                 saved = WithLiveProfile(saved);
@@ -134,14 +141,14 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
                 GoogleVoiceAccount account;
                 try
                 {
-                    try { account = await StartAsync(saved, expectedKey, null, cancellationToken); }
+                    try { account = await StartAsync(saved, expectedKey, null, cancellationToken, signOutsSeen); }
                     catch (InvalidOperationException failure) when (failure.Message == "auth_required" && saved.ProfileId is { Length: > 0 } profileId)
                     {
                         GoogleVoiceLog.Write($"restore account={tag} browser=recovering");
                         var refreshed = (await RenewAtRestoreAsync(profileId, cancellationToken)).Cookies;
                         // Not renewed: the refusal stands, and the number waits on a sign-in (RefusedAtRestore).
                         if (refreshed is null) throw;
-                        try { account = await StartAsync(saved with { Cookies = refreshed }, expectedKey, null, cancellationToken); }
+                        try { account = await StartAsync(saved with { Cookies = refreshed }, expectedKey, null, cancellationToken, signOutsSeen); }
                         finally { refreshed.Clear(); }
                     }
                 }
@@ -154,14 +161,17 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
             catch (Exception failure)
             {
                 var reason = GoogleVoiceLog.Reason(failure);
+                // Signed out while it restored: nothing failed, and nothing of it stays. Google refused the saved sign-in and the kept profile could not
+                // renew it: only signing in again helps. Marked only when no sign-out came meanwhile, so a sign-out either keeps it from being made or,
+                // coming after, takes it away.
+                if (!signOuts.UnlessSince(expectedKey, signOutsSeen, () => { if (reason == "auth_required") lock (refusedAtRestore) refusedAtRestore.Add(expectedKey); }))
+                {
+                    GoogleVoiceLog.Write($"restore account={tag} skipped: signed out meanwhile reason={reason}");
+                    continue;
+                }
                 GoogleVoiceLog.Write($"restore account={tag} failed reason={reason}");
                 failures.Add(reason);
-                // Google refused the saved sign-in and the kept profile could not renew it: only signing in again helps.
-                if (reason == "auth_required")
-                {
-                    lock (refusedAtRestore) refusedAtRestore.Add(Path.GetFileName(folder));
-                    NotifyChanged();
-                }
+                if (reason == "auth_required") NotifyChanged();
             }
         }
         return failures;
@@ -187,46 +197,145 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
         finally { cookies.Clear(); }
     }
 
-    public async Task SignOutAsync(GoogleVoiceAccount account)
+    // A number's key as KeyFor makes it. Anything else could name another folder under Root, or one outside it.
+    internal static bool IsKey(string key) => key is { Length: 16 } && key.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f');
+
+    /// <summary>
+    /// Signs a number out by its key, whether it is listed or only saved (its restore failed, #309): every generation of it stops, its saved session
+    /// goes, and so does each browser profile it named that nothing else saved names; it no longer waits on a sign-in or renews early. A restore that read
+    /// its session before this ends, or while it runs, is not listed after it (SignOutMarks).
+    /// </summary>
+    public async Task SignOutAsync(string key)
     {
+        if (!IsKey(key)) { GoogleVoiceLog.Write("sign out refused reason=key"); return; }
         GoogleVoiceAccount[] removed;
         await gate.WaitAsync();
         try
         {
+            signOuts.Begin(key);
             lock (accounts)
             {
-                // Remove every generation of this account. A browser recovery may have committed a replacement just
-                // before sign-out acquired the gate; signing out must retire that replacement too.
-                removed = accounts.Where(current => current.Key == account.Key).ToArray();
+                // Every generation of this account. A browser recovery may have committed a replacement just before sign-out acquired the gate;
+                // signing out must retire that replacement too.
+                removed = accounts.Where(current => current.Key == key).ToArray();
                 foreach (var current in removed) accounts.Remove(current);
             }
         }
         finally { gate.Release(); }
-        // A queued cookie write also uses gate. Drain it only after the account is no longer listed, then remove the
-        // durable session if no replacement for the same account appeared while shutdown completed.
-        foreach (var current in removed.Append(account).Distinct()) await current.DisposeAsync();
-        string[] profilesToDelete = [];
-        await gate.WaitAsync();
+        string[] profilesToDelete;
+        var profiles = "";
         try
         {
-            var live = Accounts.Where(current => current.Key == account.Key).ToArray();
-            var liveProfiles = live.Select(current => current.ProfileId).Where(id => id is { Length: > 0 }).Cast<string>().ToHashSet(StringComparer.Ordinal);
-            profilesToDelete = removed.Append(account).Select(current => current.ProfileId)
-                .Where(id => id is { Length: > 0 } && !liveProfiles.Contains(id)).Cast<string>().Distinct(StringComparer.Ordinal).ToArray();
-            if (live.Length == 0)
+            // A queued cookie write also uses gate. Drain it only after the account is no longer listed, then remove the durable session if no new
+            // sign-in of the same number (AddAsync) was listed while shutdown completed.
+            foreach (var current in removed) await current.DisposeAsync();
+            await gate.WaitAsync();
+            try
             {
-                var folder = Path.Combine(Root, account.Key);
-                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+                var named = removed.Select(current => current.ProfileId).ToList();
+                if (Accounts.All(current => current.Key != key))
+                {
+                    var folder = Path.Combine(Root, key);
+                    var path = Path.Combine(folder, "session.protected");
+                    // A number that was never listed names its profile only in its saved session. One that can't be read keeps its profile: only the
+                    // Linux server's start deletes the profiles no saved session names.
+                    if (File.Exists(path))
+                    {
+                        try { var saved = await ReadAsync(path); named.Add(saved?.ProfileId); saved?.Cookies?.Clear(); }
+                        catch (Exception failure) when (failure is not OperationCanceledException) { profiles = " session=unreadable"; }
+                    }
+                    await DeleteSessionAsync(path);
+                    // Once the session is gone the number is no longer saved, so a folder Windows won't let go of entirely is left behind rather than
+                    // ending the sign-out half done.
+                    try { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+                    catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { profiles += " folder=kept"; }
+                }
+                (profilesToDelete, var kept) = await UnnamedProfilesAsync(named);
+                profiles = $"deleted={profilesToDelete.Length} kept={kept}" + profiles;
             }
+            finally { gate.Release(); }
         }
-        finally { gate.Release(); }
+        // Ended even when the sign-out fails: a restore under way meanwhile is refused all the same.
+        finally { signOuts.End(key); }
         foreach (var profileId in profilesToDelete) await browser.DeleteProfileAsync(profileId);
-        lock (early) early.Remove(account.Key);
+        lock (early) early.Remove(key);
+        lock (refusedAtRestore) refusedAtRestore.Remove(key);
+        GoogleVoiceLog.Write($"sign out account={GoogleVoiceLog.Tag(key)} listed={removed.Length > 0} profiles={profiles}");
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
+    // A restore, restart or early renewal reading the session outside gate holds it open for that moment, which Windows refuses a delete for; tried
+    // again briefly, as the read is over within milliseconds.
+    private static async Task DeleteSessionAsync(string path)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try { if (File.Exists(path)) File.Delete(path); return; }
+            catch (IOException) when (attempt < 5) { await Task.Delay(50); }
+        }
+    }
+
+    // Which sign-outs a start must not undo. A restore notes Seen before it reads a saved session; Since then says whether that number has been signed
+    // out since, or is being signed out now, which StartAsync asks under gate before it lists the number. A sign-out counts once as it begins and once as
+    // it ends (in a finally), so a restore that read the session while it ran is refused even if the sign-out failed.
+    private sealed class SignOutMarks
+    {
+        private readonly Dictionary<string, int> count = new(StringComparer.Ordinal), running = new(StringComparer.Ordinal);
+
+        public int Seen(string key) { lock (count) return count.GetValueOrDefault(key); }
+
+        public void Begin(string key)
+        {
+            lock (count) { count[key] = count.GetValueOrDefault(key) + 1; running[key] = running.GetValueOrDefault(key) + 1; }
+        }
+
+        public void End(string key)
+        {
+            lock (count)
+            {
+                count[key] = count.GetValueOrDefault(key) + 1;
+                if (--running[key] == 0) running.Remove(key);
+            }
+        }
+
+        public bool Since(string key, int seen) { lock (count) return running.ContainsKey(key) || count.GetValueOrDefault(key) != seen; }
+
+        // Runs mark unless the number was signed out since seen, under the same lock, so a sign-out either comes after the mark (and takes it away) or
+        // keeps it from being made. Whether it ran.
+        public bool UnlessSince(string key, int seen, Action mark)
+        {
+            lock (count)
+            {
+                if (running.ContainsKey(key) || count.GetValueOrDefault(key) != seen) return false;
+                mark();
+                return true;
+            }
+        }
+    }
+
+
+    // Of the profiles a number let go of, those no listed account and no saved session still names, to delete once gate is let go; and how many of them
+    // are kept. Two saved sessions can name one profile (AddAsync only checks that it exists), and while a saved session can't be read none is deleted on
+    // a guess (SavedProfileIdsAsync). Called under gate, so what is named can't change before the answer is used.
+    private async Task<(string[] Delete, int Kept)> UnnamedProfilesAsync(IEnumerable<string?> released)
+    {
+        var listed = Accounts.Select(current => current.ProfileId).Where(id => id is { Length: > 0 }).Cast<string>().ToHashSet(StringComparer.Ordinal);
+        var all = released.Where(id => id is { Length: > 0 }).Cast<string>().Distinct(StringComparer.Ordinal).ToArray();
+        // A recovery or restart keeps its profile, which its listed account names: no saved session needs reading for that.
+        var wanted = all.Where(id => !listed.Contains(id)).ToArray();
+        if (wanted.Length == 0) return ([], all.Length);
+        IReadOnlySet<string>? saved;
+        // A start calls this after it listed its account: anything thrown here would take that account down with it.
+        try { saved = await SavedProfileIdsAsync(protector); }
+        catch (Exception failure) when (failure is not OperationCanceledException) { saved = null; }
+        if (saved is null) return ([], all.Length);
+        string[] unnamed = [.. wanted.Where(id => !saved.Contains(id))];
+        return (unnamed, all.Length - unnamed.Length);
+    }
+
+    // signOutsSeen: SignOutMarks.Seen when a restore read its saved session; a start whose number was signed out since, or is being now, is refused.
     private async Task<GoogleVoiceAccount> StartAsync(SavedSession session, string? expectedKey, GoogleVoiceAccount? recoveryOf,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, int? signOutsSeen = null)
     {
         var account = new GoogleVoiceAccount(this, session.ProfileId);
         try
@@ -238,15 +347,17 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
             if (expectedKey is not null && account.Key != expectedKey) throw new InvalidOperationException("account_mismatch");
             var currentCookies = await account.SessionCookiesAsync(cancellationToken);
             GoogleVoiceAccount[] replaced;
+            string[] profilesToDelete;
             try
             {
                 await gate.WaitAsync(cancellationToken);
                 try
                 {
                     if (recoveryOf is not null && !Accounts.Contains(recoveryOf)) throw new InvalidOperationException("recovery_cancelled");
+                    if (signOutsSeen is { } seen && signOuts.Since(account.Key, seen)) throw new InvalidOperationException("signed_out");
                     // Persist the fully validated candidate before changing the live account set. A disk/protection
                     // failure leaves the old connected account published and the candidate is disposed by the catch.
-                    account.SignInMadeAt = await SaveAsync(account.Key, new(number, currentCookies, session.ProfileId));
+                    (account.SignInMadeAt, var savedProfile) = await SaveAsync(account.Key, new(number, currentCookies, session.ProfileId));
                     lock (accounts)
                     {
                         replaced = accounts.Where(existing => existing.Key == account.Key).ToArray();
@@ -254,6 +365,9 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
                         accounts.Add(account);
                     }
                     lock (refusedAtRestore) refusedAtRestore.Remove(account.Key);
+                    // The profile the session written over named goes too when nothing names it now: a saved number never listed has no generation to
+                    // replace, so its own session is the only place its profile was named.
+                    profilesToDelete = (await UnnamedProfilesAsync(replaced.Select(old => old.ProfileId).Append(savedProfile))).Delete;
                 }
                 finally { gate.Release(); }
             }
@@ -261,8 +375,7 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
             // Old accounts may have a protected-cookie write waiting for gate; draining them while holding it deadlocks.
             // They are already unlisted, so any late writer is refused and cannot overwrite the replacement.
             foreach (var old in replaced) await old.DisposeAsync();
-            foreach (var oldProfile in replaced.Select(old => old.ProfileId).Where(id => id is { Length: > 0 } && id != session.ProfileId).Distinct())
-                await browser.DeleteProfileAsync(oldProfile!);
+            foreach (var oldProfile in profilesToDelete) await browser.DeleteProfileAsync(oldProfile);
         }
         // Windows refused to start the helper (blocked, or gone since its check). Said by its fixed code, which Settings
         // explains; the exception's own message names the path, so only the number is logged.
@@ -285,7 +398,7 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
     {
         if (account.Number is not { Length: > 0 } number) throw new InvalidOperationException("not_signed_in");
         await gate.WaitAsync();
-        try { if (Accounts.Contains(account)) account.SignInMadeAt = await SaveAsync(account.Key, new(number, cookies, account.ProfileId)); else throw new InvalidOperationException("not_listed"); }
+        try { if (Accounts.Contains(account)) account.SignInMadeAt = (await SaveAsync(account.Key, new(number, cookies, account.ProfileId))).Made; else throw new InvalidOperationException("not_listed"); }
         finally { gate.Release(); }
     }
 
@@ -509,10 +622,10 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
     public event Action<GoogleVoiceAccount, JsonElement>? ConversationsChanged;
     internal void NotifyConversations(GoogleVoiceAccount account, JsonElement changes) => ConversationsChanged?.Invoke(account, changes);
 
-    // Saves the session with the time its sign-in was made, which it returns: kept from the session saved before while
+    // Saves the session with the time its sign-in was made, which it returns with the profile the session it wrote over named: kept from the session saved before while
     // the timestamp cookie is the same, and unknown when that session exists but cannot be read. Always called under gate,
     // so the comparison and the write belong together. Written through to disk, since losing it means signing in again.
-    private async Task<DateTimeOffset?> SaveAsync(string key, SavedSession session)
+    private async Task<(DateTimeOffset? Made, string? PreviousProfile)> SaveAsync(string key, SavedSession session)
     {
         var folder = Path.Combine(Root, key);
         Directory.CreateDirectory(folder);
@@ -526,6 +639,7 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
         }
         var made = unreadable ? null : GoogleVoiceSignIn.MadeAt(previous?.Cookies, previous?.MadeAt, session.Cookies, DateTimeOffset.UtcNow);
         previous?.Cookies?.Clear();
+        var previousProfile = previous?.ProfileId;
         var plain = JsonSerializer.SerializeToUtf8Bytes(session with { MadeAt = made }, Json);
         try
         {
@@ -534,7 +648,7 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
             File.Move(path + ".tmp", path, true);
         }
         finally { CryptographicOperations.ZeroMemory(plain); }
-        return made;
+        return (made, previousProfile);
     }
 
     private async Task<SavedSession?> ReadAsync(string path)

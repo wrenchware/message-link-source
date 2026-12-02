@@ -168,7 +168,6 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
         // A held sync (protocol 34) asks no service anything: one the server has not filled yet is refused as still loading, and nothing is read for it.
         var chat = heldOnly
             ? await copy.HeldFilledAsync(request.ChatId, cancellationToken).ConfigureAwait(false)
-                ?? throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.NotReady, "The server does not hold this conversation yet.")
             : await copy.FilledAsync(request.ChatId, cancellationToken).ConfigureAwait(false);
         await copy.SettledAsync(chat, cancellationToken).ConfigureAwait(false);
         // Not under Gate, which a read of the service holds for as long as that takes (a page waits at most SettleWait for the events under way, and so does this).
@@ -195,16 +194,18 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
     public async Task<HistoryOlderResult> OlderAsync(HistoryOlderParams request, CancellationToken cancellationToken = default)
     {
         var limit = Math.Clamp(request.Limit ?? WholeHistoryLimits.DefaultPage, 1, WholeHistoryLimits.MaxPage);
-        var chat = await copy.FilledAsync(request.ChatId, cancellationToken).ConfigureAwait(false);
         var before = new Position(request.BeforeTimestamp.UtcTicks, request.BeforeSortKey ?? "", request.BeforeId ?? "");
         if (request.HeldOnly == true)
         {
-            // Export's count and copy: what the server holds and nothing more, so no service is asked anything past the fill above.
+            // Export's count and copy, and the phone's look-back: what the server holds and nothing more. One it does not hold is refused as a held sync
+            // refuses it, not filled from the service first (#310); Export fills it with its own sync before paging back.
+            var heldChat = await copy.HeldFilledAsync(request.ChatId, cancellationToken).ConfigureAwait(false);
             // Whole or not as the state the rows were read under says: a whole read finishing meanwhile called it whole with the rows it wrote unread (#303).
-            var state = chat.State;
-            var held = await copy.HeldBeforeAsync(chat.ChatId, state, before, limit + 1, cancellationToken).ConfigureAwait(false);
+            var state = heldChat.State;
+            var held = await copy.HeldBeforeAsync(heldChat.ChatId, state, before, limit + 1, cancellationToken).ConfigureAwait(false);
             return new(held.TakeLast(limit).ToArray(), held.Count > limit, state.Complete);
         }
+        var chat = await copy.FilledAsync(request.ChatId, cancellationToken).ConfigureAwait(false);
         var page = await copy.OlderPageAsync(chat, before, limit, cancellationToken).ConfigureAwait(false);
         // Whole as the state the page was answered under says, not as the conversation stands after it: a forgotten one answers nothing and is not whole (#306).
         return new(page.Messages, page.More, page.Complete);

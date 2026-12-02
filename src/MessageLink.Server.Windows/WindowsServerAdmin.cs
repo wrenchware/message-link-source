@@ -73,7 +73,8 @@ internal sealed class WindowsServerAdmin(WindowsServerAdmin.Parts parts) : Messa
                 catch (Exception) { /* a hook that fails must not undo the removal */ }
                 return new(true);
             case ServerAccountProviders.GoogleVoice:
-                if (string.IsNullOrEmpty(key) || !parts.Voice.Accounts.Any(account => account.Key == key))
+                // A saved number that never came back at the start is signed out as a listed one is (#309).
+                if (string.IsNullOrEmpty(key) || !parts.Voice.KnownAccountKeys.Contains(key, StringComparer.Ordinal))
                 {
                     parts.Log("server account remove provider=google-voice outcome=none");
                     return new(false);

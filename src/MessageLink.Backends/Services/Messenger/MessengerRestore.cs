@@ -31,7 +31,7 @@ internal static class MessengerRestore
             }
             try { return new(await connect(cookies)); }
             // Signed out between the read and the connect (the backend reads the session again under its lock and found none): nothing to restore, not a refusal.
-            catch (InvalidOperationException gone) when (gone.Message == "missing_cookies")
+            catch (InvalidOperationException gone) when (gone.Message == MessengerFailure.SessionGone)
             {
                 MessengerLog.Write($"startup restore attempt={attempt} skipped: signed out meanwhile");
                 return new(null, Skipped: true);

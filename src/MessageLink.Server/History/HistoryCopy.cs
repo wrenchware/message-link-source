@@ -385,11 +385,15 @@ internal sealed class HistoryCopy
 
     // ---- Filling and catching up ----
 
-    /// <summary>The conversation when it is already filled, and null when it is not: nothing is read from the service for it, nor added (protocol 34's held sync).</summary>
-    public async Task<HeldChat?> HeldFilledAsync(string chatId, CancellationToken cancellationToken)
+    /// <summary>
+    /// The conversation when it is already filled, for a held read (protocol 33's older, 34's sync): one not filled is refused as still loading, and nothing
+    /// is read from the service for it, nor added (#310).
+    /// </summary>
+    public async Task<HeldChat> HeldFilledAsync(string chatId, CancellationToken cancellationToken)
     {
         await ready.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
-        return Whole(chatId);
+        return Whole(chatId)
+            ?? throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.NotReady, "The server does not hold this conversation yet.");
     }
 
     public async Task<HeldChat> FilledAsync(string chatId, CancellationToken cancellationToken)

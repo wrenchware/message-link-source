@@ -27,7 +27,7 @@ internal sealed class MessengerAccount(MessengerBackend messenger) : IMessengerA
     public async Task<int> ConnectAsync(Dictionary<string, string>? cookies, CancellationToken cancellationToken = default)
     {
         if (cookies is not null) return await messenger.ConnectAsync(cookies, cancellationToken, adoptLegacy: false);
-        var saved = await messenger.ReadSavedCookiesAsync() ?? throw new InvalidOperationException("missing_cookies");
+        var saved = await messenger.ReadSavedCookiesAsync() ?? throw new InvalidOperationException(MessengerFailure.SessionGone);
         return await messenger.ConnectAsync(saved, cancellationToken, adoptLegacy: true);
     }
 

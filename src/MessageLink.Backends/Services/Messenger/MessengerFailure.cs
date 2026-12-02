@@ -51,6 +51,10 @@ internal static class MessengerFailure
         _ => "The archive result is unknown. Refresh chats before trying again.",
     };
 
+    // A connect with the saved session found none usable on this disk (signed out, removed from a server, or replaced by one it cannot read, meanwhile). Its own word, not the helper's
+    // missing_cookies, which is Facebook's session lacking a cookie it needs and so a refusal (#311).
+    public const string SessionGone = "session_gone";
+
     // Facebook's own answer to a saved session, which signing in again with it cannot change: only the person can,
     // at facebook.com or by connecting afresh. login_failed is deliberately not here. It is also how a network that is
     // not up yet at boot or wake reads, and that is exactly the case retrying exists for.
@@ -70,9 +74,9 @@ internal static class MessengerFailure
         "checkpoint_required" => "Facebook wants to confirm it's you. Open facebook.com in your browser, follow its steps, then connect again.",
         "challenge_required" => "Facebook asked for an extra security check. Complete it at facebook.com, then connect again.",
         "consent_required" => "Facebook is waiting for you to accept something. Accept it at facebook.com, then connect again.",
-        "session_expired" or "missing_cookies" when saved => "Facebook has signed Message Link out. Sign in again on your Message Link Server's page.",
+        "session_expired" or "missing_cookies" or SessionGone when saved => "Facebook has signed Message Link out. Sign in again on your Message Link Server's page.",
         "session_expired" => "Facebook didn't accept this sign-in. Choose Connect to try again.",
-        "missing_cookies" => "The Facebook sign-in didn't finish. Choose Connect to try again.",
+        "missing_cookies" or SessionGone => "The Facebook sign-in didn't finish. Choose Connect to try again.",
         "login_failed" => "Couldn't sign in to Facebook. Check your internet connection and try again.",
         "connect_failed" => "Couldn't connect to Messenger. Check your internet connection and try again.",
         var other when MessageLink.App.Services.HelperStartFailure.Sentence(other) is { } start => start,

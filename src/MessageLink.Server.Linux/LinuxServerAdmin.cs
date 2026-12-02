@@ -117,8 +117,8 @@ internal sealed class LinuxServerAdmin(LinuxServerAdmin.Parts parts) : MessageLi
             parts.Log("server account remove refused provider=google-voice reason=unknown");
             throw new InvalidOperationException(AccountRemoveWords.Unknown);
         }
-        // Only a listed account can be signed out (a saved one that never came back has nothing running to retire; GoogleVoiceAccountsPort).
-        if (!parts.Voice.Accounts.Any(account => account.Key == key))
+        // A saved number that never came back at the start is signed out as a listed one is (#309).
+        if (!parts.Voice.KnownAccountKeys.Contains(key, StringComparer.Ordinal))
         {
             parts.Log("server account remove provider=google-voice outcome=none");
             return new(false);
