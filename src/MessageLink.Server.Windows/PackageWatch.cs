@@ -4,8 +4,8 @@ using MessageLink.App.Services;
 namespace MessageLink.Server.Windows;
 
 /// <summary>
-/// Watches this MSIX package's lifecycle so the server stops cleanly on uninstall or update even when no app window is open or
-/// the deployment service does not close background processes on its own. Inactive outside a packaged run.
+/// Watches this MSIX package's lifecycle so the server stops cleanly on uninstall or update even when no app window is
+/// open or the deployment service does not close background processes on its own. Inactive outside a packaged run.
 /// </summary>
 internal sealed class PackageWatch : IDisposable
 {

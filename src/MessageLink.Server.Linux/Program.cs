@@ -11,8 +11,8 @@ using MessageLink.Server;
 namespace MessageLink.Server.Linux;
 
 // messages-server: the backends for one data root on Linux, as a console service. One per root (the lease). Logs go to
-// standard output, where a container's log is read, and to <data>/server.log, in the Windows server's words. Nothing connects unless it was started
-// to restore.
+// standard output, where a container's log is read, and to <data>/server.log, in the Windows server's words. Nothing
+// connects unless it was started to restore.
 public static class Program
 {
     private const string PagePasswordVariable = "MESSAGES_ADMIN_PASSWORD";
@@ -21,35 +21,40 @@ public static class Program
     private static int Main(string[] args)
     {
         var prelude = Stopwatch.StartNew();
-        // Before anything is read, written or connected: an argument this server does not know is a typo, and ignoring it would start a full server (and connect the accounts)
-        // where a reset or a pairing was meant.
+        // Before anything is read, written or connected: an argument this server does not know is a typo, and ignoring
+        // it would start a full server (and connect the accounts) where a reset or a pairing was meant.
         if (LinuxServerOptions.Problem(args) is { } problem)
         {
             Console.Error.WriteLine("messages-server: " + problem + ". Nothing was started.");
             return 2;
         }
-        // Everything this server and its helpers create (stores, logs, the helper's databases) is its owner's alone, whatever mask the shell or the
-        // image left; the helpers inherit it.
+        // Everything this server and its helpers create (stores, logs, the helper's databases) is the server account's
+        // alone, whatever mask the shell or the image left; the helpers inherit it.
         var mask = PrivateFiles();
-        // The server page's password, taken out of the environment before any helper or browser can be started, so none of them inherits it (ServerPage).
+        // The server page's password, taken out of the environment before any helper or browser can be started, so none
+        // of them inherits it (ServerPage).
         var pagePassword = Environment.GetEnvironmentVariable(PagePasswordVariable);
         Environment.SetEnvironmentVariable(PagePasswordVariable, null);
-        // And the Tailscale auth key for a headless setup, which only the tailnet door is handed, on its input (TailnetDoor).
+        // And the Tailscale auth key for a headless setup, which only the tailnet door is handed, on its input
+        // (TailnetDoor).
         var tailnetAuthKey = Environment.GetEnvironmentVariable(TailnetAuthKeyVariable);
         Environment.SetEnvironmentVariable(TailnetAuthKeyVariable, null);
         var options = LinuxServerOptions.Parse(args, Environment.GetEnvironmentVariable);
         var root = Path.GetFullPath(options.DataRoot);
-        // Before anything is written: no log can be opened in a folder that is not there, so the refusal goes to standard output only.
+        // Before anything is written: no log can be opened in a folder that is not there, so the refusal goes to
+        // standard output only.
         if (DataFolder.Refusal(root) is { } unusable) return Refused(unusable, toFile: false);
         AppPaths.UseServerRoot(root);
-        // A reset of the shared state is a run of its own: no log of its own, no keys, no helper; it takes the lease itself.
+        // A reset of the shared state is a run of its own: no log of its own, no keys, no helper; it takes the lease
+        // itself.
         if (args.Contains(SpaceReset.Argument)) return ResetSpace(root);
         // Before the log: a refused start must not replace the log of the server that holds the lease.
         using var lease = ServerLease.TryAcquire(root);
         if (lease is null) return Refused("host_locked", toFile: true);
 
         AppLog.Mirror = Console.Out.Write;
-        // The keeper's renewal lines (`browser early=...`) and the rest of the sign-in history, beside the server's own: otherwise only a file in the container.
+        // The keeper's renewal lines (`browser early=...`) and the rest of the sign-in history, beside the server's
+        // own: otherwise only a file in the container.
         GoogleMessagesLog.HistoryMirror = Console.Out.Write;
         AppLog.UseFile("server.log", "server log opened");
         Diagnostics.ProviderLogFile = "server.log";
@@ -69,16 +74,19 @@ public static class Program
             FlushLogs();
             return 3;
         }
-        // The Messenger helper reads its key from the file named here (protection_linux.go); each helper inherits this process's environment.
+        // The Messenger helper reads its key from the file named here (protection_linux.go); each helper inherits this
+        // process's environment.
         Environment.SetEnvironmentVariable("MESSAGES_HELPER_KEY_FILE", keys.HelperKey);
-        // And keeps everything it writes in the keys folder, never on the data volume (storage.go): e2ee.db's Signal keys are unsealed, and
-        // messages.db's ids and times say who talks to whom.
+        // And keeps everything it writes in the keys folder, never on the data volume (storage.go): e2ee.db's Signal
+        // keys are unsealed, and messages.db's ids and times say who talks to whom.
         Environment.SetEnvironmentVariable(MessengerKeptAccount.PrivateRootVariable, keys.HelperFolder);
         HelperConnection.DataRoot = root;
         HelperConnection.Trace = AppLog.Write;
-        // Messenger's and Instagram's. Instagram's helper reads neither variable above: it keeps nothing on disk (the server seals its session).
+        // Messenger's and Instagram's. Instagram's helper reads neither variable above: it keeps nothing on disk (the
+        // server seals its session).
         HelperConnection.Allowed = UnavailableProviders.Runs;
-        // Google Messages only when asked for and able to keep its sign-in (LinuxGoogle); then its helper may start too, and nothing else does.
+        // Google Messages only when asked for and able to keep its sign-in (LinuxGoogle); then its helper may start
+        // too, and nothing else does.
         var google = LinuxGoogle.Prepare(options, keys, AppLog.Write);
         if (google is not null)
         {
@@ -90,12 +98,14 @@ public static class Program
             // Messenger's and Instagram's sign-in profiles are never kept: whatever a stopped server left goes.
             ThrowawayChromeProfile.Sweep(google.SignInProfilesRoot, AppLog.Write);
         }
-        // revision= and built= name the image: many nightlies share a version, and a promotion needs to know which one ran here and since when (docs/release.md, "Server image channels").
+        // revision= and built= name the image: many nightlies share a version, and a promotion needs to know which one
+        // ran here and since when (docs/release.md, "Server image channels").
         var built = ServerImage.FromEnvironment(Environment.GetEnvironmentVariable);
         AppLog.Write($"server started version={typeof(Program).Assembly.GetName().Version?.ToString(3)} host=linux lease=ok previous_exit={previousExit} restore={options.Restore} umask={mask} " +
             $"revision={built.Revision ?? "none"} built={built.Built?.UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", System.Globalization.CultureInfo.InvariantCulture) ?? "none"}");
-        // Whether each helper this server runs is beside it, said once at start: a missing one otherwise shows only when that provider is first connected.
-        // Google Messages' is named only when Google runs here (Prepare has already refused it, with no_helper, when it is missing).
+        // Whether each helper this server runs is beside it, said once at start: a missing one otherwise shows only
+        // when that provider is first connected. Google Messages' is named only when Google runs here (Prepare has
+        // already refused it, with no_helper, when it is missing).
         var helpers = google is null ? new[] { UnavailableProviders.MessengerHelper, UnavailableProviders.InstagramHelper }
             : new[] { UnavailableProviders.MessengerHelper, UnavailableProviders.InstagramHelper, LinuxGoogle.Helper }.Concat(google.VoiceRuns ? [LinuxGoogle.VoiceHelper] : []).ToArray();
         AppLog.Write("server helpers " + string.Join(' ', helpers
@@ -104,8 +114,9 @@ public static class Program
 
         LinuxServerRun? current = null;
         var signalled = 0;
-        // Taken from the runtime's default (which ends the process at once), so the stop below runs: a send on the wire gets its bound, and every helper
-        // is closed before the process ends. A signal during a start again (below) stops the process, not only the run that was.
+        // Taken from the runtime's default (which ends the process at once), so the stop below runs: a send on the wire
+        // gets its bound, and every helper is closed before the process ends. A signal during a start again (below)
+        // stops the process, not only the run that was.
         using var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Stop(() => current, () => Interlocked.Exchange(ref signalled, 1), "sigterm"));
         using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, Stop(() => current, () => Interlocked.Exchange(ref signalled, 1), "sigint"));
         using var hangUp = PosixSignalRegistration.Create(PosixSignal.SIGHUP, Stop(() => current, () => Interlocked.Exchange(ref signalled, 1), "sighup"));
@@ -116,8 +127,8 @@ public static class Program
         int code;
         while (true)
         {
-            // A restore or a reset chosen on the server's page is applied here, before anything opens a store, and a half-finished one is finished or
-            // swept. Refused while any service is signed in here.
+            // A restore or a reset chosen on the server's page is applied here, before anything opens a store, and a
+            // half-finished one is finished or swept. Refused while any service is signed in here.
             if (deferRestore) AppLog.Write("server restore deferred reason=backup_running");
             else if (!ApplyRestore(backups, protector, options, string.IsNullOrEmpty(pagePassword))) { code = 4; break; }
             var run = new LinuxServerRun(root, keys, options, AppLog.Write, previousExit, google);
@@ -126,9 +137,11 @@ public static class Program
             code = run.RunAsync(LinuxServerRun.Network(options, keys, AppLog.Write, name => name == TailnetAuthKeyVariable ? tailnetAuthKey : given(name),
                 run.RequestRestart)).GetAwaiter().GetResult();
             if (!run.RestartRequested || Volatile.Read(ref signalled) == 1) break;
-            // A backup that did not stop is never run beside a restore or a reset: the server opens as it was, and they apply at the next start.
+            // A backup that did not stop is never run beside a restore or a reset: the server opens as it was, and they
+            // apply at the next start.
             deferRestore = run.BackupStillRunning;
-            // The run stopped cleanly to start again: helpers may start in the next one, and its restore is paced as after a clean stop.
+            // The run stopped cleanly to start again: helpers may start in the next one, and its restore is paced as
+            // after a clean stop.
             HelperConnection.RefuseStarts = false;
             previousExit = "clean";
             AppLog.Write("server starting again reason=restore");
@@ -146,10 +159,11 @@ public static class Program
         run()?.RequestStop(reason);
     };
 
-    // The restore or reset waiting for this start, if any. A signed-in service refuses a restore: a session is never restored beside one in use. The files say what is
-    // signed in, since nothing is open yet.
-    // False: a restore's moves were begun and not finished, and the server must not open on half of them (the next start finishes them).
-    // pagePasswordFromBackup: the page's password hash comes back from the backup only when this server has none in its environment.
+    // The restore or reset waiting for this start, if any. A signed-in service refuses a restore: a session is never
+    // restored beside one in use. The files say what is signed in, since nothing is open yet. False: a restore's moves
+    // were begun and not finished, and the server must not open on half of them (the next start finishes them).
+    // pagePasswordFromBackup: the page's password hash comes back from the backup only when this server has none in its
+    // environment.
     private static bool ApplyRestore(MessageLink.Server.Backup.ServerBackupPaths paths, FileKeyStateProtector protector, LinuxServerOptions options, bool pagePasswordFromBackup)
     {
         var keep = new HashSet<string>(StringComparer.Ordinal)
@@ -180,7 +194,8 @@ public static class Program
         catch (Exception failure) when (failure is DllNotFoundException or EntryPointNotFoundException) { return "unavailable"; }
     }
 
-    // What whoever installed the server reads when it will not start, beside the log line's fixed word: the only output of a container that stops at once.
+    // What whoever installed the server reads when it will not start, beside the log line's fixed word: the only output
+    // of a container that stops at once.
     internal static string Explain(string reason) => reason.Split(' ')[0] switch
     {
         "data_missing" => "The data folder doesn't exist. Create it, or set MESSAGES_DATA to the folder the server should use.",
@@ -198,7 +213,8 @@ public static class Program
         _ => "The server couldn't start.",
     };
 
-    // Standard output always; appended to the running server's log (never rotated) when there is a folder to write it in.
+    // Standard output always; appended to the running server's log (never rotated) when there is a folder to write it
+    // in.
     private static int Refused(string reason, bool toFile)
     {
         var line = $"{DateTimeOffset.Now:HH:mm:ss.fff} server start refused reason={reason}\n";

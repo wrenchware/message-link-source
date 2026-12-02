@@ -3,10 +3,11 @@ using System.Text.Json.Serialization;
 namespace MessageLink.Protocol;
 
 /// <summary>
-/// Generated metadata for every type a protocol method takes or returns (the harness's samples, which ProtocolChecks holds to the method catalogue), so
-/// ProtocolJson reads and writes them without building each one's shape by reflection first. A type not named here is still read and written, by
-/// reflection (ProtocolJson.Options combines the two); its wire form is the same either way, which ProtocolChecks' generated-shapes check holds for every sample.
-/// The options are ProtocolJson's own, so the shapes generated are the ones the reflection resolver would build.
+/// Generated metadata for every type a protocol method takes or returns (the harness's samples, which ProtocolChecks
+/// holds to the method catalogue), so ProtocolJson reads and writes them without building each one's shape by
+/// reflection first. A type not named here is still read and written, by reflection (ProtocolJson.Options combines the
+/// two); its wire form is the same either way, which ProtocolChecks' generated-shapes check holds for every sample. The
+/// options are ProtocolJson's own, so the shapes generated are the ones the reflection resolver would build.
 /// </summary>
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip, AllowOutOfOrderMetadataProperties = true)]

@@ -93,7 +93,7 @@ func TestReadClearsAThreadTimeNotYetKnown(t *testing.T) {
 		t.Fatalf("read told through %d with activity %d, want %d and 0", through, activity, at+readMargin)
 	}
 	if !s.markReadUpTo(7, through) || s.get(7).readAt != through {
-		t.Fatalf("our copy read through %d, Facebook told %d", s.get(7).readAt, through)
+		t.Fatalf("this copy read through %d, Facebook told %d", s.get(7).readAt, through)
 	}
 	s.get(7).lastActivity = at + 809
 	if chat, _ := s.chatByKey(7); chat.Unread {
@@ -459,8 +459,8 @@ func TestLegacyMessageChannelMigrationPreservesHistory(t *testing.T) {
 	}
 }
 
-// Facebook saying less has been read than this copy does is counted once per watermark, never adopted (owner,
-// 2026-10-22: measured before it is followed), and a row older than the copy is not counted at all.
+// Facebook saying less has been read than this copy does is counted once per watermark, never adopted (measured
+// before it is followed), and a row older than the copy is not counted at all.
 func TestLowerFacebookWatermarkIsCountedNotAdopted(t *testing.T) {
 	s := newStore()
 	s.setSelf(1)

@@ -37,11 +37,11 @@ public static class UiActivity
     public static void HistoryUpdate() => historyUpdates++;
     // Recomputing a conversation. Held time, like Rebuild: every render walks the whole loaded history, builds a row
     // view model for each of up to a thousand messages to diff against the rows already on screen, and allocates two
-    // lookups besides. Sending one message used to run four to six of them.
+    // lookups besides.
     public static void History(long start) { historyTicks += Stopwatch.GetTimestamp() - start; }
     // Recomputing the whole conversation list. Held time, not elapsed: it is all synchronous work on this thread, and
-    // a rebuild that finds the collection already correct raises no CollectionChanged at all, so ChatRow cannot see it.
-    // That is what an unattributed stall used to be.
+    // a rebuild that finds the collection already correct raises no CollectionChanged at all, so ChatRow cannot see it,
+    // and a stall there would otherwise go unattributed.
     public static void Rebuild(long start) { rebuilds++; rebuildTicks += Stopwatch.GetTimestamp() - start; }
     public static long Start() => Stopwatch.GetTimestamp();
     // The composer's own reaction to a keystroke: the send button, the notices and the length hint.

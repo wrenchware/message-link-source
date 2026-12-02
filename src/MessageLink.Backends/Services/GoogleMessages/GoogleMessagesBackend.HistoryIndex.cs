@@ -14,7 +14,8 @@ internal sealed partial class GoogleMessagesBackend
     private const int IndexPageSize = 50;
     private static readonly TimeSpan IndexLoadRetryMost = TimeSpan.FromMinutes(10);
     private readonly GoogleIndexRun indexing = new();
-    // Always on (owner, 2026-11-04: no switch for it, and an old choice of off no longer counts). It pauses while someone is active.
+    // Always on: there is no switch for it, and a saved choice of off from an earlier version is ignored. It pauses
+    // while someone is active.
     private volatile bool historyIndexingEnabled = true;
     internal bool HistoryIndexingEnabled
     {
@@ -52,8 +53,9 @@ internal sealed partial class GoogleMessagesBackend
         try
         {
             GoogleMessagesLog.Write("index starting");
-            // An archive that didn't load is asked for again (GoogleArchive.LoadRetryAfter), backing off: given up on at once,
-            // the crawl stayed off until the next reconnect, on a server for days, even after a search had loaded the archive.
+            // An archive that didn't load is asked for again (GoogleArchive.LoadRetryAfter), backing off: given up on
+            // at once, the crawl would stay off until the next reconnect, on a server for days, even after a search had
+            // loaded the archive.
             string? profile;
             var retry = archive.LoadRetryAfter + TimeSpan.FromMilliseconds(250);
             while ((profile = await LoadArchiveAsync(token)) is null)
@@ -71,8 +73,8 @@ internal sealed partial class GoogleMessagesBackend
             archive.RememberChats(profile, listed.Values);
             var ordered = listed.Values.OrderByDescending(c => c.At).ToArray();
             GoogleMessagesLog.Write($"index conversations={ordered.Length}");
-            // The connection's own catch-up (PriorityCatchUp) pages the same conversations; two walks at once would each
-            // record the other's cursor.
+            // The connection's own catch-up (PriorityCatchUp) pages the same conversations; two walks at once would
+            // each record the other's cursor.
             try { await priorityCatchUp.WaitAsync(token); } catch (Exception ex) when (ex is not OperationCanceledException) { }
             // Messages that arrived while the app was closed are quick to catch up on, so go first.
             foreach (var chat in ordered)

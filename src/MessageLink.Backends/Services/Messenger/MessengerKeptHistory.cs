@@ -25,38 +25,41 @@ internal sealed record MessengerKeptAccount(string SelfId, string DatabasePath, 
             ? In(privateRoot, selfId)
             : new(selfId, AppPaths.Combine("Messenger", "accounts", StoreKey(selfId), "messages.db"), StoreKey(selfId));
 
-    // Under a private root the server names itself (the Linux server's keys folder), rather than the one in the environment.
+    // Under a private root the server names itself (the Linux server's keys folder), rather than the one in the
+    // environment.
     public static MessengerKeptAccount In(string privateRoot, string selfId)
     {
         var key = StoreKey(selfId);
         return new(selfId, Path.Combine(privateRoot, "accounts", key, "messages.db"), key);
     }
 
-    // messengerAccountKey in the helper: the first 16 bytes of SHA-256("messenger:" + Facebook id), in hex. It names the
-    // account folder and is what the store's own store_owner row says.
+    // messengerAccountKey in the helper: the first 16 bytes of SHA-256("messenger:" + Facebook id), in hex. It names
+    // the account folder and is what the store's own store_owner row says.
     public static string StoreKey(string facebookId) =>
         Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes("messenger:" + facebookId)))[..32];
 }
 
 /// <summary>
-/// Search across everything the Messenger helper keeps in its per-account messages.db, not only what this session loaded.
+/// Search across everything the Messenger helper keeps in its per-account messages.db, not only what this session
+/// loaded.
 /// </summary>
 /// <remarks>
-/// <para>The helper seals every message, name and attachment field with DPAPI (protection_windows.go; on the Linux server
-/// with AES-GCM under its helper key, protection_linux.go), so the store cannot answer a text query itself: LIKE or instr
-/// over a sealed cell matches nothing. Each cell is opened here instead, in this process, as the same Windows user (or with
-/// the server's key, HelperKeyFileCells), and on Windows that costs about 165 µs a cell on this machine (20,000 in 3.3 s one at a time,
-/// 0.8 s four at a time). So the words are indexed in memory once, and each later search reopens only the rows whose
-/// sealed bytes changed. Nothing is written anywhere: not to the helper's store, and no plaintext copy on disk. Measured on
-/// a synthetic store of 50,000 messages: the first read 2.8-3.2 s (begun when the search dialog opens), a search of an
-/// unchanged store under 1 ms, one after the helper wrote a row about 90 ms, and about 36 MB held while the account stays
-/// signed in; signing out, or another account, drops it.</para>
+/// <para>The helper seals every message, name and attachment field with DPAPI (protection_windows.go; on the Linux
+/// server with AES-GCM under its helper key, protection_linux.go), so the store cannot answer a text query itself: LIKE
+/// or instr over a sealed cell matches nothing. Each cell is opened here instead, in this process, as the same Windows
+/// user (or with the server's key, HelperKeyFileCells), and on Windows that costs about 165 µs a cell (20,000 in 3.3 s
+/// one at a time, 0.8 s four at a time). So the words are indexed in memory once, and each later search reopens only
+/// the rows whose sealed bytes changed. Nothing is written anywhere: not to the helper's store, and no plaintext copy
+/// on disk. Measured on a synthetic store of 50,000 messages: the first read 2.8-3.2 s (begun when the search dialog
+/// opens), a search of an unchanged store under 1 ms, one after the helper wrote a row about 90 ms, and about 36 MB
+/// held while the account stays signed in; signing out, or another account, drops it.</para>
 /// <para>The store keeps SQLite's rollback journal, where a reader holding its shared lock stops the helper committing
-/// and a helper write that waits past its five-second busy timeout loses a message Facebook delivers once. So the store is
-/// opened read-only, unpooled, with query_only on, and read in short statements of at most a thousand rows, each finished
-/// before the next begins; nothing holds the lock across them or while cells are opened. A store that stays busy for a
-/// second is skipped for this search, quietly, and the last index answers. Whether anything changed at all is read from
-/// the header's change counter while the shared lock is held, so an unchanged store costs one short statement.</para>
+/// and a helper write that waits past its five-second busy timeout loses a message Facebook delivers once. So the store
+/// is opened read-only, unpooled, with query_only on, and read in short statements of at most a thousand rows, each
+/// finished before the next begins; nothing holds the lock across them or while cells are opened. A store that stays
+/// busy for a second is skipped for this search, quietly, and the last index answers. Whether anything changed at all
+/// is read from the header's change counter while the shared lock is held, so an unchanged store costs one short
+/// statement.</para>
 /// <para>Encrypted-device key stores (e2ee.db and the rest) are never opened; only messages.db is. Nothing here reaches
 /// Messenger or Facebook, and nothing marks anything read. The diagnostic line carries counts and timings only.</para>
 /// </remarks>
@@ -66,7 +69,8 @@ internal sealed class MessengerKeptHistory(Func<MessengerKeptAccount?> account, 
     public string Covers => "Messenger";
 
     private const int Batch = 1000;
-    // SQLite busy-retries for this long (Microsoft.Data.Sqlite's command timeout, whole seconds) before a read gives up.
+    // SQLite busy-retries for this long (Microsoft.Data.Sqlite's command timeout, whole seconds) before a read gives
+    // up.
     private const int BusySeconds = 1;
     private static readonly int Parallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
 
@@ -80,7 +84,8 @@ internal sealed class MessengerKeptHistory(Func<MessengerKeptAccount?> account, 
     private sealed record Snapshot(string Owner, string Self, uint Counter, bool CounterTrusted, IReadOnlyDictionary<string, Row> Rows,
         IReadOnlyDictionary<string, Item> Items, IReadOnlyDictionary<string, Item[]> ItemsByMessage,
         IReadOnlyDictionary<long, Conversation> Threads, IReadOnlyDictionary<long, Contact> People, IReadOnlySet<string> Deleted,
-        // Rows whose cells would not open, by table, key and sealed bytes: not tried again until the helper rewrites them.
+        // Rows whose cells would not open, by table, key and sealed bytes: not tried again until the helper rewrites
+        // them.
         IReadOnlySet<string> Unopened);
     private sealed record Refresh(string Outcome, int Opened = 0, int Unreadable = 0);
 
@@ -88,7 +93,7 @@ internal sealed class MessengerKeptHistory(Func<MessengerKeptAccount?> account, 
     private volatile Snapshot? current;
     internal int HeldMessages => current?.Rows.Count ?? 0;
     // The words of every kept message, by its id. Only the refresh in flight changes it; a search checks each candidate
-    // against its row again, so one reading it mid-refresh cannot answer with words a message no longer has.
+    // against its row again, so one reading it mid-refresh cannot answer with words a message has lost.
     private volatile TextSearchIndex words = new();
     private Task<Refresh>? running;
 
@@ -102,13 +107,13 @@ internal sealed class MessengerKeptHistory(Func<MessengerKeptAccount?> account, 
         if (request.ChatId is { } only && !MessengerModels.Owns(only)) return [];
         if (request.Filters?.Service is { Length: > 0 } service && !string.Equals(service, "Messenger", StringComparison.OrdinalIgnoreCase)) return [];
         var started = Stopwatch.GetTimestamp();
-        // A refresh is shared and is not cancelled with the search that started it: typing a new word cancels each search
-        // in turn, and a first read cancelled every time would never finish.
+        // A refresh is shared and is not cancelled with the search that started it: typing a new word cancels each
+        // search in turn, and a first read cancelled every time would never finish.
         var refresh = await Start().WaitAsync(cancellationToken);
         var waited = Stopwatch.GetElapsedTime(started);
         var snapshot = current;
-        // The refresh joined may have begun for the account signed in before (a warm-up just ahead of a sign-out): only the
-        // account signed in now answers, and the next refresh lets go of the other's index.
+        // The refresh joined may have begun for the account signed in before (a warm-up just ahead of a sign-out): only
+        // the account signed in now answers, and the next refresh lets go of the other's index.
         if (snapshot is not null && (account() is not { } now || snapshot.Owner != now.OwnerKey || snapshot.Self != now.SelfId)) snapshot = null;
         var hits = snapshot is null ? [] : await Task.Run(() => Query(snapshot, request, cancellationToken), cancellationToken);
         log($"kept search outcome={refresh.Outcome} messages={snapshot?.Rows.Count ?? 0} threads={snapshot?.Threads.Count ?? 0} " +
@@ -201,8 +206,8 @@ internal sealed class MessengerKeptHistory(Func<MessengerKeptAccount?> account, 
             unopened.Add(tag);
             return true;
         }
-        // Messages: kept as they were when their sealed bytes are the same, reopened otherwise. DPAPI seals the same text
-        // differently every time, so a rewritten row is reopened even when its words did not change.
+        // Messages: kept as they were when their sealed bytes are the same, reopened otherwise. DPAPI seals the same
+        // text differently every time, so a rewritten row is reopened even when its words did not change.
         var rows = new Dictionary<string, Row>(previous?.Rows.Count ?? 0, StringComparer.Ordinal);
         var fresh = new List<(string Id, long Thread, long Sender, long At, long Edited, int Print, string?[] Plain)>();
         foreach (var reader in Batches(connection, "SELECT rowid, id, thread, sender, at, edited_at, body, card_text FROM encrypted_message"))
@@ -351,8 +356,8 @@ internal sealed class MessengerKeptHistory(Func<MessengerKeptAccount?> account, 
         return hash.ToHashCode();
     }
 
-    // The header's file change counter, which every committed write in a rollback-journal store moves. A store in WAL mode
-    // does not move it, so there it is not trusted and every search reads the store again.
+    // The header's file change counter, which every committed write in a rollback-journal store moves. A store in WAL
+    // mode does not move it, so there it is not trusted and every search reads the store again.
     private static (uint Counter, bool Trusted) ChangeCounter(string path)
     {
         Span<byte> header = stackalloc byte[100];
@@ -413,8 +418,8 @@ internal sealed class MessengerKeptHistory(Func<MessengerKeptAccount?> account, 
             .ThenBy(hit => hit.Message!.Id, StringComparer.Ordinal)];
     }
 
-    // The conversation as the list shows it when the list has shown it this session; otherwise as the helper would, from
-    // its kept identity, and not at all where the helper would hide it.
+    // The conversation as the list shows it when the list has shown it this session; otherwise as the helper would,
+    // from its kept identity, and not at all where the helper would hide it.
     private ChatSummary? Summary(Snapshot snapshot, long key, Conversation? thread)
     {
         var id = MessengerModels.Qualify(key.ToString(CultureInfo.InvariantCulture));

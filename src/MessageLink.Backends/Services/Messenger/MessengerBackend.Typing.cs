@@ -65,7 +65,7 @@ internal sealed partial class MessengerBackend : ITypingService
 
     // Starting is sent as the person types; stopping is sent once they have paused, so the other end does not show
     // them typing long after they stopped without sending. The start returns as soon as it is sent: the view waits on
-    // it and drops every edit meanwhile, so waiting out the pause here too is what made the stop go out five seconds
+    // it and drops every edit meanwhile, so waiting out the pause here too would make the stop go out five seconds
     // into every burst however long it lasted.
     public async Task SetTypingAsync(string chatId, bool isTyping, CancellationToken cancellationToken = default)
     {
@@ -73,8 +73,8 @@ internal sealed partial class MessengerBackend : ITypingService
         var timer = false;
         lock (typingLock)
         {
-            // Stops still pending from a helper that has since been replaced (a socket that failed for good restarts it)
-            // can no longer be sent; left in place they would keep this start from getting a timer of its own.
+            // Stops still pending from a helper that has since been replaced (a socket that failed for good restarts
+            // it) cannot be sent; left in place they would keep this start from getting a timer of its own.
             if (!ReferenceEquals(typingHelper, started)) { typingStops.Clear(); typingHelper = started; }
             // A start keeps any stop pending and puts it off; a stop sent now is the pending one.
             if (isTyping) timer = typingStops.Started(chatId, DateTimeOffset.UtcNow);
@@ -99,7 +99,8 @@ internal sealed partial class MessengerBackend : ITypingService
             TimeSpan? wait;
             lock (typingLock)
             {
-                // A pending stop belongs to the helper now running, whose own start timed it; this one has nothing to send.
+                // A pending stop belongs to the helper now running, whose own start timed it; this one has nothing to
+                // send.
                 if (!ReferenceEquals(helper, started)) return;
                 var now = DateTimeOffset.UtcNow;
                 if (typingStops.TakeDue(chatId, now)) break;

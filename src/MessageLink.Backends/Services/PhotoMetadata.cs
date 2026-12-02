@@ -3,43 +3,43 @@ using System.Buffers.Binary;
 namespace MessageLink.App.Services;
 
 // A photo's metadata taken out without touching its picture: the JPEG, PNG, GIF or BMP comes back decoding to the same
-// pixels (a JPEG's scans copied byte for byte, a PNG's rows compressed again, a GIF's and BMP's image data cut to what a
-// decoder reads), and with nothing that
-// says where, when or with what it was taken (EXIF with its GPS block, XMP, IPTC, comments, text chunks, maker blocks,
-// embedded thumbnails, and whatever a camera appends after the end of the image, such as a second picture, an HDR gain
-// map or a Samsung trailer).
+// pixels (a JPEG's scans copied byte for byte, a PNG's rows compressed again, a GIF's and BMP's image data cut to what
+// a decoder reads), and with nothing that says where, when or with what it was taken (EXIF with its GPS block, XMP,
+// IPTC, comments, text chunks, maker blocks, embedded thumbnails, and whatever a camera appends after the end of the
+// image, such as a second picture, an HDR gain map or a Samsung trailer).
 //
-// Bytes a decoder never reads count as metadata too, since they travel unseen: a segment, chunk or block longer than its
-// contents, zlib data past its stream or past the rows, LZW data past its end code, a colour profile's gaps, a BMP's
-// padding and palette reserved bytes. Reviews showed private bytes surviving in such places in files that still decoded.
-// What is left unread on purpose: a JPEG scan's entropy-coded data is copied whole, because finding where its last block
-// ends means decoding every block; PNG and GIF palette entries no pixel uses (a BMP's are zeroed); and the unused low
-// bits at the end of a PNG row under 8 bits a pixel.
-// The decision of 2026-10-09 is that a Google Voice photo never carries its
-// location; this is how a photo small enough to send as it is keeps its quality and still goes without it.
+// Bytes a decoder never reads count as metadata too, since they travel unseen: a segment, chunk or block longer than
+// its contents, zlib data past its stream or past the rows, LZW data past its end code, a colour profile's gaps, a
+// BMP's padding and palette reserved bytes. Private bytes have been found surviving in such places in files that still
+// decoded. What is left unread on purpose: a JPEG scan's entropy-coded data is copied whole, because finding where its
+// last block ends means decoding every block; PNG and GIF palette entries no pixel uses (a BMP's are zeroed); and the
+// unused low bits at the end of a PNG row under 8 bits a pixel. A Google Voice photo never carries its location; this
+// is how a photo small enough to send as it is keeps its quality and still goes without it.
 //
 // What is kept is what drawing the picture needs, listed rather than everything except the known metadata, so that a
 // block nobody here has heard of is dropped, or the file refused, rather than sent:
-// - JPEG: the tables, frames and scans; the JFIF header (with its thumbnail cut off) and Adobe's APP14 (its standard
-//   12 bytes), which decide how a decoder reads the colours; and a stock ICC colour profile (PhotoMetadata.Icc.cs).
+// - JPEG: the tables, frames and scans; the JFIF header (with its thumbnail cut off) and Adobe's APP14 (its standard 12
+//   bytes), which decide how a decoder reads the colours; and a stock ICC colour profile (PhotoMetadata.Icc.cs).
 // - PNG: the critical chunks and the ones that change how it is drawn (transparency, gamma, colour space, a stock
 //   profile under a fixed name, background, pixel size, animation). Text, eXIf, time stamps and private chunks go.
 // - GIF: the frames, their timing and the loop count. Comments and every other application block (XMP and ICC among
 //   them) go.
-// - BMP: the file and bitmap headers, masks, palette and pixels, rebuilt without anything between or after them, with the image size
-//   and important-colours count rewritten, the masks a BI_RGB V4/V5 header ignores zeroed, and a file whose 16 or 32-bit pixels carry
-//   bits no mask covers (other than one empty or full value throughout) re-encoded.
+// - BMP: the file and bitmap headers, masks, palette and pixels, rebuilt without anything between or after them, with
+//   the image size and important-colours count rewritten, the masks a BI_RGB V4/V5 header ignores zeroed, and a file
+//   whose 16 or 32-bit pixels carry bits no mask covers (other than one empty or full value throughout) re-encoded.
 //
-// A photo stored turned (EXIF orientation 2 to 8) would show sideways once its EXIF is gone, so it gets a new EXIF block
-// holding the orientation and nothing else, always big-endian so even the byte order says nothing about the camera. That
-// is one number from 1 to 8 and keeps the picture lossless; turning it through the re-encoder instead would recompress it.
+// A photo stored turned (EXIF orientation 2 to 8) would show sideways once its EXIF is gone, so it gets a new EXIF
+// block holding the orientation and nothing else, always big-endian so even the byte order says nothing about the
+// camera. That is one number from 1 to 8 and keeps the picture lossless; turning it through the re-encoder instead
+// would recompress it.
 //
 // Null means the file is not one this reads to the end with confidence (a broken segment, a marker this does not know,
-// an EXIF block whose orientation cannot be found, a colour profile that is not a stock one, a file that is not what its
-// type says, TIFF): the caller then re-encodes it, which writes no metadata, rather than sending it as it is.
+// an EXIF block whose orientation cannot be found, a colour profile that is not a stock one, a file that is not what
+// its type says, TIFF): the caller then re-encodes it, which writes no metadata, rather than sending it as it is.
 internal static partial class PhotoMetadata
 {
-    /// <summary>The photo without its metadata. <paramref name="Turned"/> says a minimal orientation block was written.</summary>
+    /// <summary>The photo without its metadata. <paramref name="Turned"/> says a minimal orientation block was
+    /// written.</summary>
     internal sealed record Stripped(byte[] Bytes, string Kind, bool Turned);
 
     public static Stripped? Strip(byte[] image, string mimeType)
@@ -61,7 +61,8 @@ internal static partial class PhotoMetadata
         catch (Exception exception) when (exception is ArgumentOutOfRangeException or IndexOutOfRangeException or OverflowException) { return null; }
     }
 
-    // ---- JPEG ----------------------------------------------------------------------------------------------------------
+    // ---- JPEG
+    // ----------------------------------------------------------------------------------------------------------
 
     private static Stripped? Jpeg(byte[] source)
     {
@@ -106,7 +107,8 @@ internal static partial class PhotoMetadata
             var end = at + length;
             if (marker == 0xDA)
             {
-                // Its components, then the spectral selection and approximation: a longer header carries bytes nobody reads.
+                // Its components, then the spectral selection and approximation: a longer header carries bytes nobody
+                // reads.
                 if (body.Length < 1 || body.Length != 4 + 2 * body[0]) return null;
                 output.Write([0xFF, marker]);
                 output.Write(s[at..end]);
@@ -116,8 +118,8 @@ internal static partial class PhotoMetadata
             }
             switch (marker)
             {
-                // JFIF, as its first 14 bytes: what follows them is an uncompressed thumbnail, which can be a picture of the
-                // photo before it was cropped. Shorter is not a JFIF header a decoder reads, so it goes.
+                // JFIF, as its first 14 bytes: what follows them is an uncompressed thumbnail, which can be a picture
+                // of the photo before it was cropped. Shorter is not a JFIF header a decoder reads, so it goes.
                 case 0xE0 when body.Length >= 14 && body.StartsWith("JFIF\0"u8):
                     var first = output.Position == 2;
                     output.Write([0xFF, 0xE0, 0x00, 16]);
@@ -229,19 +231,20 @@ internal static partial class PhotoMetadata
         return IsStockProfile(ordered.SelectMany(part => part.Data).ToArray());
     }
 
-    // ---- PNG -----------------------------------------------------------------------------------------------------------
+    // ---- PNG
+    // -----------------------------------------------------------------------------------------------------------
 
     private static readonly byte[] PngSignature = [0x89, (byte)'P', (byte)'N', (byte)'G', 13, 10, 26, 10];
 
-    // What drawing needs. mDCV/cLLI are the third edition's names for the HDR chunks; mDCv/cLLi the drafts' that shipped.
-    // iCCP is handled on its own, below.
+    // What drawing needs. mDCV/cLLI are the third edition's names for the HDR chunks; mDCv/cLLi the drafts' that
+    // shipped. iCCP is handled on its own, below.
     private static readonly HashSet<string> PngKept =
         ["IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "cHRM", "sRGB", "cICP", "mDCV", "mDCv", "cLLI", "cLLi", "sBIT", "bKGD", "pHYs", "acTL", "fcTL", "fdAT"];
 
-    // The image data is written again rather than copied. A zlib stream can be followed by bytes inflating never reaches,
-    // and can inflate to more than the picture's rows; decoders ignore both, so private bytes could ride along in a file
-    // that still decodes (a review's PNG did). Inflating exactly the rows the header declares and compressing them again
-    // keeps every pixel and nothing else. Every other kept chunk must be exactly its declared size, for the same reason.
+    // The image data is written again rather than copied. A zlib stream can be followed by bytes inflating never
+    // reaches, and can inflate to more than the picture's rows; decoders ignore both, so private bytes could ride along
+    // in a file that still decodes. Inflating exactly the rows the header declares and compressing them again keeps
+    // every pixel and nothing else. Every other kept chunk must be exactly its declared size, for the same reason.
     private static Stripped? Png(byte[] source)
     {
         var s = source.AsSpan();
@@ -262,8 +265,8 @@ internal static partial class PhotoMetadata
             if (PngKept.Contains(name)) chunks.Add((name, content.ToArray()));
             else if (name == "iCCP")
             {
-                // The profile's name is free text (an editor writes the display's, which can be a person's): a stock profile
-                // goes under a fixed one. Any other profile means re-encoding.
+                // The profile's name is free text (an editor writes the display's, which can be a person's): a stock
+                // profile goes under a fixed one. Any other profile means re-encoding.
                 var end = content.IndexOf((byte)0);
                 if (end is < 1 or > 79 || end + 2 > content.Length || content[end + 1] != 0) return null;
                 if (Inflate(content[(end + 2)..], 1 << 16) is not { } profile || !IsStockProfile(profile)) return null;
@@ -274,7 +277,8 @@ internal static partial class PhotoMetadata
                 orientation ??= Orientation(content);
                 if (orientation is null) return null;
             }
-            // A critical chunk (capital first letter) this does not know: a decoder must refuse the file, so this does too.
+            // A critical chunk (capital first letter) this does not know: a decoder must refuse the file, so this does
+            // too.
             else if (char.IsUpper(name[0])) return null;
             at += 12 + (int)length;
             if (name == "IEND") break;
@@ -373,9 +377,9 @@ internal static partial class PhotoMetadata
         _ => false,
     };
 
-    // The filtered rows a width x height image of this many bits per pixel holds (Adam7's seven passes when interlaced),
-    // inflated from the image's zlib stream and nothing past them; null when the stream is broken or holds fewer, or a row
-    // names a filter that does not exist.
+    // The filtered rows a width x height image of this many bits per pixel holds (Adam7's seven passes when
+    // interlaced), inflated from the image's zlib stream and nothing past them; null when the stream is broken or holds
+    // fewer, or a row names a filter that does not exist.
     private static byte[]? Rows(byte[] compressed, int width, int height, int bits, byte interlace)
     {
         (int X, int Y, int DX, int DY)[] passes = interlace == 0 ? [(0, 0, 1, 1)] : [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)];
@@ -419,8 +423,8 @@ internal static partial class PhotoMetadata
         output.Write(number);
     }
 
-    // Up to the first `most` bytes a zlib stream inflates to (one more when there are more, so a caller can tell), or null
-    // when it is broken.
+    // Up to the first `most` bytes a zlib stream inflates to (one more when there are more, so a caller can tell), or
+    // null when it is broken.
     private static byte[]? Inflate(ReadOnlySpan<byte> compressed, int most)
     {
         try
@@ -446,14 +450,16 @@ internal static partial class PhotoMetadata
         return ~crc;
     }
 
-    // ---- GIF -----------------------------------------------------------------------------------------------------------
+    // ---- GIF
+    // -----------------------------------------------------------------------------------------------------------
 
-    // Rebuilt block by block: the screen descriptor and colour tables, each frame's control block (exactly its 4 bytes) and
-    // image, and the loop count in its standard form. Each image's LZW data is cut after its end code, with the unused bits
-    // of that last byte cleared, so nothing a decoder never reads goes along; an image that decodes to more pixels than it
-    // has room for (the excess is ignored, so it could hold anything) is not read. Comments, XMP, the ICC profile (which
-    // hardly any decoder applies to a GIF, so dropping it costs nothing and keeps the animation) and plain text blocks
-    // (which almost no decoder draws, so their text is hidden in practice) go, the last with the control block before it.
+    // Rebuilt block by block: the screen descriptor and colour tables, each frame's control block (exactly its 4 bytes)
+    // and image, and the loop count in its standard form. Each image's LZW data is cut after its end code, with the
+    // unused bits of that last byte cleared, so nothing a decoder never reads goes along; an image that decodes to more
+    // pixels than it has room for (the excess is ignored, so it could hold anything) is not read. Comments, XMP, the
+    // ICC profile (which hardly any decoder applies to a GIF, so dropping it costs nothing and keeps the animation) and
+    // plain text blocks (which almost no decoder draws, so their text is hidden in practice) go, the last with the
+    // control block before it.
     private static Stripped? Gif(byte[] source)
     {
         var s = source.AsSpan();
@@ -467,7 +473,8 @@ internal static partial class PhotoMetadata
         var blocks = new List<Range>();
         while (true)
         {
-            // Ending at a block boundary without the trailer is how some encoders leave a GIF; decoders show it, so it is kept.
+            // Ending at a block boundary without the trailer is how some encoders leave a GIF; decoders show it, so it
+            // is kept.
             if (at >= s.Length) break;
             var start = at;
             switch (s[at])
@@ -524,8 +531,8 @@ internal static partial class PhotoMetadata
         }
         return frames > 0 ? new Stripped(output.ToArray(), "gif", false) : null;
 
-        // The position after a run of data sub-blocks and its terminator, with each sub-block's data, or -1 when it runs off
-        // the end.
+        // The position after a run of data sub-blocks and its terminator, with each sub-block's data, or -1 when it
+        // runs off the end.
         static int SubBlocks(ReadOnlySpan<byte> s, int at, List<Range> blocks)
         {
             blocks.Clear();
@@ -542,8 +549,8 @@ internal static partial class PhotoMetadata
     }
 
     // How many bytes of a GIF image's LZW data a decoder reads (through the end code, or every whole code when there is
-    // none), clearing the unused high bits of the last one, or -1 when the codes are invalid or make more than `pixels`.
-    // Only each code's length in pixels is tracked, which is all the reading needs.
+    // none), clearing the unused high bits of the last one, or -1 when the codes are invalid or make more than
+    // `pixels`. Only each code's length in pixels is tracked, which is all the reading needs.
     private static int LzwLength(byte[] data, int minimum, long pixels)
     {
         var clear = 1 << minimum;
@@ -589,12 +596,14 @@ internal static partial class PhotoMetadata
         return kept;
     }
 
-    // ---- BMP -----------------------------------------------------------------------------------------------------------
+    // ---- BMP
+    // -----------------------------------------------------------------------------------------------------------
 
     // Rebuilt from its parts: the file header with its reserved words zeroed, the bitmap header, masks, palette and the
-    // pixels cut to the size they declare. Whatever sat between the palette and the pixels, or after the pixels, is left
-    // behind. A V4/V5 header that links a colour profile names a file on the sender's disk (C:\Users\<name>\...) and one
-    // that embeds a profile carries it in that gap, so both are re-encoded; so are run-length data and the compressions that hold a JPEG or PNG.
+    // pixels cut to the size they declare. Whatever sat between the palette and the pixels, or after the pixels, is
+    // left behind. A V4/V5 header that links a colour profile names a file on the sender's disk (C:\Users\<name>\...)
+    // and one that embeds a profile carries it in that gap, so both are re-encoded; so are run-length data and the
+    // compressions that hold a JPEG or PNG.
     private static Stripped? Bmp(byte[] source)
     {
         var s = source.AsSpan();
@@ -613,18 +622,20 @@ internal static partial class PhotoMetadata
         int masks;
         switch (compression)
         {
-            // Run-length data (1 and 2) is not taken: what follows its end-of-bitmap code inside the declared size is never
-            // read, and finding that code means decoding it, so such a BMP is re-encoded.
+            // Run-length data (1 and 2) is not taken: what follows its end-of-bitmap code inside the declared size is
+            // never read, and finding that code means decoding it, so such a BMP is re-encoded.
             case 0: masks = 0; break;
             case 3 when depth is 16 or 32: masks = headerSize == 40 ? 12 : 0; break;
             case 6 when depth is 16 or 32: masks = headerSize == 40 ? 16 : 0; break;
             default: return null;
         }
-        // A V4/V5 colour space type is calibrated (0), sRGB or Windows': 'LINK' and 'MBED' point at a profile, and any other value is four bytes of a field no decoder has a meaning for,
-        // so the file is re-encoded. V5's rendering intent is likewise one of the four intents or none.
+        // A V4/V5 colour space type is calibrated (0), sRGB or Windows': 'LINK' and 'MBED' point at a profile, and any
+        // other value is four bytes of a field no decoder has a meaning for, so the file is re-encoded. V5's rendering
+        // intent is likewise one of the four intents or none.
         if (headerSize >= 108 && BinaryPrimitives.ReadUInt32LittleEndian(s[(14 + 56)..]) is not (0u or 0x73524742u or 0x57696E20u)) return null;
         if (headerSize == 124 && BinaryPrimitives.ReadUInt32LittleEndian(s[(14 + 108)..]) is not (0u or 1u or 2u or 4u or 8u)) return null;
-        // A palette above 8 bits a pixel is only a hint for displays of few colours and nothing draws it: it goes, and its count with it.
+        // A palette above 8 bits a pixel is only a hint for displays of few colours and nothing draws it: it goes, and
+        // its count with it.
         var entries = depth > 8 ? 0u : colours == 0 ? 1u << depth : colours;
         if (entries > 256 || depth <= 8 && entries > 1u << depth) return null;
         var tables = 14 + headerSize + masks + (int)entries * 4;
@@ -638,19 +649,22 @@ internal static partial class PhotoMetadata
         BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(2), (uint)bytes.Length);
         BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(6), 0);
         BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(10), (uint)tables);
-        // The image size is not read for uncompressed data (it may be 0), and the important-colours count is never drawn from: each a field that can hold anything.
+        // The image size is not read for uncompressed data (it may be 0), and the important-colours count is never
+        // drawn from: each a field that can hold anything.
         BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(14 + 20), (uint)pixels);
         BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(14 + 36), 0);
         if (depth > 8) BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(14 + 32), 0);
         // V4/V5 hold four colour masks that only BI_BITFIELDS reads.
         if (headerSize >= 108 && compression == 0) bytes.AsSpan(14 + 40, 16).Clear();
-        // Bits of a 16 or 32-bit pixel that no colour mask covers are not drawn, but some decoders read them as alpha, so they cannot be zeroed without changing what such a decoder
-        // shows, nor kept if they hold anything: the file is kept only when they are one value in every pixel, empty or full, which says nothing, and is re-encoded otherwise.
+        // Bits of a 16 or 32-bit pixel that no colour mask covers are not drawn, but some decoders read them as alpha,
+        // so they cannot be zeroed without changing what such a decoder shows, nor kept if they hold anything: the file
+        // is kept only when they are one value in every pixel, empty or full, which says nothing, and is re-encoded
+        // otherwise.
         if (depth is 16 or 32)
         {
             var covered = compression == 0 ? (depth == 16 ? 0x7FFFu : 0x00FFFFFFu) : 0u;
-            // The masks sit at the same place whether the header is the 40-byte one (they follow it) or V4/V5 (they are inside it); the alpha mask is read from V4/V5, and from the
-            // 40-byte header only with BI_ALPHABITFIELDS.
+            // The masks sit at the same place whether the header is the 40-byte one (they follow it) or V4/V5 (they are
+            // inside it); the alpha mask is read from V4/V5, and from the 40-byte header only with BI_ALPHABITFIELDS.
             if (compression != 0)
                 for (var mask = 0; mask < (headerSize == 40 && compression == 3 ? 3 : 4); mask++)
                 {
@@ -677,11 +691,12 @@ internal static partial class PhotoMetadata
                     }
             }
         }
-        // V4/V5's end points and gammas are read only for a calibrated colour space (0); otherwise they are 48 bytes nobody
-        // reads. V5's profile offset, size and reserved word are unused without a linked or embedded profile.
+        // V4/V5's end points and gammas are read only for a calibrated colour space (0); otherwise they are 48 bytes
+        // nobody reads. V5's profile offset, size and reserved word are unused without a linked or embedded profile.
         if (headerSize >= 108 && BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(14 + 56)) != 0) bytes.AsSpan(14 + 60, 48).Clear();
         if (headerSize == 124) bytes.AsSpan(14 + 112, 12).Clear();
-        // Each row's padding to four bytes, and the unused low bits of its last byte at 1 or 4 bits a pixel, are never drawn.
+        // Each row's padding to four bytes, and the unused low bits of its last byte at 1 or 4 bits a pixel, are never
+        // drawn.
         var used = (long)width * depth;
         for (var row = 0L; row < rows; row++)
         {
@@ -690,10 +705,10 @@ internal static partial class PhotoMetadata
             if (used % 8 != 0) line[free++] &= (byte)(0xFF << (int)(8 - used % 8));
             line[free..].Clear();
         }
-        // A palette entry is blue, green, red and a reserved byte no decoder draws. Above 8 bits a pixel the palette is only
-        // a hint for displays of few colours and nothing draws it at all; at 8 bits or fewer an entry no pixel names is never
-        // drawn either. Each could carry text in a file that decodes the same, so they are zeroed: a byte per entry, and the
-        // pixels read once (a BMP sent as it is is at most 2 MB).
+        // A palette entry is blue, green, red and a reserved byte no decoder draws. Above 8 bits a pixel the palette is
+        // only a hint for displays of few colours and nothing draws it at all; at 8 bits or fewer an entry no pixel
+        // names is never drawn either. Each could carry text in a file that decodes the same, so they are zeroed: a
+        // byte per entry, and the pixels read once (a BMP sent as it is is at most 2 MB).
         var palette = bytes.AsSpan(14 + headerSize + masks, (int)entries * 4);
         if (depth > 8) palette.Clear();
         else if (entries > 0)
@@ -717,10 +732,11 @@ internal static partial class PhotoMetadata
         return new Stripped(bytes, "bmp", false);
     }
 
-    // ---- EXIF orientation ----------------------------------------------------------------------------------------------
+    // ---- EXIF orientation
+    // ----------------------------------------------------------------------------------------------
 
-    // IFD0's orientation in a TIFF-structured EXIF block: 1 when there is none or it is out of range (viewers then draw the
-    // photo as stored), null when the block cannot be read far enough to say.
+    // IFD0's orientation in a TIFF-structured EXIF block: 1 when there is none or it is out of range (viewers then draw
+    // the photo as stored), null when the block cannot be read far enough to say.
     internal static ushort? Orientation(ReadOnlySpan<byte> tiff)
     {
         if (tiff.Length < 8) return null;

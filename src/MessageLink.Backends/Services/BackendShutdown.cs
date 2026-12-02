@@ -17,21 +17,21 @@ internal sealed record ShutdownBudget(TimeSpan Sends, TimeSpan Providers, TimeSp
     public TimeSpan Total => Sends + Providers + Sweep;
 }
 
-// The end of a server's run for the providers: in the backends so that every server closes them the same way, a server's
-// stop as much as the app's quit.
+// The end of a server's run for the providers: in the backends so that every server closes them the same way, a
+// server's stop as much as the app's quit.
 internal static class BackendShutdown
 {
-    // All four providers' helpers, closed together and waited for within a bound. Before, only Google's close was
-    // awaited: Messenger's and Voice's were started and then cut off by the exit, Voice's last cookie save with them,
-    // and Instagram's helper was never closed at all.
+    // All four providers' helpers, closed together and waited for within a bound: a close that is not awaited is cut
+    // off by the exit, Voice's last cookie save with it.
     //
-    // A send still waiting for its answer gets the budget's Sends bound first. The window has already refused to close while
-    // a transfer or action was running, and asked about unsettled sends; this covers the one already on the wire, and
-    // the fire-and-forget calls that ask covers not (a read mark). Past that, its helper is closed and the outcome is
-    // unknown, as it would be had the app crashed. It is never resent.
+    // A send still waiting for its answer gets the budget's Sends bound first. The window has already refused to close
+    // while a transfer or action was running, and asked about unsettled sends; this covers the one already on the wire,
+    // and the fire-and-forget calls that ask covers not (a read mark). Past that, its helper is closed and the outcome
+    // is unknown, as it would be had the app crashed. It is never resent.
     //
-    // Worst case, with the window already gone: 5 s for sends, 10 s for the providers, 4 s for anything left, or 1 s,
-    // 2 s and 0.5 s when Windows is ending the session (ShutdownBudget). Usually well under a second. Whatever still runs when the process ends is ended by the kill-on-close job (HelperJob).
+    // Worst case, with the window already gone: 5 s for sends, 10 s for the providers, 4 s for anything left, or 1 s, 2
+    // s and 0.5 s when Windows is ending the session (ShutdownBudget). Usually well under a second. Whatever still runs
+    // when the process ends is ended by the kill-on-close job (HelperJob).
     public static async Task StopAsync(IServiceProvider provider, ShutdownBudget budget)
     {
         var clock = Stopwatch.StartNew();
@@ -84,8 +84,8 @@ internal static class BackendShutdown
     }
 
     // Each added account, stopped as its service's first account is and in the same step. Left to the sweep, an added
-    // Instagram account's helper was gone before ProviderAccounts' disposal asked it to save the session, so the next run
-    // resumed from an older one. Named by the account's slot key, which is also its folder name.
+    // Instagram account's helper would be gone before ProviderAccounts' disposal asked it to save the session, and the
+    // next run would resume from an older one. Named by the account's slot key, which is also its folder name.
     internal static IEnumerable<(string Name, Func<Task> Stop)> AddedStops(ProviderAccounts accounts)
     {
         foreach (var account in accounts.Added)

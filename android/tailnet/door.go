@@ -18,8 +18,8 @@ import (
 // The local door is how the app's own connections reach a device on the tailnet. OkHttp speaks TLS to the server itself,
 // pinned to the server's certificate as on the PC, over a plain socket to this door on 127.0.0.1, which passes the bytes
 // on through the node. Any app on the phone can connect to 127.0.0.1, so a connection must open with the secret the app
-// made for this run of it; without that the door says nothing and closes, and no other app reaches the owner's tailnet
-// through Messages.
+// made for this run of it; without that the door says nothing and closes, and no other app reaches the tailnet through
+// Message Link.
 //
 // A connection opens with the secret (secretLength bytes), one byte giving the length of the target, and the target
 // ("name:port", a device on the tailnet; or "name/id:port", only the device whose stable node id is id, which the app

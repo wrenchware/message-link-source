@@ -34,21 +34,21 @@ internal sealed class HelperConnection : IAsyncDisposable
     private readonly string name;
     // The data folder every helper is started with, as MESSAGELINK_DATA_ROOT in the helper's own environment and never
     // this process's (the app reads that variable as "this is a development copy"). The app sets it once its folder is
-    // settled (Program.Main), before any helper can start. The Messenger helper works out its folder from that variable,
-    // and without it from %LOCALAPPDATA%\Message Link: a development copy's helper started without it would keep its
-    // history and log in the real folder. Null in the diagnostics, whose helpers inherit their environment as before.
+    // settled (Program.Main), before any helper can start. The Messenger helper works out its folder from that
+    // variable, and without it from %LOCALAPPDATA%\Message Link: a development copy's helper started without it would
+    // keep its history and log in the real folder. Null in the diagnostics, whose helpers inherit their environment.
     internal static string? DataRoot { get; set; }
-    // The helpers this server may start, by file name; null starts any. A server that cannot run a provider (the Linux server:
-    // Google Messages, Google Voice, Instagram) names only the ones it can, so a route it forgot to refuse still cannot
-    // reach that provider's service.
+    // The helpers this server may start, by file name; null starts any. A server that cannot run a provider (the Linux
+    // server: Google Messages, Google Voice, Instagram) names only the ones it can, so a route it forgot to refuse
+    // still cannot reach that provider's service.
     internal static Func<string, bool>? Allowed { get; set; }
     // Instagram's helper needs an explicit --read-only argument to construct a client at all; its default mode
     // deliberately contacts nothing. Optional, so the two helpers that take no arguments are unaffected.
     public HelperConnection(string executable, string? arguments = null) : this(Spawn(executable, arguments), false) { }
-    // Starting a helper process took 200-430 ms each on the UI thread at launch (owner logs), queued ahead of
+    // Starting a helper process takes 200-430 ms each, which on the UI thread at launch would queue ahead of
     // the cached chat list and Root.Loaded until the reveal hold fired. Only the process start and the job assignment
     // leave the caller's thread; the connection itself is built back on the caller's context, so its pump, its Received
-    // and Disconnected handlers and everything after run exactly where they did.
+    // and Disconnected handlers and everything after run on that context.
     public static async Task<HelperConnection> StartAsync(string executable, string? arguments = null, CancellationToken cancellationToken = default, IReadOnlyDictionary<string, string>? environment = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -75,8 +75,9 @@ internal sealed class HelperConnection : IAsyncDisposable
     }
     // Runs on the pool right after a process has started, so the harness can begin a shutdown at that moment.
     internal static Action? AfterSpawn { get; set; }
-    // A connection over a process that is not one (a stand-in helper the harness answers for: HelperSupervisor's fake), served
-    // exactly as a started helper is: its requests, events, mutations, seal and close. It joins the live set as one does.
+    // A connection over a process that is not one (a stand-in helper the harness answers for: HelperSupervisor's fake),
+    // served exactly as a started helper is: its requests, events, mutations, seal and close. It joins the live set as
+    // one does.
     internal static HelperConnection Over(IHelperProcess process, string name) => new(new Spawned(name, process, "none", false, 0, false), false);
     private static void Discard(IHelperProcess started)
     {
@@ -94,7 +95,8 @@ internal sealed class HelperConnection : IAsyncDisposable
         if (Allowed is { } allowed && !allowed(name)) { Trace?.Invoke($"helper start refused name={name} reason=not_on_this_host"); throw new IOException("Helper could not start."); }
         var dataRoot = DataRoot;
         var clock = Stopwatch.StartNew();
-        // Extra environment for this one start (the account move's offline history helper), read by StartInfo on this same thread.
+        // Extra environment for this one start (the account move's offline history helper), read by StartInfo on this
+        // same thread.
         extraEnvironment = environment;
         Process started;
         try { started = HelperJob.Start(StartInfo(executable, arguments, dataRoot)); }
@@ -108,7 +110,7 @@ internal sealed class HelperConnection : IAsyncDisposable
         process = spawned.Process;
         JobPlacement = spawned.Placement;
         SpawnedOnPool = spawned.OnPool;
-        // The offloaded start also says how long the spawn took and where; the plain constructor's line is as it was.
+        // The offloaded start also says how long the spawn took and where.
         Trace?.Invoke($"helper start name={name} job={JobPlacement}" + (spawned.DataRootGiven ? " data_root=given" : "")
             + (offloaded ? $" spawn_ms={spawned.Milliseconds} thread={(spawned.OnPool ? "pool" : "caller")}" : ""));
         requests = new HelperRequests(async (frame, token) =>
@@ -184,7 +186,8 @@ internal sealed class HelperConnection : IAsyncDisposable
                 var lastExit = record.LastExit;
                 if (!latest.ended)
                 {
-                    // Stopped by itself and not yet closed by its owner: not running, and how it ended is already known.
+                    // Stopped by itself and not yet closed by its owner: not running, and how it ended is already
+                    // known.
                     try
                     {
                         if (latest.process.HasExited)
@@ -234,14 +237,15 @@ internal sealed class HelperConnection : IAsyncDisposable
     public bool SealIfIdle() => requests.CloseIfIdle();
     private static long lastId;
     private readonly long id = Interlocked.Increment(ref lastId);
-    // The counter above starts again with every process, so a mark also names the run: a question asked of a server that has since
-    // restarted must never match the new run's helper 1.
+    // The counter above starts again with every process, so a mark also names the run: a question asked of a server
+    // that has since restarted must never match the new run's helper 1.
     private static readonly string Run = Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8));
     // Which helper this is and how many contact-visible calls have begun on it, as one opaque word. Read when a restart
     // asks whether to cut off the sends in flight; a later look that finds it changed means a send began after.
     public string OwnMutationMark => $"{Run}.{id}.{requests.MutationsStarted}";
-    // Like SealIfIdle, but for a restart somebody agreed to under the sends a mark names: it closes the helper with those
-    // in flight, and refuses, with nothing changed, when the mark is another run's or helper's or a send has begun since.
+    // Like SealIfIdle, but for a restart somebody agreed to under the sends a mark names: it closes the helper with
+    // those in flight, and refuses, with nothing changed, when the mark is another run's or helper's or a send has
+    // begun since.
     public bool SealThrough(string mark)
     {
         var parts = mark.Split('.');
@@ -278,11 +282,10 @@ internal sealed class HelperConnection : IAsyncDisposable
         return Volatile.Read(ref finished);
     }
     // A helper that dies says why on its standard error — a Go runtime failure prints its reason there and nowhere
-    // else. Draining it without keeping anything meant a helper could vanish and leave no account of it at all. Only
-    // the opening lines are kept: those carry the reason and the goroutine header, never rows or message content.
-    // The reason a process died is the *last* thing it says, not the first: a Go runtime failure prints after whatever
-    // the process wrote on the way up. Keeping the opening lines, as this first did, threw the reason away and kept
-    // the startup noise.
+    // else, so drained without keeping anything, a helper could vanish and leave no account of it at all. The reason is
+    // the *last* thing it says, not the first: a Go runtime failure prints after whatever the process wrote on the way
+    // up. So the closing lines are kept: those carry the reason and the goroutine header, never rows or message
+    // content.
     private readonly System.Collections.Concurrent.ConcurrentQueue<string> lastErrors = new();
     private volatile string? termination;
     public string? LastError
@@ -355,14 +358,15 @@ internal sealed class HelperConnection : IAsyncDisposable
             {
                 Trace?.Invoke($"helper pipe failed name={name} stage={stage} type={failure.GetType().Name} chars={length}");
                 // Nothing reads this helper any more and its owner starts another on the same account. Left running, it
-                // kept its connections to the service for hours (messenger-helper.log.previous still growing).
+                // would keep its connections to the service for hours (messenger-helper.log.previous was seen still
+                // growing).
                 try { if (!process.HasExited) process.Kill(); } catch (Exception) { }
             }
         }
         finally
         {
             // What the helper said on its way out arrives on the other stream, and it is the reason the stop happened.
-            // Announcing the stop before that has been read reports every death as having no reason given.
+            // Announcing the stop before that has been read would report every death as having no reason given.
             try { await Task.WhenAny(errors, Task.Delay(TimeSpan.FromSeconds(2))); } catch (Exception) { }
             Disconnected?.Invoke();
         }
@@ -373,20 +377,20 @@ internal sealed class HelperConnection : IAsyncDisposable
         var reply = await requests.CallAsync(method, parameters, cancellationToken, skipIfBusy: skipIfBusy);
         return Unwrap(reply);
     }
-    // A reply's result, or the error it carries as one of our own fixed codes. A call skipped because the pipe was busy
-    // is handed back as it is, {"skipped":true}, which is what its callers test for. Reading "result" from it threw
-    // KeyNotFoundException instead, so the history crawl and the priority catch-up failed where they meant to wait a
-    // moment and ask again.
+    // A reply's result, or the error it carries as one of this app's own fixed codes. A call skipped because the pipe
+    // was busy is handed back as it is, {"skipped":true}, which is what its callers test for. Reading "result" from it
+    // would throw KeyNotFoundException instead, so the history crawl and the priority catch-up would fail where they
+    // mean to wait a moment and ask again.
     internal static JsonElement Unwrap(JsonElement reply)
     {
         if (HelperRequests.IsSkipped(reply)) return reply;
         if (reply.TryGetProperty("error", out var error))
         {
-            // Only expose our own fixed error codes, never arbitrary upstream response text.
+            // Only expose this app's own fixed error codes, never arbitrary upstream response text.
             throw new InvalidOperationException(HelperErrorCodes.Sanitize(error.GetString()));
         }
         // The reply is already HelperRequests' own copy, independent of the pump's pooled document, and a part of it
-        // lives as long as it does. Copying it again cost a second large-heap buffer for every media chunk.
+        // lives as long as it does. Copying it again would cost a second large-heap buffer for every media chunk.
         return reply.GetProperty("result");
     }
     public ValueTask DisposeAsync()
@@ -430,11 +434,12 @@ internal sealed class HelperConnection : IAsyncDisposable
     }
 }
 
-// How one helper ended: its executable's name, the scope it served, gone (it had stopped by itself), eof (it stopped once
-// its input ended) or killed, its exit code, when, and how long it had run.
+// How one helper ended: its executable's name, the scope it served, gone (it had stopped by itself), eof (it stopped
+// once its input ended) or killed, its exit code, when, and how long it had run.
 internal sealed record HelperExit(string Name, string? Scope, string How, string Code, DateTimeOffset At, TimeSpan Uptime);
 // A service's helper as Connection health shows it: the newest one for the scope, how many the scope has started this
-// session, how the last one ended, whether the newest is running, and its process id while it runs (the console's /top).
+// session, how the last one ended, whether the newest is running, and its process id while it runs (the console's
+// /top).
 internal sealed record HelperStatus(string Scope, string Name, DateTimeOffset StartedAt, int Starts, HelperExit? LastExit, bool Running,
     int? ProcessId = null);
 

@@ -34,8 +34,8 @@ internal static class MessengerLog
         }
     }
 
-    // Queued here and written on a background thread. Every avatar in the list writes a line, and those lines were
-    // being appended to a file on the interface thread while it had someone's typing to keep up with.
+    // Queued here and written on a background thread. Every avatar in the list writes a line, and appending those
+    // to a file on the interface thread would hold it up while it has someone's typing to keep up with.
     public static void Write(string line)
     {
         if (written > Limit || !Diagnostics.Recording) return;

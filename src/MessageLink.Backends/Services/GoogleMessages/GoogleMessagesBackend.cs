@@ -33,9 +33,9 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
     internal async Task<JsonElement> AvatarCallAsync(string nativeChat,CancellationToken token)
     {
         // Avatar loading should not reconnect a stopped/unavailable backend. Not connected yet is no answer about the
-        // picture, so it is a waiting failure, which the avatar layer neither remembers nor counts (GoogleMediaBackend):
-        // said as Unavailable, a launch's early asks were held as failed for ten minutes in memory and thirty on disk,
-        // and three of them paused every avatar for two.
+        // picture, so it is a waiting failure, which the avatar layer neither remembers nor counts
+        // (GoogleMediaBackend): said as Unavailable, a launch's early asks would be held as failed for ten minutes in
+        // memory and thirty on disk, and three of them would pause every avatar for two.
         if(!connected) throw NotConnectedYet();
         // Chat-list data already identifies direct-chat participants; avoid a second phone
         // conversation lookup for every visible avatar. Groups retain the existing lookup.
@@ -58,7 +58,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         NoteForeground();
         await ConnectAsync(token);
         // Reading media skips the timeout below, because the phone can take far longer to produce a full-size photo
-        // than any other call. It skipped the logging with it, so a picture that failed to download left no trace on
+        // than any other call. The logging still runs: without it a picture that failed to download leaves no trace on
         // either side — a grid of warning triangles and nothing to say why.
         if (method == "ui.mediaRead")
         {
@@ -82,7 +82,8 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         try
         {
             var result = await helper!.CallAsync(method,parameters,timeout.Token);
-            // A reaction and an attachment send also say which description of the conversation they were checked against.
+            // A reaction and an attachment send also say which description of the conversation they were checked
+            // against.
             GoogleMessagesLog.Write($"operation={operation} outcome=ok ms={(int)System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds}{GoogleMessagesLog.Conversation(result)}");
             return result;
         }
@@ -93,8 +94,9 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         }
     }
     public bool CanSend => connected;
-    // A resync this backend asks for (an event it could not read, or one dropped by a full queue) means the conversations it
-    // holds missed something, so the last whole list is not answered again (GoogleDirectory.CanReuseList).
+    // A resync this backend asks for (an event it could not read, or one dropped by a full queue) means the
+    // conversations it holds missed something, so the last whole list is not answered again
+    // (GoogleDirectory.CanReuseList).
     private void Publish(RealtimeEvent evt)
     {
         if (evt.Kind == RealtimeKind.ResyncRequired) lastList = null;
@@ -122,8 +124,8 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             if (connected) return;
             // Another caller's attempt may have failed, or the pairing been lost, while this one waited for the lock.
             ThrowIfNotConnectable();
-            // A sign-in about as old as Google allows is refreshed from the kept profile first; connecting with it would
-            // only be refused (connect_refresh at every launch after a couple of hours closed).
+            // A sign-in about as old as Google allows is refreshed from the kept profile first; connecting with it
+            // would only be refused (connect_refresh at every launch after a couple of hours closed).
             if (!stopping && Files.SessionSaved && PresumeExpired()) throw GoogleReadFailure.Renewing();
             held = false;
         }
@@ -169,8 +171,8 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             await helper.CallAsync("ui.chatList", new { count = 1 }, current.Token);
             Interlocked.Increment(ref connectionNumber);
             headsAtConnect.Clear(); freshFrom.Clear();
-            // A new helper session has handed nothing out yet (nothing is read before this): what the last one named no
-            // longer says a picture is gone.
+            // A new helper session has handed nothing out yet (nothing is read before this): what the last one named
+            // says nothing about whether a picture is gone.
             MessageLink.Presentation.Services.MediaNews.Forget(Models.Qualify(""));
             connected = true;
             authenticationRequired = false;
@@ -190,9 +192,9 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             switch (GoogleSignInState.ConnectRefusal(ex.Message))
             {
                 case GoogleConnectRefusal.PairingLost: MarkPairingLost("connect"); throw GoogleReadFailure.Map("pairing_lost");
-                // Google refused the saved sign-in at connect, as it refuses a poll mid-session: the same expiry, renewed
-                // the same way. The helper has usually said so already, naming the step (connect_errors.go); this is
-                // for a helper that did not, and does nothing the second time.
+                // Google refused the saved sign-in at connect, as it refuses a poll mid-session: the same expiry,
+                // renewed the same way. The helper has usually said so already, naming the step (connect_errors.go);
+                // this is for a helper that did not, and does nothing the second time.
                 case GoogleConnectRefusal.SignInExpired: MarkSignInExpired("connect"); break;
             }
             var failure=GoogleReadFailure.Map(ex.Message);
@@ -202,8 +204,8 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             // The window is renewing it: whoever asked hears that, not to go and renew it themselves.
             throw authenticationRequired && signIn.Held(DateTimeOffset.UtcNow) ? GoogleReadFailure.Renewing() : failure;
         }
-        // A helper Windows would not start (no existence check here) is said as that, not as a phone problem; its number is
-        // in the line above as reason=win32_<n>.
+        // A helper Windows would not start (no existence check here) is said as that, not as a phone problem; its
+        // number is in the line above as reason=win32_<n>.
         catch (Exception failure) { connected=false; GoogleMessagesLog.Write($"connect failed reason={GoogleMessagesLog.Reason(failure)}"); NoteConnectFailed(); throw new BackendException(BackendFailure.Unavailable,HelperStartFailure.Sentence(failure) ?? "Google Messages couldn't connect. Check that your phone is on and connected to the internet, then try again."); }
         finally { if (ReferenceEquals(attempt, current)) attempt = null; gate.Release(); }
     }
@@ -222,7 +224,8 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             }
             else if(kind=="connection")
             {
-                // Fixed codes from the helper (connection_state.go); still reduced to known characters before they are logged.
+                // Fixed codes from the helper (connection_state.go); still reduced to known characters before they are
+                // logged.
                 var state=GoogleReconnect.Code(value.TryGetProperty("state",out var named) ? named.GetString() : null);
                 var reason=value.TryGetProperty("reason",out var why) && why.GetString() is { Length: > 0 } given ? GoogleReconnect.Code(given) : "none";
                 GoogleMessagesLog.Write($"connection state={state} reason={reason}");
@@ -230,8 +233,8 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
                 else if (state=="signed_out") MarkSignInExpired(reason);
                 else if (state=="logged_out") NoteLogoutMarker();
                 // The library stops listening for good after a fatal error it does not call a refused sign-in (a 403, a
-                // refresh Google answered "not found"), and the app went on showing Google Messages as connected with
-                // nothing arriving. A reconnect lets the connect's own refusal say which it was.
+                // refresh Google answered "not found"), and the app would go on showing Google Messages as connected
+                // with nothing arriving. A reconnect lets the connect's own refusal say which it was.
                 else if (state=="listen_failed" && !signIn.SignInExpired && !signIn.PairingLost)
                 {
                     connected=false;
@@ -242,11 +245,12 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             }
             // The phone's own settings, reduced by the helper to whether Google Messages is its default SMS app.
             else if(kind=="settings") NoteSettings(value);
-            // The phone's SIMs when it has more than one, by place, carrier and colour (sims.go), for the composer's chip.
+            // The phone's SIMs when it has more than one, by place, carrier and colour (sims.go), for the composer's
+            // chip.
             else if(kind=="sims") NoteSims(value);
             else if(kind=="library")
             {
-                // The library's own warnings, which were discarded; the helper passes only a level and a message made of
+                // The library's own warnings: the helper passes only a level and a message made of
                 // words, and they are checked again here.
                 var level=GoogleReconnect.Code(value.TryGetProperty("level",out var severity) ? severity.GetString() : null);
                 var said=GoogleReconnect.LibraryMessage(value.TryGetProperty("message",out var text) ? text.GetString() : null);
@@ -255,14 +259,15 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             }
             else if(kind=="cookies" && value.TryGetProperty("merged",out var merged) && merged.ValueKind==JsonValueKind.Object)
             {
-                // Cookies the library took from Google's ordinary answers since the helper last looked (cookie_watch.go),
-                // by name, never a value. Until 0.1.307 the helper also asked accounts.google.com/RotateCookies every nine
-                // minutes, which only ever changed the SIDCC cookies these answers change anyway.
+                // Cookies the library took from Google's ordinary answers since the helper last looked
+                // (cookie_watch.go), by name, never a value. The helper does not ask accounts.google.com/RotateCookies:
+                // asked every nine minutes, it only ever changed the SIDCC cookies these answers change anyway.
                 GoogleMessagesLog.Write($"cookies merged added={GoogleReconnect.CookieNames(merged,"added")} changed={GoogleReconnect.CookieNames(merged,"changed")} removed={GoogleReconnect.CookieNames(merged,"removed")}");
             }
             else if(kind=="chat" && value.Deserialize<GoogleChat>(Json) is { } c)
             {
-                // Google still describes a dropped placeholder. That does not bring it back: it would sit in the list refusing every send.
+                // Google still describes a dropped placeholder. That does not bring it back: it would sit in the list
+                // refusing every send.
                 if (!c.Hidden && placeholders.ContainsKey(c.Id)) { GoogleMessagesLog.Write($"event=chat state=placeholder chat={GoogleMessagesLog.Tag(c.Id)}"); ArchiveChats([c with { Hidden = true }]); return; }
                 ArchiveChats([c]);
                 if (c.Hidden) { GoogleMessagesLog.Write($"event=chat state=deleted chat={GoogleMessagesLog.Tag(c.Id)}"); RemoveChat(c.Id,out _); ArrivalHold.Discard(c.Id); Publish(new(RealtimeKind.ChatDeleted,Models.Qualify(c.Id))); }
@@ -307,8 +312,8 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         await GetChatAsync(chatId,cancellationToken);
         return Models.Map(message,chats[message.ChatId]);
     }
-    // The memory half of ResolveMessageAsync and nothing else: no page read, no conversation read, no pending lookup.
-    // A display-only caller (the activity stream) uses it, so a miss is an answer rather than a reason to ask the phone.
+    // The memory half of ResolveMessageAsync and nothing else: no page read, no conversation read, no pending lookup. A
+    // display-only caller (the activity stream) uses it, so a miss is an answer rather than a reason to ask the phone.
     internal ChatMessage? PeekMessage(string chatId,string messageId)
     {
         if (messageId.StartsWith(PendingPrefix, StringComparison.Ordinal) ||
@@ -319,7 +324,8 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
     private void RememberMessage(GoogleMessage message)
     {
         var kept = messages.AddOrUpdate(message.Id, message, (_, previous) => GoogleModels.MergeUpdate(previous, message));
-        // A copy older than the status already held (GoogleModels.Regresses), most often a page read that crossed an update.
+        // A copy older than the status already held (GoogleModels.Regresses), most often a page read that crossed an
+        // update.
         if (kept.Status != message.Status)
             GoogleMessagesLog.Write($"message status kept chat={GoogleMessagesLog.Tag(message.ChatId)} message={GoogleMessagesLog.Tag(message.Id)} kept={GoogleMessagesLog.Status(kept.Status)} older={GoogleMessagesLog.Status(message.Status)}");
         ArchiveMessages([kept]);
@@ -347,8 +353,9 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         catch (InvalidOperationException ex)
         {
             var failure = GoogleReadFailure.Map(ex.Message);
-            // The helper's own code when it is one of the fixed words, not the mapped failure: every code the map doesn't name became
-            // "backend_unavailable", which hid why a phone's every read failed (a new pairing whose list came back empty).
+            // The helper's own code when it is one of the fixed words, not the mapped failure: every code the map
+            // doesn't name would become "backend_unavailable", which hides why a phone's every read failed (a new
+            // pairing whose list came back empty).
             var reason = GoogleMessagesLog.Reason(ex);
             if (reason == nameof(InvalidOperationException)) reason = GoogleMessagesLog.Reason(failure);
             GoogleMessagesLog.Write($"read={operation} outcome=failed reason={reason} ms={(int)System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds}");
@@ -364,7 +371,8 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
                 // Once Google refused the sign-in, that refusal is what the notice says, or holds back while the window
                 // renews it; "disconnected" on top would replace the one or show under the other.
                 if (!signIn.SignInExpired) Publish(new(RealtimeKind.Disconnected));
-                // The helper says signed_out before it answers (connection_state.go), so a renewal is usually under way.
+                // The helper says signed_out before it answers (connection_state.go), so a renewal is usually under
+                // way.
                 throw signIn.Held(DateTimeOffset.UtcNow) ? GoogleReadFailure.Renewing() : GoogleReadFailure.Map("connection_closed");
             }
             throw failure;
@@ -378,24 +386,25 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
     private static async Task<JsonElement> DrainReadAsync(HelperConnection connection, string method, object? parameters, CancellationToken token)
     {
         // libgm allows up to 60s for the phone and the helper bounds requests at
-        // 120s. A shorter server timer killed healthy sessions during slow reads.
+        // 120s. A shorter server timer would kill healthy sessions during slow reads.
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(135));
         return await connection.CallAsync(method, parameters, timeout.Token);
     }
     // Google Messages carries no preview of a link, so one is made by asking the linked page for the picture it
     // publishes. Only the conversation on screen asks, and only for messages already drawn: the helper does the
-    // fetching anonymously and reports back as a change to those messages.
-    // A request that was not sent fails, so the conversation offers it again on its next render, which is how a reconnect
-    // reaches it (ConversationViewModel.LinkPreviews). Returning quietly before Google had connected read as sent, and a
-    // conversation opened at launch never asked for its link cards again until it was reopened.
+    // fetching anonymously and reports back as a change to those messages. A request that was not sent fails, so the
+    // conversation offers it again on its next render, which is how a reconnect reaches it
+    // (ConversationViewModel.LinkPreviews). Returning quietly before Google had connected would read as sent, and a
+    // conversation opened at launch would never ask for its link cards again until it was reopened.
     public async Task LoadLinkPreviewsAsync(string chatId, IReadOnlyList<string> messageIds, CancellationToken cancellationToken = default)
     {
         if (!connected || helper is not { } connection) { LinkPreviewsDeferred("not_connected"); throw NotConnectedYet(); }
         var ids = messageIds.Where(Models.Owns).Distinct(StringComparer.Ordinal).TakeLast(200).Select(Models.Native).ToArray();
         if (ids.Length == 0) return;
-        // Best effort, like typing: a website is never a reason to queue behind history or hold the pipe open. A pipe busy
-        // for the moment is asked again a moment later, a few times, and then left to the conversation's next render.
+        // Best effort, like typing: a website is never a reason to queue behind history or hold the pipe open. A pipe
+        // busy for the moment is asked again a moment later, a few times, and then left to the conversation's next
+        // render.
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         var native = Models.Native(chatId);
@@ -413,7 +422,8 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         if (count is 1 or 10 or 100 || count % 1000 == 0) GoogleMessagesLog.Write($"linkpreviews deferred reason={reason} count={count}");
     }
     // Asked before Google Messages connected, or between connections, by a call that never connects by itself (avatars,
-    // link cards): nothing was sent, and its readiness (Connected) is what to wait for. Reads that connect wait instead.
+    // link cards): nothing was sent, and its readiness (Connected) is what to wait for. Reads that connect wait
+    // instead.
     private static BackendException NotConnectedYet() => new(BackendFailure.NotReady, "Google Messages is not connected yet.");
     public async Task SetTypingAsync(string chatId,bool isTyping,CancellationToken cancellationToken=default)
     {
@@ -452,12 +462,13 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
     public async Task RunAsync(Func<RealtimeEvent,CancellationToken,Task> receive,CancellationToken cancellationToken)
     {
         // Each run says a refusal afresh: a restarted synchronization forgets what the last one was told, and a sign-in
-        // still refused after a dialog or a refresh that restarted it otherwise went unsaid.
+        // still refused after a dialog or a refresh that restarted it would otherwise go unsaid.
         signIn.ResetAnnouncement();
         while(!cancellationToken.IsCancellationRequested)
         {
-            // Not set up (ThrowIfNotSetUp): nothing to connect, retry or say. Synchronization leaves this loop out until a
-            // pairing exists and restarts after one; should it run anyway, it only looks quietly for the pairing.
+            // Not set up (ThrowIfNotSetUp): nothing to connect, retry or say. Synchronization leaves this loop out
+            // until a pairing exists and restarts after one; should it run anyway, it only looks quietly for the
+            // pairing.
             if (NeverPaired)
             {
                 if (Interlocked.Exchange(ref notPairedRealtimeLogged, 1) == 0) GoogleMessagesLog.Write("realtime skipped reason=not_paired");
@@ -474,8 +485,9 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
                     while(realtime.Reader.TryRead(out var item)) await receive(item,cancellationToken);
             }
             catch(OperationCanceledException) when(cancellationToken.IsCancellationRequested) { break; }
-            // Said once, not every three seconds for as long as nobody pairs, and not while the window's invisible refresh
-            // may still renew the sign-in. The pass that finds it held only asks this backend's own state, never Google.
+            // Said once, not every three seconds for as long as nobody pairs, and not while the window's invisible
+            // refresh may still renew the sign-in. The pass that finds it held only asks this backend's own state,
+            // never Google.
             catch(BackendException ex) when(ex.Failure == BackendFailure.AuthenticationRequired)
             {
                 connected=false; lock(typingLock) typing.Clear();
@@ -489,8 +501,9 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
     public async Task StopAsync()
     {
         stopping=true;
-        // A connect holds the lock for its whole attempt, up to three helper calls of minutes each; waited out, it made
-        // every quit during a reconnect run past the shutdown bound and have its helper killed without a last snapshot.
+        // A connect holds the lock for its whole attempt, up to three helper calls of minutes each; waited out, it
+        // would make every quit during a reconnect run past the shutdown bound and have its helper killed without a
+        // last snapshot.
         var ending=attempt;
         try { ending?.Cancel(); } catch (ObjectDisposedException) { }
         GoogleMessagesLog.Write($"stopping connect={(ending is null ? "none" : "cancelled")}");

@@ -131,7 +131,7 @@ func (s *store) applyReceipts(tbl *table.LSTable, touch func(int64), noteSeen fu
 			touch(row.ThreadKey)
 		}
 		moved := s.advanceReadAt(row.ThreadKey, row.ContactId, row.ReadWatermarkTimestampMs, 0, row.ReadActionTimestampMs, true)
-		// Whether Facebook sends these at all, and whether they land on a conversation we hold messages for, is the
+		// Whether Facebook sends these at all, and whether they land on a conversation this helper holds messages for, is the
 		// only way to tell a silent protocol from a silent bug. Counts and one-way tags only.
 		logf("read receipt chat=%s person=%s self=%v mark=%v when=%v loaded=%d moved=%d", tag(row.ThreadKey), tag(row.ContactId),
 			row.ContactId == s.self, row.ReadWatermarkTimestampMs > 0, row.ReadActionTimestampMs > 0, len(s.messages[row.ThreadKey]), len(moved))

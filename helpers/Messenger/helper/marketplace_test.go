@@ -10,7 +10,7 @@ import (
 
 // The shape of a Marketplace buyer's first contact: Facebook's own lines as admin messages from the buyer,
 // and a "Message sent" card with a title, no picture and only Marketplace's own call-function buttons, which the
-// Messenger phone app does not show (owner: hide it).
+// Messenger phone app does not show, so it stays hidden.
 func TestMarketplaceNoticesSurviveRestartAndCardStaysHidden(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "synthetic.db")

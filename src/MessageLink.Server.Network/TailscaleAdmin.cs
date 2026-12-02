@@ -9,15 +9,18 @@ using MessageLink.Core.Services;
 namespace MessageLink.Server.Network;
 
 /// <summary>
-/// "Fix it for me" on the server's page: with a Tailscale OAuth client the owner made once (scopes <c>devices:core</c> and <c>policy_file</c>,
-/// both write), the server turns off key expiry for itself and each of the owner's Message Link phones and PCs, approves them where device approval is on, and adds an access rule
-/// letting the owner's devices reach its port, through Tailscale's API. It never signs for Tailnet Lock (signing stays on the owner's own trusted device) and never
-/// removes anything from the policy file: the rule is added only when missing, to the file as read (comments kept), and written back only if nobody changed it since
-/// (its ETag, sent as If-Match).
+/// "Fix it for me" on the server's page: with a Tailscale OAuth client the server's owner made once (scopes
+/// <c>devices:core</c> and <c>policy_file</c>, both write), the server turns off key expiry for itself and each of the
+/// server's owner's Message Link phones and PCs, approves them where device approval is on, and adds an access rule
+/// letting the server's owner's devices reach its port, through Tailscale's API. It never signs for Tailnet Lock (signing
+/// stays on the server's owner's own trusted device) and never removes anything from the policy file: the rule is added
+/// only when missing, to the file as read (comments kept), and written back only if nobody changed it since (its ETag,
+/// sent as If-Match).
 /// <para>
-/// The client's id and secret are kept sealed with the server's keys (<see cref="FileName"/> in the keys folder, never on the data volume, never in a backup), and can
-/// be removed on the page. Logged: <c>server tailnet oauth saved|removed</c> and one <c>server tailnet fix outcome=</c> line with counts, the failing step and a status;
-/// never the secret, a token, a login, a name or an address.
+/// The client's id and secret are kept sealed with the server's keys (<see cref="FileName"/> in the keys folder, never
+/// on the data volume, never in a backup), and can be removed on the page. Logged:
+/// <c>server tailnet oauth saved|removed</c> and one <c>server tailnet fix outcome=</c> line with counts, the failing
+/// step and a status; never the secret, a token, a login, a name or an address.
 /// </para>
 /// </summary>
 internal sealed partial class TailscaleAdmin(string keysFolder, IStateProtector protector, Action<string> log, HttpMessageHandler? handler = null)
@@ -28,7 +31,7 @@ internal sealed partial class TailscaleAdmin(string keysFolder, IStateProtector 
     /// <summary>Tailscale's API.</summary>
     public static readonly Uri Api = new("https://api.tailscale.com/");
 
-    /// <summary>Where the owner makes an OAuth client.</summary>
+    /// <summary>Where the server's owner makes an OAuth client.</summary>
     public const string OAuthPage = "https://login.tailscale.com/admin/settings/oauth";
 
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
@@ -43,7 +46,8 @@ internal sealed partial class TailscaleAdmin(string keysFolder, IStateProtector 
     /// <summary>Whether an OAuth client is kept.</summary>
     public bool Has => File.Exists(Path);
 
-    /// <summary>Whether <paramref name="id"/> and <paramref name="secret"/> have the shapes of a Tailscale OAuth client's (the secret begins <c>tskey-client-</c>).</summary>
+    /// <summary>Whether <paramref name="id"/> and <paramref name="secret"/> have the shapes of a Tailscale OAuth
+    /// client's (the secret begins <c>tskey-client-</c>).</summary>
     public static bool LooksRight(string? id, string? secret) => id is not null && secret is not null && ClientId().IsMatch(id.Trim()) && ClientSecret().IsMatch(secret.Trim());
 
     /// <summary>Keeps the client sealed, in place of any before. False when it could not be written.</summary>
@@ -72,7 +76,8 @@ internal sealed partial class TailscaleAdmin(string keysFolder, IStateProtector 
         }
     }
 
-    /// <summary>Forgets the client. The client itself stays in Tailscale until the owner deletes it there.</summary>
+    /// <summary>Forgets the client. The client itself stays in Tailscale until the server's owner deletes it
+    /// there.</summary>
     public bool Remove()
     {
         try
@@ -97,7 +102,8 @@ internal sealed partial class TailscaleAdmin(string keysFolder, IStateProtector 
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or JsonException or System.Security.Cryptography.CryptographicException) { return null; }
     }
 
-    /// <summary>What a fix did: the sentences for the page, and why it stopped when it did (<paramref name="Problem"/>), in plain words.</summary>
+    /// <summary>What a fix did: the sentences for the page, and why it stopped when it did
+    /// (<paramref name="Problem"/>), in plain words.</summary>
     public sealed record Report(IReadOnlyList<string> Changed, IReadOnlyList<string> Unchanged, string? Problem);
 
     // A step that failed: the page's sentence, and the step and status for the log.
@@ -108,9 +114,10 @@ internal sealed partial class TailscaleAdmin(string keysFolder, IStateProtector 
     }
 
     /// <summary>
-    /// Does every step the door's last report (<paramref name="view"/>) says is left and the API can do: key expiry off for the server and the owner's Message Link phones and PCs it
-    /// lists, approval where a device waits for it, and the access rule from the owner to the server's <paramref name="port"/> when the rules do not already let only the
-    /// owner's devices in. Each step is looked at first and done only when needed.
+    /// Does every step the door's last report (<paramref name="view"/>) says is left and the API can do: key expiry off
+    /// for the server and the server's owner's Message Link phones and PCs it lists, approval where a device waits for
+    /// it, and the access rule from the server's owner to the server's <paramref name="port"/> when the rules do not
+    /// already let only the server's owner's devices in. Each step is looked at first and done only when needed.
     /// </summary>
     public async Task<Report> FixAsync(TailnetView view, int port, CancellationToken cancellationToken)
     {
@@ -156,7 +163,8 @@ internal sealed partial class TailscaleAdmin(string keysFolder, IStateProtector 
             }
 
             // 443 too, where the door serves the page with Tailscale's certificate, when the rules keep it closed.
-            // Skipped only when the rules let the owner alone reach the door's port, and 443 too wherever Tailscale gives the page its certificate.
+            // Skipped only when the rules let the server's owner alone reach the door's port, and 443 too wherever
+            // Tailscale gives the page its certificate.
             if (view.OnlyYours && view.Rules == "yours" && (view.Https != "on" || view.PageRules == "yours")) unchanged.Add("Your access rules already let only your devices reach the server.");
             else if (view.Tagged || view.Owner is not { Length: > 0 } owner)
                 unchanged.Add("The server is tagged, so it has no owner to write a rule for. Your access rules decide who reaches it.");
@@ -224,10 +232,10 @@ internal sealed partial class TailscaleAdmin(string keysFolder, IStateProtector 
     private static async Task<JsonNode?> ReadJsonAsync(HttpResponseMessage response, CancellationToken cancellationToken) =>
         JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
 
-    // The access rule: read the policy file as written (HuJSON, with its ETag), add a grant for whichever of the door's port and the page's 443 no rule already lets
-    // the owner reach (an earlier rule may name the door's port alone), and write it back
-    // only if it is still the file read. Changed under it: read again once.
-    // Where the door serves the page with Tailscale's certificate (helpers/Tailnet/door, pagePort).
+    // The access rule: read the policy file as written (HuJSON, with its ETag), add a grant for whichever of the door's
+    // port and the page's 443 no rule already lets the server's owner reach (an earlier rule may name the door's port
+    // alone), and write it back only if it is still the file read. Changed under it: read again once. Where the door
+    // serves the page with Tailscale's certificate (helpers/Tailnet/door, pagePort).
     internal const int PagePort = 443;
 
     private static async Task<(string Outcome, int[] Ports)> AddRuleAsync(HttpClient http, string owner, string address, int port, CancellationToken cancellationToken)
@@ -254,8 +262,9 @@ internal sealed partial class TailscaleAdmin(string keysFolder, IStateProtector 
     }
 
     /// <summary>
-    /// Whether a grant or an ACL already names the owner as reaching the server's address on the port. A rule for everyone (Tailscale's default) does not count: it is
-    /// the one the owner may later take out, and the owner's own rule is what keeps their phone reaching the server then.
+    /// Whether a grant or an ACL already names the server's owner as reaching the server's address on the port. A rule
+    /// for everyone (Tailscale's default) does not count: it is the one the server's owner may later take out, and
+    /// their own rule is what keeps their phone reaching the server then.
     /// </summary>
     internal static bool HasRule(JsonNode? policy, string owner, string address, int port)
     {
@@ -274,14 +283,15 @@ internal sealed partial class TailscaleAdmin(string keysFolder, IStateProtector 
 }
 
 /// <summary>
-/// Tailscale's policy file is HuJSON: JSON with comments and trailing commas. Read here only to find where to add, so what the owner wrote (comments, order, spacing)
-/// is written back as it was, with the one addition.
+/// Tailscale's policy file is HuJSON: JSON with comments and trailing commas. Read here only to find where to add, so
+/// what the server's owner wrote (comments, order, spacing) is written back as it was, with the one addition.
 /// </summary>
 internal static class HuJson
 {
     private readonly record struct Token(char Kind, int Start, int End);
 
-    // '{', '}', '[', ']', ':', ',', 's' a string, 'v' any other value, '/' a comment. Throws FormatException on an unfinished string or comment.
+    // '{', '}', '[', ']', ':', ',', 's' a string, 'v' any other value, '/' a comment. Throws FormatException on an
+    // unfinished string or comment.
     private static List<Token> Tokens(string text)
     {
         var list = new List<Token>();
@@ -343,8 +353,9 @@ internal static class HuJson
     }
 
     /// <summary>
-    /// The text with <paramref name="grant"/> (one JSON object) added first in the top-level <c>grants</c> array, or with a new <c>grants</c> member holding it at the top of
-    /// the policy when there is none. Null when the text is not a policy object, or its <c>grants</c> is not an array.
+    /// The text with <paramref name="grant"/> (one JSON object) added first in the top-level <c>grants</c> array, or
+    /// with a new <c>grants</c> member holding it at the top of the policy when there is none. Null when the text is
+    /// not a policy object, or its <c>grants</c> is not an array.
     /// </summary>
     public static string? AddGrant(string text, string grant)
     {

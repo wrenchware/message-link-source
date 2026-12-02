@@ -5,56 +5,66 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Storage;
 
-/// <summary>One message as the history database holds it: its id, where it sorts (the message's time in Unix milliseconds), the change number of its last
-/// change, and its sealed-then-opened bytes (the message, or for a removed one only its id).</summary>
+/// <summary>One message as the history database holds it: its id, where it sorts (the message's time in Unix
+/// milliseconds), the change number of its last change, and its sealed-then-opened bytes (the message, or for a removed
+/// one only its id).</summary>
 public sealed record HistoryRow(string MessageId, long Order, long Seq, bool Removed, byte[] Payload);
 
-/// <summary>A conversation's own row: the change number of its newest change, the number it was last reset at (a copy older than that is replaced, not
-/// patched), and the opaque state its owner keeps beside it.</summary>
+/// <summary>A conversation's own row: the change number of its newest change, the number it was last reset at (a copy
+/// older than that is replaced, not patched), and the opaque state its owner keeps beside it.</summary>
 public sealed record HistoryChatRow(string ChatId, long Seq, long ResetSeq, byte[]? State);
 
-/// <summary>A message to keep: its id, its order and its bytes. Bytes equal to what is kept are not a change and take no change number.</summary>
+/// <summary>A message to keep: its id, its order and its bytes. Bytes equal to what is kept are not a change and take
+/// no change number.</summary>
 public sealed record HistoryPut(string MessageId, long Order, byte[] Payload);
 
 /// <summary>
-/// One conversation's change, written in one transaction. <paramref name="Reset"/> first forgets every message held for it, so what follows stands alone;
-/// <paramref name="Removes"/> leave a removed mark that carries a change number, so a copy that held the message learns it went. A <paramref name="State"/>
-/// replaces the conversation's own row, and takes a change number only with a change to its messages or a reset.
+/// One conversation's change, written in one transaction. <paramref name="Reset"/> first forgets every message held for
+/// it, so what follows stands alone; <paramref name="Removes"/> leave a removed mark that carries a change number, so a
+/// copy that held the message learns it went. A <paramref name="State"/> replaces the conversation's own row, and takes
+/// a change number only with a change to its messages or a reset.
 /// </summary>
 public sealed record HistoryEdit(string ChatId, IReadOnlyList<HistoryPut> Puts, IReadOnlyList<string> Removes, byte[]? State = null, bool Reset = false);
 
-/// <summary>What a write changed: the change number it ended at (the store's newest), and the ids it put and removed. Nothing changed is both lists empty.</summary>
+/// <summary>What a write changed: the change number it ended at (the store's newest), and the ids it put and removed.
+/// Nothing changed is both lists empty.</summary>
 public sealed record HistoryWritten(long Seq, IReadOnlyList<string> Put, IReadOnlyList<string> Removed, bool Reset, int Skipped = 0)
 {
     public bool Changed => Put.Count > 0 || Removed.Count > 0 || Reset;
 }
 
-/// <summary>A conversation's list row to keep (its bytes), or with no bytes, a row that left the list. Bytes equal to what is kept take no change number.</summary>
+/// <summary>A conversation's list row to keep (its bytes), or with no bytes, a row that left the list. Bytes equal to
+/// what is kept take no change number.</summary>
 public sealed record HistoryListRow(string ChatId, byte[]? Payload);
 
-/// <summary>A list row the feed hands on: the change number it took, and its bytes, or none for one that left the list.</summary>
+/// <summary>A list row the feed hands on: the change number it took, and its bytes, or none for one that left the
+/// list.</summary>
 public sealed record HistoryFeedRow(string ChatId, long Seq, byte[]? Payload);
 
 /// <summary>
-/// One conversation's part of a feed read: the messages changed in it after the read's start (removed marks included); the number a copy of it must have
-/// reached for them to patch it (<paramref name="From"/>: its newest change still numbered at or before the start, or where it was started over within the
-/// span, in which case only what changed after that is carried); and the newest number among them.
+/// One conversation's part of a feed read: the messages changed in it after the read's start (removed marks included);
+/// the number a copy of it must have reached for them to patch it (<paramref name="From"/>: its newest change still
+/// numbered at or before the start, or where it was started over within the span, in which case only what changed after
+/// that is carried); and the newest number among them.
 /// </summary>
 public sealed record HistoryFeedChat(string ChatId, long From, long To, IReadOnlyList<HistoryRow> Messages);
 
-/// <summary>What changed in the whole store after a number, list rows and messages together, up to <paramref name="Through"/>; <paramref name="More"/> says
-/// there is more after it.</summary>
+/// <summary>What changed in the whole store after a number, list rows and messages together, up to
+/// <paramref name="Through"/>; <paramref name="More"/> says there is more after it.</summary>
 public sealed record HistoryFeedRead(long Through, bool More, IReadOnlyList<HistoryFeedRow> Rows, IReadOnlyList<HistoryFeedChat> Chats);
 
 /// <summary>
-/// The server's whole copy of every conversation, in <c>history.db</c> beside its other stores. Each message and each conversation's
-/// state is sealed with AES-GCM under a key of this file's own, which the platform's protector keeps; conversation and message ids are stored only as keyed
-/// hashes, and each row's id rides inside its sealed bytes. What stays readable is a message's time, which is what orders a conversation, and the change
-/// numbers. One number counts every change the file has made (<see cref="Seq"/>), under an <see cref="Epoch"/> that is new whenever the file starts over.
+/// The server's whole copy of every conversation, in <c>history.db</c> beside its other stores. Each message and each
+/// conversation's state is sealed with AES-GCM under a key of this file's own, which the platform's protector keeps;
+/// conversation and message ids are stored only as keyed hashes, and each row's id rides inside its sealed bytes. What
+/// stays readable is a message's time, which is what orders a conversation, and the change numbers. One number counts
+/// every change the file has made (<see cref="Seq"/>), under an <see cref="Epoch"/> that is new whenever the file
+/// starts over.
 /// </summary>
 /// <remarks>
-/// A file whose key no longer opens it starts over with a new epoch, so every client that held a copy under the old one is told to replace it. One
-/// connection is held open and every call takes the one gate; reads are short (a page) and a write is one conversation's change.
+/// A file its key does not open starts over with a new epoch, so every client that held a copy under the old one is
+/// told to replace it. One connection is held open and every call takes the one gate; reads are short (a page) and a
+/// write is one conversation's change.
 /// </remarks>
 public sealed partial class HistoryDatabase(string path, IStateProtector protector) : IDisposable
 {
@@ -72,7 +82,8 @@ public sealed partial class HistoryDatabase(string path, IStateProtector protect
     /// <summary>The newest change number this file has given; 0 before the first change.</summary>
     public long Seq { get; private set; }
 
-    /// <summary>Opens the file (making it, or starting it over when its key cannot be read) and returns every conversation's own row.</summary>
+    /// <summary>Opens the file (making it, or starting it over when its key cannot be read) and returns every
+    /// conversation's own row.</summary>
     public async Task<IReadOnlyList<HistoryChatRow>> OpenAsync(CancellationToken cancellationToken = default)
     {
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -84,14 +95,16 @@ public sealed partial class HistoryDatabase(string path, IStateProtector protect
             byte[]? opened = null;
             if (stored is not null)
             {
-                // Only a key that no longer opens it starts it over. A protector that cannot read its own key now (a keys volume missing, a file
-                // unreadable) fails the open instead, and the server serves without a history until it can.
+                // Only a key that does not open it starts it over. A protector that cannot read its own key now (a keys
+                // volume missing, a file unreadable) fails the open instead, and the server serves without a history
+                // until it can.
                 try { opened = await protector.UnprotectAsync(stored).ConfigureAwait(false); } catch (CryptographicException) { opened = null; }
                 if (opened is { Length: not 64 }) opened = null;
             }
             if (opened is null)
             {
-                // Missing or unreadable: nothing held can be read again, so it all goes and a new epoch tells every copy to start again.
+                // Missing or unreadable: nothing held can be read again, so it all goes and a new epoch tells every
+                // copy to start again.
                 opened = RandomNumberGenerator.GetBytes(64);
                 var sealedKey = await protector.ProtectAsync(opened).ConfigureAwait(false);
                 var epoch = Convert.ToHexString(RandomNumberGenerator.GetBytes(12)).ToLowerInvariant();
@@ -140,11 +153,13 @@ public sealed partial class HistoryDatabase(string path, IStateProtector protect
         finally { gate.Release(); }
     }
 
-    /// <summary>The newest <paramref name="limit"/> messages held for a conversation (not removed ones), newest first.</summary>
+    /// <summary>The newest <paramref name="limit"/> messages held for a conversation (not removed ones), newest
+    /// first.</summary>
     public Task<IReadOnlyList<HistoryRow>> ReadNewestAsync(string chatId, int limit, CancellationToken cancellationToken = default) =>
         ReadAsync(chatId, "removed=0 ORDER BY ord DESC LIMIT $limit", command => command.Parameters.AddWithValue("$limit", limit), cancellationToken);
 
-    /// <summary>Messages held from <paramref name="order"/> on, oldest first, at most <paramref name="limit"/>.</summary>
+    /// <summary>Messages held from <paramref name="order"/> on, oldest first, at most
+    /// <paramref name="limit"/>.</summary>
     public Task<IReadOnlyList<HistoryRow>> ReadAtOrAfterAsync(string chatId, long order, int limit, CancellationToken cancellationToken = default) =>
         ReadAsync(chatId, "removed=0 AND ord>=$ord ORDER BY ord ASC LIMIT $limit", command =>
         {
@@ -180,7 +195,8 @@ public sealed partial class HistoryDatabase(string path, IStateProtector protect
             command.Parameters.AddWithValue("$limit", limit);
         }, cancellationToken);
 
-    /// <summary>What changed in a conversation after <paramref name="since"/> (removed marks included), oldest change first, at most <paramref name="limit"/>.</summary>
+    /// <summary>What changed in a conversation after <paramref name="since"/> (removed marks included), oldest change
+    /// first, at most <paramref name="limit"/>.</summary>
     public Task<IReadOnlyList<HistoryRow>> ReadChangedAsync(string chatId, long since, int limit, CancellationToken cancellationToken = default) =>
         ReadAsync(chatId, "seq>$since ORDER BY seq ASC LIMIT $limit", command =>
         {
@@ -189,8 +205,9 @@ public sealed partial class HistoryDatabase(string path, IStateProtector protect
         }, cancellationToken);
 
     /// <summary>
-    /// The conversations whose number is past <paramref name="since"/>, with their numbers, and the store's number, read together under the one gate so a
-    /// write cannot fall between them: a revision handed out from this never skips a change. At most <paramref name="limit"/>.
+    /// The conversations whose number is past <paramref name="since"/>, with their numbers, and the store's number,
+    /// read together under the one gate so a write cannot fall between them: a revision handed out from this never
+    /// skips a change. At most <paramref name="limit"/>.
     /// </summary>
     public async Task<(long Seq, IReadOnlyList<(string ChatId, long Seq)> Chats)> ReadChangedChatsAsync(long since, int limit, CancellationToken cancellationToken = default)
     {
@@ -253,7 +270,8 @@ public sealed partial class HistoryDatabase(string path, IStateProtector protect
         finally { gate.Release(); }
     }
 
-    /// <summary>Forgets conversations outright, rows and all (an account signed out or removed). Returns how many were held.</summary>
+    /// <summary>Forgets conversations outright, rows and all (an account signed out or removed). Returns how many were
+    /// held.</summary>
     public async Task<int> ForgetAsync(IReadOnlyCollection<string> chatIds, CancellationToken cancellationToken = default)
     {
         if (chatIds.Count == 0) return 0;
@@ -273,7 +291,8 @@ public sealed partial class HistoryDatabase(string path, IStateProtector protect
                     command.CommandText = "DELETE FROM messages WHERE chat=$chat; DELETE FROM chats WHERE id=$chat;";
                     command.Parameters.AddWithValue("$chat", ChatKey(chatId));
                     forgotten += command.ExecuteNonQuery() > 0 ? 1 : 0;
-                    // Its list row says it went, with a number, so a client following the feed lets the conversation go too.
+                    // Its list row says it went, with a number, so a client following the feed lets the conversation go
+                    // too.
                     MarkRowGone(transaction, chatId, ref seq);
                 }
                 if (seq != Seq) SetMeta(transaction, "seq", seq);
@@ -286,8 +305,8 @@ public sealed partial class HistoryDatabase(string path, IStateProtector protect
     }
 
     /// <summary>
-    /// Keeps list rows: each that differs from what is kept, or that leaves the list, takes the next change number. Returns those that changed,
-    /// with their numbers.
+    /// Keeps list rows: each that differs from what is kept, or that leaves the list, takes the next change number.
+    /// Returns those that changed, with their numbers.
     /// </summary>
     public async Task<IReadOnlyList<HistoryFeedRow>> WriteRowsAsync(IReadOnlyList<HistoryListRow> rows, CancellationToken cancellationToken = default)
     {
@@ -344,7 +363,8 @@ public sealed partial class HistoryDatabase(string path, IStateProtector protect
         finally { gate.Release(); }
     }
 
-    /// <summary>The ids of every row on the list now (not those that left it), so a whole read of the list can say which left it.</summary>
+    /// <summary>The ids of every row on the list now (not those that left it), so a whole read of the list can say
+    /// which left it.</summary>
     public async Task<IReadOnlyList<HistoryListRow>> ReadListedAsync(CancellationToken cancellationToken = default)
     {
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -366,9 +386,10 @@ public sealed partial class HistoryDatabase(string path, IStateProtector protect
     }
 
     /// <summary>
-    /// What changed after <paramref name="since"/>, list rows and messages together in the order of their numbers, at most <paramref name="limit"/> items or
-    /// about <paramref name="maxBytes"/> (one number is never split between two reads), read under the one gate so no write falls between. With
-    /// <paramref name="rowsOnly"/> only list rows: how a client that holds nothing starts, since every message held comes after 0.
+    /// What changed after <paramref name="since"/>, list rows and messages together in the order of their numbers, at
+    /// most <paramref name="limit"/> items or about <paramref name="maxBytes"/> (one number is never split between two
+    /// reads), read under the one gate so no write falls between. With <paramref name="rowsOnly"/> only list rows: how
+    /// a client that holds nothing starts, since every message held comes after 0.
     /// </summary>
     public async Task<HistoryFeedRead> ReadFeedAsync(long since, int limit, long maxBytes, bool rowsOnly = false, CancellationToken cancellationToken = default)
     {
@@ -402,8 +423,9 @@ public sealed partial class HistoryDatabase(string path, IStateProtector protect
                         through = seq;
                     }
                 }
-                // The loop ends without a cut when its last rows repeat a number (a reset's number is its last put's): whether anything lies past where it
-                // stopped is asked outright, or a page could take everything up to the store's number.
+                // The loop ends without a cut when its last rows repeat a number (a reset's number is its last put's):
+                // whether anything lies past where it stopped is asked outright, or a page could take everything up to
+                // the store's number.
                 if (!more)
                 {
                     using var after = connection.CreateCommand();
@@ -462,8 +484,9 @@ public sealed partial class HistoryDatabase(string path, IStateProtector protect
                 var chats = new List<HistoryFeedChat>();
                 using (var from = connection.CreateCommand())
                 {
-                    // A copy that reached the conversation's newest change still numbered at or before `since` holds everything before what follows: every
-                    // change since then has that number still, or a newer one in this read (a message keeps only its newest number).
+                    // A copy that reached the conversation's newest change still numbered at or before `since` holds
+                    // everything before what follows: every change since then has that number still, or a newer one in
+                    // this read (a message keeps only its newest number).
                     from.CommandText = "SELECT MAX(seq) FROM messages WHERE chat=$chat AND seq<=$since";
                     var chatKey = from.Parameters.Add("$chat", SqliteType.Text);
                     from.Parameters.AddWithValue("$since", since);
@@ -472,9 +495,11 @@ public sealed partial class HistoryDatabase(string path, IStateProtector protect
                         var held = messages.GetValueOrDefault(key) ?? [];
                         if (resetSeq > since && resetSeq <= through)
                         {
-                            // Started over in this span (its first fill among them): only a copy made from the new start, at or past it, follows on, with
-                            // what changed after it. A copy from before it is read again when opened. Before this, a conversation the server first filled
-                            // after a client's revision came as a reset that no copy could take, even one synced from the fill a moment later.
+                            // Started over in this span (its first fill among them): only a copy made from the new
+                            // start, at or past it, follows on, with what changed after it. A copy from before it is
+                            // read again when opened. Otherwise a conversation the server first filled after a client's
+                            // revision would come as a reset no copy could take, even one synced from the fill a moment
+                            // later.
                             var after = held.Where(row => row.Seq > resetSeq).ToList();
                             chats.Add(new(chatId, resetSeq, after.Count > 0 ? after.Max(row => row.Seq) : resetSeq, after));
                             continue;
@@ -491,7 +516,8 @@ public sealed partial class HistoryDatabase(string path, IStateProtector protect
         finally { gate.Release(); }
     }
 
-    // A row leaves the list with a mark that takes a number. False when it was not on it. The caller holds the gate, in a transaction.
+    // A row leaves the list with a mark that takes a number. False when it was not on it. The caller holds the gate, in
+    // a transaction.
     private bool MarkRowGone(SqliteTransaction transaction, string chatId, ref long seq)
     {
         var rowId = RowKey(chatId);
@@ -591,7 +617,8 @@ public sealed partial class HistoryDatabase(string path, IStateProtector protect
             var payload = upsert.Parameters.Add("$payload", SqliteType.Blob);
             foreach (var item in change.Puts)
             {
-                // Past what a row holds: left out and counted, and the caller reads the conversation again rather than call it whole.
+                // Past what a row holds: left out and counted, and the caller reads the conversation again rather than
+                // call it whole.
                 if (item.Payload.Length > RecordLimit) { skipped++; continue; }
                 var rowId = MessageKey(change.ChatId, item.MessageId);
                 var digest = Digest(item.Payload);
@@ -625,7 +652,8 @@ public sealed partial class HistoryDatabase(string path, IStateProtector protect
         {
             using var chatRow = connection.CreateCommand();
             chatRow.Transaction = transaction;
-            // A conversation's number is its newest change's; a state alone moves nothing a copy holds, so it keeps the number it had.
+            // A conversation's number is its newest change's; a state alone moves nothing a copy holds, so it keeps the
+            // number it had.
             chatRow.CommandText = "INSERT INTO chats(id, seq, reset_seq, payload) VALUES($id, $seq, $reset, $payload) ON CONFLICT(id) DO UPDATE SET " +
                 "seq=CASE WHEN $changed THEN excluded.seq ELSE chats.seq END, reset_seq=CASE WHEN $isReset THEN excluded.reset_seq ELSE chats.reset_seq END, " +
                 "payload=CASE WHEN $hasState THEN excluded.payload ELSE chats.payload END";
@@ -652,7 +680,8 @@ public sealed partial class HistoryDatabase(string path, IStateProtector protect
         {
             opened.Open();
             using var command = opened.CreateCommand();
-            // The write-ahead log: one change is one append rather than a rollback journal per statement (the Messenger cold start's lesson).
+            // The write-ahead log: one change is one append rather than a rollback journal per statement (the Messenger
+            // cold start's lesson).
             command.CommandText = "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;";
             command.ExecuteNonQuery();
             command.CommandText = "PRAGMA user_version";
@@ -694,8 +723,9 @@ public sealed partial class HistoryDatabase(string path, IStateProtector protect
     }
 
     /// <summary>
-    /// A note of the store's own, kept with it (a time a piece of work was last done): null when there is none. One that names conversations is
-    /// <paramref name="seal"/>ed with the store's key, as its rows are, so the file shows no conversation id; one that can't be opened reads as none.
+    /// A note of the store's own, kept with it (a time a piece of work was last done): null when there is none. One
+    /// that names conversations is <paramref name="seal"/>ed with the store's key, as its rows are, so the file shows
+    /// no conversation id; one that can't be opened reads as none.
     /// </summary>
     public async Task<string?> ReadNoteAsync(string name, bool seal = false, CancellationToken cancellationToken = default)
     {

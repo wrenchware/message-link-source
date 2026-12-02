@@ -2,8 +2,8 @@ namespace MessageLink.Presentation.Services;
 
 /// <summary>
 /// Alt+Shift+Down and Alt+Shift+Up: the next conversation, in list order, that is waiting to be read. Something marked
-/// unread on this PC counts, because that mark is exactly a note to come back to it. A muted conversation counts too
-/// (the user's decision): muting quiets its notifications, it does not take its messages off the reading
+/// unread on this PC counts, because that mark is exactly a note to come back to it. A muted conversation counts too:
+/// muting quiets its notifications, it does not take its messages off the reading
 /// list. It never wraps round to the top, so reaching the end is something the user is told rather than a jump back
 /// to where they started.
 /// </summary>

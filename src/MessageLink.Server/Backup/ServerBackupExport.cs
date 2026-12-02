@@ -6,14 +6,17 @@ using MessageLink.Core.Services;
 namespace MessageLink.Server.Backup;
 
 /// <summary>
-/// Reads a server's stores into a backup payload ("What a server backup holds"), each through its own part (ServerBackupParts.cs). Every value its server's key
-/// sealed is unsealed into the backup, which is itself sealed under the backup's password; the restoring server seals each again with its own key. Each store is
-/// read in one transaction (each store's own <c>ExportRaw</c>), the history's under its write-ahead log's snapshot, Messenger's through the helper's own export.
+/// Reads a server's stores into a backup payload ("What a server backup holds"), each through its own part
+/// (ServerBackupParts.cs). Every value its server's key sealed is unsealed into the backup, which is itself sealed
+/// under the backup's password; the restoring server seals each again with its own key. Each store is read in one
+/// transaction (each store's own <c>ExportRaw</c>), the history's under its write-ahead log's snapshot, Messenger's
+/// through the helper's own export.
 /// </summary>
 /// <remarks>
-/// Left out, on purpose: every service's sign-in (the sessions, Google's browser profiles, Instagram's guard, Voice's cookies), Messenger's encrypted-device
-/// database, the tailnet door's identity, the refused sends (<c>refused:</c> rows) and the journal, and the caches and logs. A send in flight is never repeated by a restore,
-/// and a sign-in restored beside the one still in use would be two clients on one device.
+/// Left out, on purpose: every service's sign-in (the sessions, Google's browser profiles, Instagram's guard, Voice's
+/// cookies), Messenger's encrypted-device database, the tailnet door's identity, the refused sends (<c>refused:</c>
+/// rows) and the journal, and the caches and logs. A send in flight is never repeated by a restore, and a sign-in
+/// restored beside the one still in use would be two clients on one device.
 /// </remarks>
 internal static class ServerBackupExport
 {
@@ -27,8 +30,9 @@ internal static class ServerBackupExport
             // The server's identity first: what lets every device come back to it.
             IdentityBackup.Export(writing, paths, protector, settings);
             StateBackup.Export(writing, paths.State);
-            // The scheduled messages' files before the rows that name them: a message made between the two is left out by the restore (SharedBackup.Stage), and one gone
-            // between them leaves files the restored server removes, as its id is retired with it.
+            // The scheduled messages' files before the rows that name them: a message made between the two is left out
+            // by the restore (SharedBackup.Stage), and one gone between them leaves files the restored server removes,
+            // as its id is retired with it.
             ScheduledFilesBackup.Export(writing, paths.ScheduledFiles, paths.Snapshots);
             SharedBackup.Export(writing, paths.Shared);
             progress?.Enter(ServerBackupSteps.History);

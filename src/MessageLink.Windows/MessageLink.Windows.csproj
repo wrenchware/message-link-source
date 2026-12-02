@@ -4,8 +4,7 @@
        in WebView2 on a thread the host gives them through IStaQueue. The app (over its DispatcherQueue) and MessageLinkServer.exe (over
        its own STA thread) both use it. It uses the Windows SDK's own WinRT projection and WebView2 and nothing of WinUI or the Windows
        App SDK, so a MessageLinkServer.exe without the Windows App SDK loads the same code; a harness check fails if this project ever
-       names the Windows App SDK or WinUI. (It was two projects until 2026-11, one of them free of WebView2; both programs referenced
-       both, so they were merged.) -->
+       names the Windows App SDK or WinUI. -->
   <!-- The namespace is MessageLink.WindowsPlatform, not MessageLink.Windows: a MessageLink.Windows namespace would make every
        Windows.Foundation or Windows.UI in the app's MessageLink.* namespaces resolve to it. -->
   <PropertyGroup>

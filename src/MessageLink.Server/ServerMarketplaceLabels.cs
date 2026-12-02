@@ -9,24 +9,29 @@ using MessageLink.Protocol;
 namespace MessageLink.Server;
 
 /// <summary>
-/// Puts the user's own "Marketplace" label on each Facebook Marketplace conversation once, run by a server over the providers'
-/// feed so there is one labeller and one memory for every device. The label is an ordinary one in the shared label book (<see cref="LabelStore"/>): the user
-/// renames, recolors or deletes it, or takes it off a conversation, from any device, and each of those sticks, because the server remembers which conversations
-/// it has labelled and which label it made, and never labels one twice.
+/// Puts the user's own "Marketplace" label on each Facebook Marketplace conversation once, run by a server over the
+/// providers' feed so there is one labeller and one memory for every device. The label is an ordinary one in the shared
+/// label book (<see cref="LabelStore"/>): the user renames, recolors or deletes it, or takes it off a conversation,
+/// from any device, and each of those sticks, because the server remembers which conversations it has labelled and
+/// which label it made, and never labels one twice.
 /// </summary>
 /// <remarks>
-/// <para><b>Deleted and back.</b> Deleting the label stops the labelling: the server makes no label of its own again. A label the user then names
-/// "Marketplace" (made anew or renamed) brings it back (rather than a setting every device would need): the server takes that label as its own,
-/// and puts it on the Marketplace conversations in the newest page that do not have it, those that came while it was gone included, but never on one the user
-/// had taken it off. That is why the server watches the book's commits and keeps which labelled conversations no longer have the label (<see cref="Memory.Removed"/>):
-/// once the label is deleted the book no longer says.</para>
-/// <para><b>Where.</b> The book is the clients' shared row, written through the server's own view of it (<see cref="SharedSpaceView{T}"/>) as a client's
-/// <c>state.put</c> writes it: conditional on the rev it was read at, so an edit another device made meanwhile is never written over; a lost write is made again
-/// from the new book, a few times, since the store only refuses a write that lost and leaves the change to the writer. The memory is a row of the server's own private
-/// state (<c>auto-labels:</c>, never a shared category), and goes into a server backup with the rows LocalStateBackup lists.</para>
-/// <para><b>When.</b> A conversation is looked at when an event names it, once per run (its kind never changes), and the first page of conversations once when
-/// Messenger connects, so one that already existed is labelled too, and again when the label comes back. Every event passes on at once; the work is queued
-/// behind it and dropped, never waited for, when the queue is full.</para>
+/// <para><b>Deleted and back.</b> Deleting the label stops the labelling: the server makes no label of its own again. A
+/// label the user then names "Marketplace" (made anew or renamed) brings it back (rather than a setting every device
+/// would need): the server takes that label as its own, and puts it on the Marketplace conversations in the newest page
+/// that do not have it, those that came while it was gone included, but never on one the user had taken it off. That is
+/// why the server watches the book's commits and keeps which labelled conversations lost the label
+/// (<see cref="Memory.Removed"/>): once the label is deleted the book cannot say.</para>
+/// <para><b>Where.</b> The book is the clients' shared row, written through the server's own view of it
+/// (<see cref="SharedSpaceView{T}"/>) as a client's <c>state.put</c> writes it: conditional on the rev it was read at,
+/// so an edit another device made meanwhile is never written over; a lost write is made again from the new book, a few
+/// times, since the store only refuses a write that lost and leaves the change to the writer. The memory is a row of
+/// the server's own private state (<c>auto-labels:</c>, never a shared category), and goes into a server backup with
+/// the rows LocalStateBackup lists.</para>
+/// <para><b>When.</b> A conversation is looked at when an event names it, once per run (its kind never changes), and
+/// the first page of conversations once when Messenger connects, so one that already existed is labelled too, and again
+/// when the label comes back. Every event passes on at once; the work is queued behind it and dropped, never waited
+/// for, when the queue is full.</para>
 /// <para><b>Logs.</b> Fixed words and counts only.</para>
 /// </remarks>
 internal sealed class ServerMarketplaceLabels : IRealtimeFeed
@@ -38,13 +43,15 @@ internal sealed class ServerMarketplaceLabels : IRealtimeFeed
     private const int KnownLimit = 10_000;
     private const int RememberedLimit = 2_000;
     private const int Attempts = 4;
-    // In the queue beside the conversation ids (which all start "messenger:"): look at the book after a commit changed it.
+    // In the queue beside the conversation ids (which all start "messenger:"): look at the book after a commit changed
+    // it.
     private const string BookCheck = "book";
 
     /// <summary>
-    /// What the server remembers: the label it made (or found by name), the rows it has put it on, oldest first, and which of those the user has taken it off
-    /// since. <paramref name="Stopped"/>: the label was deleted, and until a label is named "Marketplace" again nothing is labelled or made; the rows labelled
-    /// before are forgotten then, except the ones taken off.
+    /// What the server remembers: the label it made (or found by name), the rows it has put it on, oldest first, and
+    /// which of those the user has taken it off since. <paramref name="Stopped"/>: the label was deleted, and until a
+    /// label is named "Marketplace" again nothing is labelled or made; the rows labelled before are forgotten then,
+    /// except the ones taken off.
     /// </summary>
     public sealed record Memory(string? LabelId, string[] Labelled, string[]? Removed = null, bool Stopped = false);
 
@@ -57,8 +64,9 @@ internal sealed class ServerMarketplaceLabels : IRealtimeFeed
     private readonly SharedMergeMembership? merges;
     private readonly Action<string> log;
     private readonly Channel<string?> queue = Channel.CreateBounded<string?>(new BoundedChannelOptions(QueueLimit) { FullMode = BoundedChannelFullMode.DropWrite });
-    // Whether each conversation looked at is settled: false, not a Marketplace one; true, labelled now or before, or let be while the label is deleted (and
-    // looked at again when it comes back). A conversation's kind never changes, so each is read once.
+    // Whether each conversation looked at is settled: false, not a Marketplace one; true, labelled now or before, or
+    // let be while the label is deleted (and looked at again when it comes back). A conversation's kind never changes,
+    // so each is read once.
     private readonly ConcurrentDictionary<string, bool> known = new(StringComparer.Ordinal);
     private int swept;
     private int bookQueued;
@@ -140,8 +148,9 @@ internal sealed class ServerMarketplaceLabels : IRealtimeFeed
                     await LookAsync(await chats.GetChatAsync(id, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-            // A conversation its service has no record of (four Messenger ones its helper answers unknown_chat to, named by every start's burst of
-            // events): set aside for the run, as the history check leaves it, under the history's tag so the two lines can be matched.
+            // A conversation its service has no record of (a Messenger one its helper answers unknown_chat to, named by
+            // every start's burst of events): set aside for the run, as the history check leaves it, under the
+            // history's tag so the two lines can be matched.
             catch (MessageLink.Core.Backend.BackendException unknown)
                 when (unknown.Failure == MessageLink.Core.Backend.BackendFailure.Unavailable && id is not null && id != BookCheck)
             {
@@ -167,7 +176,8 @@ internal sealed class ServerMarketplaceLabels : IRealtimeFeed
         if (await LabelAsync(chat, cancellationToken).ConfigureAwait(false)) known[chat.Id] = true;
     }
 
-    /// <summary>After a commit to the book: notes the conversations the label was taken off, and whether it was deleted or is back.</summary>
+    /// <summary>After a commit to the book: notes the conversations the label was taken off, and whether it was deleted
+    /// or is back.</summary>
     internal async Task CheckBookAsync(CancellationToken cancellationToken)
     {
         if (await books.FiledAsync(cancellationToken).ConfigureAwait(false) is not { } filed) return;
@@ -178,7 +188,8 @@ internal sealed class ServerMarketplaceLabels : IRealtimeFeed
         await SettleAsync(filed.Profile, memory, book, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Labels one Marketplace conversation if it was never labelled. Returns whether it is settled (labelled now or before, or the label deleted).</summary>
+    /// <summary>Labels one Marketplace conversation if it was never labelled. Returns whether it is settled (labelled
+    /// now or before, or the label deleted).</summary>
     internal async Task<bool> LabelAsync(ChatSummary chat, CancellationToken cancellationToken)
     {
         // Nothing is signed in and nothing is pinned: there is no book to write to yet.
@@ -193,13 +204,15 @@ internal sealed class ServerMarketplaceLabels : IRealtimeFeed
             var (book, rev) = await ReadBookAsync(filed, cancellationToken).ConfigureAwait(false);
             memory = await SettleAsync(profile, memory, book, cancellationToken).ConfigureAwait(false);
             if (memory.Labelled.Contains(row, StringComparer.Ordinal)) return true;
-            // Deleted, and no label is named Marketplace again: let be, not remembered, so it is labelled if the label comes back.
+            // Deleted, and no label is named Marketplace again: let be, not remembered, so it is labelled if the label
+            // comes back.
             if (memory.Stopped)
             {
                 Write("outcome=stopped");
                 return true;
             }
-            // The label it made or took, or the one the user named Marketplace, or a new one: the book's own rules for a name and a colour.
+            // The label it made or took, or the one the user named Marketplace, or a new one: the book's own rules for
+            // a name and a colour.
             var labelId = memory.LabelId ?? book.Ensure(LabelName, out _).Id;
             memory = memory with { LabelId = labelId };
             if (!book.Assign(row, labelId))
@@ -209,7 +222,8 @@ internal sealed class ServerMarketplaceLabels : IRealtimeFeed
             }
             bool written;
             try { written = await filed.WriteIfAsync(SharedCategories.LabelsRow, book, rev, cancellationToken).ConfigureAwait(false); }
-            // A book the store will not keep (past a row's size): nothing was written, and trying again would not change that.
+            // A book the store will not keep (past a row's size): nothing was written, and trying again would not
+            // change that.
             catch (ArgumentException)
             {
                 Write("outcome=refused");
@@ -227,8 +241,9 @@ internal sealed class ServerMarketplaceLabels : IRealtimeFeed
     }
 
     /// <summary>
-    /// Brings the memory up to the book: the labelled rows that lack the label are the ones the user took it off; a label that is gone stops the labelling; and
-    /// while stopped, a label named Marketplace is taken as the label from then on, and the newest page is looked at again for what came meanwhile.
+    /// Brings the memory up to the book: the labelled rows that lack the label are the ones the user took it off; a
+    /// label that is gone stops the labelling; and while stopped, a label named Marketplace is taken as the label from
+    /// then on, and the newest page is looked at again for what came meanwhile.
     /// </summary>
     private async Task<Memory> SettleAsync(string profile, Memory memory, LabelBook book, CancellationToken cancellationToken)
     {
@@ -275,7 +290,8 @@ internal sealed class ServerMarketplaceLabels : IRealtimeFeed
     private async Task<Memory> ReadMemoryAsync(string profile) =>
         await state.ReadAsync<Memory>(profile, MemoryCategory, MemoryRow).ConfigureAwait(false) ?? new Memory(null, []);
 
-    // Read as a client reads it (LabelBook reads its own saved form): what a client would mend is mended here too, and written so with the server's next change.
+    // Read as a client reads it (LabelBook reads its own saved form): what a client would mend is mended here too, and
+    // written so with the server's next change.
     private static async Task<(LabelBook Book, long Rev)> ReadBookAsync(SharedSpaceView<LabelBook>.Filed filed, CancellationToken cancellationToken)
     {
         var stored = await filed.ReadAsync(SharedCategories.LabelsRow, cancellationToken).ConfigureAwait(false);

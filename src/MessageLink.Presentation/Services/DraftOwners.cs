@@ -105,8 +105,8 @@ public sealed class DraftOwners
     private const string UnfiledCategory = "draft-unfiled";
     // The id of the unfiled row last filed, or let go by its composer, per row: written once its words are in the account's
     // draft and before the row is removed, so a row whose remove failed is only removed at the next look. A row of its own
-    // that stays on this device like the unfiled rows, since a composer's later saves of the draft would drop it. Rows from
-    // before the id was kept fall back to FileWords.
+    // that stays on this device like the unfiled rows, since a composer's later saves of the draft would drop it. Rows saved
+    // without an id fall back to FileWords.
     private const string FiledCategory = "draft-filed";
     private readonly object writersGate = new();
     private readonly HashSet<string> writers = new(StringComparer.Ordinal);
@@ -257,7 +257,7 @@ public sealed class DraftOwners
     }
 
     // A row filed again finds its words already there when the remove after its first filing failed, or a composer filed them itself and could not let
-    // the row go: as the whole draft, or as whole lines of it. Joining them again repeated them in the draft.
+    // the row go: as the whole draft, or as whole lines of it. Joining them again would repeat them in the draft.
     internal static string FileWords(string saved, string typed) =>
         typed.Length > 0 && (Environment.NewLine + saved + Environment.NewLine).Contains(Environment.NewLine + typed + Environment.NewLine, StringComparison.Ordinal)
             ? saved : JoinWords(saved, typed);
@@ -325,7 +325,7 @@ public sealed class DraftOwners
 
     // Under the claiming lock. True when a marker for this profile exists, which ends the looking. Nothing but this class
     // writes the marker (bar a backup restore, which the next run finds), so one found absent stays absent for the run: it is
-    // looked for again only when the Messenger account is not the one it was looked for under. Before this the row was read
+    // looked for again only when the Messenger account is not the one it was looked for under. Otherwise the row would be read
     // at every load of the list, for ever on a profile that has no Messenger conversation to attribute.
     private async Task<bool> MarkerExistsAsync(string profile)
     {

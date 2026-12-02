@@ -93,7 +93,7 @@ func TestReadersOfNamesEveryoneWhoHasReachedIt(t *testing.T) {
 }
 
 // Reading is not an answer to a request for history. The revision counter is what a waiting request watches, and a
-// watermark arriving on its own used to be enough to report an answer that had not come.
+// watermark arriving on its own must not report an answer that has not come.
 func TestReadReceiptsRedrawWithoutCountingAsAnAnswer(t *testing.T) {
 	s := readingStore()
 	before := s.rev[7]

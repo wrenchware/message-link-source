@@ -14,14 +14,15 @@ namespace MessageLink.App.Services.Backup;
 internal sealed record LocalStores(IPrivateStateStore State, IStateProtector Protector, string ChatPreferences, string ContactNames,
     Func<JsonObject?> ReadAppPreferences, Func<JsonObject, (int Added, int Skipped)> RestoreAppPreferences);
 
-/// <summary>One row of the protected store: its own key, and the id it was stored under when this PC could name it. A Messenger
-/// draft is filed under the account that wrote it (DraftOwners): its row names that account's scope (a one-way value, never an
-/// id) and the conversation, and leaves Id empty, so a restore that does not know owners can only refuse it, never file it
-/// under no account.</summary>
+/// <summary>One row of the protected store: its own key, and the id it was stored under when this PC could name it. A
+/// Messenger draft is filed under the account that wrote it (DraftOwners): its row names that account's scope (a
+/// one-way value, never an id) and the conversation, and leaves Id empty, so a restore that does not know owners can
+/// only refuse it, never file it under no account.</summary>
 internal sealed record StateEntry(string Key, string? Id, byte[] Value, string? Owner = null, string? OwnerId = null);
 /// <summary>One pin, mute or unread mark file, with the conversation it is for when this PC could name it.</summary>
 internal sealed record ChatPreferenceEntry(string File, string? ChatId, byte[] Value);
-/// <summary>One name given to a person here, unsealed, with the identity it is for when this PC could name it.</summary>
+/// <summary>One name given to a person here, unsealed, with the identity it is for when this PC could name
+/// it.</summary>
 internal sealed record ContactNameEntry(string File, string? Identity, string Name);
 
 /// <summary>
@@ -32,13 +33,13 @@ internal sealed record LocalStateSnapshot(string? Profile, StateEntry[] State, C
     ContactNameEntry[] ContactNames, JsonObject? AppPreferences, int Unreadable);
 
 /// <summary>What a restore did. Held counts drafts, labels, names and Saved Messages left out because this PC already
-/// keeps some of its own of that kind. SameProfile says the backup's keys were used as they were; Rekeyed counts rows placed
-/// under this PC's profile instead, from the id the backup named them by.</summary>
+/// keeps some of its own of that kind. SameProfile says the backup's keys were used as they were; Rekeyed counts rows
+/// placed under this PC's profile instead, from the id the backup named them by.</summary>
 internal sealed record LocalRestoreResult(int Added, int Skipped, int Refused, int Held, int Rekeyed, bool SameProfile);
 
 /// <summary>
-/// Adds a PC backup's local choices back into a PC's stores without replacing anything already there. The PC no longer
-/// writes backups; a server still restores one (PendingImports), and the harness writes them (PcBackupFixture).
+/// Adds a PC backup's local choices back into a PC's stores without replacing anything already there. PC backups are an
+/// earlier format: a server restores one (PendingImports), and the harness writes them (PcBackupFixture).
 /// </summary>
 /// <remarks>
 /// Every local store is keyed by a digest of the signed-in profile and the conversation or person, so a row names
@@ -48,7 +49,7 @@ internal sealed record LocalRestoreResult(int Added, int Skipped, int Refused, i
 /// </remarks>
 internal static class LocalStateBackup
 {
-    // The protected store's categories, as of this writing, and what becomes of each:
+    // The protected store's categories, and what becomes of each:
     //   draft, preferences, merges, labels, avatar-v2, avatar, saved   carried (the allowlist below)
     //   cache                rebuilt from the providers, so left out
     //   outbox               sends whose outcome is unknown (InterruptedSends): never replayed elsewhere
@@ -61,19 +62,21 @@ internal static class LocalStateBackup
     internal static readonly IReadOnlyDictionary<string, string[]> Categories = new Dictionary<string, string[]>(StringComparer.Ordinal)
     {
         ["draft"] = [],
-        // Who a Messenger draft belongs to (DraftOwners): the attribution marker, the conversations taken over from the drafts
-        // saved before accounts owned them ("taken:" + the conversation, named below), and the accounts seen, so the drafts
-        // filed under each can be named. They travel with the drafts and are held back with them. Words kept for no account
-        // yet (draft-unfiled) are transient, filed at the next look at the account, and never carried.
+        // Who a Messenger draft belongs to (DraftOwners): the attribution marker, the conversations taken over from the
+        // drafts saved before accounts owned them ("taken:" + the conversation, named below), and the accounts seen, so
+        // the drafts filed under each can be named. They travel with the drafts and are held back with them. Words kept
+        // for no account yet (draft-unfiled) are transient, filed at the next look at the account, and never carried.
         [DraftOwners.OwnerCategory] = ["marker", DraftOwners.KnownScopesId],
         // quick-replies: the composer's saved replies (QuickReplies), kept under preferences like the emoji choices.
         ["preferences"] = ["pinned-order", "emoji-recents", "emoji-tone", "quick-replies"],
         ["merges"] = ["groups"],
         ["labels"] = ["book"],
-        // Which conversations a server has put the Marketplace label on, and which label it made (ServerMarketplaceLabels), so a restored server does not
-        // put it back on conversations it was taken off, or make it again after it was deleted. Only a server's own state holds it.
+        // Which conversations a server has put the Marketplace label on, and which label it made
+        // (ServerMarketplaceLabels), so a restored server does not put it back on conversations it was taken off, or
+        // make it again after it was deleted. Only a server's own state holds it.
         ["auto-labels"] = ["marketplace"],
-        // Custom photos for a conversation or person (LocalAvatarStore), and older releases' photos it moves on first read.
+        // Custom photos for a conversation or person (LocalAvatarStore), and older releases' photos it moves on first
+        // read.
         ["avatar-v2"] = [],
         ["avatar"] = [],
         // Saved Messages: keyed by the account's scope rather than the profile, so their keys hold anywhere.
@@ -87,11 +90,11 @@ internal static class LocalStateBackup
     internal static readonly Regex PreferenceFile = new(@"^([0-9A-F]{64})\.(Pinned|Muted|MarkedUnread|Archived)\.json$", RegexOptions.CultureInvariant);
     internal static readonly Regex NameFile = new(@"^([0-9A-F]{64})\.name$", RegexOptions.CultureInvariant);
 
-    // Its label was "messages-backup" until 2026-11-28; a backup made before then restores as another profile's (the
-    // owner keeps none to restore onto the same profile).
+    // A backup tagged under the earlier label "messages-backup" restores as another profile's.
     public static string ProfileTag(string profile) => NotificationIdentity.Hash("message-link-backup\n" + profile);
 
-    // An account's scope as the server names it: "messenger:" and a one-way value. Whatever else is not filed under any account.
+    // An account's scope as the server names it: "messenger:" and a one-way value. Whatever else is not filed under any
+    // account.
     private static bool IsOwnerScope(string? scope) => scope is { Length: > 10 and <= 256 } && scope.StartsWith("messenger:", StringComparison.Ordinal) && scope.All(c => c > ' ' && c != '\n');
 
     public static async Task<LocalRestoreResult> RestoreAsync(LocalStores stores, LocalStateSnapshot backup, string? profile,
@@ -115,7 +118,7 @@ internal static class LocalStateBackup
 
         // The row's key here: as it was when the profile is the same or the row is not keyed by a profile, and from
         // the id it was stored under otherwise. Null when there is nowhere right to put it.
-        // A draft filed under an account (owner) goes under the same account on this PC, from its conversation.
+        // A draft filed under an account (its owner) goes under the same account on this PC, from its conversation.
         string? Place(string digest, string? id, string? owner = null, string? ownerId = null)
         {
             if (profile is null) return null;
@@ -219,10 +222,10 @@ internal static class LocalStateBackup
         return (merged, added, skipped);
     }
 
-    // The label book is one row, so it is added whole. A book with no labels in it is not this PC's own — making a label
-    // and deleting it leaves one — and gives way to the backup's. One with labels holds the backup's back (Held), as
-    // drafts are held, because a label missing here may be one the user deleted since the backup. An unreadable one is
-    // never written over: the read throws, and the row is counted as refused.
+    // The label book is one row, so it is added whole. A book with no labels in it is not this PC's own — making a
+    // label and deleting it leaves one — and gives way to the backup's. One with labels holds the backup's back (Held),
+    // as drafts are held, because a label missing here may be one the user deleted since the backup. An unreadable one
+    // is never written over: the read throws, and the row is counted as refused.
     private static async Task<(bool? Stored, bool Held)> RestoreLabelsAsync(IPrivateStateStore store, LocalStateSnapshot backup, string key,
         byte[] book, string profile, CancellationToken token)
     {
@@ -301,8 +304,8 @@ internal static class LocalStateBackup
 
     internal static bool IsName(string? name) => name is { Length: > 0 and <= LocalContactNameStore.MaxNameLength } && name.Trim() == name;
 
-    // The only shape LocalChatPreferenceStore writes: a version and a boolean, and for a timed mute or an archive kept on
-    // this PC one moment in milliseconds (Until, At). Nothing else.
+    // The only shape LocalChatPreferenceStore writes: a version and a boolean, and for a timed mute or an archive kept
+    // on this PC one moment in milliseconds (Until, At). Nothing else.
     internal static bool IsPreference(byte[] bytes)
     {
         try

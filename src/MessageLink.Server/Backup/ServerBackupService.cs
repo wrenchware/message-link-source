@@ -9,21 +9,25 @@ using MessageLink.Protocol;
 
 namespace MessageLink.Server.Backup;
 
-/// <summary>How one backup run ended: whether it was written, the failure word if not, its size and what it holds.</summary>
+/// <summary>How one backup run ended: whether it was written, the failure word if not, its size and what it
+/// holds.</summary>
 internal sealed record BackupRun(bool Succeeded, string? Failure, long Bytes, BackupManifest? Manifest);
 
 /// <summary>
-/// The server's own backup: one encrypted file a day into a local folder or SMB share chosen on the page, with
-/// the server's data and identity and never a service's sign-in, on the PC backup's rules (<see cref="BackupSettings"/>): every 24 hours, an hour after a failure, the
-/// newest read back a day after it was written and weekly after that, five kept under the server's own tag (the newest holding each Messenger account's history never
-/// pruned), at below-normal priority and never in the first minutes after a start.
+/// The server's own backup: one encrypted file a day into a local folder or SMB share chosen on the page, with the
+/// server's data and identity and never a service's sign-in, on the PC backup's rules (<see cref="BackupSettings"/>):
+/// every 24 hours, an hour after a failure, the newest read back a day after it was written and weekly after that, five
+/// kept under the server's own tag (the newest holding each Messenger account's history never pruned), at below-normal
+/// priority and never in the first minutes after a start.
 /// </summary>
 /// <remarks>
-/// The password is sealed with the server's own key (<c>Backup/password.protected</c>) so the schedule runs unattended; it is never logged, and where it is set the page
-/// says that a lost password means the backups are lost. A scheduled backup waits up to <see cref="MessengerPatience"/> for a Messenger that is signed in but not
-/// connected, then goes without its history. Each change in how the backup stands raises <see cref="Changed"/> (the server's <c>backup</c> signal), and two days without a
-/// good backup while backups are on raises <see cref="StaleNotice"/> once (a push to the phones).
-/// Logged: <c>server backup written|failed|verify|cancelled|schedule ...</c> with fixed words, counts and milliseconds only.
+/// The password is sealed with the server's own key (<c>Backup/password.protected</c>) so the schedule runs unattended;
+/// it is never logged, and where it is set the page says that a lost password means the backups are lost. A scheduled
+/// backup waits up to <see cref="MessengerPatience"/> for a Messenger that is signed in but not connected, then goes
+/// without its history. Each change in how the backup stands raises <see cref="Changed"/> (the server's <c>backup</c>
+/// signal), and two days without a good backup while backups are on raises <see cref="StaleNotice"/> once (a push to
+/// the phones). Logged: <c>server backup written|failed|verify|cancelled|schedule ...</c> with fixed words, counts and
+/// milliseconds only.
 /// </remarks>
 internal sealed partial class ServerBackupService : IServerBackup
 {
@@ -47,13 +51,15 @@ internal sealed partial class ServerBackupService : IServerBackup
     private volatile bool busy, checking;
     private volatile ServerBackupProgress? progress;
 
-    /// <param name="folder">Where backups go (<c>MESSAGES_BACKUPS</c>, or <c>/backups</c> when that is mapped); used until the page keeps an explicit destination.</param>
+    /// <param name="folder">Where backups go (<c>MESSAGES_BACKUPS</c>, or <c>/backups</c> when that is mapped); used
+    /// until the page keeps an explicit destination.</param>
     public ServerBackupService(ServerBackupPaths paths, IStateProtector protector, string? folder, IServerBackupMessenger? messenger, string app, Action<string> log,
         TimeProvider? time = null)
     {
         this.paths = paths; this.protector = protector; this.messenger = messenger; this.app = app; this.log = log; this.time = time ?? TimeProvider.System;
         signIns = new FileServerSignIns(this.time);
-        // A server's backups are on unless its page turned them off: a mapped folder is the owner's request for them, and nothing runs before a password is set.
+        // A server's backups are on unless its page turned them off: a mapped folder is the server's owner's request
+        // for them, and nothing runs before a password is set.
         LoadDestination(folder);
         settings = (File.Exists(paths.BackupSettings) ? BackupSettings.TryLoad(paths.BackupSettings) ?? Unreadable(paths.BackupSettings, log) : new BackupSettings(Enabled: true))
             with { Folder = Folder };
@@ -65,8 +71,9 @@ internal sealed partial class ServerBackupService : IServerBackup
         SweepTransfers();
     }
 
-    // A settings file that cannot be read is no "off": read as one, backups stopped and, being off, never went stale, so no phone was told. Backups stay on (the
-    // page's choice is the only off), and the file is set aside as it was.
+    // A settings file that cannot be read is no "off": read as one, backups would stop and, being off, never go stale,
+    // so no phone would be told. Backups stay on (the page's choice is the only off), and the file is set aside as it
+    // was.
     private static BackupSettings Unreadable(string path, Action<string> log)
     {
         var aside = "no";
@@ -76,20 +83,24 @@ internal sealed partial class ServerBackupService : IServerBackup
         return new BackupSettings(Enabled: true);
     }
 
-    /// <summary>The wait before the schedule first looks (well clear of the start), and between looks. The harness makes them short.</summary>
+    /// <summary>The wait before the schedule first looks (well clear of the start), and between looks. The harness
+    /// makes them short.</summary>
     public TimeSpan FirstCheck { get; init; } = TimeSpan.FromMinutes(5);
     public TimeSpan Poll { get; init; } = TimeSpan.FromMinutes(10);
-    /// <summary>How long a scheduled backup waits for a Messenger signed in but not connected before it goes without that history.</summary>
+    /// <summary>How long a scheduled backup waits for a Messenger signed in but not connected before it goes without
+    /// that history.</summary>
     public TimeSpan MessengerPatience { get; init; } = TimeSpan.FromHours(12);
 
     /// <summary>Raised (on a worker) with the new status whenever how the backup stands changes.</summary>
     public event Action<ServerBackupStatus>? Changed;
 
-    /// <summary>Told once when two days have gone without a good backup while backups are on, and again only after a good one; it answers whether anyone was told
-    /// (no phone set up for notifications is not telling), and is asked again at the next look until someone is.</summary>
+    /// <summary>Told once when two days have gone without a good backup while backups are on, and again only after a
+    /// good one; it answers whether anyone was told (no phone set up for notifications is not telling), and is asked
+    /// again at the next look until someone is.</summary>
     public Func<CancellationToken, Task<bool>>? StaleNotice { get; set; }
 
-    /// <summary>The key the shared state is filed under now, and the shared state's import (a PC backup's choices wait for both, <see cref="PendingImports"/>).</summary>
+    /// <summary>The key the shared state is filed under now, and the shared state's import (a PC backup's choices wait
+    /// for both, <see cref="PendingImports"/>).</summary>
     public Func<CancellationToken, Task<string?>>? CurrentKey { get; set; }
     public Func<MoveBundle, CancellationToken, Task<(string Status, int Added, int Skipped, int Refused)>>? ImportBundle { get; set; }
 
@@ -97,7 +108,8 @@ internal sealed partial class ServerBackupService : IServerBackup
     public string? Folder => location?.Display;
     public ServerBackupPaths Paths => paths;
 
-    /// <summary>The folder kept in <paramref name="file"/>, or null when there is none (or it cannot be read).</summary>
+    /// <summary>The folder kept in <paramref name="file"/>, or null when there is none (or it cannot be
+    /// read).</summary>
     public static string? ReadFolderChoice(string file)
     {
         try
@@ -155,7 +167,8 @@ internal sealed partial class ServerBackupService : IServerBackup
     /// <summary>Whether a check of the newest backup is reading it back now.</summary>
     public bool IsChecking => checking;
 
-    /// <summary>The running backup's step (<see cref="ServerBackupSteps"/>) and how far along it is, 0 to 1; null when none runs.</summary>
+    /// <summary>The running backup's step (<see cref="ServerBackupSteps"/>) and how far along it is, 0 to 1; null when
+    /// none runs.</summary>
     public (string Step, double Done)? Progress => busy && progress is { } now ? (now.Step, now.Done) : null;
     public BackupSettings Settings { get { lock (gate) return settings; } }
 
@@ -176,15 +189,17 @@ internal sealed partial class ServerBackupService : IServerBackup
             : current.LastFailed ? ServerBackupStates.Failing
             : ServerBackupStates.On;
         var kept = chosen is not null && BackupFolder.IsInstallTag(current.Install) ? chosen.Kept(current.Install!) : 0;
-        // A problem a check found belongs to the file it read: once a newer backup is written, it is not the latest backup's, and the check is not shown until that one is
-        // read back (an older format found, then Back up now, must not say the new backup is in it). A passing check stays, as the weekly one stands for the backups since.
+        // A problem a check found belongs to the file it read: once a newer backup is written, it is not the latest
+        // backup's, and the check is not shown until that one is read back (an older format found, then Back up now,
+        // must not say the new backup is in it). A passing check stays, as the weekly one stands for the backups since.
         var superseded = current.LastVerifyResult is not (null or "ok") && current.LastVerifiedAt is { } checkedAt && current.LatestWrite is { } written && written > checkedAt;
         return new ServerBackupStatus(state, current.Enabled, hasFolder, hasPassword, current.LastSuccess, AuthenticationBlocked ? null : current.NextDue(now, hasPassword), current.LastBytes,
             current.LastFailed ? current.LastFailure : null, current.LastFailed ? current.LastFailureAt : null, superseded ? null : current.LastVerifyResult, superseded ? null : current.LastVerifiedAt,
             IsStale(current, now, hasFolder, hasPassword), kept);
     }
 
-    // On, with somewhere to write and a password, and nothing good for two days: since the last good backup, or since the password was set when there has been none.
+    // On, with somewhere to write and a password, and nothing good for two days: since the last good backup, or since
+    // the password was set when there has been none.
     private static bool IsStale(BackupSettings current, DateTimeOffset now, bool hasFolder, bool hasPassword) =>
         current.Enabled && hasFolder && hasPassword && (current.LastSuccess ?? current.PasswordSetAt) is { } since && now - since > StaleAfter;
 
@@ -193,14 +208,16 @@ internal sealed partial class ServerBackupService : IServerBackup
         if (AuthenticationBlocked) return Task.FromResult(new ServerBackupStarted(false, "auth"));
         if (location is null) return Task.FromResult(new ServerBackupStarted(false, ServerBackupFailures.NoFolder));
         if (!HasPassword) return Task.FromResult(new ServerBackupStarted(false, ServerBackupFailures.NoPassword));
-        // The slot is taken before the answer, so a second start while this one runs is told busy rather than Started for a backup that never runs.
+        // The slot is taken before the answer, so a second start while this one runs is told busy rather than Started
+        // for a backup that never runs.
         if (!running.Wait(0)) return Task.FromResult(new ServerBackupStarted(false, ServerBackupFailures.Busy));
         // Answered at once; the backup's end is told by the status changing.
         _ = Task.Run(() => BackUpHoldingAsync(scheduled: false, lifetime));
         return Task.FromResult(new ServerBackupStarted(true));
     }
 
-    /// <summary>A backup now, awaited (the harness; the page and the protocol start one with <see cref="RunAsync"/>).</summary>
+    /// <summary>A backup now, awaited (the harness; the page and the protocol start one with
+    /// <see cref="RunAsync"/>).</summary>
     public Task<BackupRun> BackUpNowAsync() => BackUpAsync(scheduled: false, lifetime);
 
     /// <summary>Reads the newest backup back now, restoring nothing.</summary>
@@ -215,7 +232,8 @@ internal sealed partial class ServerBackupService : IServerBackup
         CryptographicOperations.ZeroMemory(payload);
         try { await ServerRestore.WritePrivateAsync(paths.BackupPassword, await protector.ProtectAsync(plain).ConfigureAwait(false)).ConfigureAwait(false); }
         finally { CryptographicOperations.ZeroMemory(plain); }
-        // As the PC's: a failure that was about the password is no longer the latest word, and backups older than this are sealed under the previous one.
+        // As the PC's: a failure that was about the password stops being the latest word, and backups older than this
+        // are sealed under the previous one.
         BackupSettings ChangedPassword(BackupSettings current)
         {
             var next = current with { PasswordSetAt = at };
@@ -224,17 +242,20 @@ internal sealed partial class ServerBackupService : IServerBackup
         try { Update(ChangedPassword); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // The password WAS kept. Preserve that truthful result; its timestamp survives the same restart as its bytes.
+            // The password WAS kept. Preserve that truthful result; its timestamp survives the same restart as its
+            // bytes.
             lock (gate) settings = ChangedPassword(settings) with { LastFailure = "settings", LastFailureAt = at };
             log("server backup password settings=unsaved");
         }
         log("server backup password set");
     }
 
-    /// <summary>Stops every backup and check, the ones started by hand included; a backup stopped part way leaves no file behind.</summary>
+    /// <summary>Stops every backup and check, the ones started by hand included; a backup stopped part way leaves no
+    /// file behind.</summary>
     public void Stop() => stopped.Cancel();
 
-    /// <summary>Whether no backup or check is running, waiting up to <paramref name="wait"/> for one to end: a restore or a reset never runs beside one.</summary>
+    /// <summary>Whether no backup or check is running, waiting up to <paramref name="wait"/> for one to end: a restore
+    /// or a reset never runs beside one.</summary>
     public async Task<bool> IdleAsync(TimeSpan wait)
     {
         if (!await running.WaitAsync(wait).ConfigureAwait(false)) return false;
@@ -242,7 +263,8 @@ internal sealed partial class ServerBackupService : IServerBackup
         return true;
     }
 
-    /// <summary>Keeps a restore the person chose, sealed with this server's key, for the next start (<see cref="ServerRestore.StageAsync"/>).</summary>
+    /// <summary>Keeps a restore the person chose, sealed with this server's key, for the next start
+    /// (<see cref="ServerRestore.StageAsync"/>).</summary>
     public Task StageRestoreAsync(RestorePlan plan) => ServerRestore.StageAsync(paths, protector, plan);
 
     public void SetEnabled(bool enabled)
@@ -270,8 +292,8 @@ internal sealed partial class ServerBackupService : IServerBackup
     }
 
     /// <summary>
-    /// Looks a few minutes after the start, then whenever something is due, until the server stops: what a restore left to take in, the newest backup's check, the
-    /// day's backup, and the phones told when two days pass without one.
+    /// Looks a few minutes after the start, then whenever something is due, until the server stops: what a restore left
+    /// to take in, the newest backup's check, the day's backup, and the phones told when two days pass without one.
     /// </summary>
     public async Task RunScheduleAsync(CancellationToken token)
     {
@@ -316,7 +338,8 @@ internal sealed partial class ServerBackupService : IServerBackup
         catch (OperationCanceledException) { }
     }
 
-    /// <summary>What a restore left to take in, tried at every look: each is taken in once its account is signed in again.</summary>
+    /// <summary>What a restore left to take in, tried at every look: each is taken in once its account is signed in
+    /// again.</summary>
     public async Task PendingAsync(CancellationToken token)
     {
         try
@@ -333,7 +356,8 @@ internal sealed partial class ServerBackupService : IServerBackup
     {
         var current = Settings;
         if (!IsStale(current, time.GetUtcNow(), location is not null, HasPassword) || StaleNotice is not { } notice) return;
-        // Once per stretch without a good backup: the mark names the last good one (or none), and a good one ends the stretch.
+        // Once per stretch without a good backup: the mark names the last good one (or none), and a good one ends the
+        // stretch.
         var stretch = current.LastSuccess?.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none";
         var markPath = Path.Combine(paths.Backup, "stale.told");
         try { if (File.Exists(markPath) && File.ReadAllText(markPath) == stretch) return; }
@@ -374,9 +398,10 @@ internal sealed partial class ServerBackupService : IServerBackup
                         catch (BackupFailedException) { skipped = "password"; return null; }
                         found = await OnQuietThread(() => at.Check(current, password, token)).ConfigureAwait(false);
                     }
-                    // Recorded while the slot is still held: a destination chosen after it lets go would otherwise be credited with the previous one's check. Still
-                    // checking meanwhile, so a scheduled backup waits for it rather than skip. A file in use is recorded too, for the page to say so; it is due
-                    // again a poll later (BackupSettings.NextVerifyDue).
+                    // Recorded while the slot is still held: a destination chosen after it lets go would otherwise be
+                    // credited with the previous one's check. Still checking meanwhile, so a scheduled backup waits for
+                    // it rather than skip. A file in use is recorded too, for the page to say so; it is due again a
+                    // poll later (BackupSettings.NextVerifyDue).
                     try { Update(current => current.Verified(time.GetUtcNow(), found.Result)); }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                     {
@@ -431,7 +456,8 @@ internal sealed partial class ServerBackupService : IServerBackup
             Raise();
             var target = location ?? throw new BackupFailedException("folder");
             if (!HasPassword) throw new BackupFailedException("password");
-            // The tag this server's backup names carry, made once, so its pruning never reaches another install's backups in the same folder.
+            // The tag this server's backup names carry, made once, so its pruning never reaches another install's
+            // backups in the same folder.
             if (!BackupFolder.IsInstallTag(Settings.Install)) Update(current => current with { Install = BackupFolder.NewInstallTag() });
             var current = Settings;
             var passwordRead = time.GetUtcNow();
@@ -490,8 +516,9 @@ internal sealed partial class ServerBackupService : IServerBackup
         }
     }
 
-    // On the quiet thread, into the folder the location gives (BackupLocation.Write): under a temporary name beside the final one, then moved into place, as a PC
-    // backup is; Messenger's history failing to read leaves it out rather than failing the rest.
+    // On the quiet thread, into the folder the location gives (BackupLocation.Write): under a temporary name beside the
+    // final one, then moved into place, as a PC backup is; Messenger's history failing to read leaves it out rather
+    // than failing the rest.
     private WrittenArchive Archive(string target, BackupSettings current, string password, bool includeMessenger, string? leftOut, CancellationToken token)
     {
         var install = current.Install!;
@@ -568,7 +595,8 @@ internal sealed partial class ServerBackupService : IServerBackup
     private static string Code(Exception e) =>
         e.Message is { Length: > 0 and <= 40 } code && code.All(c => c is (>= 'a' and <= 'z') or '_') ? code : e.GetType().Name;
 
-    // A thread of its own at below-normal priority: key derivation, compression and encryption are the costly part, and a backup is never more urgent than a client.
+    // A thread of its own at below-normal priority: key derivation, compression and encryption are the costly part, and
+    // a backup is never more urgent than a client.
     private static Task<T> OnQuietThread<T>(Func<T> work)
     {
         var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);

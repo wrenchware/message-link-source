@@ -7,10 +7,11 @@ using MessageLink.App.Services.GoogleMessages;
 namespace MessageLink.Server.Windows;
 
 /// <summary>
-/// <c>MessageLinkServer.exe --browser-selftest</c> (hidden): the Google renewal's browser run once through the server's own STA
-/// thread against an empty, fresh profile, and the outcome printed. An empty profile has no sign-in, so the right answer is
-/// <c>missing_cookies</c>. It names a new folder under %TEMP% as the data root before anything reads a path, refuses to go on if the root it ends
-/// up with is not there, takes no lease and opens no store, provider, helper or account, and shows no window. The real profiles are never opened.
+/// <c>MessageLinkServer.exe --browser-selftest</c> (hidden): the Google renewal's browser run once through the server's
+/// own STA thread against an empty, fresh profile, and the outcome printed. An empty profile has no sign-in, so the
+/// right answer is <c>missing_cookies</c>. It names a new folder under %TEMP% as the data root before anything reads a
+/// path, refuses to go on if the root it ends up with is not there, takes no lease and opens no store, provider, helper
+/// or account, and shows no window. The real profiles are never opened.
 /// </summary>
 internal static class BrowserSelfTest
 {
@@ -19,13 +20,16 @@ internal static class BrowserSelfTest
     [DllImport("kernel32.dll", ExactSpelling = true)]
     private static extern bool AttachConsole(int processId);
 
-    /// <summary>Exit code 0 when the browser answered <c>missing_cookies</c> on the STA thread, 1 when it answered anything else, 3 when it would not start.</summary>
+    /// <summary>Exit code 0 when the browser answered <c>missing_cookies</c> on the STA thread, 1 when it answered
+    /// anything else, 3 when it would not start.</summary>
     public static int Run()
     {
-        // Before the first read of AppPaths (which fixes its root for the whole run), and whatever the caller's environment named.
+        // Before the first read of AppPaths (which fixes its root for the whole run), and whatever the caller's
+        // environment named.
         var root = Path.Combine(Path.GetTempPath(), "messages-browser-selftest-" + Guid.NewGuid().ToString("N"));
         Environment.SetEnvironmentVariable("MESSAGELINK_DATA_ROOT", root);
-        // A WinExe has no console of its own; this shows the answer in the one it was started from, and does nothing when output is redirected.
+        // A WinExe has no console of its own; this shows the answer in the one it was started from, and does nothing
+        // when output is redirected.
         AttachConsole(-1);
         if (!AppPaths.IsScratch || !AppPaths.DataRoot.StartsWith(Path.GetFullPath(Path.GetTempPath()), StringComparison.OrdinalIgnoreCase))
         {
@@ -47,7 +51,8 @@ internal static class BrowserSelfTest
 
     private static async Task<int> ExerciseAsync(MessageLink.WindowsPlatform.IStaQueue sta)
     {
-        // From off the thread (this is the pool): not on it, and work put there runs there, in an STA, and its awaits come back to it.
+        // From off the thread (this is the pool): not on it, and work put there runs there, in an STA, and its awaits
+        // come back to it.
         var offThread = !sta.OnThread;
         var onThread = await sta.RunAsync(() => Task.FromResult(sta.OnThread && Thread.CurrentThread.GetApartmentState() == ApartmentState.STA));
         var resumed = await sta.RunAsync(async () => { await Task.Delay(25); return sta.OnThread; });

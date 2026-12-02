@@ -6,28 +6,29 @@ using MessageLink.Presentation.Services;
 namespace MessageLink.App.Services.GoogleMessages;
 
 // Messages that came while the app was closed, fetched as soon as the connection's first list shows which conversations
-// have them, instead of after the background crawl's 45 s start delay and the archive's paced load (minutes after a launch,
-// since both pause while the app is in use). Seen 2026-10-02: a conversation opened 7 s after launch still drew those
+// have them, instead of after the background crawl's 45 s start delay and the archive's paced load (minutes after a
+// launch, since both pause while the app is in use). Without it, a conversation opened 7 s after launch drew those
 // messages only when the phone answered. Each conversation's newest pages are read until they reach where the archive's
-// last catch-up ended, as the crawl does, but through the same page an opening reads, so the helper can fetch their photos
-// and make their link cards, and they are held in memory: from then on the conversation can be drawn from what is held
-// (ReadHeldAsync) without waiting for the archive. Bounded (PriorityChats × PriorityPages, under the helper's 5,000 kept
-// messages), and every call is skipIfBusy, so it never holds up anything the user opens.
+// last catch-up ended, as the crawl does, but through the same page an opening reads, so the helper can fetch their
+// photos and make their link cards, and they are held in memory: from then on the conversation can be drawn from what
+// is held (ReadHeldAsync) without waiting for the archive. Bounded (PriorityChats × PriorityPages, under the helper's
+// 5,000 kept messages), and every call is skipIfBusy, so it never holds up anything the user opens.
 internal sealed partial class GoogleMessagesBackend
 {
     private const int PriorityChats = 10, PriorityPages = 2, FreshChecks = 40;
     private static readonly TimeSpan PriorityPageDelay = TimeSpan.FromMilliseconds(250);
-    // Per conversation, the time from which this connection holds every message: the archive boundary its catch-up reached,
-    // or that nothing had followed at connect. Cleared on every connection, with the heads it was measured against.
+    // Per conversation, the time from which this connection holds every message: the archive boundary its catch-up
+    // reached, or that nothing had followed at connect. Cleared on every connection, with the heads it was measured
+    // against.
     private readonly ConcurrentDictionary<string, DateTimeOffset> freshFrom = new(StringComparer.Ordinal);
     private int priorityConnection;
     private Task priorityCatchUp = Task.CompletedTask;
 
     /// <summary>
-    /// The messages this catch-up read past the archive's boundary in one conversation, by the app's ids: what came while
-    /// the app was closed, now held and handed out by the helper, so their photos and link cards can be prepared before the
-    /// conversation opens (IncomingPhotos.OfferCaughtUp), as Instagram's and Messenger's catch-ups already were. Their own
-    /// events do not follow: these are page reads. Raised on a background thread, once per page.
+    /// The messages this catch-up read past the archive's boundary in one conversation, by the app's ids: what came
+    /// while the app was closed, now held and handed out by the helper, so their photos and link cards can be prepared
+    /// before the conversation opens (IncomingPhotos.OfferCaughtUp), as Instagram's and Messenger's catch-ups are.
+    /// Their own events do not follow: these are page reads. Raised on a background thread, once per page.
     /// </summary>
     internal event Action<string, IReadOnlyList<string>>? CaughtUp;
 
@@ -48,7 +49,8 @@ internal sealed partial class GoogleMessagesBackend
         try
         {
             if (await NotificationIdentity.ProfileAsync(tokens, CancellationToken.None) is not { } profile) { outcome = "no_profile"; return; }
-            // Sets the archive's profile (and starts its paced load if the crawl has not yet), so what is read here is kept.
+            // Sets the archive's profile (and starts its paced load if the crawl has not yet), so what is read here is
+            // kept.
             _ = archive.LoadAsync(profile, YieldArchiveWarmupAsync);
             if (!await archive.LoadCrawlStatesAsync(profile)) { outcome = "unavailable"; return; }
             var recent = listed.OrderByDescending(chat => chat.At).ToArray();
@@ -82,8 +84,8 @@ internal sealed partial class GoogleMessagesBackend
         messages.TryGetValue(boundary, out var held) ? held.At
         : await archive.ReadMessageAsync(profile, boundary, CancellationToken.None) is { } kept ? kept.At : null;
 
-    // Newest pages until the archive's boundary, recorded as the crawl's catch-up records them, so the background crawl later
-    // finds this conversation caught up or continues a capped one from where this stopped.
+    // Newest pages until the archive's boundary, recorded as the crawl's catch-up records them, so the background crawl
+    // later finds this conversation caught up or continues a capped one from where this stopped.
     private async Task<(bool Done, int Pages)> CatchUpNowAsync(string profile, GoogleChat chat, Func<bool> current)
     {
         var state = archive.CrawlState(chat.Id)!;
@@ -103,7 +105,8 @@ internal sealed partial class GoogleMessagesBackend
             archive.SetCrawlState(profile, state);
             if (progress.Complete)
             {
-                // Held from the boundary up only when the pages reached it; a conversation that simply ran out stays the archive's.
+                // Held from the boundary up only when the pages reached it; a conversation that simply ran out stays
+                // the archive's.
                 if (boundaryAt is { } at && current()) freshFrom[chat.Id] = at;
                 return (true, read);
             }
@@ -135,7 +138,8 @@ internal sealed partial class GoogleMessagesBackend
             JsonElement result;
             try
             {
-                // Never cancelled from here: HelperConnection ends the helper process on cancellation (as the crawl's calls).
+                // Never cancelled from here: HelperConnection ends the helper process on cancellation (as the crawl's
+                // calls).
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(135));
                 result = await connection.CallAsync("ui.messagePage", new { chatId = native, cursor = document?.RootElement, count = IndexPageSize },
                     timeout.Token, skipIfBusy: true);

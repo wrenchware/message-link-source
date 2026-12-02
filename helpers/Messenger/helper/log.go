@@ -29,8 +29,8 @@ type logger struct {
 var diagnostics = &logger{}
 
 // helper.log in the helper's storage root (messengerStorageRoot), beside the session the app already keeps there, as every
-// database already is. A development copy started with only the data root used to
-// rotate the installed app's log to .previous here, and the record of the real run went with it.
+// database already is, so a development copy started with only the data root never rotates the installed app's log
+// to .previous and loses the record of the real run.
 func logPath() string {
 	// A diagnostic run alongside the app sets this, so the two do not write over each other's log.
 	if named := os.Getenv("MESSAGELINK_MESSENGER_LOG"); named != "" {

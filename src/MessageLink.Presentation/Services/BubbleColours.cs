@@ -46,12 +46,11 @@ public static class BubbleColours
     // The families a person can colour. Neutral is left out, so recolouring Google's unknown route never recolours it.
     public static IReadOnlyList<BubbleFamily> Families { get; } = [.. Enum.GetValues<BubbleFamily>().Where(family => family != BubbleFamily.Neutral)];
 
-    // The defaults are the owner's. In dark the RCS navy stays, and SMS, Messenger, Instagram and Voice went
-    // a step deeper so none glows on the dark thread, every one carrying white; the order from darkest to brightest (RCS,
-    // Messenger, SMS) stayed, so each still says which service it is. In light the bubbles went between the old strong
-    // colours and pale tints: RCS a medium blue under white, the rest tints under the dark ink, the blues set apart by
-    // lightness and hue (RCS the darkest, Messenger sky, SMS the palest periwinkle), since the pale tints alone were too
-    // close to tell apart. Teal to lavender are offered only.
+    // The defaults. In dark, RCS is navy and SMS, Messenger, Instagram and Voice are deep enough that none glows on the
+    // dark thread, every one carrying white; the order from darkest to brightest (RCS, Messenger, SMS) says which service
+    // each is. In light the bubbles sit between strong colours and pale tints: RCS a medium blue under white, the rest
+    // tints under the dark ink, the blues set apart by lightness and hue (RCS the darkest, Messenger sky, SMS the palest
+    // periwinkle), since pale tints alone are too close to tell apart. Teal to lavender are offered only.
     public static IReadOnlyList<BubbleSwatch> Swatches { get; } =
     [
         new("blue", "Blue", new(0x2C, 0x5B, 0xB0), new(0x07, 0x35, 0x80)),
@@ -77,20 +76,20 @@ public static class BubbleColours
         BubbleFamily.GoogleVoice => "green",
         // A colour no other service wears by default, carrying white in both themes.
         BubbleFamily.Hermes => "teal",
-        // The route-unknown default, and the fixed neutral colour: the muted blue both had before colours could be chosen.
+        // The route-unknown default, and the fixed neutral colour: a muted blue.
         _ => "muted-blue"
     };
 
     public static BubbleSwatch? Swatch(string? id) => Swatches.FirstOrDefault(swatch => swatch.Id == id);
 
-    // Light's conversation is white, as in Google Messages and Outlook, with the received bubble a light grey on it; it was
-    // a grey well darker than the conversation list, which read as dimmed.
+    // Light's conversation is white, as in Google Messages and Outlook, with the received bubble a light grey on it; a grey
+    // well darker than the conversation list reads as dimmed.
     public static Rgba Incoming(bool dark) => dark ? new(48, 48, 48) : new(236, 236, 236);
 
     // A reaction's round badge on a message's corner, as Google Messages draws one: the incoming
     // bubble taken a tenth of the way to its own ink, so the badge stands a step farther from the conversation than the
     // bubble does (lighter in dark, darker in light) and shows where it overlaps either side's bubble. Google's is tone
-    // 22 on a tone-12 bubble; a tenth is that step on ours.
+    // 22 on a tone-12 bubble; a tenth is that step here.
     public static Rgba ReactionBadge(Rgba incoming) => CardTinting.Mix(Ink(incoming.Opaque), incoming.Opaque, .1);
 
     // Google messages follow their own reported route; a pending one carries its expected route until the phone reports
@@ -137,7 +136,7 @@ public static class BubbleColours
     // Every sent bubble fades from its own colour to a darker one toward the bottom right, as Messages for Web draws RCS
     // (linear-gradient at 130deg, 30% to 95%), but only ever darker: Web's RCS began lighter than its navy, and beside the
     // flat colour read as the lighter of the two. About a twentieth darker in dark and a thirtieth in
-    // light, so it can barely be told: the owner saw a fifth, then a tenth, as too much. A pale bubble darkened as far as a
+    // light, so it can barely be told: a fifth, or even a tenth, reads as too much. A pale bubble darkened as far as a
     // dark one turns muddy. A fill under the dark ink fades only as far as that ink still reads.
     public static BubbleGradient Fade(Rgba fill, bool dark)
     {
@@ -200,8 +199,8 @@ public static class BubbleColours
     }
 
     // Ink is chosen by the fill, never fixed per family: a person can put a pale colour where a dark one was. White wherever
-    // it holds 3:1, as Messenger writes on its own blue (owner, 2026-10-26: the near-black that reads a little better there
-    // looked wrong; the phone does the same); otherwise whichever of the two themes' text reads better.
+    // it holds 3:1, as Messenger writes on its own blue (the near-black that reads a little better there
+    // looks wrong; the phone app does the same); otherwise whichever of the two themes' text reads better.
     public const double WhiteInkContrast = 3;
     public static bool LightInk(Rgba fill) => Contrast(fill, White) >= WhiteInkContrast || Contrast(fill, White) >= Contrast(fill, DarkInk(fill));
     public static Rgba DarkInk(Rgba fill) => CardTinting.Flatten(LightThemeText, fill.Opaque);
@@ -217,9 +216,8 @@ public static class BubbleColours
     // The default highlight is the accent colour, which all but vanishes on a blue bubble. A darker shade of the bubble's
     // own colour shows against the bubble and carries white text, which is how Windows draws selected text. On a pale
     // bubble it stops at a middle tone, where the dark ink also stays legible in case the text keeps its own colour. On a bubble already dark (the
-    // owner's navy RCS) the first shade dark enough for white text was too near the bubble to see, so it goes on darkening until it shows. A
-    // bright one carrying the dark ink (the owner's Messenger blue, before it took white) was darkened past where that ink reads, so shades lighter
-    // than 40% are tried after.
+    // default navy RCS) the first shade dark enough for white text is too near the bubble to see, so it goes on darkening until it shows. A
+    // bright one carrying the dark ink would be darkened past where that ink reads, so shades lighter than 40% are tried after.
     public static Rgba SelectionHighlight(Rgba fill)
     {
         var dark = !LightInk(fill);

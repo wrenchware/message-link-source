@@ -6,12 +6,13 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Server.Network;
 
-// Add an assistant in one command (docs/research/hermes-reports-plan.md, "Add an assistant in one command"; PROVIDERS.md, Hermes): the page asks for a
-// Hermes profile's name and the password, then shows one command to run where Hermes runs, as reports' setup does (ServerPage.ReportSetup.cs). Its installer
-// gives the profile an API key when it has none (a key it has is kept, so other clients of the profile keep working), checks it with Hermes,
-// and sends it with the one-time code over the connection pinned to this server; the server adds the profile once Hermes takes the key at an address the
-// server reaches, then reports are turned on in the same run. The key never shows on a page or in a command line. Typing the address and key stays, as
-// "Set up manually instead" (/hermes).
+// Add an assistant in one command (docs/research/hermes-reports-plan.md, "Add an assistant in one command";
+// PROVIDERS.md, Hermes): the page asks for a Hermes profile's name and the password, then shows one command to run
+// where Hermes runs, as reports' setup does (ServerPage.ReportSetup.cs). Its installer gives the profile an API key
+// when it has none (a key it has is kept, so other clients of the profile keep working), checks it with Hermes, and
+// sends it with the one-time code over the connection pinned to this server; the server adds the profile once Hermes
+// takes the key at an address the server reaches, then reports are turned on in the same run. The key never shows on a
+// page or in a command line. Typing the address and key stays, as "Set up manually instead" (/hermes).
 internal sealed partial class ServerPage
 {
     internal const string AddPath = "/hermes/add", AddWatchPath = "/hermes/add/setup";
@@ -58,7 +59,8 @@ internal sealed partial class ServerPage
             await PageAsync(context, StatusCodes.Status400BadRequest, title, Ask(refused.Message)).ConfigureAwait(false);
             return;
         }
-        // Hermes reaches this server from where any other assistant's reports do, when one has them on: they all run in the one Hermes.
+        // Hermes reaches this server from where any other assistant's reports do, when one has them on: they all run in
+        // the one Hermes.
         var kept = reports.ReportsState.Select(r => r.Address).FirstOrDefault(a => a is { Length: > 0 });
         var (command, where) = SetupCommand(context.Request, issued.Code, profile, kept, add: true, answer);
         log("server page hermes outcome=add_shown");
@@ -96,7 +98,8 @@ internal sealed partial class ServerPage
             .Append("<script>").Append(SetupScript).Append("</script>").ToString();
     }
 
-    // An add code's state as JSON for SetupScript: never the code or the key. Done carries its own words, since the assistant is new.
+    // An add code's state as JSON for SetupScript: never the code or the key. Done carries its own words, since the
+    // assistant is new.
     private async Task AddWatchAsync(HttpContext context)
     {
         var profile = context.Request.Query["profile"].ToString();

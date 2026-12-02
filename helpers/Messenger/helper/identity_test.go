@@ -224,7 +224,7 @@ func TestLatePairingMovesIdentityAndEveryPersistedMessagePart(t *testing.T) {
 
 func TestEncryptedIdentityWithoutThreadRecordsDoesNotInventAGroup(t *testing.T) {
 	a, _ := identityAdapter(t)
-	// Outgoing echoes must use the chat peer rather than our account as the title/participant.
+	// Outgoing echoes must use the chat peer rather than this account as the title/participant.
 	a.chats.remember(555, "Test peer", "", "")
 	a.applyEncrypted(encryptedEnvelope("direct", 300, false, true))
 	chat, ok := a.chats.chatByKey(555)

@@ -14,8 +14,8 @@ internal interface IStaQueue
     bool TryEnqueue(Action work);
 
     /// <summary>
-    /// Runs <paramref name="action"/> on the thread and hands back its result. Already on the thread it runs as it is, synchronously, as Google
-    /// Messages' renewals in the window always did; from anywhere else it is queued. A queue that will not take it (the app is closing) cancels it.
+    /// Runs <paramref name="action"/> on the thread and hands back its result. Already on the thread it runs as it is, synchronously; from anywhere
+    /// else it is queued. A queue that will not take it (the app is closing) cancels it.
     /// </summary>
     Task<T> RunAsync<T>(Func<Task<T>> action)
     {

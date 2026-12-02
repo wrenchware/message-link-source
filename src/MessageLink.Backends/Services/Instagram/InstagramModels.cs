@@ -53,14 +53,14 @@ internal sealed record InstagramMessagePage(InstagramMessage[] Messages, bool Ha
 /// How Instagram's identifiers become the app's, and how a conversation becomes one the list can draw.
 /// </summary>
 /// <remarks>
-/// The projection is the one stage 3 verified rather than a fresh invention. Three different Instagram values look
-/// like a conversation id — <c>ThreadInfo.ID</c>, <c>ThreadKey</c> and the long <c>ThreadID</c> — and stage 3
+/// The projection is a verified one rather than a fresh invention. Three different Instagram values look
+/// like a conversation id — <c>ThreadInfo.ID</c>, <c>ThreadKey</c> and the long <c>ThreadID</c> — and observation
 /// confirmed they are distinct concepts that must not be collapsed into one guessed id, so only <c>ThreadInfo.ID</c>
 /// names a conversation here. It is an opaque provider string, so it is encoded rather than concatenated: a colon
 /// arriving inside one would otherwise silently repartition the identity.
 ///
-/// Identities are account-scoped because the partition is, which is what lets a second Instagram account exist later
-/// without every stored id meaning something different than it did.
+/// Identities are account-scoped because the partition is, which is what lets a second Instagram account exist
+/// without any stored id changing its meaning.
 /// </remarks>
 internal sealed class InstagramIdentity(string accountKey, AccountNamespace? slot = null)
 {
@@ -74,7 +74,7 @@ internal sealed class InstagramIdentity(string accountKey, AccountNamespace? slo
     public string Chat(string threadId) => prefix + "chat:" + Encode(threadId);
     public string Message(string messageId) => prefix + "msg:" + Encode(messageId);
     // Participants carry the messaging FBID, because that is the number a message's sender carries. The Instagram id
-    // is a different number for the same person and stage 3 went looking for exactly that confusion.
+    // is a different number for the same person, and the two must not be confused.
     public string Person(string messagingId) => string.IsNullOrEmpty(messagingId) ? "" : prefix + "user:" + messagingId;
 
     public bool Owns(string id) => id.StartsWith(prefix, StringComparison.Ordinal);
@@ -126,8 +126,9 @@ internal sealed class InstagramIdentity(string accountKey, AccountNamespace? slo
     public ChatSummary Map(InstagramChat chat)
     {
         var at = DateTimeOffset.FromUnixTimeMilliseconds(chat.At);
-        // Who wrote the newest message and which side it is on, from the newest message itself when the helper sends it: without them the phone drew
-        // the owner's own last message as a received one, which moved across when the conversation's messages came.
+        // Who wrote the newest message and which side it is on, from the newest message itself when the helper sends
+        // it: without them the phone app draws the user's own last message as a received one, which moves across when
+        // the conversation's messages come.
         var last = chat.Last is { Id.Length: > 0 } newest ? newest : null;
         var preview = string.IsNullOrWhiteSpace(chat.Preview) ? null
             : new ChatMessage(Chat(chat.Id) + ":preview", Chat(chat.Id), last is null ? "" : Person(last.Sender), last?.Name, at, "", chat.Preview, "text",
@@ -149,7 +150,7 @@ internal sealed class InstagramIdentity(string accountKey, AccountNamespace? slo
 
     /// <summary>
     /// What to put in the bubble. Most Instagram messages are not text, and a shared reel arrives with an empty body,
-    /// so taking the body alone left the conversation full of empty messages.
+    /// so taking the body alone would leave the conversation full of empty messages.
     /// </summary>
     /// <remarks>
     /// Shares have a native card even when Instagram supplies no preview. Everything else falls back to
@@ -248,7 +249,8 @@ internal sealed class InstagramIdentity(string accountKey, AccountNamespace? slo
         return (message.Media ?? []).Select(item => Attachment(message, item)).ToArray();
     }
 
-    /// <summary>What a recording is called before it is played: the words the player shows under its waveform.</summary>
+    /// <summary>What a recording is called before it is played: the words the player shows under its
+    /// waveform.</summary>
     public const string RecordingName = "Voice message";
 
     private MessageAttachment Attachment(InstagramMessage message, InstagramMedia item)
@@ -280,14 +282,14 @@ internal sealed class InstagramIdentity(string accountKey, AccountNamespace? slo
     }
 
     // The helper marks every share's still as standing for something that plays, but only a reel is known to. A post
-    // may be a photograph or a video and a profile is neither, so the badge on those promised a clip that was often not
-    // there; unknown makes no claim. A video sent as a video is a clip and keeps its badge.
+    // may be a photograph or a video and a profile is neither, so a badge on those would promise a clip that is often
+    // not there; unknown makes no claim. A video sent as a video is a clip and keeps its badge.
     private static bool Plays(InstagramMessage message, InstagramMedia item) =>
         item.Play && (item.Video || SharedLinkPresentation.InstagramKind(SharedLinkPresentation.Destination(message.Link)) == "Reel");
 
-    // Message requests are read by the helper and deliberately not shown yet: a request is not an ordinary
-    // conversation, and putting one in the inbox would say it is. Stage 7 decides how they appear, and because the
-    // protocol side is already done that stage is a product decision rather than more protocol work.
+    // Message requests are read by the helper and deliberately not shown: a request is not an ordinary
+    // conversation, and putting one in the inbox would say it is. How they appear is a product decision; the
+    // protocol side needs no more work.
     public static bool IsShown(InstagramChat chat) => chat.Folder is "inbox" or "spam";
 }
 
@@ -300,7 +302,8 @@ internal readonly record struct InstagramNewest(string Id, long At);
 /// </summary>
 /// <remarks>
 /// Owned by the poll alone. The list's own reads replace the conversations the poll compares against, so a message that
-/// arrived between polls was absorbed by whichever read happened to land first, and the poll never saw it move.
+/// arrives between polls would be absorbed by whichever read happens to land first, and the poll would never see it
+/// move.
 /// </remarks>
 internal static class InstagramArrivals
 {
@@ -335,15 +338,16 @@ internal static class InstagramArrivals
     /// </summary>
     public static bool Complete(InstagramMessage message) => message.Kind == "text";
 
-    /// <summary>The list as it is kept on disk: without anybody's newest message, so the cache gains no message bodies.</summary>
+    /// <summary>The list as it is kept on disk: without anybody's newest message, so the cache gains no message
+    /// bodies.</summary>
     public static InstagramChat[] ForStorage(IEnumerable<InstagramChat> chats) => [.. chats.Select(chat => chat with { Last = null })];
 }
 
 /// <summary>
 /// The conversations a new connection reads at once: those whose newest message came after the list the app last held
-/// (saved at the end of the last run, or held when a helper stopped) — what came while nothing was listening. The unread
-/// first, then the newest; the inbox only, since a conversation filed as spam is not one to spend a request on. None
-/// without a list to compare against: a first sign-in has nothing to catch up on.
+/// (saved at the end of the last run, or held when a helper stopped) — what came while nothing was listening. The
+/// unread first, then the newest; the inbox only, since a conversation filed as spam is not one to spend a request on.
+/// None without a list to compare against: a first sign-in has nothing to catch up on.
 /// </summary>
 internal static class InstagramCatchUp
 {
@@ -373,19 +377,21 @@ internal sealed class InstagramReadBudget(int perHour)
 
     private bool stopped;
 
-    /// <summary>Called after a read was taken, with the times still counting, so the count survives a restart (<see cref="InstagramGuardFile"/>).</summary>
+    /// <summary>Called after a read was taken, with the times still counting, so the count survives a restart
+    /// (<see cref="InstagramGuardFile"/>).</summary>
     public Action<IReadOnlyList<DateTimeOffset>>? Taken { get; set; }
 
     /// <summary>
-    /// Takes a read when there is one, leaving at least <paramref name="leaveFree"/> of the hour's reads for others: the check and the take are one step,
-    /// so a read taken meanwhile cannot slip a claim past what it leaves.
+    /// Takes a read when there is one, leaving at least <paramref name="leaveFree"/> of the hour's reads for others:
+    /// the check and the take are one step, so a read taken meanwhile cannot slip a claim past what it leaves.
     /// </summary>
     public bool TryTake(DateTimeOffset now, int leaveFree = 0)
     {
         IReadOnlyList<DateTimeOffset> counting;
         lock (gate)
         {
-            // A budget that could not be kept is spent: reads nobody asked for are the first thing to stop when the limit cannot be made to hold.
+            // A budget that could not be kept is spent: reads nobody asked for are the first thing to stop when the
+            // limit cannot be made to hold.
             if (stopped) return false;
             while (taken.Count > 0 && now - taken.Peek() >= Window) taken.Dequeue();
             if (taken.Count >= perHour - Math.Max(leaveFree, 0)) return false;
@@ -396,19 +402,22 @@ internal sealed class InstagramReadBudget(int perHour)
         return true;
     }
 
-    /// <summary>The reads of the last hour that a previous run made. Times in the future are taken as now: a clock that was set back must not erase the count.</summary>
+    /// <summary>The reads of the last hour that a previous run made. Times in the future are taken as now: a clock that
+    /// was set back must not erase the count.</summary>
     public void Restore(IEnumerable<DateTimeOffset> times, DateTimeOffset now)
     {
         lock (gate)
         {
-            // What was read is the budget from now on: a stop for a file that could not be written was this run's, and the next write says again whether it can be.
+            // What was read is the budget from now on: a stop for a file that could not be written was this run's, and
+            // the next write says again whether it can be.
             stopped = false;
             taken.Clear();
             foreach (var time in times.Select(time => time > now ? now : time).Order().TakeLast(perHour)) taken.Enqueue(time);
         }
     }
 
-    /// <summary>The whole hour's budget gone, as of <paramref name="now"/>: the state a budget that cannot be read starts from.</summary>
+    /// <summary>The whole hour's budget gone, as of <paramref name="now"/>: the state a budget that cannot be read
+    /// starts from.</summary>
     public void Exhaust(DateTimeOffset now)
     {
         lock (gate)
@@ -454,7 +463,7 @@ internal sealed record InstagramRequestCounts(ulong Index, ulong Mailbox, ulong 
     /// <summary>
     /// The Instagram log's line (InstagramLog): numbers and fixed words only. Beside the requests, what the poll did —
     /// how many polls, how many of them whole reads (sweeps) and how many made while nobody could be looking — and
-    /// pagesPerPoll, the mailbox pages paged per poll, which was ten before the poll read the first page alone. Then the
+    /// pagesPerPoll, the mailbox pages paged per poll (ten for a poll that reads every page). Then the
     /// realtime deltas counted over the same stretch, against the arrivals the poll announced: whether the one could
     /// stand in for the other is what they are there to show.
     /// </summary>
@@ -470,7 +479,8 @@ internal sealed record InstagramRequestCounts(ulong Index, ulong Mailbox, ulong 
 
 /// <summary>
 /// What arrived on the realtime connection, by kind, as the helper counted it under "realtime" in its "snapshot"
-/// answer. Counted, never acted on: the poll still keeps the list, and these say whether the deltas match what it finds.
+/// answer. Counted, never acted on: the poll still keeps the list, and these say whether the deltas match what it
+/// finds.
 /// </summary>
 internal sealed record InstagramDeltaCounts(ulong Total, ulong Messages, ulong Incoming, ulong Reads, ulong Reactions, ulong Edits, ulong Other)
 {
@@ -483,11 +493,11 @@ internal sealed record InstagramDeltaCounts(ulong Total, ulong Messages, ulong I
 }
 
 /// <summary>
-/// Typing as the helper counted it, under "typing" in its "snapshot" answer: reports shown and dropped, starts and stops
-/// sent, failed and not attempted, how often the realtime connection typing arrives on was reopened, and how often
-/// upstream reopened the typing stream by itself, which the helper's flap guard stops past thirty an hour. None of it is
-/// a GraphQL request, which is the point of counting it apart. Ttl is the last time-to-live Instagram gave a report, a
-/// bare number whose unit only live data will tell.
+/// Typing as the helper counted it, under "typing" in its "snapshot" answer: reports shown and dropped, starts and
+/// stops sent, failed and not attempted, how often the realtime connection typing arrives on was reopened, and how
+/// often upstream reopened the typing stream by itself, which the helper's flap guard stops past thirty an hour. None
+/// of it is a GraphQL request, which is the point of counting it apart. Ttl is the last time-to-live Instagram gave a
+/// report, a bare number whose unit only live data will tell.
 /// </summary>
 internal sealed record InstagramTypingCounts(ulong In, ulong Out, ulong Unplaced, ulong Failed, ulong Skipped, ulong Reopened, long Ttl,
     ulong Reconnects = 0)
@@ -535,12 +545,13 @@ internal static class InstagramPollFailure
 
     /// <summary>
     /// Instagram has flagged the session, or it has ended. Asking again cannot change that answer and only keeps asking
-    /// a flagged account — every twenty seconds, indefinitely, before this existed. Signing in again is the user's.
+    /// a flagged account — without this, every twenty seconds, indefinitely. Signing in again is the user's.
     /// </summary>
     public static bool StopsPolling(string code) =>
         code is "session_expired" or "checkpoint_required" or "challenge_required" or "consent_required" or "account_suspended";
 
-    /// <summary>How long before the next read after this many failures in a row: doubling from the usual interval.</summary>
+    /// <summary>How long before the next read after this many failures in a row: doubling from the usual
+    /// interval.</summary>
     public static TimeSpan Delay(int consecutive) =>
         consecutive <= 0 ? Interval : TimeSpan.FromTicks(Math.Min(Longest.Ticks, Interval.Ticks << Math.Min(consecutive, 5)));
 }
@@ -550,7 +561,8 @@ internal static class InstagramMarkRead
 {
     /// <summary>
     /// Only the inbox. Instagram's spam folder is its hidden message requests, whose senders its own apps do not tell
-    /// they were seen until one is accepted. A conversation not in the list is left to the helper, which knows its folder.
+    /// they were seen until one is accepted. A conversation not in the list is left to the helper, which knows its
+    /// folder.
     /// </summary>
     public static bool Allowed(InstagramChat? chat) => chat is null || chat.Folder == "inbox";
 

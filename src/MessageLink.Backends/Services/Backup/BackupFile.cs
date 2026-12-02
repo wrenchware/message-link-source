@@ -4,23 +4,24 @@ using System.Text;
 
 namespace MessageLink.App.Services.Backup;
 
-/// <summary>Why a backup file could not be opened. Wrong password and damage are one answer on purpose: AES-GCM
-/// cannot tell them apart, and guessing would send someone hunting for a password that was right. Retired is a backup that
-/// opened with its password and is in a format this build no longer reads (<see cref="RetiredBackupFormats"/>).</summary>
+/// <summary>Why a backup file could not be opened. Wrong password and damage are one answer on purpose: AES-GCM cannot
+/// tell them apart, and guessing would send someone hunting for a password that was right. Retired is a backup that
+/// opened with its password and is in a format this build does not read (<see cref="RetiredBackupFormats"/>).</summary>
 internal enum BackupFileFailure { NotABackup, Unsupported, Unreadable, Retired }
 
 /// <summary>
-/// Formats of a kind this build writes, under a name it no longer reads: the product's earlier one, in backups made
-/// before the rename. Told apart by shape alone, one lowercase word before the kind that is not today's and does not begin with it
-/// (so no later name of ours, messagelink2 say, is ever called older), so that such a backup is said to be
-/// in an older format, not damaged or protected by another password; it is never read. Any other unknown format stays unreadable.
+/// Formats of a kind this build writes, under a name it does not read: the product's earlier one. Told apart by shape
+/// alone, one lowercase word before the kind that is not today's and does not begin with it (so no later name of ours,
+/// messagelink2 say, is ever called older), so that such a backup is said to be in an older format, not damaged or
+/// protected by another password; it is never read. Any other unknown format stays unreadable.
 /// </summary>
 internal static class RetiredBackupFormats
 {
     private const string Current = "messagelink";
     private const string BackupKind = ".backup", ServerBackupKind = ".server-backup", MessengerHistoryKind = ".messenger.history";
 
-    /// <summary>A manifest's format: a PC backup's, a server backup's or a Messenger page's kind under an earlier name.</summary>
+    /// <summary>A manifest's format: a PC backup's, a server backup's or a Messenger page's kind under an earlier
+    /// name.</summary>
     public static bool Is(string? format) => Earlier(format, BackupKind) || Earlier(format, ServerBackupKind) || Earlier(format, MessengerHistoryKind);
 
     /// <summary>A Messenger history page's format under an earlier name.</summary>
@@ -37,8 +38,9 @@ internal sealed class BackupFileException(BackupFileFailure failure) : Exception
 }
 
 /// <summary>
-/// How a backup's key is made from its password, as its header names it: one id byte, then that function's own costs. A reader takes any cost from the
-/// floor this build writes (<see cref="BackupFile.Kdf"/>) up to a bound that keeps a damaged header from stalling it, and never less.
+/// How a backup's key is made from its password, as its header names it: one id byte, then that function's own costs. A
+/// reader takes any cost from the floor this build writes (<see cref="BackupFile.Kdf"/>) up to a bound that keeps a
+/// damaged header from stalling it, and never less.
 /// </summary>
 internal abstract record BackupKdf
 {
@@ -48,7 +50,8 @@ internal abstract record BackupKdf
     internal abstract byte[] Derive(byte[] secret, byte[] salt, int size);
 }
 
-/// <summary>Backups made before 2026-11-29: PBKDF2-HMAC-SHA256 at OWASP's 2023 figure. Still read; only the harness writes one now, to prove that.</summary>
+/// <summary>The earlier format: PBKDF2-HMAC-SHA256 at OWASP's 2023 figure. Read; only the harness writes one, to prove
+/// that.</summary>
 internal sealed record Pbkdf2Kdf(int Iterations) : BackupKdf
 {
     public const byte Code = 1;
@@ -63,15 +66,16 @@ internal sealed record Pbkdf2Kdf(int Iterations) : BackupKdf
 }
 
 /// <summary>
-/// Argon2id (RFC 9106), what new backups are made with: memory-hard, so a stolen backup costs a guesser memory on every try, not only time.
-/// Memory in KiB, passes and lanes, each written into the header.
+/// Argon2id (RFC 9106), what new backups are made with: memory-hard, so a stolen backup costs a guesser memory on every
+/// try, not only time. Memory in KiB, passes and lanes, each written into the header.
 /// </summary>
 internal sealed record Argon2idKdf(int MemoryKiB, int Passes, int Lanes) : BackupKdf
 {
     public const byte Code = 2;
     /// <summary>RFC 9106's second recommended option, 64 MiB and three passes, with four lanes.</summary>
     public static readonly Argon2idKdf Recommended = new(64 << 10, 3, 4);
-    // Bounds a damaged header can ask for before anything is authenticated: four times the memory and passes made now, so it can't exhaust a small server.
+    // Bounds a damaged header can ask for before anything is authenticated: four times the memory and passes made now,
+    // so it can't exhaust a small server.
     private const int MaxMemoryKiB = 256 << 10, MaxPasses = 12, MaxLanes = 16;
     public override byte Id => Code;
     internal override int ParameterSize => 12;
@@ -100,18 +104,20 @@ internal sealed record Argon2idKdf(int MemoryKiB, int Passes, int Lanes) : Backu
 }
 
 /// <summary>
-/// The backup file: a short header, then the payload sealed with AES-256-GCM in chunks under a key derived from the user's password.
+/// The backup file: a short header, then the payload sealed with AES-256-GCM in chunks under a key derived from the
+/// user's password.
 /// </summary>
 /// <remarks>
 /// Everything on this PC is sealed to this Windows user, so a copy of the data folder is unreadable anywhere else. A
 /// backup is the one thing meant to be read elsewhere, so it carries the content itself, re-sealed under a password.
 ///
-/// Layout, little-endian: magic (8) · format version (2) · KDF id (1) · the KDF's costs (PBKDF2: iterations, 4; Argon2id: memory in KiB, passes and lanes, 4
-/// each) · salt (16) · chunk size (4) · nonce prefix (8), then records. Every record but the last holds exactly one chunk of payload plus its 16-byte tag;
-/// the last holds what is left (possibly nothing) plus its tag, so the file's length says where the last record is.
-/// Each chunk's nonce is the prefix and its index; its associated data is the header's SHA-256, its index and whether
-/// it is the last. Changing any byte, reordering records, dropping the end or adding to it all fail authentication.
-/// The header names no account and counts nothing: what a backup holds is inside it, in the manifest.
+/// Layout, little-endian: magic (8) · format version (2) · KDF id (1) · the KDF's costs (PBKDF2: iterations, 4;
+/// Argon2id: memory in KiB, passes and lanes, 4 each) · salt (16) · chunk size (4) · nonce prefix (8), then records.
+/// Every record but the last holds exactly one chunk of payload plus its 16-byte tag; the last holds what is left
+/// (possibly nothing) plus its tag, so the file's length says where the last record is. Each chunk's nonce is the
+/// prefix and its index; its associated data is the header's SHA-256, its index and whether it is the last. Changing
+/// any byte, reordering records, dropping the end or adding to it all fail authentication. The header names no account
+/// and counts nothing: what a backup holds is inside it, in the manifest.
 /// </remarks>
 internal static class BackupFile
 {
@@ -126,8 +132,8 @@ internal static class BackupFile
     private const int FixedSize = 8 + 2 + 1 + SaltSize + 4 + PrefixSize;
 
     /// <summary>
-    /// What new backups are made with, and the least an Argon2id backup is read with. The harness lowers it so that its checks don't each spend the real cost; a
-    /// backup made with more is still read.
+    /// What new backups are made with, and the least an Argon2id backup is read with. The harness lowers it so that its
+    /// checks don't each spend the real cost; a backup made with more is still read.
     /// </summary>
     internal static Argon2idKdf Kdf { get; set; } = Argon2idKdf.Recommended;
 
@@ -140,7 +146,8 @@ internal static class BackupFile
     }
 
     /// <summary>A stream the payload is written into. <see cref="BackupWriter.Complete"/> seals the last record;
-    /// disposing without it leaves the file without an end, which no reader accepts. <paramref name="kdf"/>: <see cref="Kdf"/> unless the harness says.</summary>
+    /// disposing without it leaves the file without an end, which no reader accepts. <paramref name="kdf"/>:
+    /// <see cref="Kdf"/> unless the harness says.</summary>
     public static BackupWriter Create(Stream output, string password, int chunkSize = ChunkSize, BackupKdf? kdf = null)
     {
         if (chunkSize is < MinChunkSize or > MaxChunkSize) throw new ArgumentOutOfRangeException(nameof(chunkSize));
@@ -166,7 +173,8 @@ internal static class BackupFile
     /// Opens a backup for reading, after checking every record. Wrong password and damage throw the same
     /// <see cref="BackupFileFailure.Unreadable"/>; so does a file that ends early or has something added.
     /// </summary>
-    /// <remarks>The source must be seekable; the payload is decrypted a chunk at a time as it is read, never to disk.</remarks>
+    /// <remarks>The source must be seekable; the payload is decrypted a chunk at a time as it is read, never to
+    /// disk.</remarks>
     public static BackupReader Open(Stream source, string password)
     {
         var header = ReadHeader(source);
@@ -268,7 +276,8 @@ internal sealed class BackupWriter : Stream
         }
     }
 
-    /// <summary>Seals what is left as the last record. Until this runs the file has no end and cannot be opened.</summary>
+    /// <summary>Seals what is left as the last record. Until this runs the file has no end and cannot be
+    /// opened.</summary>
     public void Complete()
     {
         ObjectDisposedException.ThrowIf(disposed, this);

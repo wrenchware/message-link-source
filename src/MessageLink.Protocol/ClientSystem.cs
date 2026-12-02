@@ -4,8 +4,8 @@ using Microsoft.Win32;
 namespace MessageLink.Protocol;
 
 /// <summary>
-/// What this PC runs, as a client's hello tells the server (<see cref="HelloFrame.Os"/>), for the server page's list of devices. Read once; anything that
-/// cannot be read is left out rather than guessed.
+/// What this PC runs, as a client's hello tells the server (<see cref="HelloFrame.Os"/>), for the server page's list of
+/// devices. Read once; anything that cannot be read is left out rather than guessed.
 /// </summary>
 public sealed record ClientSystem(string? Os, string? OsVersion, string? Model)
 {
@@ -23,7 +23,8 @@ public sealed record ClientSystem(string? Os, string? OsVersion, string? Model)
     private static ClientSystem ReadWindows()
     {
         var build = Environment.OSVersion.Version.Build;
-        // Windows 11 still reports 10.0; its builds start at 22000. ProductName says "Windows 10" on 11 too, so the edition comes from EditionID.
+        // Windows 11 still reports 10.0; its builds start at 22000. ProductName says "Windows 10" on 11 too, so the
+        // edition comes from EditionID.
         var os = build >= 22000 ? "Windows 11" : "Windows 10";
         using var nt = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
         var edition = (nt?.GetValue("EditionID") as string) switch

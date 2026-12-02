@@ -29,9 +29,9 @@ internal static class GoogleMessagesLog
     private static long written;
 
     // The connection, sign-in, pairing and cookie lines again, dated, in a file kept for seven days across launches.
-    // app.log keeps one previous run with times of day only, so by the time a refusal was looked at the run that explained
-    // it was usually gone, and one refusal was read as a two-hour closure when it was the same refusal from a launch
-    // earlier. Only lines already written to app.log, with the same content rules, are kept here.
+    // app.log keeps one previous run with times of day only, so by the time a refusal is looked at the run that
+    // explains it is usually gone, and a refusal can be read as a two-hour closure when it is the same refusal from a
+    // launch before. Only lines already written to app.log, with the same content rules, are kept here.
     public static string HistoryFile => AppPaths.Combine("GoogleMessages", Diagnostics.SignInHistoryFile);
     public static readonly TimeSpan HistoryKept = TimeSpan.FromDays(7);
     public const long HistoryLimit = 1 << 20;
@@ -40,8 +40,9 @@ internal static class GoogleMessagesLog
         "app started", "connect ", "connection state=", "sign_in ", "browser ", "cookies ", "session save", "pairing lost",
         "logout marker", "listen failed", "realtime ", "helper stopped", "stopping", "stopped", "library level=error",
     ];
-    // Also given each of those lines, timestamped, as it is written: the Linux server's standard output, which is where a container's log is read
-    // (the renewal's `browser early=` lines were only in a file inside the container). The window never sets it. Set before the first line.
+    // Also given each of those lines, timestamped, as it is written: the Linux server's standard output, which is where
+    // a container's log is read (a file inside the container is not). The window never sets it. Set before the first
+    // line.
     public static Action<string>? HistoryMirror { get; set; }
     public static bool InHistory(string line) => HistoryPrefixes.Any(prefix => line.StartsWith(prefix, StringComparison.Ordinal));
 
@@ -63,12 +64,12 @@ internal static class GoogleMessagesLog
         }
     }
 
-    // Queued here and drained on a background thread, as the app's own log and Messenger's already are. Every read the
-    // interface thread performs — a conversation, the list, an avatar, contacts — logged its outcome after the await
-    // that resumes on that thread, so each one opened, appended to, flushed and closed a file there. The lock is shared
-    // with the realtime event thread, which writes a line per chat event, so a burst could hold the interface thread
-    // behind another thread's file I/O. It costs nothing measurable and does not allocate, which is exactly why it left
-    // no trace in the responsiveness log: no counter, no allocation, no collection, just a thread that was gone.
+    // Queued here and drained on a background thread, as the app's own log and Messenger's are. Every read the
+    // interface thread performs (a conversation, the list, an avatar, contacts) logs its outcome after the await that
+    // resumes on that thread. Written in place, each would open, append to, flush and close a file there, under a lock
+    // shared with the realtime event thread, which writes a line per chat event, so a burst could hold the interface
+    // thread behind another thread's file I/O. Such a stall does not allocate, so the responsiveness log shows no trace
+    // of it.
     public static void Write(string line)
     {
         if (!Diagnostics.Recording || written > Limit && !InHistory(line)) return;
@@ -101,11 +102,12 @@ internal static class GoogleMessagesLog
     }
 
     // The date written before each history line, the same whatever the user's regional format: a Finnish time separator
-    // or a Thai year made every line unreadable, or never old, when the next launch trimmed the file.
+    // or a Thai year would make every line unreadable, or never old, when the next launch trims the file.
     internal static string HistoryStamp(DateTimeOffset at) => at.ToString("yyyy-MM-dd HH:mm:ss.fff zzz", System.Globalization.CultureInfo.InvariantCulture);
 
-    // The library repeats the same error every five seconds for as long as a refused helper runs (a refused acknowledgement
-    // retried); the history keeps one of each per ten minutes, so the lines it exists to keep are not pushed out by them.
+    // The library repeats the same error every five seconds for as long as a refused helper runs (a refused
+    // acknowledgement retried); the history keeps one of each per ten minutes, so the lines it exists to keep are not
+    // pushed out by them.
     private static string? lastLibraryLine;
     private static DateTimeOffset lastLibraryAt;
     private static bool RepeatedInHistory((DateTimeOffset At, string Line) entry)
@@ -117,8 +119,8 @@ internal static class GoogleMessagesLog
         return false;
     }
 
-    // The lines of the last seven days, and of those no more than the limit's worth, newest kept. A line whose date cannot
-    // be read is dropped with the old ones.
+    // The lines of the last seven days, and of those no more than the limit's worth, newest kept. A line whose date
+    // cannot be read is dropped with the old ones.
     internal static string[] KeepHistory(IReadOnlyList<string> lines, DateTimeOffset now)
     {
         var since = now - HistoryKept;
@@ -159,7 +161,8 @@ internal static class GoogleMessagesLog
                 }
                 if (InHistory(entry.Line) && !RepeatedInHistory(entry))
                 {
-                    // The same lines, as app.log would time them, wherever the server reads its log from (the Linux server's standard output).
+                    // The same lines, as app.log would time them, wherever the server reads its log from (the Linux
+                    // server's standard output).
                     if (HistoryMirror is { } mirror) try { mirror($"{entry.At:HH:mm:ss.fff} {entry.Line}\n"); } catch (Exception) { }
                     if (History is { } history)
                     {
@@ -213,15 +216,15 @@ internal static class GoogleMessagesLog
         _ => "other",
     };
 
-    // Which description of the conversation the helper checked a send or a reaction against (conversation_cache.go): the
-    // phone's own from the last minute, or a lookup made for it. Only those two words reach the file.
+    // Which description of the conversation the helper checked a send or a reaction against (conversation_cache.go):
+    // the phone's own from the last minute, or a lookup made for it. Only those two words reach the file.
     public static string Conversation(System.Text.Json.JsonElement answer)
         => answer.ValueKind == System.Text.Json.JsonValueKind.Object && answer.TryGetProperty("conversation", out var source)
             && source.ValueKind == System.Text.Json.JsonValueKind.String && source.GetString() is "cached" or "fetched"
             ? " conversation=" + source.GetString() : "";
 
-    // A helper Windows refused to start is said by its Win32 number (HelperStartFailure): its type alone told a blocked
-    // helper and a missing one apart from nothing, and its message names the path.
+    // A helper Windows refused to start is said by its Win32 number (HelperStartFailure): its type alone does not tell
+    // a blocked helper from a missing one, and its message names the path.
     public static string Reason(Exception failure) => failure switch
     {
         OperationCanceledException => "cancelled",

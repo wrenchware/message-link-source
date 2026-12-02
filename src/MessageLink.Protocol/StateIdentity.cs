@@ -4,15 +4,17 @@ using MessageLink.Core.Services;
 namespace MessageLink.Protocol;
 
 /// <summary>
-/// This PC's memory of the last identity the server reported (<see cref="ServerIdentity"/>), protected with the same <see cref="IStateProtector"/>
-/// as the rest of what a client keeps. It exists so that a launch draws from local data and never waits for the server's first state. It holds
-/// only one-way derived values (the local key, the saved-message scopes), but they key everything the person has saved, so it is not left in the clear.
+/// This PC's memory of the last identity the server reported (<see cref="ServerIdentity"/>), protected with the same
+/// <see cref="IStateProtector"/> as the rest of what a client keeps. It exists so that a launch draws from local data
+/// and never waits for the server's first state. It holds only one-way derived values (the local key, the saved-message
+/// scopes), but they key everything the person has saved, so it is not left in the clear.
 /// </summary>
 public sealed class LastKnownIdentity(string path, IStateProtector protector)
 {
     private const long MaxBytes = 64 * 1024;
 
-    /// <summary>The identity last saved, or none: no file, an unreadable one (another Windows user's, damaged, too large) and a version this build does not know all read as none.</summary>
+    /// <summary>The identity last saved, or none: no file, an unreadable one (another Windows user's, damaged, too
+    /// large) and a version this build does not know all read as none.</summary>
     public async Task<ServerIdentity?> LoadAsync(CancellationToken cancellationToken = default)
     {
         try
@@ -26,7 +28,8 @@ public sealed class LastKnownIdentity(string path, IStateProtector protector)
         catch (Exception) { return null; }
     }
 
-    /// <summary>Replaces the saved identity. Written beside the file and moved over it, so a crash leaves the old one whole.</summary>
+    /// <summary>Replaces the saved identity. Written beside the file and moved over it, so a crash leaves the old one
+    /// whole.</summary>
     public async Task SaveAsync(ServerIdentity identity, CancellationToken cancellationToken = default)
     {
         var plain = JsonSerializer.SerializeToUtf8Bytes(identity, ProtocolJson.Options);
@@ -51,13 +54,15 @@ public sealed class LastKnownIdentity(string path, IStateProtector protector)
 }
 
 /// <summary>
-/// The client's <see cref="IServerIdentity"/>: what the server's pushed state says (<see cref="ServerStateCache.Identity"/>), else what this run last
-/// saw, else the <see cref="LastKnownIdentity"/> from the last run, else nothing. Nothing here waits for the server: before the first state it
-/// answers from this PC's own memory, and when a state arrives that differs it answers from that and saves it.
+/// The client's <see cref="IServerIdentity"/>: what the server's pushed state says
+/// (<see cref="ServerStateCache.Identity"/>), else what this run last saw, else the <see cref="LastKnownIdentity"/>
+/// from the last run, else nothing. Nothing here waits for the server: before the first state it answers from this PC's
+/// own memory, and when a state arrives that differs it answers from that and saves it.
 /// </summary>
 /// <remarks>
-/// An unprimed cache with no memory is the conservative answer ("unknown capability means unavailable"): not paired, no key, no
-/// account. A server that sends no identity (an older one) changes nothing: the last known stands. Nothing is logged: no value here is a thing to print.
+/// An unprimed cache with no memory is the conservative answer ("unknown capability means unavailable"): not paired, no
+/// key, no account. A server that sends no identity (an older one) changes nothing: the last known stands. Nothing is
+/// logged: no value here is a thing to print.
 /// </remarks>
 public sealed class StateIdentity : IServerIdentity, IDisposable
 {
@@ -72,8 +77,9 @@ public sealed class StateIdentity : IServerIdentity, IDisposable
     private bool writing, disposed;
 
     /// <param name="refresh">
-    /// Asks the server to read the identity again now and to publish it, returning what it will say (or none). A server in this process gives it;
-    /// a client with none relies on the server following its own files, which it does within its next look.
+    /// Asks the server to read the identity again now and to publish it, returning what it will say (or none). A server
+    /// in this process gives it; a client with none relies on the server following its own files, which it does within
+    /// its next look.
     /// </param>
     public StateIdentity(ServerStateCache cache, LastKnownIdentity? memory = null, Action<string>? log = null, Func<CancellationToken, Task<ServerIdentity?>>? refresh = null)
     {
@@ -184,9 +190,10 @@ public sealed class StateIdentity : IServerIdentity, IDisposable
 }
 
 /// <summary>
-/// The access-token store the client's windows and services read the local key through (<c>NotificationIdentity.ProfileAsync</c>), answered from
-/// <see cref="IServerIdentity"/> instead of the Google session files. It is the host-side <c>GoogleSessionProfile</c> seen from a client: the same
-/// value, never used in HTTP.
+/// The access-token store the client's windows and services read the local key through
+/// (<c>NotificationIdentity.ProfileAsync</c>), answered from <see cref="IServerIdentity"/> instead of the Google
+/// session files. It is the host-side <c>GoogleSessionProfile</c> seen from a client: the same value, never used in
+/// HTTP.
 /// </summary>
 public sealed class IdentityAccessTokens(IServerIdentity identity) : IAccessTokenStore
 {

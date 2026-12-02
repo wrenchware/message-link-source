@@ -14,8 +14,8 @@ namespace MessageLink.Presentation.Services;
 /// </summary>
 /// <remarks>
 /// <para>Each photo is read once, through the media reader exactly as opening it would: the media cache answers if it
-/// holds the photo, and otherwise the provider is asked once. No retry; one that fails is left to its conversation, as
-/// before. Read one at a time, in the background, so saving is never slower for it.</para>
+/// holds the photo, and otherwise the provider is asked once. No retry; one that fails is left to its conversation.
+/// Read one at a time, in the background, so saving is never slower for it.</para>
 /// <para>One copy however many saved messages show the photo, and it goes when the last of them is unsaved. The budget
 /// (<see cref="ISavedPhotoStore.Capacity"/>, 1 GB) takes out the photos saved longest ago first, with a line in the log.
 /// Settings > Storage clears the copies without unsaving anything; an account signing out, or Google Messages' data reset,
@@ -106,7 +106,7 @@ public sealed class SavedPhotos(ISavedPhotoStore store, Func<IMediaReader?> read
 
     /// <summary>
     /// An account signed out, or its data was reset: every copy kept for a saved message from a conversation whose id starts
-    /// with <paramref name="chatPrefix"/> goes, and any still being kept stops. The saved messages stay, as they always have.
+    /// with <paramref name="chatPrefix"/> goes, and any still being kept stops. The saved messages stay.
     /// </summary>
     public async Task<SavedPhotoChange> ForgetAsync(string chatPrefix, string reason)
     {

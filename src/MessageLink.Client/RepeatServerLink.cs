@@ -6,27 +6,33 @@ using MessageLink.Protocol;
 
 namespace MessageLink.Client;
 
-/// <summary>How a repeat's create or cancel ended. Refused and Offline changed nothing; Unknown may or may not have, and is never asked again.</summary>
+/// <summary>How a repeat's create or cancel ended. Refused and Offline changed nothing; Unknown may or may not have,
+/// and is never asked again.</summary>
 internal enum RepeatOutcome { Done, Refused, Offline, Unsupported, Unknown }
 
-/// <summary>A repeat command's outcome, with the server's own words when it refused, and when a created repeat next fires.</summary>
+/// <summary>A repeat command's outcome, with the server's own words when it refused, and when a created repeat next
+/// fires.</summary>
 internal sealed record RepeatResult(RepeatOutcome Outcome, string? Message = null, DateTimeOffset? NextDue = null);
 
 /// <summary>
-/// The server's repeats (protocol 31), for the window's conversation view and mlink alike: whether a conversation is offered them, its repeats, and their
-/// create and cancel. The rows are host-written <c>repeat:&lt;H(profile, id)&gt;</c> rows of the replica, one <see cref="RepeatingSend"/> each, as
-/// <see cref="ScheduledServerLink"/> reads the scheduled sends; a repeat changes only through <c>repeats.create</c> and <c>repeats.cancel</c>, which the
-/// server answers by rewriting its rows. A repeat is a valid one in a Hermes conversation, under the signed-in profile (<see cref="HermesThreads.ReadRow"/>).
-/// Made only over a replica: elsewhere there is none and no repeat is offered.
+/// The server's repeats (protocol 31), for the window's conversation view and mlink alike: whether a conversation is
+/// offered them, its repeats, and their create and cancel. The rows are host-written
+/// <c>repeat:&lt;H(profile, id)&gt;</c> rows of the replica, one <see cref="RepeatingSend"/> each, as
+/// <see cref="ScheduledServerLink"/> reads the scheduled sends; a repeat changes only through <c>repeats.create</c> and
+/// <c>repeats.cancel</c>, which the server answers by rewriting its rows. A repeat is a valid one in a Hermes
+/// conversation, under the signed-in profile (<see cref="HermesThreads.ReadRow"/>). Made only over a replica: elsewhere
+/// there is none and no repeat is offered.
 /// </summary>
 /// <remarks>
-/// Each command is asked once under one operation id and never again. Its outcome is sorted here, so both hosts tell a person the same thing: the server's
-/// clear refusal and "not connected" changed nothing; anything else (an answer lost on the way, an error the server didn't give) is unknown (owner,
-/// 2026-11-30), as a retry could make a second repeat. Each host words the outcome itself.
+/// Each command is asked once under one operation id and never again. Its outcome is sorted here, so both hosts tell a
+/// person the same thing: the server's clear refusal and "not connected" changed nothing; anything else (an answer lost
+/// on the way, an error the server didn't give) is unknown, as a retry could make a second repeat. Each host words the
+/// outcome itself.
 /// </remarks>
 internal sealed class RepeatServerLink : IDisposable
 {
-    /// <summary>The server's repeats among the replica's rows (<see cref="HermesThreads.ReadRow"/>), each under the key its own id gives it.</summary>
+    /// <summary>The server's repeats among the replica's rows (<see cref="HermesThreads.ReadRow"/>), each under the key
+    /// its own id gives it.</summary>
     internal static readonly ReplicaCategory<RepeatingSend> Repeats = ReplicaCategory<RepeatingSend>.Shared(SharedCategories.Repeat, HermesThreads.ReadRow, repeat => repeat.Id);
     private readonly ReplicatedStateStore replica;
     private readonly IAccessTokenStore tokens;
@@ -47,7 +53,8 @@ internal sealed class RepeatServerLink : IDisposable
         catch (Exception) { /* a listener that fails must not stop the replica */ }
     }
 
-    /// <summary>Whether <paramref name="chatId"/> is offered repeats: a Hermes conversation, on a server whose <paramref name="limits"/> say it keeps them.</summary>
+    /// <summary>Whether <paramref name="chatId"/> is offered repeats: a Hermes conversation, on a server whose
+    /// <paramref name="limits"/> say it keeps them.</summary>
     public static bool Offers(string? chatId, ServerLimits? limits) => limits?.Repeats == true && HermesThreads.Is(chatId);
 
     /// <summary>The repeats of <paramref name="chatId"/>, in time order; none when nothing is signed in.</summary>
@@ -69,7 +76,8 @@ internal sealed class RepeatServerLink : IDisposable
         try
         {
             var answer = await call().ConfigureAwait(false);
-            // Only an answer that says refused is one: a status this build does not know says nothing certain about whether the repeat was made.
+            // Only an answer that says refused is one: a status this build does not know says nothing certain about
+            // whether the repeat was made.
             return answer.Status switch
             {
                 RepeatStatuses.Done => new(RepeatOutcome.Done, NextDue: answer.NextDue),

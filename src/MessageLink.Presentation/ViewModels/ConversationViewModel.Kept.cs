@@ -7,15 +7,15 @@ namespace MessageLink.Presentation.ViewModels;
 public sealed partial class ConversationViewModel
 {
     // A copy in memory whose details can stand without a read: not one kept current while closed, whose details no event
-    // says anything about. Those used to be dropped, which sent their details to the service as this does.
+    // says anything about.
     private HistorySnapshot? Clean(string chatId) => cache.Get(chatId) is { NeedsRead: false } clean ? clean : null;
 
     // ---- Quoted messages ----
 
-    // Messages that replies quote, which are not loaded rows themselves, as a service's memory gave them whole. A reply drew
-    // "Earlier message isn't loaded" even while the service held the message it quotes; asked before the rows are drawn,
-    // the quote is drawn once, as it is. Bounded; a quote memory cannot give is not asked again this opening and keeps
-    // the words it always had.
+    // Messages that replies quote, which are not loaded rows themselves, as a service's memory gives them whole, so a
+    // reply whose quoted message the service still holds does not draw "Earlier message isn't loaded". Asked before the
+    // rows are drawn, so the quote is drawn once, as it is. Bounded; a quote memory cannot give is not asked again this
+    // opening and keeps its usual words.
     private readonly Dictionary<string, ChatMessage> quotes = new(StringComparer.Ordinal);
     private readonly HashSet<string> quoteMisses = new(StringComparer.Ordinal);
     private const int QuotesPerDrawing = 24, QuotesKept = 500;
@@ -27,7 +27,7 @@ public sealed partial class ConversationViewModel
         if ((peek ?? source) is not { } memory) return;
         // What these rows quote, newest reply first, up to the bound: the newest are the ones drawn where the reader is. Only
         // these are kept or asked for, so the bound holds however many replies are loaded; keeping every quote the rows
-        // named let a long conversation pass it. An older reply past the bound keeps its words.
+        // name would let a long conversation pass it. An older reply past the bound keeps its words.
         HashSet<string>? loaded = null;
         var ranked = new List<(string Chat, string Id, string Key)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -41,8 +41,8 @@ public sealed partial class ConversationViewModel
             if (!loaded.Contains(key)) ranked.Add((row.ChatId, reply, key));
         }
         // Bounded before this drawing's answers go in, so they are there for its render, and only by what the rows no longer
-        // need: trimmed with Keys.First() after them, a full map let go of the quotes just found (a Dictionary refills freed
-        // slots last in, first out), so they never drew and were asked for again on every drawing.
+        // need: trimmed with Keys.First() after them, a full map would let go of the quotes just found (a Dictionary refills
+        // freed slots last in, first out), so they would never draw and be asked for again on every drawing.
         if (quotes.Count > QuotesKept - QuotesPerDrawing || quoteMisses.Count > QuotesKept - QuotesPerDrawing)
         {
             var kept = ranked.Select(item => item.Key).ToHashSet(StringComparer.Ordinal);
@@ -87,7 +87,7 @@ public sealed partial class ConversationViewModel
     // ---- Link cards a helper made ----
 
     // A fresh read over rows already held keeps the link cards a helper made for those rows' words until it supplies its
-    // own (HistoryMerge.KeepCard). Not while link previews are off here: the card then goes, as it always did.
+    // own (HistoryMerge.KeepCard). Not while link previews are off here: the card then goes.
     private HistorySnapshot WithCards(HistorySnapshot? before, HistorySnapshot fresh)
     {
         if (!LinkPreviewsEnabled) return fresh;

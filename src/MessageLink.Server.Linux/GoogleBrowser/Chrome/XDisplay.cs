@@ -3,17 +3,19 @@ using System.Runtime.InteropServices;
 namespace MessageLink.Server.Linux;
 
 /// <summary>
-/// One X display, as the server's Chrome sits on it (Chrome on the server): what the person sees is a picture of its pixels, and what the person does is real X input
-/// (the XTEST extension), so the browser is never driven through DevTools and nothing marks the page as automated. A small interface so that the pointer, key and text logic can be checked
-/// against a fake; the real one is <see cref="XcbDisplay"/>.
+/// One X display, as the server's Chrome sits on it (Chrome on the server): what the person sees is a picture of its
+/// pixels, and what the person does is real X input (the XTEST extension), so the browser is never driven through
+/// DevTools and nothing marks the page as automated. A small interface so that the pointer, key and text logic can be
+/// checked against a fake; the real one is <see cref="XcbDisplay"/>.
 /// </summary>
 internal interface IXDisplay : IDisposable
 {
     int Width { get; }
     int Height { get; }
     /// <summary>
-    /// The whole display as tightly packed 32-bit B, G, R, unused pixels (<c>Width * Height * 4</c> bytes), or null when it could not be read this time. The array
-    /// may be the one the last capture returned, filled again: it is the caller's only until its next Capture (one caller, the screen stream).
+    /// The whole display as tightly packed 32-bit B, G, R, unused pixels (<c>Width * Height * 4</c> bytes), or null
+    /// when it could not be read this time. The array may be the one the last capture returned, filled again: it is the
+    /// caller's only until its next Capture (one caller, the screen stream).
     /// </summary>
     byte[]? Capture();
     /// <summary>The pointer to pixel (<paramref name="x"/>, <paramref name="y"/>) of the display.</summary>
@@ -21,20 +23,25 @@ internal interface IXDisplay : IDisposable
     /// <summary>X button 1 left, 2 middle, 3 right, 4 and 5 the wheel up and down, 6 and 7 left and right.</summary>
     void Button(int button, bool press);
     void Key(int keycode, bool press);
-    /// <summary>The keyboard as the server has it now (read when the display was opened, and kept in step by <see cref="SetKeysym"/>).</summary>
+    /// <summary>The keyboard as the server has it now (read when the display was opened, and kept in step by
+    /// <see cref="SetKeysym"/>).</summary>
     KeyboardMap Keyboard { get; }
     /// <summary>Puts <paramref name="keysym"/> (0: none) on every level of <paramref name="keycode"/>.</summary>
     void SetKeysym(int keycode, long keysym);
-    /// <summary>Gives the browser's window the keyboard focus (there is no window manager to do it). False when no window was found.</summary>
+    /// <summary>Gives the browser's window the keyboard focus (there is no window manager to do it). False when no
+    /// window was found.</summary>
     bool FocusBrowser();
-    /// <summary>Sends everything queued and waits until the X server has handled it (the browser then has the events).</summary>
+    /// <summary>Sends everything queued and waits until the X server has handled it (the browser then has the
+    /// events).</summary>
     void Sync();
 }
 
-/// <summary>Opens the display Chrome is on. The real one is <see cref="XcbConnector"/>; the harness gives a fake.</summary>
+/// <summary>Opens the display Chrome is on. The real one is <see cref="XcbConnector"/>; the harness gives a
+/// fake.</summary>
 internal interface IXConnector
 {
-    /// <exception cref="IOException">The display cannot be reached or refuses the key (a fixed word, <c>x_unavailable</c>).</exception>
+    /// <exception cref="IOException">The display cannot be reached or refuses the key (a fixed word,
+    /// <c>x_unavailable</c>).</exception>
     IXDisplay Open(int displayNumber, string authorityFile);
 }
 
@@ -46,7 +53,8 @@ internal sealed class KeyboardMap(int firstKeycode, int perKeycode, long[] keysy
     public int LastKeycode => FirstKeycode + Keysyms.Length / Math.Max(1, PerKeycode) - 1;
     public long[] Keysyms { get; } = keysyms;
 
-    /// <summary>The keysym of <paramref name="keycode"/> at <paramref name="level"/> (0 unshifted, 1 shifted), 0 when there is none.</summary>
+    /// <summary>The keysym of <paramref name="keycode"/> at <paramref name="level"/> (0 unshifted, 1 shifted), 0 when
+    /// there is none.</summary>
     public long At(int keycode, int level)
     {
         if (keycode < FirstKeycode || keycode > LastKeycode || level < 0 || level >= PerKeycode) return 0;
@@ -61,7 +69,8 @@ internal sealed class KeyboardMap(int firstKeycode, int perKeycode, long[] keysy
         return 0;
     }
 
-    /// <summary>A keycode with no keysym on any level, to borrow for a character with no key; the last keycode when every one is used; 0 for an empty map.</summary>
+    /// <summary>A keycode with no keysym on any level, to borrow for a character with no key; the last keycode when
+    /// every one is used; 0 for an empty map.</summary>
     public int Spare()
     {
         for (var keycode = LastKeycode; keycode >= FirstKeycode; keycode--)
@@ -75,10 +84,12 @@ internal sealed class KeyboardMap(int firstKeycode, int perKeycode, long[] keysy
 }
 
 /// <summary>
-/// The X display through libxcb (<c>libxcb.so.1</c>, which Chrome needs anyway, and the XTEST binding <c>libxcb-xtest.so.0</c>). Not Xlib: Xlib ends the whole process when the display goes away
-/// (its I/O error handler may not return), and Chrome's display does go away whenever Chrome is restarted; xcb reports it as an error and nothing else. Authenticates with the cookie in the
-/// display's own key file, read here and handed to the connection (<c>xcb_connect_to_display_with_auth_info</c>), so the process environment is never touched. One instance is used by one
-/// thread at a time (its callers hold a lock).
+/// The X display through libxcb (<c>libxcb.so.1</c>, which Chrome needs anyway, and the XTEST binding
+/// <c>libxcb-xtest.so.0</c>). Not Xlib: Xlib ends the whole process when the display goes away (its I/O error handler
+/// may not return), and Chrome's display does go away whenever Chrome is restarted; xcb reports it as an error and
+/// nothing else. Authenticates with the cookie in the display's own key file, read here and handed to the connection
+/// (<c>xcb_connect_to_display_with_auth_info</c>), so the process environment is never touched. One instance is used by
+/// one thread at a time (its callers hold a lock).
 /// </summary>
 internal sealed class XcbDisplay : IXDisplay
 {
@@ -134,7 +145,8 @@ internal sealed class XcbDisplay : IXDisplay
         this.connection = connection; this.root = root; Width = width; Height = height; this.keyboard = keyboard;
     }
 
-    /// <summary>Connects to display <paramref name="number"/> with the cookie in <paramref name="authorityFile"/>.</summary>
+    /// <summary>Connects to display <paramref name="number"/> with the cookie in
+    /// <paramref name="authorityFile"/>.</summary>
     public static XcbDisplay Open(int number, string authorityFile)
     {
         var entry = XAuthority.ReadEntry(authorityFile) ?? throw new IOException("x_unavailable");
@@ -151,7 +163,8 @@ internal sealed class XcbDisplay : IXDisplay
             var setup = xcb_get_setup(handle);
             var screens = xcb_setup_roots_iterator(setup);
             if (screens.Data == IntPtr.Zero || screens.Rem <= 0) throw new IOException("x_unavailable");
-            // xcb_screen_t: root window at 0, width_in_pixels at 20, height_in_pixels at 22. xcb_setup_t: min_keycode at 34, max_keycode at 35.
+            // xcb_screen_t: root window at 0, width_in_pixels at 20, height_in_pixels at 22. xcb_setup_t: min_keycode
+            // at 34, max_keycode at 35.
             var rootWindow = (uint)Marshal.ReadInt32(screens.Data, 0);
             var width = (ushort)Marshal.ReadInt16(screens.Data, 20);
             var height = (ushort)Marshal.ReadInt16(screens.Data, 22);
@@ -191,8 +204,9 @@ internal sealed class XcbDisplay : IXDisplay
         finally { Free(reply); }
     }
 
-    // A connection that was closed, or that xcb has marked broken (the X server went away: Chrome was restarted, or Xvfb died), is an IOException for the caller to end on; xcb itself never
-    // ends the process, but without this a dead display would answer null for ever and a window would sit frozen.
+    // A connection that was closed, or that xcb has marked broken (the X server went away: Chrome was restarted, or
+    // Xvfb died), is an IOException for the caller to end on; xcb itself never ends the process, but without this a
+    // dead display would answer null for ever and a window would sit frozen.
     private void ThrowIfDead()
     {
         if (connection == IntPtr.Zero || xcb_connection_has_error(connection) != 0) throw new IOException("x_unavailable");
@@ -222,7 +236,8 @@ internal sealed class XcbDisplay : IXDisplay
     public void Button(int button, bool press) => Fake(press ? ButtonPress : ButtonRelease, (byte)button, 0, 0);
     public void Key(int keycode, bool press) => Fake(press ? KeyPress : KeyRelease, (byte)keycode, 0, 0);
 
-    // A key or button names no position; the pointer is wherever MotionTo last put it. Root 0 means the window the pointer is in.
+    // A key or button names no position; the pointer is wherever MotionTo last put it. Root 0 means the window the
+    // pointer is in.
     private void Fake(byte type, byte detail, short x, short y)
     {
         ThrowIfDead();
@@ -250,7 +265,8 @@ internal sealed class XcbDisplay : IXDisplay
         {
             var children = xcb_query_tree_children(tree);
             var count = xcb_query_tree_children_length(tree);
-            // The topmost window that is on screen (map_state, offset 26 of the attributes' reply, is 2 for viewable): with no window manager there is nothing else on the display but the browser's.
+            // The topmost window that is on screen (map_state, offset 26 of the attributes' reply, is 2 for viewable):
+            // with no window manager there is nothing else on the display but the browser's.
             for (var i = count - 1; i >= 0 && chosen == 0; i--)
             {
                 var window = (uint)Marshal.ReadInt32(children, i * 4);

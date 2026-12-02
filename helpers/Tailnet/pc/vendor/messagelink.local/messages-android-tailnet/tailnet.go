@@ -1,11 +1,10 @@
 // Package tailnet is the Go half of Message Link for Android's own Tailscale node,
-// bound for Android with gomobile: the phone joins the owner's tailnet itself, without the Tailscale app or a VPN,
+// bound for Android with gomobile: the phone joins the user's tailnet itself, without the Tailscale app or a VPN,
 // and reaches the server's door (messages-tailnet) through it. The app's connections go through a local door of this
 // package's (door.go), so the server's TLS, its pinned certificate and the device token stay the app's, end to end.
 //
-// What the tailnet test app (since removed) learned is kept here: Android denies Go the netlink socket, so the app
-// passes its interfaces and default route from Java; tsnet needs a log folder of the app's or it panics; and its log stays on
-// the phone.
+// On Android: Go is denied the netlink socket, so the app passes its interfaces and default route from Java; tsnet needs
+// a log folder of the app's or it panics; and its log stays on the phone.
 package tailnet
 
 import (
@@ -39,7 +38,7 @@ func init() {
 	logtail.Disable()
 	// gomobile sends Go's standard log and stderr to logcat, where anything with the right to read logs could see it, and
 	// some of Tailscale's packages write there directly (netmon named the default network's interface on the emulator), as
-	// gVisor's own logger does. Tailscale's log carries the sign-in link, the owner's login and the tailnet's devices and
+	// gVisor's own logger does. Tailscale's log carries the sign-in link, the user's login and the tailnet's devices and
 	// addresses, so none of it is kept: tsnet's lines, the standard log and gVisor's all go nowhere.
 	log.SetFlags(0)
 	log.SetOutput(io.Discard)
@@ -138,8 +137,8 @@ func Start(dir, hostname string) error {
 		return nil
 	}
 	// Tailscale looks for a folder for its local logs (TS_LOGS_DIR, a system state folder, a cache folder, the working
-	// folder, then the temporary one) and panics if none is writable, which on Android none is: "no safe place found to
-	// store log state" crashed the tailnet test app on the owner's phone. Nothing is uploaded.
+	// folder, then the temporary one) and panics if none is writable, which on Android none is ("no safe place found to
+	// store log state"). Nothing is uploaded.
 	folders := map[string]string{"TS_LOGS_DIR": "logs", "TMPDIR": "tmp"}
 	if runtime.GOOS == "windows" {
 		// Go reads TMP and TEMP on Windows, never TMPDIR.
@@ -225,7 +224,7 @@ type state struct {
 	// Lock is off, signed, unsigned (then NodeKey is the key a signing device signs) or unknown.
 	Lock    string `json:"lock"`
 	NodeKey string `json:"nodeKey,omitempty"`
-	// KeyExpiry is when this phone's key expires (RFC 3339, UTC), off when the tailnet's owner turned expiry off for it,
+	// KeyExpiry is when this phone's key expires (RFC 3339, UTC), off when the tailnet's admin turned expiry off for it,
 	// or empty while it is not known. Settings shows it beside a link to the machine in Tailscale's admin console.
 	KeyExpiry string `json:"keyExpiry,omitempty"`
 }
@@ -588,7 +587,7 @@ func choose[K comparable](peers map[K]*ipnstate.PeerStatus, target string, self 
 				continue
 			}
 		}
-		// The exact name first, then the owner's own device, then one that is online; between equals the lower address,
+		// The exact name first, then the signed-in user's own device, then one that is online; between equals the lower address,
 		// so the same list always gives the same device. Being online comes last: a server that is down for its nightly
 		// update must not hand its connections to another device that only asked for its name (the pin would turn that
 		// one away, and the phone would stop trying).

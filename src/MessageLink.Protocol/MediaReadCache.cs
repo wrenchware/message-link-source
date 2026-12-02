@@ -1,11 +1,11 @@
 namespace MessageLink.Protocol;
 
 /// <summary>
-/// The bytes of a few media reads, kept for a short while so that the chunks of one read (<c>media.read</c>) are cut from one
-/// fetch instead of asking the provider again per chunk. Not a media cache: the disk cache under the routers keeps pictures for
-/// days, and this lives for the seconds a client takes to read them through. Bounded in bytes and in number; a read that fails is
-/// not kept; two callers asking for the same key at once share one fetch. Disposed with its connection: what it held goes, and
-/// it keeps nothing after.
+/// The bytes of a few media reads, kept for a short while so that the chunks of one read (<c>media.read</c>) are cut
+/// from one fetch instead of asking the provider again per chunk. Not a media cache: the disk cache under the routers
+/// keeps pictures for days, and this lives for the seconds a client takes to read them through. Bounded in bytes and in
+/// number; a read that fails is not kept; two callers asking for the same key at once share one fetch. Disposed with
+/// its connection: what it held goes, and it keeps nothing after.
 /// </summary>
 public sealed class MediaReadCache(TimeProvider? time = null) : IDisposable
 {
@@ -22,7 +22,8 @@ public sealed class MediaReadCache(TimeProvider? time = null) : IDisposable
     private readonly object gate = new();
     private readonly Dictionary<string, Entry> entries = new(StringComparer.Ordinal);
     private long held;
-    // Wakes at the earliest expiry, so a read's bytes (a saved 200 MB video) go when their time is up, not at this connection's next read or its close.
+    // Wakes at the earliest expiry, so a read's bytes (a saved 200 MB video) go when their time is up, not at this
+    // connection's next read or its close.
     private ITimer? timer;
     private DateTimeOffset timerAt = DateTimeOffset.MaxValue;
     private bool disposed;
@@ -30,19 +31,22 @@ public sealed class MediaReadCache(TimeProvider? time = null) : IDisposable
     /// <summary>The most items held at once.</summary>
     public int MaxEntries { get; set; } = 8;
 
-    /// <summary>The most bytes held at once; an item larger than this is handed to the caller and not kept (so each chunk of it fetches again).</summary>
+    /// <summary>The most bytes held at once; an item larger than this is handed to the caller and not kept (so each
+    /// chunk of it fetches again).</summary>
     public long MaxBytes { get; set; } = 512L * 1024 * 1024;
 
     /// <summary>How long an item stays after it was last asked for.</summary>
     public TimeSpan Lifetime { get; set; } = TimeSpan.FromSeconds(30);
 
-    /// <summary>How long an item stays once its last chunk has gone out: a read that is over need not hold memory, but a second look right after is free.</summary>
+    /// <summary>How long an item stays once its last chunk has gone out: a read that is over need not hold memory, but
+    /// a second look right after is free.</summary>
     public TimeSpan FinishedLifetime { get; set; } = TimeSpan.FromSeconds(2);
 
     public int Count { get { lock (gate) return entries.Count; } }
     public long HeldBytes { get { lock (gate) return held; } }
 
-    /// <summary>The bytes for <paramref name="key"/>: those kept, or what <paramref name="fetch"/> returns (once, however many callers ask).</summary>
+    /// <summary>The bytes for <paramref name="key"/>: those kept, or what <paramref name="fetch"/> returns (once,
+    /// however many callers ask).</summary>
     public async Task<byte[]> GetAsync(string key, Func<CancellationToken, Task<byte[]>> fetch, CancellationToken cancellationToken)
     {
         for (var attempt = 0; ; attempt++)
@@ -105,7 +109,8 @@ public sealed class MediaReadCache(TimeProvider? time = null) : IDisposable
         return await fetch(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Lets go of every item and the wake: the bytes a closed connection read go now, not when the wake's 30 s are up, and nothing is kept after.</summary>
+    /// <summary>Lets go of every item and the wake: the bytes a closed connection read go now, not when the wake's 30 s
+    /// are up, and nothing is kept after.</summary>
     public void Dispose()
     {
         lock (gate)
@@ -118,7 +123,8 @@ public sealed class MediaReadCache(TimeProvider? time = null) : IDisposable
         }
     }
 
-    /// <summary>Marks the item's last chunk as sent: it is dropped after <see cref="FinishedLifetime"/> rather than <see cref="Lifetime"/>.</summary>
+    /// <summary>Marks the item's last chunk as sent: it is dropped after <see cref="FinishedLifetime"/> rather than
+    /// <see cref="Lifetime"/>.</summary>
     public void Finish(string key)
     {
         lock (gate)
@@ -132,8 +138,8 @@ public sealed class MediaReadCache(TimeProvider? time = null) : IDisposable
         }
     }
 
-    // Caller holds the gate. Sets the wake for the earliest expiry; none when nothing is kept. A wake that comes early (an item asked for again since) purges
-    // nothing and is set again.
+    // Caller holds the gate. Sets the wake for the earliest expiry; none when nothing is kept. A wake that comes early
+    // (an item asked for again since) purges nothing and is set again.
     private void Arm()
     {
         var next = DateTimeOffset.MaxValue;
@@ -168,7 +174,8 @@ public sealed class MediaReadCache(TimeProvider? time = null) : IDisposable
         foreach (var entry in entries.Values.Where(entry => entry.Ready && entry.Expires <= now).ToList()) Drop(entry);
     }
 
-    // Caller holds the gate. Drops the least recently used finished items until the bounds hold, never the one just stored.
+    // Caller holds the gate. Drops the least recently used finished items until the bounds hold, never the one just
+    // stored.
     private void Evict(Entry keep)
     {
         while (entries.Count > MaxEntries || held > MaxBytes)

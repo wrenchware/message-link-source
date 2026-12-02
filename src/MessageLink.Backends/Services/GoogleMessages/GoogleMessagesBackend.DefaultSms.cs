@@ -13,7 +13,8 @@ internal sealed partial class GoogleMessagesBackend
     internal bool? IsDefaultSmsApp => defaultSms.IsDefault;
     internal string? DefaultSmsLine => defaultSms.Line;
 
-    /// <summary>Raised off the interface thread when what is known changes, so open composers and Settings can say it.</summary>
+    /// <summary>Raised off the interface thread when what is known changes, so open composers and Settings can say
+    /// it.</summary>
     internal event EventHandler? DefaultSmsAppChanged;
 
     private void NoteSettings(JsonElement value)

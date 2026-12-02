@@ -39,9 +39,11 @@ internal sealed record MetaSignInTarget(string Service, string LoginUrl, Chromiu
 }
 
 /// <summary>
-/// A Chrome profile made for one Messenger or Instagram sign-in and deleted when it ends, like the PC's InPrivate window. The folders sit beside the Google profiles on the keys
-/// volume (<c>&lt;keys&gt;/SignIn/&lt;id&gt;</c>), private to the server's account, since for the minutes one exists it holds a whole sign-in. Ids are opaque GUIDs, checked again before a delete, and a
-/// link is never followed. Whatever a stopped server left is removed at the next start (<see cref="Sweep"/>): nothing in this folder is ever kept.
+/// A Chrome profile made for one Messenger or Instagram sign-in and deleted when it ends, like the PC's InPrivate
+/// window. The folders sit beside the Google profiles on the keys volume (<c>&lt;keys&gt;/SignIn/&lt;id&gt;</c>),
+/// private to the server's account, since for the minutes one exists it holds a whole sign-in. Ids are opaque GUIDs,
+/// checked again before a delete, and a link is never followed. Whatever a stopped server left is removed at the next
+/// start (<see cref="Sweep"/>): nothing in this folder is ever kept.
 /// </summary>
 internal sealed class ThrowawayChromeProfile
 {
@@ -83,9 +85,10 @@ internal sealed class ThrowawayChromeProfile
     }
 
     /// <summary>
-    /// Chrome's own preferences for the new profile, written before it starts: no saved passwords or autofill (the policy file says the same for every profile), and session cookies kept on disk as a
-    /// browser that restores its last session keeps them (<c>session.restore_on_startup</c> 1), since a service may set a sign-in cookie for the session only and the file is all that is read.
-    /// Nothing here changes what the browser says it is.
+    /// Chrome's own preferences for the new profile, written before it starts: no saved passwords or autofill (the
+    /// policy file says the same for every profile), and session cookies kept on disk as a browser that restores its
+    /// last session keeps them (<c>session.restore_on_startup</c> 1), since a service may set a sign-in cookie for the
+    /// session only and the file is all that is read. Nothing here changes what the browser says it is.
     /// </summary>
     public static void PreparePreferences(string profileFolder)
     {
@@ -97,7 +100,8 @@ internal sealed class ThrowawayChromeProfile
     internal const string PreferencesJson = "{\"credentials_enable_service\":false,\"credentials_enable_autosignin\":false,\"profile\":{\"password_manager_enabled\":false},"
         + "\"autofill\":{\"profile_enabled\":false,\"credit_card_enabled\":false},\"session\":{\"restore_on_startup\":1}}";
 
-    /// <summary>Deletes the profile and the temporary folder Chrome kept beside it (its shared memory, which held the pages it drew). A delete that cannot finish is said in fixed words.</summary>
+    /// <summary>Deletes the profile and the temporary folder Chrome kept beside it (its shared memory, which held the
+    /// pages it drew). A delete that cannot finish is said in fixed words.</summary>
     public async Task DeleteAsync(Action<string> log)
     {
         var whole = Delete(Path) & Delete(ChromeLauncher.TemporaryFolder(Path));
@@ -109,7 +113,8 @@ internal sealed class ThrowawayChromeProfile
         if (!whole) log("server sign-in profile delete outcome=left");
     }
 
-    // True when the folder is gone (or was never there). Only a real folder named by an opaque id under the root is deleted; a link is left alone.
+    // True when the folder is gone (or was never there). Only a real folder named by an opaque id under the root is
+    // deleted; a link is left alone.
     private static bool Delete(string folder)
     {
         try
@@ -122,7 +127,8 @@ internal sealed class ThrowawayChromeProfile
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    /// <summary>At start: every profile a stopped server left in <paramref name="root"/> is deleted (none is ever kept). Counts only.</summary>
+    /// <summary>At start: every profile a stopped server left in <paramref name="root"/> is deleted (none is ever
+    /// kept). Counts only.</summary>
     public static void Sweep(string root, Action<string> log)
     {
         int removed = 0, left = 0;

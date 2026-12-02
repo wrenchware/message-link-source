@@ -8,10 +8,12 @@ namespace MessageLink.App.Services;
 // copy running on another data folder, so launch only counts them.
 internal static class HelperProcesses
 {
-    // The four providers, then this PC's own Tailscale node (Services/Tailnet), which holds files in the data folder too.
+    // The four providers, then this PC's own Tailscale node (Services/Tailnet), which holds files in the data folder
+    // too.
     public static readonly string[] Names = ["gmessages-helper", "messenger-helper", "gvoice-helper", "instagram-helper", "tailnet-helper"];
 
-    /// <summary>Helpers started as processes beside the application: every backend's launcher outside the harness (HelperSupervisor).</summary>
+    /// <summary>Helpers started as processes beside the application: every backend's launcher outside the harness
+    /// (HelperSupervisor).</summary>
     internal static readonly IHelperLauncher Launcher = new ProcessLauncher();
 
     private sealed class ProcessLauncher : IHelperLauncher

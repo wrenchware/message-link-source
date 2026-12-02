@@ -29,8 +29,8 @@ internal sealed record BackupRestore(int Pages, int MessengerAdded, int Messenge
             lines.Add(NoProfile
                 ? $"{Local.Refused:N0} couldn't be placed, because no account is signed in here. Sign in, then restore again."
                 : $"{Local.Refused:N0} couldn't be placed on this PC.");
-        // Messenger's history, labels, merged conversations and the pinned order show at once (MainWindow.ReloadRestoredAsync);
-        // names, photos, pins and mutes can be held in memory once loaded.
+        // Messenger's history, labels, merged conversations and the pinned order show at once
+        // (MainWindow.ReloadRestoredAsync); names, photos, pins and mutes can be held in memory once loaded.
         if (Local.Added > 0) lines.Add("Some changes show after Message Link restarts.");
         return lines;
     }

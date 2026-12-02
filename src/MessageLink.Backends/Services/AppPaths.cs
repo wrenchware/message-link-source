@@ -1,10 +1,11 @@
 namespace MessageLink.App.Services;
 
-// Where this copy of the app keeps its data. Installed and ordinary builds use %LOCALAPPDATA%\Message Link. A development build started with
-// MESSAGELINK_DATA_ROOT (tools\Run-DevBuild.ps1) keeps everything in that folder instead and takes its own single-instance
-// identity, so it runs beside the installed app without touching its sessions, caches or archive. A copy installed from the
-// Microsoft Store (an MSIX package, installer\Build-StorePackage.ps1) keeps its data in the package's own LocalState folder
-// and takes its own identity too, so it runs beside the unpackaged install and never reads or moves that copy's data.
+// Where this copy of the app keeps its data. Installed and ordinary builds use %LOCALAPPDATA%\Message Link. A
+// development build started with MESSAGELINK_DATA_ROOT (tools\Run-DevBuild.ps1) keeps everything in that folder instead
+// and takes its own single-instance identity, so it runs beside the installed app without touching its sessions, caches
+// or archive. A copy installed from the Microsoft Store (an MSIX package, installer\Build-StorePackage.ps1) keeps its
+// data in the package's own LocalState folder and takes its own identity too, so it runs beside the unpackaged install
+// and never reads or moves that copy's data.
 internal static class AppPaths
 {
     internal const string FolderName = "Message Link";
@@ -14,27 +15,29 @@ internal static class AppPaths
 
     public static bool IsIsolated => Override is not null;
 
-    // The package family this process runs as, or null for the unpackaged install and every development build. Read once:
-    // a process's identity never changes while it runs.
+    // The package family this process runs as, or null for the unpackaged install and every development build. Read
+    // once: a process's identity never changes while it runs.
     public static string? PackageFamily { get; } = PackageIdentity.CurrentFamilyName();
-    // Installed from the Microsoft Store (or a locally installed test package of it). The Store updates it, and the package
-    // declares its startup task and notification activator, so the registry paths the unpackaged install uses do not apply.
+    // Installed from the Microsoft Store (or a locally installed test package of it). The Store updates it, and the
+    // package declares its startup task and notification activator, so the registry paths the unpackaged install uses
+    // do not apply.
     public static bool IsPackaged => PackageFamily is not null;
 
     // The real data. Nothing here reads them: a probe or a development copy refuses all of them. A package's writes to
-    // %LOCALAPPDATA% are redirected for new files but land in place for existing ones (MSIX file-system virtualization), so a
-    // packaged copy opening the unpackaged folder would share the owner's live stores; it uses the folder Windows keeps for
-    // the package instead, which is not virtualized, and which uninstalling the package removes.
+    // %LOCALAPPDATA% are redirected for new files but land in place for existing ones (MSIX file-system
+    // virtualization), so a packaged copy opening the unpackaged folder would share the user's live stores; it uses the
+    // folder Windows keeps for the package instead, which is not virtualized, and which uninstalling the package
+    // removes.
     public static string DefaultRoot => PackageFamily is { } family ? PackageRoot(family) : UnpackagedRoot;
     public static string UnpackagedRoot => Path.Combine(LocalAppData, FolderName);
     internal static string PackageRoot(string family) => Path.Combine(LocalAppData, "Packages", family, "LocalState");
-    // Whether a folder is the real data, or inside it, packaged or not. Naming the real folder in MESSAGELINK_DATA_ROOT is still
-    // the real data, and so is a junction or symbolic link to it, or to a folder above it, or a folder that is
-    // the same directory by another route: Path.GetFullPath resolves none of those, so the paths are compared
-    // as the file system names them (FinalPath). A path that cannot be resolved counts as the real data, since the answer
-    // decides whether a server may read the owner's accounts.
-    // Every package's folder counts too: an unpackaged copy cannot name the installed Store package's family, and a development
-    // copy pointed at that package's LocalState would read its preferences and replace its run marker and log.
+    // Whether a folder is the real data, or inside it, packaged or not. Naming the real folder in MESSAGELINK_DATA_ROOT
+    // is still the real data, and so is a junction or symbolic link to it, or to a folder above it, or a folder that is
+    // the same directory by another route: Path.GetFullPath resolves none of those, so the paths are compared as the
+    // file system names them (FinalPath). A path that cannot be resolved counts as the real data, since the answer
+    // decides whether a server may read the user's accounts. Every package's folder counts too: an unpackaged copy
+    // cannot name the installed Store package's family, and a development copy pointed at that package's LocalState
+    // would read its preferences and replace its run marker and log.
     public static bool IsRealData(string path) => IsRealData(path, [DefaultRoot, UnpackagedRoot, PackagesRoot]);
     internal static string PackagesRoot => Path.Combine(LocalAppData, "Packages");
 
@@ -46,7 +49,8 @@ internal static class AppPaths
             var full = Normal(path);
             var reals = realRoots.Select(Normal).ToList();
             if (reals.Any(real => Inside(full, real))) return true;
-            // Off Windows nothing here can resolve a link yet (the Linux server will need realpath): not knowing is the real data.
+            // Off Windows nothing here can resolve a link yet (the Linux server will need realpath): not knowing is the
+            // real data.
             if (!OperatingSystem.IsWindows()) return true;
             var resolved = FinalPath.Resolve(full);
             var identities = new List<FinalPath.Identity>();
@@ -55,8 +59,8 @@ internal static class AppPaths
                 if (Inside(resolved, FinalPath.Resolve(real))) return true;
                 if (FinalPath.TryIdentity(real) is { } identity) identities.Add(identity);
             }
-            // The same directory reached by a route whose name does not match (a mount point, a link in the real folder's own parents): the
-            // given folder, or any folder above it, is the real folder itself.
+            // The same directory reached by a route whose name does not match (a mount point, a link in the real
+            // folder's own parents): the given folder, or any folder above it, is the real folder itself.
             for (var ancestor = full; ancestor is not null; ancestor = Path.GetDirectoryName(ancestor))
                 if (FinalPath.TryIdentity(ancestor) is { } identity && identities.Contains(identity)) return true;
             return false;
@@ -73,15 +77,16 @@ internal static class AppPaths
     public static bool IsScratch => Override is { } given && !IsRealData(given);
     private static string LocalAppData => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 
-    // Fixed once, by Settle or by the first read, and the same for the rest of the run: every store, log and helper of a
-    // run uses one folder. A server that never settles (the harness, the diagnostics) fixes it at its first read.
+    // Fixed once, by Settle or by the first read, and the same for the rest of the run: every store, log and helper of
+    // a run uses one folder. A server that never settles (the harness, the diagnostics) fixes it at its first read.
     private static string? root;
     private static readonly Lock Gate = new();
     public static string DataRoot => Volatile.Read(ref root) ?? Choose(settling: false).Root;
     public static string Combine(params string[] parts) => Path.Combine([DataRoot, .. parts]);
 
-    // A server whose own configuration names its folder (the Linux server's MESSAGES_DATA), before anything reads a path.
-    // Nothing is moved and nothing here reads MESSAGELINK_DATA_ROOT: that variable means "a development copy" on Windows.
+    // A server whose own configuration names its folder (the Linux server's MESSAGES_DATA), before anything reads a
+    // path. Nothing is moved and nothing here reads MESSAGELINK_DATA_ROOT: that variable means "a development copy" on
+    // Windows.
     public static void UseServerRoot(string folder)
     {
         lock (Gate)
@@ -94,7 +99,8 @@ internal static class AppPaths
     // How this run's folder was chosen, once Program.Main has settled it; App writes it to the log.
     public static DataFolderChoice? Settled { get; private set; }
 
-    // Program.Main, holding the data lock and before anything reads a path, so the log can say which folder the run used.
+    // Program.Main, holding the data lock and before anything reads a path, so the log can say which folder the run
+    // used.
     public static DataFolderChoice Settle() => Choose(settling: true);
 
     private static DataFolderChoice Choose(bool settling)
@@ -110,37 +116,40 @@ internal static class AppPaths
         }
     }
 
-    // Appended to the instance key and the data lock: empty for the normal app, a stable tag for an isolated folder or a package. One folder
-    // is one tag however it is written: with or without a trailing separator, in any case. Named objects are not
-    // virtualized for a packaged desktop app, so without a tag of its own a Store copy would find the unpackaged install's lock and refuse
-    // to start beside it.
+    // Appended to the instance key and the data lock: empty for the normal app, a stable tag for an isolated folder or
+    // a package. One folder is one tag however it is written: with or without a trailing separator, in any case. Named
+    // objects are not virtualized for a packaged desktop app, so without a tag of its own a Store copy would find the
+    // unpackaged install's lock and refuse to start beside it.
     public static string InstanceSuffix { get; } = (Override is { } given ? Path.TrimEndingDirectorySeparator(given).ToUpperInvariant()
             : PackageFamily is { } family ? "PACKAGE:" + family.ToUpperInvariant() : null) is not { } tagged ? "" : Tag(tagged);
 
-    // The window's single-instance key (AppInstance.FindOrRegisterForKey in Program.Main): a second launch of the same copy reaches the running one by it.
+    // The window's single-instance key (AppInstance.FindOrRegisterForKey in Program.Main): a second launch of the same
+    // copy reaches the running one by it.
     public static string InstanceKey => "MessageLink.Main" + InstanceSuffix;
 
     private static string Tag(string tagged) =>
         "." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(tagged)))[..12];
 
-    // The mutex the window holds for its whole run (Program.Main). MessageLinkServer.exe looks for it until the window takes the host lease itself,
-    // so that a server never opens the stores and providers of a data root the window is using.
-    // Renamed on 2026-11-27 with the product's earlier code name: a copy from before cannot see this one's lock, nor this one its, so
-    // an update stops the running copy first (a package's update cannot replace a package whose programs run).
+    // The mutex the window holds for its whole run (Program.Main). MessageLinkServer.exe looks for it until the window
+    // takes the host lease itself, so that a server never opens the stores and providers of a data root the window is
+    // using. A copy that uses the lock's earlier name cannot see this one's lock, nor this one its, so an update stops
+    // the running copy first (a package's update cannot replace a package whose programs run).
     public static string AppDataLockName => DataLockPrefix + InstanceSuffix;
-    // The same lock of the copy started with folder as its MESSAGELINK_DATA_ROOT: how a sample's leftover folder is told from one a
-    // sample still running holds (SampleMode).
+    // The same lock of the copy started with folder as its MESSAGELINK_DATA_ROOT: how a sample's leftover folder is
+    // told from one a sample still running holds (SampleMode).
     public static string DataLockNameFor(string folder) =>
         DataLockPrefix + Tag(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)).ToUpperInvariant());
     private const string DataLockPrefix = @"Local\MessageLink.Data";
-    // Held by a running MessageLinkServer.exe for this data root (ServerShell). The app looks for it before it believes a held host lease means a server.
-    // Local\Messages.Server until 2026-11-28, as the pipe (PipeEndpoint.Prefix) and the server's window messages were: as with the data lock, a copy from
-    // before neither sees nor answers this one, so an update stops the running copy first. The host lease, not this name, keeps two servers off one root.
+    // Held by a running MessageLinkServer.exe for this data root (ServerShell). The app looks for it before it believes
+    // a held host lease means a server. A copy that uses the earlier name Local\Messages.Server (and the earlier names
+    // of the pipe, PipeEndpoint.Prefix, and the server's window messages) neither sees nor answers this one, as with
+    // the data lock, so an update stops the running copy first. The host lease, not this name, keeps two servers off
+    // one root.
     public static string ServerLockName => @"Local\MessageLink.Server" + InstanceSuffix;
 }
 
-// The package identity Windows gave this process, if any. An unpackaged process gets APPMODEL_ERROR_NO_PACKAGE (15700) and
-// null here; off Windows there is no such thing.
+// The package identity Windows gave this process, if any. An unpackaged process gets APPMODEL_ERROR_NO_PACKAGE (15700)
+// and null here; off Windows there is no such thing.
 internal static class PackageIdentity
 {
     public static string? CurrentFamilyName()
@@ -163,14 +172,16 @@ internal static class PackageIdentity
     private static extern int GetCurrentPackageFamilyName(ref uint length, char[]? name);
 }
 
-// A path as the file system names it once every junction, symbolic link and subst is followed, and the identity of a folder (volume and file
-// index), which two routes to one directory share. Both open the folder for its attributes only: no content is read and nothing is changed.
+// A path as the file system names it once every junction, symbolic link and subst is followed, and the identity of a
+// folder (volume and file index), which two routes to one directory share. Both open the folder for its attributes
+// only: no content is read and nothing is changed.
 internal static class FinalPath
 {
     internal readonly record struct Identity(uint Volume, uint IndexHigh, uint IndexLow);
 
-    // The deepest part of the path that exists, resolved, with the part that does not exist appended unchanged. A missing part cannot be an
-    // alias; anything else that stops the lookup (denied, a bad drive, a filesystem error) throws, and IsRealData reads that as real.
+    // The deepest part of the path that exists, resolved, with the part that does not exist appended unchanged. A
+    // missing part cannot be an alias; anything else that stops the lookup (denied, a bad drive, a filesystem error)
+    // throws, and IsRealData reads that as real.
     public static string Resolve(string path)
     {
         var tail = new Stack<string>();
@@ -244,13 +255,13 @@ internal static class FinalPath
 }
 
 // Which folder a run uses and why. outcome: already (it exists) | new (a first install) | isolated (MESSAGELINK_DATA_ROOT) |
-// unchanged (read before Settle). The data folder's earlier name, and the one-time move from it, went on 2026-11-28: every
-// machine runs the Store package, whose folder never had that name.
+// unchanged (read before Settle).
 internal sealed record DataFolderChoice(string Root, string Outcome, string Reason)
 {
     public string LogLine => $"data folder outcome={Outcome} reason={Reason}";
 
-    // The first choice of a run; the harness gives its own folders, since its own run's folder is chosen before any check.
+    // The first choice of a run; the harness gives its own folders, since its own run's folder is chosen before any
+    // check.
     internal static DataFolderChoice For(string? isolated, string defaultRoot, bool packaged) =>
         isolated is not null ? new(isolated, "isolated", "none")
             : new(defaultRoot, Directory.Exists(defaultRoot) ? "already" : "new", packaged ? "packaged" : "none");

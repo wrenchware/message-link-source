@@ -51,8 +51,8 @@ func TestStartupMigrationLeavesWindowsSealsUntouched(t *testing.T) {
 	}
 }
 
-// A cell in the server's seal from before the rename (MSP 2, with its associated data), under this test run's key. The
-// migration to MLS 1 ran on every store before #130 removed it, so such a cell is now a foreign seal.
+// A cell in the server's seal under the product's earlier name (MSP 2, with its associated data), under this test run's
+// key. No store still holds one, so such a cell is a foreign seal.
 func previousSealCell(t *testing.T, plain string) []byte {
 	t.Helper()
 	key, err := protectionKey()
@@ -68,7 +68,7 @@ func previousSealCell(t *testing.T, plain string) []byte {
 	return gcm.Seal(append([]byte{'M', 'S', 'P', 2}, nonce...), nonce, []byte(plain), []byte("Messages server Messenger retained history v2"))
 }
 
-// Since #130 the startup migration no longer opens the server's seal from before the rename: a cell in it is left byte
+// The startup migration does not open the server's seal under the earlier name (MSP 2): a cell in it is left byte
 // for byte, counted as a foreign seal, refused by a read and not restored, never taken for text and sealed again.
 func TestStartupMigrationLeavesThePreviousServerSeal(t *testing.T) {
 	ctx := context.Background()

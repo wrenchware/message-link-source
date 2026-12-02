@@ -6,42 +6,55 @@ using MessageLink.App.Services.GoogleMessages;
 namespace MessageLink.Server.Linux;
 
 /// <summary>
-/// What a read of Chrome's cookie store found: the cookies a service needs (by the rules of its <see cref="ChromiumRenewalTarget"/>, Messages' unless the read says otherwise, each from the host it is
-/// accepted from), and how long Chrome was told to keep <c>__Secure-1PSIDTS</c>. Credentials: the type prints only its name, and the values go nowhere but the pairing, the add and the in-place adoption.
+/// What a read of Chrome's cookie store found: the cookies a service needs (by the rules of its
+/// <see cref="ChromiumRenewalTarget"/>, Messages' unless the read says otherwise, each from the host it is accepted
+/// from), and how long Chrome was told to keep <c>__Secure-1PSIDTS</c>. Credentials: the type prints only its name, and
+/// the values go nowhere but the pairing, the add and the in-place adoption.
 /// </summary>
 internal sealed record ChromeCookieRead(Dictionary<string, string> Cookies, string SidtsLifetime, ChromiumRenewalTarget? Target = null)
 {
-    /// <summary>The value of <c>__Secure-1PSIDTS</c>, or null. Compared with the one before, in memory, and dropped.</summary>
+    /// <summary>The value of <c>__Secure-1PSIDTS</c>, or null. Compared with the one before, in memory, and
+    /// dropped.</summary>
     public string? Sidts => Cookies.TryGetValue("__Secure-1PSIDTS", out var value) ? value : null;
 
-    /// <summary>Whether every cookie a sign-in needs is there (by the rules of <see cref="Target"/>, <see cref="ChromiumRenewalTarget.Messages"/> when none is given).</summary>
+    /// <summary>Whether every cookie a sign-in needs is there (by the rules of <see cref="Target"/>,
+    /// <see cref="ChromiumRenewalTarget.Messages"/> when none is given).</summary>
     public bool Complete => (Target ?? ChromiumRenewalTarget.Messages).IsComplete(Cookies);
 
     public override string ToString() => nameof(ChromeCookieRead);
 }
 
-/// <summary>Reads the cookies Chrome holds on disk for one service's sign-in. The real one is <see cref="ChromeCookieStore"/>; the harness gives a fake.</summary>
+/// <summary>Reads the cookies Chrome holds on disk for one service's sign-in. The real one is
+/// <see cref="ChromeCookieStore"/>; the harness gives a fake.</summary>
 internal interface IChromeCookieSource
 {
-    /// <summary>Null when the store cannot be read at all right now (not made yet, locked past the retries, unreadable); an empty read when it holds nothing of Google's.</summary>
+    /// <summary>Null when the store cannot be read at all right now (not made yet, locked past the retries,
+    /// unreadable); an empty read when it holds nothing of Google's.</summary>
     Task<ChromeCookieRead?> ReadAsync(string profileFolder, ChromiumRenewalTarget target, CancellationToken cancellationToken);
 
-    /// <summary>Google Messages' cookies, as before Voice ran here.</summary>
+    /// <summary>Google Messages' cookies.</summary>
     Task<ChromeCookieRead?> ReadAsync(string profileFolder, CancellationToken cancellationToken) => ReadAsync(profileFolder, ChromiumRenewalTarget.Messages, cancellationToken);
 }
 
 /// <summary>
-/// Chrome's cookie store, read from disk and never through the browser (Chrome on the server): the file <c>Default/Network/Cookies</c> (<c>Default/Cookies</c> before Chrome 96),
-/// a SQLite database Chrome keeps open and writes to in batches (every 30 seconds, or at 512 changes: <c>kCommitInterval</c> in <c>sqlite_persistent_cookie_store.cc</c>).
+/// Chrome's cookie store, read from disk and never through the browser (Chrome on the server): the file
+/// <c>Default/Network/Cookies</c> (<c>Default/Cookies</c> before Chrome 96), a SQLite database Chrome keeps open and
+/// writes to in batches (every 30 seconds, or at 512 changes: <c>kCommitInterval</c> in
+/// <c>sqlite_persistent_cookie_store.cc</c>).
 /// <para>
-/// Read from a copy: the database and its journal are copied into the profile's private folder and opened there, so Chrome's locks never matter and nothing is ever written to Chrome's own
-/// file. A copy taken mid-write may be torn, which SQLite reports as an error; that is retried a few times. The copy is deleted after every read. Only Google's cookies are selected.
+/// Read from a copy: the database and its journal are copied into the profile's private folder and opened there, so
+/// Chrome's locks never matter and nothing is ever written to Chrome's own file. A copy taken mid-write may be torn,
+/// which SQLite reports as an error; that is retried a few times. The copy is deleted after every read. Only Google's
+/// cookies are selected.
 /// </para>
 /// <para>
-/// Decryption, as Chrome does it on Linux with <c>--password-store=basic</c> (no keyring in a container): a value is <c>v10</c> followed by AES-128-CBC; the key is
-/// PBKDF2-HMAC-SHA1 of the password <c>peanuts</c> with the salt <c>saltysalt</c> and ONE iteration, 16 bytes; the IV is sixteen spaces; PKCS#7 padding. (<c>v11</c> is encrypted with a key
-/// from a keyring, which this Chrome does not have and this reader does not know: such a value is left out, not tried with this key.) From cookie database version 24 the plaintext starts with the 32-byte SHA-256 of the cookie's
-/// <c>host_key</c>, which is checked and removed (version 24 is the current <c>kCurrentVersionNumber</c>). A value that does not decrypt is left out, never guessed.
+/// Decryption, as Chrome does it on Linux with <c>--password-store=basic</c> (no keyring in a container): a value is
+/// <c>v10</c> followed by AES-128-CBC; the key is PBKDF2-HMAC-SHA1 of the password <c>peanuts</c> with the salt
+/// <c>saltysalt</c> and ONE iteration, 16 bytes; the IV is sixteen spaces; PKCS#7 padding. (<c>v11</c> is encrypted
+/// with a key from a keyring, which this Chrome does not have and this reader does not know: such a value is left out,
+/// not tried with this key.) From cookie database version 24 the plaintext starts with the 32-byte SHA-256 of the
+/// cookie's <c>host_key</c>, which is checked and removed (version 24 is the current <c>kCurrentVersionNumber</c>). A
+/// value that does not decrypt is left out, never guessed.
 /// </para>
 /// </summary>
 internal sealed class ChromeCookieStore : IChromeCookieSource
@@ -83,27 +96,31 @@ internal sealed class ChromeCookieStore : IChromeCookieSource
         return null;
     }
 
-    /// <summary>Test seam: runs after a copy is made and before it is checked against the original (the harness changes the original here, as Chrome would).</summary>
+    /// <summary>Test seam: runs after a copy is made and before it is checked against the original (the harness changes
+    /// the original here, as Chrome would).</summary>
     internal Action? AfterCopy { get; init; }
 
-    /// <summary>The folder inside a profile where copies are made; anything left in it by a read that was cut short is removed at the server's start.</summary>
+    /// <summary>The folder inside a profile where copies are made; anything left in it by a read that was cut short is
+    /// removed at the server's start.</summary>
     internal const string CopyFolder = ".cookie-read";
 
-    /// <summary>Removes copies a cut-short read left behind (each is a database of the profile's encrypted cookies, in the profile's own private folder).</summary>
+    /// <summary>Removes copies a cut-short read left behind (each is a database of the profile's encrypted cookies, in
+    /// the profile's own private folder).</summary>
     internal static void Sweep(string profileFolder)
     {
         try { var folder = Path.Combine(profileFolder, CopyFolder); if (Directory.Exists(folder)) Directory.Delete(folder, true); }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { }
     }
 
-    // The database, its journal and its write-ahead log, as one picture of Chrome's file: stamped before and after the copy, and taken again if Chrome wrote meanwhile.
+    // The database, its journal and its write-ahead log, as one picture of Chrome's file: stamped before and after the
+    // copy, and taken again if Chrome wrote meanwhile.
     private void CopyConsistent(string source, string copy)
     {
         for (var attempt = 0; attempt < 3; attempt++)
         {
             var before = Stamp(source);
-            // A journal or log an earlier attempt copied, which Chrome has since removed, must not stay beside this attempt's database: SQLite would roll the newer copy
-            // back with it.
+            // A journal or log an earlier attempt copied, which Chrome has since removed, must not stay beside this
+            // attempt's database: SQLite would roll the newer copy back with it.
             foreach (var suffix in new[] { "-journal", "-wal", "-shm" }) File.Delete(copy + suffix);
             CopyShared(source, copy);
             foreach (var suffix in new[] { "-journal", "-wal" })
@@ -125,7 +142,8 @@ internal sealed class ChromeCookieStore : IChromeCookieSource
         return string.Join("|", parts);
     }
 
-    // The store's servers for a service, each with and without its dot: constants of this server's own, never anything read from a page or a client.
+    // The store's servers for a service, each with and without its dot: constants of this server's own, never anything
+    // read from a page or a client.
     internal static string HostList(ChromiumRenewalTarget target) => string.Join(", ", target.StoreHosts.SelectMany(host => new[] { "'." + host + "'", "'" + host + "'" }));
 
     private ChromeCookieRead ReadCopy(string source, string profileFolder, ChromiumRenewalTarget target)
@@ -165,7 +183,8 @@ internal sealed class ChromeCookieStore : IChromeCookieSource
                 cookies[name] = accepted;
                 if (name == "__Secure-1PSIDTS") sidtsLifetime = GoogleRefreshResult.Lifetime(session, expiresSeconds, now);
             }
-            // Messages' read carries no target: it is what a read always was, and a fake that makes one says nothing of it either.
+            // Messages' read carries no target: it is the default read, and a fake that makes one says nothing of it
+            // either.
             return new ChromeCookieRead(cookies, sidtsLifetime, ReferenceEquals(target, ChromiumRenewalTarget.Messages) ? null : target);
         }
         finally
@@ -192,10 +211,12 @@ internal sealed class ChromeCookieStore : IChromeCookieSource
         return command.ExecuteScalar() is { } value && int.TryParse(Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture), out var parsed) ? parsed : 0;
     }
 
-    /// <summary>The plaintext of one encrypted value, or null when it is not one this key made (no <c>v10</c> prefix), does not decrypt, or fails its domain check.</summary>
+    /// <summary>The plaintext of one encrypted value, or null when it is not one this key made (no <c>v10</c> prefix),
+    /// does not decrypt, or fails its domain check.</summary>
     internal static string? Decrypt(byte[] encrypted, string hostKey, int databaseVersion)
     {
-        // Only v10: a v11 value under the wrong key can still unpad by chance, and before version 24 there is no domain hash to catch the garbage it decrypts to.
+        // Only v10: a v11 value under the wrong key can still unpad by chance, and before version 24 there is no domain
+        // hash to catch the garbage it decrypts to.
         if (encrypted.Length < 3 + 16 || encrypted[0] != (byte)'v' || encrypted[1] != (byte)'1' || encrypted[2] != (byte)'0') return null;
         byte[] plain;
         try
@@ -210,7 +231,8 @@ internal sealed class ChromeCookieStore : IChromeCookieSource
             var start = 0;
             if (databaseVersion >= 24)
             {
-                // The domain binding: the first 32 bytes are SHA-256 of the host_key, so a value cannot be moved to another cookie. Both spellings of the host are accepted.
+                // The domain binding: the first 32 bytes are SHA-256 of the host_key, so a value cannot be moved to
+                // another cookie. Both spellings of the host are accepted.
                 if (plain.Length < 32) return null;
                 var hash = plain.AsSpan(0, 32);
                 if (!hash.SequenceEqual(SHA256.HashData(Encoding.UTF8.GetBytes(hostKey))) && !hash.SequenceEqual(SHA256.HashData(Encoding.UTF8.GetBytes(hostKey.TrimStart('.'))))) return null;

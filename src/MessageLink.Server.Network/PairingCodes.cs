@@ -7,28 +7,34 @@ namespace MessageLink.Server.Network;
 
 /// <summary>
 /// The one-time code a device pairs with. At most one is open at a time: <see cref="Issue"/> replaces it. It is
-/// <see cref="Length"/> characters from an alphabet with nothing that reads as something else (no 0, 1, I, L or O), printed in two groups as
-/// <c>server pairing code=XXXXX-XXXXX expires_s=600</c>, and is good for one pairing within <see cref="Lifetime"/>. Comparisons are in fixed time. The
-/// printed line is the only place a code is written; what a peer presented never is.
+/// <see cref="Length"/> characters from an alphabet with nothing that reads as something else (no 0, 1, I, L or O),
+/// printed in two groups as <c>server pairing code=XXXXX-XXXXX expires_s=600</c>, and is good for one pairing within
+/// <see cref="Lifetime"/>. Comparisons are in fixed time. The printed line is the only place a code is written; what a
+/// peer presented never is.
 /// <para>
-/// Wrong codes do not burn it: anyone on the home network could otherwise spend the owner's code with a few wrong tries, and a new one used to need a
-/// restart (which reconnects the accounts). Guessing is paced instead (<see cref="TryPacing"/>, as the page's password is). A code is checked at most once per <see cref="GlobalSpacing"/> from anywhere, and
-/// each source (an IPv4 address, or an IPv6 /64, which one machine can fill with addresses) waits <see cref="SourceSpacing"/> after a wrong code, doubling
-/// from the <see cref="FreeWrong"/>th wrong one up to <see cref="LongestWait"/>. A try made too soon is not looked at, so it tells the peer nothing and
-/// costs the code nothing. At the global pace a peer gets at most 600 guesses at a 31^10 (about 8 * 10^14) code before it expires.
+/// Wrong codes do not burn it: anyone on the home network could otherwise spend the code with a few wrong tries, and
+/// replacing it would take a restart (which reconnects the accounts). Guessing is paced instead
+/// (<see cref="TryPacing"/>, as the page's password is). A code is checked at most once per <see cref="GlobalSpacing"/>
+/// from anywhere, and each source (an IPv4 address, or an IPv6 /64, which one machine can fill with addresses) waits
+/// <see cref="SourceSpacing"/> after a wrong code, doubling from the <see cref="FreeWrong"/>th wrong one up to
+/// <see cref="LongestWait"/>. A try made too soon is not looked at, so it tells the peer nothing and costs the code
+/// nothing. At the global pace a peer gets at most 600 guesses at a 31^10 (about 8 * 10^14) code before it expires.
 /// </para>
 /// </summary>
 /// <param name="show">
-/// Where the line carrying the code goes, when that is not the log: the Linux host prints it to the container's output only, so the log file on the data
-/// volume never holds a live code (it gets <c>server pairing code issued expires_s=600</c> instead).
+/// Where the line carrying the code goes, when that is not the log: the Linux host prints it to the container's output
+/// only, so the log file on the data volume never holds a live code (it gets
+/// <c>server pairing code issued expires_s=600</c> instead).
 /// </param>
 /// <param name="setup">
-/// The page's one-time setup code rather than a pairing code: the same shape and pacing, good for <see cref="SetupLifetime"/>, printed as
-/// <c>server setup code=XXXXX-XXXXX expires_s=</c> and logged as <c>server setup_code issued</c> (a word install scripts do not take for the code).
+/// The page's one-time setup code rather than a pairing code: the same shape and pacing, good for
+/// <see cref="SetupLifetime"/>, printed as <c>server setup code=XXXXX-XXXXX expires_s=</c> and logged as
+/// <c>server setup_code issued</c> (a word install scripts do not take for the code).
 /// </param>
 internal sealed class PairingCodes(TimeProvider time, Action<string> log, Action<string>? show = null, bool setup = false)
 {
-    /// <summary>How long a setup code is good for: a day, so one printed at the install is still good when the page is first opened.</summary>
+    /// <summary>How long a setup code is good for: a day, so one printed at the install is still good when the page is
+    /// first opened.</summary>
     public static readonly TimeSpan SetupLifetime = TimeSpan.FromDays(1);
 
     private readonly TimeSpan life = setup ? SetupLifetime : Lifetime;
@@ -44,9 +50,11 @@ internal sealed class PairingCodes(TimeProvider time, Action<string> log, Action
 
     /// <summary>The least time between two codes checked, from any source.</summary>
     public static readonly TimeSpan GlobalSpacing = TryPacing.GlobalSpacing;
-    /// <summary>The least time a source waits after a wrong code, for its first <see cref="FreeWrong"/> wrong codes.</summary>
+    /// <summary>The least time a source waits after a wrong code, for its first <see cref="FreeWrong"/> wrong
+    /// codes.</summary>
     public static readonly TimeSpan SourceSpacing = TryPacing.SourceSpacing;
-    /// <summary>Wrong codes from one source before its wait starts doubling (a person mistyping gets these at the plain pace).</summary>
+    /// <summary>Wrong codes from one source before its wait starts doubling (a person mistyping gets these at the plain
+    /// pace).</summary>
     public const int FreeWrong = TryPacing.FreeWrong;
     /// <summary>The longest a source is made to wait.</summary>
     public static readonly TimeSpan LongestWait = TryPacing.LongestWait;
@@ -97,12 +105,14 @@ internal sealed class PairingCodes(TimeProvider time, Action<string> log, Action
         return shown;
     }
 
-    /// <summary>The same as <see cref="Take(string?, IPAddress?, out bool)"/> from a source nobody else shares (the harness's own checks).</summary>
+    /// <summary>The same as <see cref="Take(string?, IPAddress?, out bool)"/> from a source nobody else shares (the
+    /// harness's own checks).</summary>
     public byte[]? Take(string? presented) => Take(presented, null, out _);
 
     /// <summary>
-    /// Takes the open code if <paramref name="presented"/> is it, which closes it: one code, one connection. Returns null otherwise. <paramref name="paced"/>
-    /// says the try came too soon (from anywhere, or from <paramref name="source"/>) and was not looked at; a wrong code makes its source wait.
+    /// Takes the open code if <paramref name="presented"/> is it, which closes it: one code, one connection. Returns
+    /// null otherwise. <paramref name="paced"/> says the try came too soon (from anywhere, or from
+    /// <paramref name="source"/>) and was not looked at; a wrong code makes its source wait.
     /// </summary>
     public byte[]? Take(string? presented, IPAddress? source, out bool paced)
     {
@@ -120,7 +130,8 @@ internal sealed class PairingCodes(TimeProvider time, Action<string> log, Action
             }
             if (!pacing.TryClaim(Key(source), out var claim))
             {
-                // Not compared at all: nothing is learnt, and nothing about the waits moves, so knocking faster does not lengthen anyone's.
+                // Not compared at all: nothing is learnt, and nothing about the waits moves, so knocking faster does
+                // not lengthen anyone's.
                 paced = true;
                 return null;
             }
@@ -141,8 +152,9 @@ internal sealed class PairingCodes(TimeProvider time, Action<string> log, Action
     public static TimeSpan Wait(int wrong) => TryPacing.Wait(wrong);
 
     /// <summary>
-    /// What a peer's address counts as: the address itself for IPv4 (an IPv4-mapped IPv6 address included), its /64 for IPv6, except a tailnet device's
-    /// (fd7a:115c:a1e0::/48, from the tailnet door), which counts as itself: Tailscale puts every device of a tailnet in one /64.
+    /// What a peer's address counts as: the address itself for IPv4 (an IPv4-mapped IPv6 address included), its /64 for
+    /// IPv6, except a tailnet device's (fd7a:115c:a1e0::/48, from the tailnet door), which counts as itself: Tailscale
+    /// puts every device of a tailnet in one /64.
     /// </summary>
     public static string Key(IPAddress? address)
     {
@@ -153,10 +165,12 @@ internal sealed class PairingCodes(TimeProvider time, Action<string> log, Action
         return "v6:" + Convert.ToHexStringLower(bytes, 0, MessageLink.Core.Services.TailnetAddresses.Contains(address) ? 16 : 8);
     }
 
-    /// <summary>Whether <paramref name="presented"/> is the code <paramref name="taken"/> (from <see cref="Take(string?)"/>), in fixed time.</summary>
+    /// <summary>Whether <paramref name="presented"/> is the code <paramref name="taken"/> (from
+    /// <see cref="Take(string?)"/>), in fixed time.</summary>
     public static bool Same(byte[] taken, string? presented) => Normalize(presented) is { } candidate && CryptographicOperations.FixedTimeEquals(candidate, taken);
 
-    // As typed: any case, with or without the dash or spaces. Anything that cannot be a code is no code (and still a wrong attempt).
+    // As typed: any case, with or without the dash or spaces. Anything that cannot be a code is no code (and still a
+    // wrong attempt).
     private static byte[]? Normalize(string? presented)
     {
         if (presented is null || presented.Length > 64) return null;

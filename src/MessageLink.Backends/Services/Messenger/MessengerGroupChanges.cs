@@ -28,7 +28,8 @@ internal static class MessengerGroupChanges
         _ => Unknown,
     };
 
-    /// <summary>The conversation, when the helper offered this change for it; otherwise null and nothing is sent.</summary>
+    /// <summary>The conversation, when the helper offered this change for it; otherwise null and nothing is
+    /// sent.</summary>
     public static MessengerChat? Offered(string chatId, IEnumerable<MessengerChat> chats, Func<MessengerChat, bool> offered)
     {
         if (!MessengerModels.Owns(chatId)) return null;

@@ -6,9 +6,10 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Server.Network;
 
-// A file from Hermes (wire format in PROVIDERS.md, Hermes): POST /v1/reports/files, behind everything the report route checks first (the place, the
-// token, the server stopping). The body is multipart/form-data with a length: an optional "caption" part, a report's text, then one "file" part named by its
-// filename* (or filename) and typed by its Content-Type. The file is read into memory, never onto the disk in the clear, and kept sealed by the backend only
+// A file from Hermes (wire format in PROVIDERS.md, Hermes): POST /v1/reports/files, behind everything the report route
+// checks first (the place, the token, the server stopping). The body is multipart/form-data with a length: an optional
+// "caption" part, a report's text, then one "file" part named by its filename* (or filename) and typed by its
+// Content-Type. The file is read into memory, never onto the disk in the clear, and kept sealed by the backend only
 // once it is whole and within the limits; a refusal at any step keeps nothing.
 internal sealed partial class NetworkServer
 {
@@ -18,7 +19,8 @@ internal sealed partial class NetworkServer
     // Room for the multipart framing and a caption around the file itself.
     private const long FileFraming = 64 * 1024;
 
-    // One file's body in memory at a time: 100 MB each, so two at once would be the server's to carry for nothing. A second is refused, not queued.
+    // One file's body in memory at a time: 100 MB each, so two at once would be the server's to carry for nothing. A
+    // second is refused, not queued.
     private readonly SemaphoreSlim fileBodies = new(1, 1);
 
     private async Task FileReportAsync(HttpContext context, IAgentReports reports, byte[] hash, string tag)
@@ -51,8 +53,8 @@ internal sealed partial class NetworkServer
         if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = AgentReportRules.MaxFileBytes + FileFraming;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
         deadline.CancelAfter(FileReadLimit);
-        // Another file's body is being read: answered at once with 503, which says nothing was kept, rather than left waiting until the client gives up
-        // and can't tell whether it arrived.
+        // Another file's body is being read: answered at once with 503, which says nothing was kept, rather than left
+        // waiting until the client gives up and can't tell whether it arrived.
         if (!fileBodies.Wait(0))
         {
             await ReportAnswerAsync(context, StatusCodes.Status503ServiceUnavailable, "unavailable", "busy", tag).ConfigureAwait(false);
@@ -93,8 +95,8 @@ internal sealed partial class NetworkServer
     private static async Task<ReadFile> ReadFileAsync(Stream body, string boundary, long length, CancellationToken cancellationToken)
     {
         var reader = new MultipartReader(boundary, body) { HeadersCountLimit = 8, HeadersLengthLimit = 4096, BodyLengthLimit = null };
-        // No limit of the reader's own: it throws as a part crosses it, which read as a broken body (400) for a file merely too large. Kestrel's cap bounds the
-        // whole body, and each part is read to its own limit below.
+        // No limit of the reader's own: it throws as a part crosses it, which read as a broken body (400) for a file
+        // merely too large. Kestrel's cap bounds the whole body, and each part is read to its own limit below.
         string? caption = null;
         AgentReportFile? file = null;
         while (await reader.ReadNextSectionAsync(cancellationToken).ConfigureAwait(false) is { } section)
@@ -143,9 +145,10 @@ internal sealed partial class NetworkServer
         return copy.ToArray();
     }
 
-    // ---- a file the owner sent, fetched by the agent----
+    // ---- a file the user sent, fetched by the agent ----
 
-    /// <summary>The file id in <c>/v1/reports/files/&lt;id&gt;</c> (32 lowercase hex, as HermesFiles makes them), or null for any other path.</summary>
+    /// <summary>The file id in <c>/v1/reports/files/&lt;id&gt;</c> (32 lowercase hex, as HermesFiles makes them), or
+    /// null for any other path.</summary>
     internal static string? SentFileId(string? path)
     {
         if (path is null || path.Length != ReportFilesPath.Length + 33 || !path.StartsWith(ReportFilesPath + "/", StringComparison.Ordinal)) return null;
@@ -153,8 +156,9 @@ internal sealed partial class NetworkServer
         return id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f') ? id : null;
     }
 
-    // GET /v1/reports/files/<id>, behind everything the report route checks first: the file's bytes, named, with their length, for ml-report --get. Anything
-    // the token may not read is the reports' bare 404. It shares the one place a file's bytes may take in memory with an upload (busy: 503, nothing sent).
+    // GET /v1/reports/files/<id>, behind everything the report route checks first: the file's bytes, named, with their
+    // length, for ml-report --get. Anything the token may not read is the reports' bare 404. It shares the one place a
+    // file's bytes may take in memory with an upload (busy: 503, nothing sent).
     private async Task SentFileAsync(HttpContext context, IAgentReports reports, byte[] hash, string id, string tag)
     {
         if (!fileBodies.Wait(0))
@@ -187,8 +191,8 @@ internal sealed partial class NetworkServer
             disposition.SetHttpFileName(file.Name);
             response.Headers.ContentDisposition = disposition.ToString();
             response.ContentLength = file.Bytes.Length;
-            // Bounded as an upload is, so a reader that stalls can't keep the one place a file takes in memory: the connection is dropped, and the
-            // client, seeing less than the length, keeps nothing.
+            // Bounded as an upload is, so a reader that stalls can't keep the one place a file takes in memory: the
+            // connection is dropped, and the client, seeing less than the length, keeps nothing.
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
             deadline.CancelAfter(FileReadLimit);
             try

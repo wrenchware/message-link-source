@@ -5,12 +5,14 @@ using MessageLink.Protocol;
 
 namespace MessageLink.Server.Network;
 
-// Tailscale on the server's page: the door set up from here rather than from the container's log. Signing the server in (a button
-// and the same link as a QR code, for signing in on a phone), signing in again when Tailscale signed it out, approving it, and a checklist of what is left, each line
-// in plain words with a link to the exact page of Tailscale's admin console and a tick once the server sees it done: key expiry off for the server and each Message Link
-// phone and PC, only the owner's devices reaching it, and Tailnet Lock when the tailnet uses it. "Fix it for me" does what the API can with an OAuth client the owner gives
-// once (TailscaleAdmin); "Use another Tailscale account" signs the door out and forgets it. Only the signed-in owner sees this, from home, so the sign-in link and the
-// owner's login are shown here and nowhere else.
+// Tailscale on the server's page: the door set up from here rather than from the container's log. Signing the server in
+// (a button and the same link as a QR code, for signing in on a phone), signing in again when Tailscale signed it out,
+// approving it, and a checklist of what is left, each line in plain words with a link to the exact page of Tailscale's
+// admin console and a tick once the server sees it done: key expiry off for the server and each Message Link phone and
+// PC, only the server's owner's devices reaching it, and Tailnet Lock when the tailnet uses it. "Fix it for me" does what
+// the API can with an OAuth client the server's owner gives once (TailscaleAdmin); "Use another Tailscale account"
+// signs the door out and forgets it. Only the server's owner sees this, signed in from home, so the sign-in link and
+// the Tailscale login are shown here and nowhere else.
 internal sealed partial class ServerPage
 {
     private const string TailscaleMachines = "https://login.tailscale.com/admin/machines";
@@ -38,20 +40,23 @@ internal sealed partial class ServerPage
     private static string MachinePage(string? address) => TailscaleMachines + (address is { Length: > 0 } ip ? "/" + Uri.EscapeDataString(ip) : "");
 
     // The card: how to turn the door on, its sign-in while it needs one, then what is done and what is left.
-    // walkthrough: the setup's own screen, which shows only the account and what is left, and keeps its links inside setup.
+    // walkthrough: the setup's own screen, which shows only the account and what is left, and keeps its links inside
+    // setup.
     private void TailnetCard(StringBuilder body, TailnetBoard board, string token, bool walkthrough = false)
     {
         TailnetCardBody(body, board, token, walkthrough);
         // Where the page is the switch (the Windows server), turning it off is offered under the card once it is on.
         if (board.Enabled && board.Turn is not null && !walkthrough)
             body.Append("<p class=\"quiet\">").Append(Html("Tailscale runs inside Message Link Server on this PC.")).Append("</p>").Append(TailnetTurnForm(token, on: false));
-        // What Tailscale is and what it can see, on a screen of its own: this page reloads while it waits, which would fold a <details> shut mid-read.
+        // What Tailscale is and what it can see, on a screen of its own: this page reloads while it waits, which would
+        // fold a <details> shut mid-read.
         body.Append("<section><div class=\"box\">").Append(Go("How remote access works", "What Tailscale is, and who can reach the server.", null,
             walkthrough ? "/manage/tailscale/about?from=welcome" : "/manage/tailscale/about", "How remote access works")).Append("</div></section>");
     }
 
-    // For someone who has never heard of Tailscale: what it is, what it can and can't see, and who gets in. Plain facts; the setup steps are the card's.
-    // Words like tailnet and WireGuard are left to Learn more. Built into Message Link on the phone and on Windows alike.
+    // For someone who has never heard of Tailscale: what it is, what it can and can't see, and who gets in. Plain
+    // facts; the setup steps are the card's. Words like tailnet and WireGuard are left to Learn more. Built into
+    // Message Link on the phone and on Windows alike.
     private static void TailnetAbout(StringBuilder body, bool walkthrough)
     {
         body.Append("<section>")
@@ -71,7 +76,8 @@ internal sealed partial class ServerPage
     {
         if (!board.Enabled && board.Turn is not null)
         {
-            // The Windows server: a switch, here and now; Tailscale runs inside Messages Server, with nothing else to install.
+            // The Windows server: a switch, here and now; Tailscale runs inside the server, with nothing else to
+            // install.
             body.Append("<section id=\"tailnet\"><h2>Away from home</h2>")
                 .Append(Para("Message Link on a phone or laptop reaches this PC's Message Link Server through Tailscale, so it works anywhere without opening this PC to the internet. "
                     + "Tailscale runs inside Message Link Server: there is nothing else to install. Once it is on, this page walks you through signing it in."))
@@ -124,9 +130,10 @@ internal sealed partial class ServerPage
         {
             var name = view.Name is { Length: > 0 } n ? n : "messages-server";
             body.Append("<div class=\"sh\"><h2>This server</h2></div><div class=\"box\">").Append(CopyRow("Tailscale name", board.Port == NetworkEndpoint.DefaultPort ? name : $"{name}:{board.Port}"));
-            // Labelled as Tailscale's console labels it, so a 100.x address isn't taken for one on the home network.
+            // Labeled as Tailscale's console labels it, so a 100.x address isn't taken for one on the home network.
             if (view.Address is { Length: > 0 } address) body.Append(CopyRow("Tailscale IP", address));
-            // The page on the tailnet's own name with Tailscale's certificate (the door's 443): no warning, and a sign-in that name alone is sent.
+            // The page on the tailnet's own name with Tailscale's certificate (the door's 443): no warning, and a
+            // sign-in that name alone is sent.
             if (view.SecureAddress is { } secure)
                 body.Append(Row("Secure address", "Opens this page with no certificate warning.", null, "<a class=\"button quiet\" href=\"" + Html(secure) + "\">Open</a>"));
             body.Append(Row("Tailscale account", owned, null, change));
@@ -139,7 +146,8 @@ internal sealed partial class ServerPage
         void Done(string title) { if (!walkthrough) lines.Append(Line(true, title, null, null)); }
         if (view.Tagged) lines.Append(Line(false, "Tagged", "The server has a tag in Tailscale, so it can't tell which devices are yours. Your Tailscale access rules alone decide who can reach it.", null));
 
-        // Tailscale's own advice for a server is key expiry off, so the button names that, and the page ticks it by itself once Tailscale says so.
+        // Tailscale's own advice for a server is key expiry off, so the button names that, and the page ticks it by
+        // itself once Tailscale says so.
         if (view.ExpiryOff) Done("Server stays signed in");
         else if (view.Expiry is { } expiry)
             lines.Append(Line(false, "Keep the server signed in", $"Tailscale signs the server out{Until(expiry)} unless you turn that off. On the page that opens, choose Machine settings, then Disable key expiry. This page notices by itself.",
@@ -161,7 +169,8 @@ internal sealed partial class ServerPage
             case "yours": Done("Only your devices reach it"); break;
             case "open" when view.OnlyYours && walkthrough: break;
             case "open" when view.OnlyYours:
-                // Nothing to do unless the network is ever shared, so the words wait behind the rule that would be needed then.
+                // Nothing to do unless the network is ever shared, so the words wait behind the rule that would be
+                // needed then.
                 lines.Append(Line(true, "Only your devices reach it", null, "<details><summary>If you ever share your network</summary><p>Only your own devices are on your Tailscale network, so they're the only ones that can reach the server. "
                     + "If you ever share your network with someone, swap Tailscale's allow-everyone rule for this one.</p>" + pre + Link(TailscaleAccessControls, "Open access controls") + "</details>"));
                 break;
@@ -186,7 +195,8 @@ internal sealed partial class ServerPage
                         : Link(TailscaleLock, "Open Tailnet Lock")));
                 break;
         }
-        // A certificate browsers trust, on the server's Tailscale name: optional, since it puts that name in public certificate logs.
+        // A certificate browsers trust, on the server's Tailscale name: optional, since it puts that name in public
+        // certificate logs.
         if (view.Https == "off" && !walkthrough)
             lines.Append(Line(false, "Open this page without a warning", "Turn on HTTPS Certificates in Tailscale's DNS settings. Tailscale then lists this server's Tailscale name in public certificate logs.",
                 Link(TailscaleDns, "Open DNS settings"), word: "Optional", warn: false));
@@ -200,8 +210,9 @@ internal sealed partial class ServerPage
             // Going on without it is fine; where it waits is said, so it isn't lost.
             if (!view.ExpiryOff && view.Expiry is not null) body.Append("<p class=\"quiet\">You can turn it off later from the server's page. It's on your list there.</p>");
         }
-        // "Fix it for me" is offered on Remote access and with a phone's code, where it saves a step per device; not in setup's first look at Tailscale.
-        // Fix it for me opens 443 too, so the secure address that only the rules keep closed offers it as well.
+        // "Fix it for me" is offered on Remote access and with a phone's code, where it saves a step per device; not in
+        // setup's first look at Tailscale. Fix it for me opens 443 too, so the secure address that only the rules keep
+        // closed offers it as well.
         else if (!view.AllDone || view.Https == "on" && view.PageRules == "none") FixPart(body, token, view);
         body.Append("</section>");
     }
@@ -218,7 +229,8 @@ internal sealed partial class ServerPage
     private static string Until(string? expiry) =>
         DateTimeOffset.TryParse(expiry, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) ? " on " + at.ToString("d MMM yyyy", CultureInfo.InvariantCulture) : "";
 
-    // Signing in, or in again: the button, the same link as a QR code for a phone, and the word that it moves on by itself.
+    // Signing in, or in again: the button, the same link as a QR code for a phone, and the word that it moves on by
+    // itself.
     private static void SignInPart(StringBuilder body, TailnetView view)
     {
         if (!view.NeedsLogin)
@@ -229,7 +241,8 @@ internal sealed partial class ServerPage
         body.Append("<div class=\"qr-card\"><div class=\"qr small\">").Append(QrCode.Encode(view.Login!).ToSvg(label: "The sign-in link as a QR code")).Append("</div><div class=\"grow\">");
         body.Append(view.SignedOut
             ? Para("Tailscale signed the server out, so your phone and laptop can't reach it away from home. Sign it in again with your Tailscale account.")
-            // The phone and the PC sign in with "the Tailscale account your server uses" (android JoinScreen, the Windows app's Server screen), so a second account here is the likeliest way to get it wrong.
+            // The phone and the PC sign in with "the Tailscale account your server uses" (android JoinScreen, the
+            // Windows app's Server screen), so a second account here is the likeliest way to get it wrong.
             : Para("Sign the server in to Tailscale. Use the same Tailscale account you'll use on your phone and laptop. If you don't have one, signing in makes a free one."));
         body.Append("<p><a class=\"button\" href=\"").Append(Html(view.Login)).Append("\" target=\"_blank\" rel=\"noopener noreferrer\">")
             .Append(view.SignedOut ? "Sign in again" : "Sign in to Tailscale").Append("</a></p>")
@@ -254,7 +267,8 @@ internal sealed partial class ServerPage
         var post = form is not null;
         switch (path)
         {
-            // The Windows server's switch (TailnetBoard.Turn): kept for the next start and applied now. A form of this page, from a signed-in browser.
+            // The Windows server's switch (TailnetBoard.Turn): kept for the next start and applied now. A form of this
+            // page, from a signed-in browser.
             case "/tailnet/turn" when post && tailnet?.Turn is { } turn:
             {
                 var on = form!["do"] == "on";

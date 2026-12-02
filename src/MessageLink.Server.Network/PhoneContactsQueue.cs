@@ -8,22 +8,26 @@ using MessageLink.Protocol;
 namespace MessageLink.Server.Network;
 
 /// <summary>
-/// Contacts saved through the phone (protocol 29): the phones that save them, the requests PCs hand over, and the phones' answers. Requests are
-/// kept in <c>phone-contacts.json</c> beside <c>devices.json</c>, sealed the same way, until a phone answers and for <see cref="PhoneContactLimits.KeptDays"/> days
-/// after, so a request made while the phone is away is saved once it connects. A search is never kept: it waits a few seconds for the phone and is let go.
+/// Contacts saved through the phone (protocol 29): the phones that save them, the requests PCs hand over, and the
+/// phones' answers. Requests are kept in <c>phone-contacts.json</c> beside <c>devices.json</c>, sealed the same way,
+/// until a phone answers and for <see cref="PhoneContactLimits.KeptDays"/> days after, so a request made while the
+/// phone is away is saved once it connects. A search is never kept: it waits a few seconds for the phone and is let go.
 /// </summary>
 /// <remarks>
-/// <para><b>One phone at a time.</b> Requests go to the phone that turned the setting on last and is still paired; another phone with it on waits its turn. A request
-/// nobody has taken goes to whichever phone's turn it is when it is taken.</para>
-/// <para><b>Never twice.</b> A request is kept by the PC's id: the same id again is the same request. Once a phone takes it, it is that phone's for good: it is offered
-/// again only to that phone (which keeps its own record of the ids it wrote and looks the number up first), and never handed to another, which could not tell it had
-/// been written. A phone that turns the setting off or is removed with a request taken and unanswered leaves it <c>unknown</c>, for the person to check.
-/// A number for an existing contact names that contact by its key on the phone that found it, so it goes to that phone and that account alone.</para>
-/// <para><b>Woken by a push.</b> A phone not showing Messages is woken urgently with its encrypted push (kind <c>contacts</c>), for a request as for a search: a
-/// normal-priority push waited until Android let it run, often long after the PC's dialog closed, and the owner would rather the phone buzz and save it now
-/// . The phone shows a notice while it works, so these urgent pushes are never ones that show nothing. An open phone hears the <c>phoneContacts</c>
-/// signal instead.</para>
-/// Logged by kinds, states and counts only: never a name, number, account or photo.
+/// <para><b>One phone at a time.</b> Requests go to the phone that turned the setting on last and is still paired;
+/// another phone with it on waits its turn. A request nobody has taken goes to whichever phone's turn it is when it is
+/// taken.</para>
+/// <para><b>Never twice.</b> A request is kept by the PC's id: the same id again is the same request. Once a phone
+/// takes it, it is that phone's for good: it is offered again only to that phone (which keeps its own record of the ids
+/// it wrote and looks the number up first), and never handed to another, which could not tell it had been written. A
+/// phone that turns the setting off or is removed with a request taken and unanswered leaves it <c>unknown</c>, for the
+/// person to check. A number for an existing contact names that contact by its key on the phone that found it, so it
+/// goes to that phone and that account alone.</para>
+/// <para><b>Woken by a push.</b> A phone not showing Message Link is woken urgently with its encrypted push (kind
+/// <c>contacts</c>), for a request as for a search: a normal-priority push waits until Android lets it run, often long
+/// after the PC's dialog closed, so the phone buzzes and saves it at once. The phone shows a notice while it works, so
+/// these urgent pushes are never ones that show nothing. An open phone hears the <c>phoneContacts</c> signal
+/// instead.</para> Logged by kinds, states and counts only: never a name, number, account or photo.
 /// </remarks>
 internal sealed class PhoneContactsQueue
 {
@@ -37,7 +41,8 @@ internal sealed class PhoneContactsQueue
         public required DateTimeOffset At { get; init; }
         public string State { get; set; } = PhoneContactStates.Waiting;
         public string? Name { get; set; }
-        /// <summary>The phone and account it belongs to: from its take, or from its submit for a number added to a contact one phone found.</summary>
+        /// <summary>The phone and account it belongs to: from its take, or from its submit for a number added to a
+        /// contact one phone found.</summary>
         public string? Owner { get; set; }
         public DateTimeOffset? Taken { get; set; }
         public DateTimeOffset? Done { get; set; }
@@ -62,7 +67,8 @@ internal sealed class PhoneContactsQueue
     private readonly Dictionary<string, Kept> requests = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Search> searches = new(StringComparer.Ordinal);
 
-    /// <summary>How long a search waits for the phone before the PC is told it did not answer. The harness shortens it.</summary>
+    /// <summary>How long a search waits for the phone before the PC is told it did not answer. The harness shortens
+    /// it.</summary>
     internal TimeSpan SearchWait { get; set; } = TimeSpan.FromSeconds(20);
 
     /// <summary>The most requests one take hands a phone; it takes again until none is left.</summary>
@@ -79,7 +85,7 @@ internal sealed class PhoneContactsQueue
     /// <param name="paired">Whether a device is paired now; nothing goes to or is taken by any other.</param>
     /// <param name="nameOf">The name the server lists a device by.</param>
     /// <param name="connected">Whether a device has a connection open now.</param>
-    /// <param name="inFront">Whether a device shows Messages now: it hears the signal, and needs no push.</param>
+    /// <param name="inFront">Whether a device shows Message Link now: it hears the signal, and needs no push.</param>
     /// <param name="wake">Sends the device the <c>contacts</c> push, urgently or not; whether one went.</param>
     /// <param name="announce">Appends the <c>phoneContacts</c> signal to the feed.</param>
     public static async Task<PhoneContactsQueue> LoadAsync(string folder, IStateProtector protector, Func<string, bool> paired, Func<string, string?> nameOf,
@@ -109,13 +115,16 @@ internal sealed class PhoneContactsQueue
         return queue;
     }
 
-    // A phone and the account it saves into, as one owner: a request taken by a phone for one account is never written into another.
+    // A phone and the account it saves into, as one owner: a request taken by a phone for one account is never written
+    // into another.
     private static string OwnerOf(Phone phone) => phone.DeviceId + "\n" + phone.Account;
 
-    // The short tag a contact's key carries (Existing contact), so the key goes back only to the phone and account that found it. Not a secret, and names nobody.
+    // The short tag a contact's key carries (Existing contact), so the key goes back only to the phone and account that
+    // found it. Not a secret, and names nobody.
     private static string Tag(string owner) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(owner)), 0, 6).ToLowerInvariant();
 
-    /// <summary>The phone requests go to: the last that turned the setting on and is still paired. Under the gate.</summary>
+    /// <summary>The phone requests go to: the last that turned the setting on and is still paired. Under the
+    /// gate.</summary>
     private Phone? Target() => phones.Values.Where(phone => paired(phone.DeviceId)).OrderByDescending(phone => phone.At).FirstOrDefault();
 
     public async Task OfferAsync(string deviceId, PhoneContactsOfferParams offer)
@@ -130,9 +139,10 @@ internal sealed class PhoneContactsQueue
                 var account = offer.Account!.Trim();
                 var was = phones.GetValueOrDefault(deviceId);
                 changed = was is null || was.Account != account;
-                // Said again on every connection: the same account keeps its place in the order, so a phone that reconnects never takes the turn of one turned on since.
+                // Said again on every connection: the same account keeps its place in the order, so a phone that
+                // reconnects never takes the turn of one turned on since.
                 if (changed) phones[deviceId] = new Phone(deviceId, account, time.GetUtcNow());
-                // Another account: what it took for the old one can no longer be answered there.
+                // Another account: what it took for the earlier one cannot be answered there.
                 stranded = was is not null && was.Account != account ? Strand(OwnerOf(was)) : 0;
             }
             else
@@ -147,7 +157,8 @@ internal sealed class PhoneContactsQueue
         announce();
     }
 
-    /// <summary>Whether <paramref name="deviceId"/> has Save contacts from your PC on, for the server page's device line.</summary>
+    /// <summary>Whether <paramref name="deviceId"/> has Save contacts from your PC on, for the server page's device
+    /// line.</summary>
     public bool SavesContacts(string deviceId)
     {
         lock (gate) return phones.ContainsKey(deviceId);
@@ -160,8 +171,8 @@ internal sealed class PhoneContactsQueue
         return Task.FromResult(new PhoneContactsStatus([.. on.Select(phone => new ContactsPhone(nameOf(phone.DeviceId) ?? "Phone", phone.Account, connected(phone.DeviceId)))]));
     }
 
-    // Submits and takes one at a time: a request is seen by a take only once it is on disk, a second submit of an id waits for the first one's save, and an owner
-    // is given out only once it is on disk.
+    // Submits and takes one at a time: a request is seen by a take only once it is on disk, a second submit of an id
+    // waits for the first one's save, and an owner is given out only once it is on disk.
     private readonly SemaphoreSlim committing = new(1, 1);
 
     public async Task<PhoneContactState> SubmitAsync(PhoneContactRequest request)
@@ -191,7 +202,8 @@ internal sealed class PhoneContactsQueue
             string? owner = null;
             if (request.Kind == PhoneContactKinds.AddNumber)
             {
-                // The contact a search found, on the phone and account that found it: on any other its key could be someone else.
+                // The contact a search found, on the phone and account that found it: on any other its key could be
+                // someone else.
                 var dot = request.Contact!.IndexOf('.');
                 if (dot <= 0 || request.Contact[..dot] != Tag(OwnerOf(target))) return (new PhoneContactState(request.Id, PhoneContactStates.NotFound), null);
                 owner = OwnerOf(target);
@@ -257,8 +269,9 @@ internal sealed class PhoneContactsQueue
     }
 
     /// <summary>
-    /// What <paramref name="deviceId"/> has to do: its searches first, then the requests it took and has not answered, then requests nobody has taken, oldest first,
-    /// at most <see cref="TakeBatch"/>. Each one given is its own from then on. A phone whose turn it is not gets back only what it took.
+    /// What <paramref name="deviceId"/> has to do: its searches first, then the requests it took and has not answered,
+    /// then requests nobody has taken, oldest first, at most <see cref="TakeBatch"/>. Each one given is its own from
+    /// then on. A phone whose turn it is not gets back only what it took.
     /// </summary>
     public async Task<PhoneContactTake> TakeAsync(string deviceId)
     {
@@ -276,7 +289,8 @@ internal sealed class PhoneContactsQueue
         lock (gate)
         {
             pruned = Prune();
-            // A phone with the setting on always gets back what it took; what nobody took goes only to the phone whose turn it is.
+            // A phone with the setting on always gets back what it took; what nobody took goes only to the phone whose
+            // turn it is.
             if (!phones.TryGetValue(deviceId, out var phone) || !paired(deviceId)) return new PhoneContactTake([]);
             var owner = OwnerOf(phone);
             var turn = Target()?.DeviceId == deviceId;
@@ -293,7 +307,8 @@ internal sealed class PhoneContactsQueue
                 taken.Add(kept.Request);
             }
         }
-        // Who took it is kept before the phone has it, so a restart never hands it to another. Not kept: claimed by nobody, and only the searches go.
+        // Who took it is kept before the phone has it, so a restart never hands it to another. Not kept: claimed by
+        // nobody, and only the searches go.
         if ((claimed.Count > 0 || pruned) && !await SaveAsync().ConfigureAwait(false) && claimed.Count > 0)
         {
             lock (gate) foreach (var kept in claimed) { kept.Owner = null; kept.Taken = null; }
@@ -328,7 +343,8 @@ internal sealed class PhoneContactsQueue
         announce();
     }
 
-    /// <summary>A device removed: it saves contacts no longer, what it took and left unanswered is unknown, and the rest goes to the next phone with the setting on.</summary>
+    /// <summary>A device removed: it stops saving contacts, what it took and left unanswered is unknown, and the rest
+    /// goes to the next phone with the setting on.</summary>
     public async Task ForgetAsync(string deviceId)
     {
         int stranded;
@@ -342,7 +358,8 @@ internal sealed class PhoneContactsQueue
         announce();
     }
 
-    // The requests <paramref name="owner"/> took and never answered: it may have written them, so they become unknown rather than another phone's. Under the gate.
+    // The requests <paramref name="owner"/> took and never answered: it may have written them, so they become unknown
+    // rather than another phone's. Under the gate.
     private int Strand(string owner)
     {
         var now = time.GetUtcNow();
@@ -404,7 +421,8 @@ internal sealed class PhoneContactsQueue
     }
 }
 
-/// <summary>A connection's view of the queue: the device it belongs to is the phone that offers, takes and answers.</summary>
+/// <summary>A connection's view of the queue: the device it belongs to is the phone that offers, takes and
+/// answers.</summary>
 internal sealed class DevicePhoneContacts(PhoneContactsQueue queue, string deviceId) : IPhoneContacts
 {
     public Task OfferAsync(PhoneContactsOfferParams offer, CancellationToken cancellationToken = default) => queue.OfferAsync(deviceId, offer);

@@ -51,8 +51,8 @@ func newAppClient(jar *cookies.Cookies, handler instameow.EventHandler, reopened
 	})
 }
 
-// The envelope's format, written into every saved session and the only one login resumes. 2026-10-12: a server updated
-// nightly can hand a PC back an envelope of a newer format than the PC's helper reads, so the app keeps the same number
+// The envelope's format, written into every saved session and the only one login resumes. A server updated nightly can
+// hand a PC back an envelope of a newer format than the PC's helper reads, so the app keeps the same number
 // (InstagramEnvelope.Version) and refuses such a move back; a harness check fails when the two differ.
 const savedSessionVersion = 2
 

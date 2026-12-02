@@ -49,7 +49,8 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
             }
             if (rows.Length > 256 || rows.Any(row => !AccountNamespace.ValidKey(row.Key) || !Supported(row.Service) || row.Identity is { } id && (id.Length != 64 || !id.All(char.IsAsciiHexDigitLower))) || rows.Select(r => r.Key).Distinct().Count() != rows.Length)
                 throw new InvalidDataException("Invalid account registry.");
-            // Recover a saved session even if the process ended before publishing it. An abandoned attempt has never reached a client.
+            // Recover a saved session even if the process ended before publishing it. An abandoned attempt has never
+            // reached a client.
             var recovered = rows.Where(r => !r.Pending || SessionSaved(r)).Select(r => r with { Pending = false }).ToArray();
             accounts = recovered.Select(Make).ToArray();
             if (!rows.SequenceEqual(recovered)) await SaveAsync(accounts, token);
@@ -101,7 +102,8 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
         };
     }
 
-    // End of both successful and cancelled attempts. Binding alone is not a session and must not disconnect older clients.
+    // End of both successful and cancelled attempts. Binding alone is not a session and must not disconnect older
+    // clients.
     internal async Task FinishSignInAsync(string key)
     {
         Account? abandoned = null, published = null;
@@ -222,7 +224,8 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
         {
             if (account.Messenger is { } m) await m.SignOutAsync();
             if (account.Instagram is { } i) await i.SignOutAsync();
-            // As the first account's removal: the phone is asked to drop the server, and the pairing, its sign-in and the archive go (GoogleMessagesBackend.RemoveAsync).
+            // As the first account's removal: the phone is asked to drop the server, and the pairing, its sign-in and
+            // the archive go (GoogleMessagesBackend.RemoveAsync).
             if (account.Google is { } g)
                 try { await g.RemoveAsync(token); }
                 catch (BackendException) { /* a sign-in was open on it; the slot is fenced, and its session goes below */ }

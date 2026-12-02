@@ -7,23 +7,28 @@ using MessageLink.Protocol;
 namespace MessageLink.Server.Linux;
 
 /// <summary>
-/// The providers this host does not run, refused rather than half-working ("First Unraid test"):
+/// The providers this host does not run, refused rather than half-working:
 /// <list type="bullet">
-/// <item>Google Messages: Google refuses a copied sign-in at two hours and only a kept browser profile renews it (<c>PROVIDERS.md</c>). The Linux
-/// renewal (<see cref="ChromiumGoogleBrowser"/>) runs only with the hidden <c>MESSAGES_GOOGLE=1</c> (<see cref="PortsWithGoogle"/>) until
-/// a live run has shown that Google renews a profile seeded on the server; without it a session here would die within two hours of every sign-in.</item>
-/// <item>Google Voice: its renewal needs a browser profile of each account's own, which only the server's own Chrome keeps (<see cref="PortsWithGoogle"/> runs it beside that Chrome; the photo re-encoder is
-/// Skia's). Everywhere else it is refused.</item>
+/// <item>Google Messages: Google refuses a copied sign-in at two hours and only a kept browser profile renews it
+/// (<c>PROVIDERS.md</c>). The Linux renewal (<see cref="ChromiumGoogleBrowser"/>) runs only with the hidden
+/// <c>MESSAGES_GOOGLE=1</c> (<see cref="PortsWithGoogle"/>) until Google is shown to renew a profile seeded on the
+/// server; without it a session here would die within two hours of every sign-in.</item>
+/// <item>Google Voice: its renewal needs a browser profile of each account's own, which only the server's own Chrome
+/// keeps (<see cref="PortsWithGoogle"/> runs it beside that Chrome; the photo re-encoder is Skia's). Everywhere else it
+/// is refused.</item>
 /// </list>
-/// Each account action and restore answers <c>account_failed</c> with <see cref="AccountFailureWords.NotOnThisServer"/>; the Google connect answers
-/// <see cref="BackendFailure.Unsupported"/> with a sentence; a helper restart is refused with the same word. The reads say "nothing here" (not
-/// signed in, no accounts), the state a client already shows as a service not set up, never as one that is failing. Behind all of this, the
-/// server starts no helper but Messenger's and Instagram's (<see cref="Runs"/>, <c>HelperConnection.Allowed</c>; and Google Messages' when it runs), so a route missed here still cannot
-/// reach those services.
+/// Each account action and restore answers <c>account_failed</c> with
+/// <see cref="AccountFailureWords.NotOnThisServer"/>; the Google connect answers
+/// <see cref="BackendFailure.Unsupported"/> with a sentence; a helper restart is refused with the same word. The reads
+/// say "nothing here" (not signed in, no accounts), the state a client already shows as a service not set up, never as
+/// one that is failing. Behind all of this, the server starts no helper but Messenger's and Instagram's
+/// (<see cref="Runs"/>, <c>HelperConnection.Allowed</c>; and Google Messages' when it runs), so a route missed here
+/// still cannot reach those services.
 /// <para>
-/// Messenger and Instagram run. Instagram's helper keeps nothing on disk (the session it hands back is sealed by the server, under the server's key) and
-/// dies with the server as Messenger's does (<c>parentwatch_linux.go</c>). Its pacing is the backends' own, unchanged from Windows, and the server's
-/// restore of it is held by the same <c>RestoreLedger</c> as Messenger's.
+/// Messenger and Instagram run. Instagram's helper keeps nothing on disk (the session it hands back is sealed by the
+/// server, under the server's key) and dies with the server as Messenger's does (<c>parentwatch_linux.go</c>). Its
+/// pacing is the backends' own, the same as on Windows, and the server's restore of it is held by the same
+/// <c>RestoreLedger</c> as Messenger's.
 /// </para>
 /// </summary>
 internal static class UnavailableProviders
@@ -39,10 +44,11 @@ internal static class UnavailableProviders
         new(new UnavailableGoogleAccount(), null, new UnavailableVoiceAccounts(), new UnavailableGoogleBackend(), new HostedRestarts(restarts));
 
     /// <summary>
-    /// The same with Google Messages run (<c>MESSAGES_GOOGLE=1</c>, <see cref="LinuxGoogle"/>): its account is the one given (the backend's, keeping a
-    /// browser profile at each sign-in), its connect and restart are the backend's own. Instagram runs as without it. Google Voice stays refused unless <paramref name="voice"/> is given (the
-    /// server's own Chrome is there to sign it in and renew it): its accounts are then the real ones, behind a port that refuses the cookie hand-over from a client, and
-    /// their restart is the real one's.
+    /// The same with Google Messages run (<c>MESSAGES_GOOGLE=1</c>, <see cref="LinuxGoogle"/>): its account is the one
+    /// given (the backend's, keeping a browser profile at each sign-in), its connect and restart are the backend's own.
+    /// Instagram runs as without it. Google Voice stays refused unless <paramref name="voice"/> is given (the server's
+    /// own Chrome is there to sign it in and renew it): its accounts are then the real ones, behind a port that refuses
+    /// the cookie hand-over from a client, and their restart is the real one's.
     /// </summary>
     public static ServerUnavailablePorts PortsWithGoogle(IHelperRestarter restarts, IGoogleMessagesAccount google, IGoogleVoiceAccounts? voice = null) =>
         voice is null ? new(google, null, new UnavailableVoiceAccounts(), null, new HostedRestarts(restarts, google: true), GoogleRuns: true)
@@ -83,9 +89,11 @@ internal sealed class UnavailableVoiceAccounts : IGoogleVoiceAccounts
 }
 
 /// <summary>
-/// Google Voice's accounts on a server that signs it in in its own Chrome (protocol 15): the real accounts, except that the cookie hand-over from a client's window is refused with a fixed word
-/// (<c>sign_in_use_server</c>). A sign-in copied from a PC is refused by Google at two hours, and the server holds no browser profile it could renew it from; the account is added by the
-/// server's own sign-in (<see cref="ChromeRemoteSignIn"/>), which calls the real accounts' add itself.
+/// Google Voice's accounts on a server that signs it in in its own Chrome (protocol 15): the real accounts, except that
+/// the cookie hand-over from a client's window is refused with a fixed word (<c>sign_in_use_server</c>). A sign-in
+/// copied from a PC is refused by Google at two hours, and the server holds no browser profile it could renew it from;
+/// the account is added by the server's own sign-in (<see cref="ChromeRemoteSignIn"/>), which calls the real accounts'
+/// add itself.
 /// </summary>
 internal sealed class ServerSignInVoiceAccounts(IGoogleVoiceAccounts inner) : IGoogleVoiceAccounts
 {
@@ -102,7 +110,8 @@ internal sealed class ServerSignInVoiceAccounts(IGoogleVoiceAccounts inner) : IG
     public Task SignOutAsync(string key) => inner.SignOutAsync(key);
 }
 
-// backend.discover and accounts.list are the Google connect; they are not account routes, so they carry a backend failure the window shows as a sentence.
+// backend.discover and accounts.list are the Google connect; they are not account routes, so they carry a backend
+// failure the window shows as a sentence.
 internal sealed class UnavailableGoogleBackend : IChatBackend
 {
     public const string Sentence = "Google Messages is not available on this server.";
@@ -111,8 +120,9 @@ internal sealed class UnavailableGoogleBackend : IChatBackend
         Task.FromException<IReadOnlyList<ChatAccount>>(new BackendException(BackendFailure.Unsupported, Sentence));
 }
 
-// Messenger's and Instagram's restarts are the real ones (Instagram's spends the backend's own recovery budget, as on Windows), and Google Messages'
-// when it runs here, and Google Voice's when its accounts do; a scope no helper serves gets the real one's own refusal; Google Voice and Google Messages when they do not run are refused here.
+// Messenger's and Instagram's restarts are the real ones (Instagram's spends the backend's own recovery budget, as on
+// Windows), and Google Messages' when it runs here, and Google Voice's when its accounts do; a scope no helper serves
+// gets the real one's own refusal; Google Voice and Google Messages when they do not run are refused here.
 internal sealed class HostedRestarts(IHelperRestarter inner, bool google = false, bool voice = false) : IHelperRestarter
 {
     public Task<HelperRestartResult> RestartAsync(string scope, bool signingIn, bool force, string? token = null, bool settle = false) =>
@@ -122,16 +132,17 @@ internal sealed class HostedRestarts(IHelperRestarter inner, bool google = false
             : Task.FromResult(new HelperRestartResult("refused", AccountFailureWords.NotOnThisServer, 0));
 }
 
-// The browser only Google Voice and the Google renewal ask of a host. Registered because the container builds those backends (their routes are refused
-// above); nothing that runs here calls it, and if something did, it would answer "cannot" rather than pretend. (Voice's photo re-encoder is real:
-// SkiaPhotoReencoder.)
+// The browser only Google Voice and the Google renewal ask of a host. Registered because the container builds those
+// backends (their routes are refused above); nothing that runs here calls it, and if something did, it would answer
+// "cannot" rather than pretend. (Voice's photo re-encoder is real: SkiaPhotoReencoder.)
 internal sealed class UnavailableGoogleBrowser : MessageLink.App.Services.IGoogleBrowser
 {
     public Task<MessageLink.App.Services.GoogleMessages.GoogleRefreshResult> RefreshAsync(string service, string profileId, CancellationToken cancellationToken) =>
         Task.FromResult(new MessageLink.App.Services.GoogleMessages.GoogleRefreshResult(null, AccountFailureWords.NotOnThisServer));
     public Task<MessageLink.App.GoogleSignInResult?> CreateProfileAsync(IReadOnlyDictionary<string, string> cookies, CancellationToken cancellationToken) =>
         Task.FromResult<MessageLink.App.GoogleSignInResult?>(null);
-    // A kept profile is never forgotten for being unreadable here: a Voice account's profile id is dropped only when its profile is known to be gone.
+    // A kept profile is never forgotten for being unreadable here: a Voice account's profile id is dropped only when
+    // its profile is known to be gone.
     public bool HasProfile(string profileId, string service = MessageLink.App.GoogleSignInProfile.VoiceService) => true;
     public Task DeleteProfileAsync(string profileId, string service = MessageLink.App.GoogleSignInProfile.VoiceService) => Task.FromException(UnavailableProviders.Refused());
 }

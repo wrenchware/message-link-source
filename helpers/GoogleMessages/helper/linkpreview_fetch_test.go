@@ -235,7 +235,7 @@ func TestLinkPreviewBoundsPageResponseAndSanitizesErrors(t *testing.T) {
 	}
 }
 
-// The shape of a YouTube watch page (measured 2026-10-08): about 1.4 MB, its og:image near 770 KB. The first MiB is read;
+// The measured shape of a YouTube watch page: about 1.4 MB, its og:image near 770 KB. The first MiB is read;
 // a tag past it is not.
 func TestLinkPreviewReadsTheStartOfALongPage(t *testing.T) {
 	page := func(at int) string {

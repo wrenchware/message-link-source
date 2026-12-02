@@ -142,7 +142,7 @@ func exifSegment(orientation uint16, count uint32, bigEndian bool) []byte {
 
 // A PNG stores its orientation in an eXIf chunk, which some renderers apply and others ignore. A turned PNG is sent with
 // the turn already in its pixels, so every client draws it the same way and its size is the drawn one. The re-encode a
-// colour model Messenger refuses needs used to drop the chunk without applying it.
+// color model Messenger refuses needs must not drop the chunk without applying it.
 func TestPreparePictureSendsATurnedPNGAsItIsShown(t *testing.T) {
 	// Two marks fix where the picture went: red at the stored top-left, green at the stored top-right.
 	stored := image.NewNRGBA(image.Rect(0, 0, 3, 2))

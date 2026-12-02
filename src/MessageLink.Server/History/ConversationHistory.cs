@@ -12,23 +12,27 @@ namespace MessageLink.Server;
 
 /// <summary>
 /// The server's whole copy of every conversation, as the ports and protocol answers the host serves. The copy itself is
-/// <see cref="HistoryCopy"/>, kept up from the providers' events, which this sees first (<see cref="Over"/>); the list rows are <see cref="HistoryRows"/>, the
-/// background reads and the walk <see cref="HistoryWalker"/>, the mirror check <see cref="HistoryMirror"/>. A client asks only for what changed after the
-/// number it holds (<see cref="SyncAsync"/>, <see cref="FeedAsync"/>), so its copy is whole by construction. The same copy answers the reads every client
-/// version already makes (<c>messages.page</c>, <c>history.held</c>, <c>messages.resolve</c>, the peeks): this stands in front of the router as each of those
-/// ports, and passes on whatever it does not hold.
+/// <see cref="HistoryCopy"/>, kept up from the providers' events, which this sees first (<see cref="Over"/>); the list
+/// rows are <see cref="HistoryRows"/>, the background reads and the walk <see cref="HistoryWalker"/>, the mirror check
+/// <see cref="HistoryMirror"/>. A client asks only for what changed after the number it holds (<see cref="SyncAsync"/>,
+/// <see cref="FeedAsync"/>), so its copy is whole by construction. The same copy answers the reads every client version
+/// already makes (<c>messages.page</c>, <c>history.held</c>, <c>messages.resolve</c>, the peeks): this stands in front
+/// of the router as each of those ports, and passes on whatever it does not hold.
 /// </summary>
 /// <remarks>
-/// <para>The sends, actions and changes pass through here rather than beside it: each port mixes calls the copy answers or reads back with calls it only
-/// hands on, and one object in front of the router is simpler for the host to wire than two for the same port.</para>
-/// <para>Events never wait here: each conversation's reads and writes run in order on a chain of its own beside the feed. Reads nobody asked for are paced per
-/// service, and a service whose reads cost a budget (<see cref="HistoryFacts.ReadsCostBudget"/>, Instagram's) has them one page at a time out of it. Logs
-/// counts, states and one-way tags only.</para>
+/// <para>The sends, actions and changes pass through here rather than beside it: each port mixes calls the copy answers
+/// or reads back with calls it only hands on, and one object in front of the router is simpler for the host to wire
+/// than two for the same port.</para>
+/// <para>Events never wait here: each conversation's reads and writes run in order on a chain of its own beside the
+/// feed. Reads nobody asked for are paced per service, and a service whose reads cost a budget
+/// (<see cref="HistoryFacts.ReadsCostBudget"/>, Instagram's) has them one page at a time out of it. Logs counts, states
+/// and one-way tags only.</para>
 /// </remarks>
 internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPreviewLoader, IMessageSender, IMessagePeek, IHistoryWindowReader, IMessageActions,
     IMessageMutations, IDisposable
 {
-    /// <summary>The conversations a reconnect reads again at once (the most recently active); the rest are read again when opened.</summary>
+    /// <summary>The conversations a reconnect reads again at once (the most recently active); the rest are read again
+    /// when opened.</summary>
     public const int CatchUpChats = 100;
     private const string RowsPage = "rows:";
 
@@ -57,7 +61,8 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
     private long syncRefreshMinute;
     private int syncRefreshes;
 
-    /// <param name="facts">Each conversation's service's own facts (its budget, its echo of sends, its events). Every server states them: none taken for granted.</param>
+    /// <param name="facts">Each conversation's service's own facts (its budget, its echo of sends, its events). Every
+    /// server states them: none taken for granted.</param>
     public ConversationHistory(HistoryDatabase db, IChatReader chats, IMessageSender sender, IMessagePeek? peek, IHistoryWindowReader? windows,
         IMessageActions? actions, IMessageMutations? mutations, Action<string> log, IHistoryFacts facts)
     {
@@ -107,8 +112,9 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
             await refusals.LoadAsync().ConfigureAwait(false);
             working = Task.Run(walker.WorkAsync, CancellationToken.None);
             walking = Task.Run(walker.WalkAsync, CancellationToken.None);
-            // The list rows at once (the walk's fills wait their 20 s): a client that starts over is handed the list from them. Asked for before the rows'
-            // loop starts, so its first pass reads the list ahead of any row an early event asked for.
+            // The list rows at once (the walk's fills wait their 20 s): a client that starts over is handed the list
+            // from them. Asked for before the rows' loop starts, so its first pass reads the list ahead of any row an
+            // early event asked for.
             rows.ListDue();
             rowing = Task.Run(rows.RunAsync, CancellationToken.None);
         });
@@ -132,8 +138,9 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
     internal static string Tag(string chatId) => HistoryParts.Tag(chatId);
 
     /// <summary>
-    /// An account was signed out, removed from the server, or Google's local data was reset (<c>ProtocolServices.AccountEnded</c>): its conversations' copies
-    /// go. Never waits; the task ends when they have gone, for a Voice sign-out that lets no sign-in of the number in before then. It never fails.
+    /// An account was signed out, removed from the server, or Google's local data was reset
+    /// (<c>ProtocolServices.AccountEnded</c>): its conversations' copies go. Never waits; the task ends when they have
+    /// gone, for a Voice sign-out that lets no sign-in of the number in before then. It never fails.
     /// </summary>
     public Task Ended(string account, string? key) => Task.WhenAll(ServiceTags.EndedPrefixes(account, key).Select(prefix => Forget(account, prefix)));
 
@@ -155,8 +162,9 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
     }
 
     /// <summary>
-    /// Conversations gone from their service: each list row leaves now, and from the feed once the copy lets it go, and the server's copy is deleted. A
-    /// deletion the service announces and one the refusal ledger concludes come here alike, so the two are the same forget. Says whether it finished; never throws.
+    /// Conversations gone from their service: each list row leaves now, and from the feed once the copy lets it go, and
+    /// the server's copy is deleted. A deletion the service announces and one the refusal ledger concludes come here
+    /// alike, so the two are the same forget. Says whether it finished; never throws.
     /// </summary>
     private Task<bool> ForgetChatsAsync(IReadOnlyList<string> named, Func<bool>? due = null)
     {
@@ -177,9 +185,10 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
         });
     }
 
-    // Forgotten for its service's refusals, then told to every client as the deletion a service announces is, which this one never had: each device drops
-    // it from its list and its kept copies the same way. One the service answered for meanwhile has come back: nothing more is done, and its row is read
-    // again, as the copy is filled again when it next moves.
+    // Forgotten for its service's refusals, then told to every client as the deletion a service announces is, which
+    // this one never had: each device drops it from its list and its kept copies the same way. One the service answered
+    // for meanwhile has come back: nothing more is done, and its row is read again, as the copy is filled again when it
+    // next moves.
     private async Task<bool> ForgetRefusedAsync(string chatId, Func<bool> due)
     {
         if (!due()) return false;
@@ -193,8 +202,9 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
         return true;
     }
 
-    /// <summary>The router as the history looks conversations up in it, for another part of the server that looks them up too (the Marketplace label): a
-    /// conversation the service says it doesn't have counts toward forgetting it whoever asked.</summary>
+    /// <summary>The router as the history looks conversations up in it, for another part of the server that looks them
+    /// up too (the Marketplace label): a conversation the service says it doesn't have counts toward forgetting it
+    /// whoever asked.</summary>
     public IChatReader Lookups => chats;
 
     /// <summary>The clock the refusal ledger counts days by (for the checks).</summary>
@@ -217,18 +227,21 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
     {
         var limit = Math.Clamp(request.Limit ?? WholeHistoryLimits.DefaultPage, 1, WholeHistoryLimits.MaxPage);
         var heldOnly = request.HeldOnly == true;
-        // A held sync (protocol 34) asks no service anything: one the server has not filled yet is refused as still loading, and nothing is read for it.
+        // A held sync (protocol 34) asks no service anything: one the server has not filled yet is refused as still
+        // loading, and nothing is read for it.
         var chat = heldOnly
             ? await copy.HeldFilledAsync(request.ChatId, cancellationToken).ConfigureAwait(false)
             : await copy.FilledAsync(request.ChatId, cancellationToken).ConfigureAwait(false);
         await copy.SettledAsync(chat, cancellationToken).ConfigureAwait(false);
-        // Not under Gate, which a read of the service holds for as long as that takes (a page waits at most SettleWait for the events under way, and so does this).
+        // Not under Gate, which a read of the service holds for as long as that takes (a page waits at most SettleWait
+        // for the events under way, and so does this).
         var answer = await copy.SinceAsync(chat, request.Since, limit, cancellationToken).ConfigureAwait(false);
-        // A sync is how a client of 24 opens a conversation (and reads its newest after an event), so it is read again behind the answer when stale, as a
-        // newest page is: otherwise a conversation the service changed without an event stays as it was until the walk. Queued after the answer, so the
-        // read cannot take Gate ahead of the events this sync waited for. A sync cannot say it is an open rather than a catch-up, so these are few a minute,
-        // and never where reads cost a budget: a read nobody asked for is not one to make there.
-        // A held sync is a phone keeping its copies ahead, not an open: it reads nothing behind its answer either.
+        // A sync is how a client of 24 opens a conversation (and reads its newest after an event), so it is read again
+        // behind the answer when stale, as a newest page is: otherwise a conversation the service changed without an
+        // event stays as it was until the walk. Queued after the answer, so the read cannot take Gate ahead of the
+        // events this sync waited for. A sync cannot say it is an open rather than a catch-up, so these are few a
+        // minute, and never where reads cost a budget: a read nobody asked for is not one to make there. A held sync is
+        // a phone keeping its copies ahead, not an open: it reads nothing behind its answer either.
         if (!heldOnly && copy.Stale(chat) && !facts.FactsOf(request.ChatId).ReadsCostBudget && TakeSyncRefresh()) copy.Enqueue(request.ChatId, HistoryWork.Open);
         return answer;
     }
@@ -249,17 +262,20 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
         var before = new Position(request.BeforeTimestamp.UtcTicks, request.BeforeSortKey ?? "", request.BeforeId ?? "");
         if (request.HeldOnly == true)
         {
-            // Export's count and copy, and the phone's look-back: what the server holds and nothing more. One it does not hold is refused as a held sync
-            // refuses it, not filled from the service first; Export fills it with its own sync before paging back.
+            // Export's count and copy, and the phone's look-back: what the server holds and nothing more. One it does
+            // not hold is refused as a held sync refuses it, not filled from the service first; Export fills it with
+            // its own sync before paging back.
             var heldChat = await copy.HeldFilledAsync(request.ChatId, cancellationToken).ConfigureAwait(false);
-            // Whole or not as the state the rows were read under says: a whole read finishing meanwhile called it whole with the rows it wrote unread.
+            // Whole or not as the state the rows were read under says: a whole read finishing meanwhile would call it
+            // whole with the rows it wrote unread.
             var state = heldChat.State;
             var held = await copy.HeldBeforeAsync(heldChat.ChatId, state, before, limit + 1, cancellationToken).ConfigureAwait(false);
             return new(held.TakeLast(limit).ToArray(), held.Count > limit, state.Complete);
         }
         var chat = await copy.FilledAsync(request.ChatId, cancellationToken).ConfigureAwait(false);
         var page = await copy.OlderPageAsync(chat, before, limit, cancellationToken).ConfigureAwait(false);
-        // Whole as the state the page was answered under says, not as the conversation stands after it: a forgotten one answers nothing and is not whole.
+        // Whole as the state the page was answered under says, not as the conversation stands after it: a forgotten one
+        // answers nothing and is not whole.
         return new(page.Messages, page.More, page.Complete);
     }
 
@@ -281,8 +297,8 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
             if (copy.Parse(page[RowsPage.Length..]) is not { } from) return await RowsFromAsync(0, reset: true, limit, clock, cancellationToken).ConfigureAwait(false);
             return await RowsFromAsync(from, reset: false, limit, clock, cancellationToken).ConfigureAwait(false);
         }
-        // Nothing held, or held under another epoch: the whole list, and every copy read again when opened. Messages are not carried (every one held would
-        // come after 0); a copy is filled when its conversation is opened.
+        // Nothing held, or held under another epoch: the whole list, and every copy read again when opened. Messages
+        // are not carried (every one held would come after 0); a copy is filled when its conversation is opened.
         if (copy.Parse(request.Since) is not { } since || since > db.Seq)
         {
             try { await rows.Ready.WaitAsync(timings.RowsReadyWait, cancellationToken).ConfigureAwait(false); }
@@ -366,7 +382,8 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
         return mirror.Result();
     }
 
-    // ---- IChatReader: the list as the services give it, each row's last message from the copy; a conversation's pages from the copy ----
+    // ---- IChatReader: the list as the services give it, each row's last message from the copy; a conversation's pages
+    // from the copy ----
 
     public async Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default)
     {
@@ -385,7 +402,7 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
 
     public async Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default)
     {
-        // A cursor of the service's (handed out before this copy held the conversation) goes on to it, as before.
+        // A cursor of the service's (handed out before this copy held the conversation) goes on to it.
         if (olderThan is not null && !HistoryPosition.IsCursor(olderThan))
             return await chats.GetMessagesAsync(chatId, olderThan, cancellationToken).ConfigureAwait(false);
         if (!await copy.IsReadyAsync(cancellationToken).ConfigureAwait(false)) return await chats.GetMessagesAsync(chatId, olderThan, cancellationToken).ConfigureAwait(false);
@@ -394,7 +411,8 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
         if (!chat.State.Filled)
         {
             var (page, _) = await copy.RefreshAsync(chat, HistoryReason.Open, cancellationToken).ConfigureAwait(false);
-            // A page the service is still loading (or one that came back partial) is handed on as it is, and the copy waits for a whole one.
+            // A page the service is still loading (or one that came back partial) is handed on as it is, and the copy
+            // waits for a whole one.
             if (!chat.State.Filled) return page ?? await chats.GetMessagesAsync(chatId, null, cancellationToken).ConfigureAwait(false);
         }
         else if (olderThan is null && copy.Stale(chat)) copy.Enqueue(chatId, HistoryWork.Open);
@@ -422,7 +440,8 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
         return receipt;
     }
 
-    /// <summary>A conversation a first message just made: filled now, as an open would (the person has just sent), rather than at the walk's next pass.</summary>
+    /// <summary>A conversation a first message just made: filled now, as an open would (the person has just sent),
+    /// rather than at the walk's next pass.</summary>
     public void Started(string chatId)
     {
         if (!copy.IsReady) return;
@@ -435,8 +454,9 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
         });
     }
 
-    // A send to a conversation whose service does not announce its own sends (HistoryFacts.EchoesOwnSends: Instagram's) is read back as an open is, the
-    // person having just sent: one read per send, and what it finds is announced as any find is. Files and scheduled sends come here too (HistoryReadBack).
+    // A send to a conversation whose service does not announce its own sends (HistoryFacts.EchoesOwnSends: Instagram's)
+    // is read back as an open is, the person having just sent: one read per send, and what it finds is announced as any
+    // find is. Files and scheduled sends come here too (HistoryReadBack).
     internal void ReadBackSent(string chatId)
     {
         if (facts.FactsOf(chatId).EchoesOwnSends || copy.Whole(chatId) is null) return;
@@ -458,7 +478,8 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
             ?? await copy.HeldMessageAsync(chatId, messageId, cancellationToken).ConfigureAwait(false)
             ?? (peek is null ? null : await peek.PeekAsync(chatId, messageId, cancellationToken).ConfigureAwait(false));
 
-    // The copy keeps only whole messages (pages, and event reads a whole copy stands behind), so what it holds is whole, and so is what an event's read brings.
+    // The copy keeps only whole messages (pages, and event reads a whole copy stands behind), so what it holds is
+    // whole, and so is what an event's read brings.
     public async ValueTask<ChatMessage?> PeekWholeAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
         await copy.PendingAsync(chatId, messageId, cancellationToken).ConfigureAwait(false)
             ?? await copy.HeldMessageAsync(chatId, messageId, cancellationToken).ConfigureAwait(false)
@@ -506,7 +527,8 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
     public async Task DeleteAsync(string chatId, string messageId, bool forEveryone, CancellationToken cancellationToken = default)
     {
         await (mutations ?? throw new NotSupportedException()).DeleteAsync(chatId, messageId, forEveryone, cancellationToken).ConfigureAwait(false);
-        // Removed for this account alone: gone from every copy at once. Unsent for everyone: the service says how it shows, so it is read back.
+        // Removed for this account alone: gone from every copy at once. Unsent for everyone: the service says how it
+        // shows, so it is read back.
         if (forEveryone || !copy.Removed(chatId, [messageId])) copy.Confirm(chatId, messageId);
     }
 
@@ -517,7 +539,8 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
 
     private void Observe(RealtimeEvent change)
     {
-        // Before the store is open, events wait in arrival order and are taken in that order once it is (a delete never ahead of the change it followed).
+        // Before the store is open, events wait in arrival order and are taken in that order once it is (a delete never
+        // ahead of the change it followed).
         lock (early)
         {
             if (!earlyTaken)
@@ -534,7 +557,8 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
     {
         try { await copy.Ready.ConfigureAwait(false); }
         catch (Exception) { }
-        // Under the lock, so nothing that arrives meanwhile is taken ahead of what waited (taking one only queues its work).
+        // Under the lock, so nothing that arrives meanwhile is taken ahead of what waited (taking one only queues its
+        // work).
         lock (early)
         {
             foreach (var change in early) Take(change);
@@ -569,12 +593,13 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
                 copy.Removed(chatId, [.. ids]);
                 return;
             case RealtimeKind.ChatChanged:
-                // Every row it names is built again (a read of the router's own list), however many: a Messenger reconnect names them all.
+                // Every row it names is built again (a read of the router's own list), however many: a Messenger
+                // reconnect names them all.
                 foreach (var id in Named(change)) rows.Soon(id, read: true);
                 foreach (var id in Named(change).Take(HistoryCopy.MaxEventIds))
                 {
-                    // Where reads cost a budget (Instagram's), arrivals come as their own events from its own reads; a read here would cost the budget for a
-                    // row that moved.
+                    // Where reads cost a budget (Instagram's), arrivals come as their own events from its own reads; a
+                    // read here would cost the budget for a row that moved.
                     if (facts.FactsOf(id).ReadsCostBudget) continue;
                     copy.Enqueue(id, copy.Whole(id) is not null ? HistoryWork.Check : HistoryWork.Arrival);
                 }
@@ -583,7 +608,8 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
                 _ = ForgetChatsAsync([.. Named(change)]);
                 return;
             case RealtimeKind.Disconnected:
-                // What arrives until the service is back may have a gap below it: only a read of the newest page makes these whole again.
+                // What arrives until the service is back may have a gap below it: only a read of the newest page makes
+                // these whole again.
                 foreach (var chat in copy.InScope(change.Scope)) chat.MarkSuspect();
                 return;
             case RealtimeKind.Connected or RealtimeKind.ResyncRequired:
@@ -593,7 +619,8 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
                 rows.ListDue();
                 var scoped = copy.InScope(change.Scope).ToArray();
                 foreach (var chat in scoped) chat.MarkSuspect();
-                // Whatever these did while the service was away is read again: the most recently active now, the rest when opened.
+                // Whatever these did while the service was away is read again: the most recently active now, the rest
+                // when opened.
                 foreach (var chat in scoped.OrderByDescending(chat => chat.State.Newest?.Ticks ?? 0).Take(CatchUpChats)) copy.Enqueue(chat.ChatId, HistoryWork.CatchUp);
                 return;
             }

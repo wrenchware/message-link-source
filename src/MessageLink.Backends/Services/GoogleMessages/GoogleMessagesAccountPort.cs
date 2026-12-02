@@ -3,7 +3,7 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services.GoogleMessages;
 
-// The Google Messages account behind IGoogleMessagesAccount, so a window (or a remote client, later) manages it without
+// The Google Messages account behind IGoogleMessagesAccount, so a window or a remote client manages it without
 // holding GoogleMessagesBackend. Every call is the backend's own; nothing here decides anything.
 // Renewal, pairing and reconnect behaviour stay in the backend and GoogleSignInKeeper.
 internal sealed class GoogleMessagesAccountPort(GoogleMessagesBackend google, GoogleMediaBackend media) : IGoogleMessagesAccount
@@ -42,7 +42,8 @@ internal sealed class GoogleMessagesAccountPort(GoogleMessagesBackend google, Go
     public Task SetHistoryIndexingAsync(bool enabled, CancellationToken cancellationToken = default)
     {
         google.HistoryIndexingEnabled = enabled;
-        // Saved here, where the backend runs, because that is where its next start reads it. Saved by the window it went to the PC's folder, and a server came back with the download on.
+        // Saved here, where the backend runs, because that is where its next start reads it. Saved by the window it
+        // would go to the PC's folder, and a server would come back with the download on.
         MessageLink.App.Services.SearchIndexPreference.Save(enabled);
         return Task.CompletedTask;
     }

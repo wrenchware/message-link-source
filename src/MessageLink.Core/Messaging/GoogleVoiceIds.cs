@@ -1,8 +1,8 @@
 namespace MessageLink.Core.Messaging;
 
-// How Google Voice names things in the shared inbox, and the one decision about them that every client needs: which text
-// conversation a call row routes to. Every id carries its account, so several Voice accounts never collide and every call
-// reaches the helper that owns the conversation: gvoice:<account key>:<Voice id>.
+// How Google Voice names things in the shared inbox, and the one decision about them that every client needs: which
+// text conversation a call row routes to. Every id carries its account, so several Voice accounts never collide and
+// every call reaches the helper that owns the conversation: gvoice:<account key>:<Voice id>.
 public static class GoogleVoiceIds
 {
     public const string Network = "Google Voice";

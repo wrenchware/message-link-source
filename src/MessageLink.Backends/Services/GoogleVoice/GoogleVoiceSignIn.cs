@@ -21,7 +21,8 @@ internal static class GoogleVoiceSignIn
         return now;
     }
 
-    // Which Google-account cookies differ between two sessions, by name, for the log. Values are compared in memory only.
+    // Which Google-account cookies differ between two sessions, by name, for the log. Values are compared in memory
+    // only.
     public static string[] Changed(IReadOnlyDictionary<string, string> before, IReadOnlyDictionary<string, string> after) =>
         AccountCookies.Where(name => after.TryGetValue(name, out var fresh) && fresh.Length > 0 &&
             (!before.TryGetValue(name, out var old) || old != fresh)).ToArray();
@@ -33,8 +34,8 @@ internal static class GoogleVoiceSignIn
 
 // When one Voice account's sign-in is renewed early: once per sign-in, between 110 and 117 minutes after Google made it
 // (GoogleSignInSchedule's window), the kept profile is loaded and a new sign-in handed to the running helper in place.
-// A try that fails for a passing reason costs that sign-in's try only, and Google's refusal at two hours is recovered the
-// way it always was; an answer that would come again every time stops it for the account for the run.
+// A try that fails for a passing reason costs that sign-in's try only, and Google's refusal at two hours is recovered
+// by the ordinary path; an answer that would come again every time stops it for the account for the run.
 internal sealed class GoogleVoiceEarlyRenewal
 {
     private DateTimeOffset? triedFor;

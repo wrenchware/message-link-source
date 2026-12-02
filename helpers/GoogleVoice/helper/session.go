@@ -11,9 +11,9 @@ import (
 )
 
 // Google refuses a sign-in this app copied out of a browser two hours after Google made it, whatever the helper does
-// meanwhile. Until 0.1.309 the helper called accounts.google.com/RotateCookies every nine minutes on the belief that it
-// renewed __Secure-1PSIDTS as Chrome's does; every answer it logged changed only SIDCC and its two siblings, and each one
-// restarted realtime for nothing. Only the app's kept browser profile renews the sign-in: before the two hours through
+// meanwhile. The helper does not call accounts.google.com/RotateCookies: it does not renew __Secure-1PSIDTS here as it
+// does for Chrome, every answer changes only SIDCC and its two siblings, and each one restarts realtime for nothing.
+// Only the app's kept browser profile renews the sign-in: before the two hours through
 // cookies.replace (cookie_replace.go), after them by starting a new helper with what the profile hands back.
 
 func (a *adapter) isCurrentGeneration(generation uint64) bool {

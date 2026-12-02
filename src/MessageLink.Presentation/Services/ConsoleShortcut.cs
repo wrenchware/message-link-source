@@ -2,8 +2,8 @@ namespace MessageLink.Presentation.Services;
 
 /// <summary>
 /// Ctrl+`: the chat console. Read from each window's PreviewKeyDown rather than as a KeyboardAccelerator: the accelerator
-/// (on the grave-accent key, VK_OEM_3) never fired in normal use — app.log had the console opened from the tray but never
-/// by the shortcut, beside working Ctrl+F and Ctrl+Shift+M accelerators — and a key-down that a focused text box
+/// (on the grave-accent key, VK_OEM_3) does not fire in normal use, though the Ctrl+F and Ctrl+Shift+M accelerators do,
+/// and a key-down that a focused text box
 /// (the composer, search) takes as its own never reaches an accelerator at all. The tunnelling preview sees it first.
 /// </summary>
 /// <remarks>

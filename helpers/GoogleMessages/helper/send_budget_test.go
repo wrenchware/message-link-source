@@ -23,8 +23,8 @@ func replyText(t *testing.T, a *adapter, chat, target string) (any, string) {
 	return a.sendCall(shortCall(t), request{Method: "ui.sendText", Params: params})
 }
 
-// messageRefs is cleared whole at 5000 entries, and a reply looked its target up there alone: a reply to a message
-// still on screen was refused with no reason. The conversation's newest page is asked for, as a reaction does.
+// messageRefs is cleared whole at 5000 entries, so a reply that looked its target up there alone would refuse a message
+// still on screen with no reason. The conversation's newest page is asked for, as a reaction does.
 func TestReplyFindsATargetNoLongerHeld(t *testing.T) {
 	a, relay, phone, _ := sendingAdapter(t, true)
 	phone.describes(rcsChat("chat", "sim-a"))
@@ -149,8 +149,8 @@ func (s stallingSend) RoundTrip(req *http.Request) (*http.Response, error) {
 	return nil, req.Context().Err()
 }
 
-// A deadline during the post to the relay was read as the phone not answering, so a send the relay may never have
-// taken was reported as handed on. Only a deadline while waiting for the phone, after the relay took the post, is.
+// A deadline during the post to the relay is not the phone not answering: the relay may never have taken the send, so
+// it is not reported as handed on. Only a deadline while waiting for the phone, after the relay took the post, is.
 func TestSendCutOffDuringThePostIsUnknownNotPending(t *testing.T) {
 	relay := &recordingRelay{}
 	a := relayAdapter(stallingSend{relay})

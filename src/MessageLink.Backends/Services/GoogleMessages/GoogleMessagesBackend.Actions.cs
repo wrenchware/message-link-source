@@ -24,8 +24,8 @@ internal sealed partial class GoogleMessagesBackend
     }
     public async Task MarkReadAsync(string chatId,string messageId,CancellationToken cancellationToken=default)
     {
-        // A message still on its way has no id Google knows. Answering this as done showed the conversation read while Google
-        // was never told; refused, it stays as Google says and is read again once the real id arrives.
+        // A message still on its way has no id Google knows. Answering this as done would show the conversation read
+        // while Google was never told; refused, it stays as Google says and is read again once the real id arrives.
         if(messageId.StartsWith(PendingPrefix,StringComparison.Ordinal))
         {
             GoogleMessagesLog.Write($"operation=mark_read outcome=deferred reason=pending chat={GoogleMessagesLog.Tag(chatId)}");
@@ -37,7 +37,8 @@ internal sealed partial class GoogleMessagesBackend
         try
         {
             var after=await RefreshChatAsync(chatId,cancellationToken);
-            // Whether Google still says unread straight after taking the read: the first sign of a read it did not keep.
+            // Whether Google still says unread straight after taking the read: the first sign of a read it did not
+            // keep.
             GoogleMessagesLog.Write($"mark read chat={GoogleMessagesLog.Tag(chatId)} unread_after={(after.Unread ? "yes" : "no")}");
         }
         catch(OperationCanceledException) when(cancellationToken.IsCancellationRequested) { throw; }

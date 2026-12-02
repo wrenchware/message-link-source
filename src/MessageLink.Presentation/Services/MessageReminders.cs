@@ -4,9 +4,9 @@ namespace MessageLink.Presentation.Services;
 /// <remarks>
 /// <para>A reminder is kept in Saved Messages with its time (<see cref="SavedMessage.RemindAt"/>), so it survives a restart
 /// and is seen, and cancelled, in the Saved Messages list. Each one still to come is also handed to Windows for its time
-/// (<see cref="ReminderSchedule"/>), so it comes on time while Messages is closed; a running Messages takes it back just
+/// (<see cref="ReminderSchedule"/>), so it comes on time while Message Link is closed; a running Message Link takes it back just
 /// before its moment and raises it itself. When Windows cannot hold it (a development copy, notifications not registered), a
-/// time that passed while Messages was closed is delivered once at the next start, after the start-up quiet period; nothing
+/// time that passed while Message Link was closed is delivered once at the next start, after the start-up quiet period; nothing
 /// is dropped for being late.</para>
 /// <para>Nothing here contacts a service or marks anything read: the notification is built from the saved copy. A reminder
 /// whose account is not signed in now is left as it is, to be delivered when that account is back, as a snooze is; Windows
@@ -208,7 +208,7 @@ public sealed class MessageReminders : IDisposable
         {
             if (item is not { RemindAt: null, RemindedAt: { } raised }) continue;
             // When it was raised, not when it was due: raised late by another device after this one started, it is a reminder this device was running for. A row marked by a device
-            // that did not say when (an older one) is judged by the time it was due, as before.
+            // that did not say when (an older one) is judged by the time it was due.
             // The raising device's clock may be wrong by any amount: it cannot have raised it before it was due, nor after now.
             var rang = item.RaisedAt is { } stamped ? (stamped < raised ? raised : stamped > now ? now : stamped) : raised;
             if (rang < runningSince || rang + OwedKept < now) continue;

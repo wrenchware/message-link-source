@@ -46,7 +46,7 @@ func TestFolderMovesSendMessengersOwnRequests(t *testing.T) {
 }
 
 // Messenger names an archived conversation "archived" or "e2ee_cutover_archived", or clears the name under the archive's
-// parent; "archive" is what this helper saved before 2026-10-17. Every one of them reads as archived, nothing else does.
+// parent; "archive" is what an earlier build of this helper saved. Every one of them reads as archived, nothing else does.
 func TestEveryArchivedFolderMessengerUsesReadsAsArchived(t *testing.T) {
 	s := newStore()
 	s.apply(&table.LSTable{LSDeleteThenInsertThread: []*table.LSDeleteThenInsertThread{

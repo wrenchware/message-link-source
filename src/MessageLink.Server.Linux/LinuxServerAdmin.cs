@@ -5,7 +5,9 @@ using MessageLink.Protocol;
 namespace MessageLink.Server.Linux;
 
 /// <summary>
-/// Where the server's image came from, as the image says (<c>MESSAGES_CHANNEL</c>, <c>MESSAGES_REVISION</c> and the build time, <c>MESSAGES_IMAGE_BUILT</c> or <c>MESSAGES_CHROME_BUILT</c>): build arguments the GitHub workflow and install-unraid.sh set. A value that is not the expected shape is not shown (null), never passed on as it is.
+/// Where the server's image came from, as the image says (<c>MESSAGES_CHANNEL</c>, <c>MESSAGES_REVISION</c> and the
+/// build time, <c>MESSAGES_IMAGE_BUILT</c> or <c>MESSAGES_CHROME_BUILT</c>): build arguments the GitHub workflow and
+/// install-unraid.sh set. A value that is not the expected shape is not shown (null), never passed on as it is.
 /// </summary>
 internal sealed partial record ServerImage(string? Channel, string? Revision, DateTimeOffset? Built)
 {
@@ -14,7 +16,7 @@ internal sealed partial record ServerImage(string? Channel, string? Revision, Da
             variable("MESSAGES_REVISION") is { } revision && RevisionWord().IsMatch(revision) ? revision[..12] : null,
             ChromeBuild.ParseBuilt(variable("MESSAGES_IMAGE_BUILT")) ?? ChromeBuild.ParseBuilt(variable("MESSAGES_CHROME_BUILT")));
 
-    // \z, not $: $ also matches before a final newline, and these values reach the owner's dialog.
+    // \z, not $: $ also matches before a final newline, and these values reach the server's owner's dialog.
     [GeneratedRegex(@"^[a-z][a-z0-9:._-]{0,63}\z")]
     private static partial Regex ChannelWord();
 
@@ -26,28 +28,36 @@ internal sealed partial record ServerImage(string? Channel, string? Revision, Da
 /// The Linux server's administration (protocol 20), for its page and its devices' reads: what the server is, the
 /// accounts it holds, and removing one of them.
 /// <para>
-/// Removing an account removes the server's copy and nothing else. It is the same as signing that account out on the server (its sign-in and the conversations it kept go; nothing is
-/// sent to the service, so the account itself, the phone and every other device that signed in to it are untouched), with two differences. A Messenger account's device keys and
-/// retained history (the helper's <c>accounts/&lt;key&gt;</c> folder on the keys volume, kept in place by a sign-out so a new sign-in reuses the device) are set aside under
-/// <c>set-aside/</c> rather than deleted: they hold encrypted history that is never destroyed here, and moved out of the live root no later sign-in on the server can run the same device as a
-/// PC that may hold it. And the originals of saved messages' photos stay: saved messages are every device's, and a removal must not take their pictures from the others.
+/// Removing an account removes the server's copy and nothing else. It is the same as signing that account out on the
+/// server (its sign-in and the conversations it kept go; nothing is sent to the service, so the account itself, the
+/// phone and every other device that signed in to it are untouched), with two differences. A Messenger account's device
+/// keys and retained history (the helper's <c>accounts/&lt;key&gt;</c> folder on the keys volume, kept in place by a
+/// sign-out so a new sign-in reuses the device) are set aside under <c>set-aside/</c> rather than deleted: they hold
+/// encrypted history that is never destroyed here, and moved out of the live root no later sign-in on the server can
+/// run the same device as a PC that may hold it. And the originals of saved messages' photos stay: saved messages are
+/// every device's, and a removal must not take their pictures from the others.
 /// </para>
 /// <para>
-/// Refused, with a fixed word, is Google Messages, which has no sign-out: it is removed by unpairing the server on the phone. Removal and the start's restore share the
-/// provider's lifecycle lock, so a restore cannot sign in the identity being quarantined. Logged as fixed words only.
+/// Refused, with a fixed word, is Google Messages, which has no sign-out: it is removed by unpairing the server on the
+/// phone. Removal and the start's restore share the provider's lifecycle lock, so a restore cannot sign in the identity
+/// being quarantined. Logged as fixed words only.
 /// </para>
 /// </summary>
 internal sealed class LinuxServerAdmin(LinuxServerAdmin.Parts parts) : MessageLink.Server.IComposedServerAdmin
 {
     /// <param name="App">The application version the server was built from.</param>
-    /// <param name="ChromeSandbox">The latest reading of the server's Chrome (<see cref="ChromeSandboxWords"/>), or null when it runs none.</param>
-    /// <param name="MessengerKey">The helper's key for the Messenger account saved here (its <c>accounts/</c> folder name), from its saved session, or null when none is known. Read before a
-    /// sign-out deletes what it is read from.</param>
+    /// <param name="ChromeSandbox">The latest reading of the server's Chrome (<see cref="ChromeSandboxWords"/>), or
+    /// null when it runs none.</param>
+    /// <param name="MessengerKey">The helper's key for the Messenger account saved here (its <c>accounts/</c> folder
+    /// name), from its saved session, or null when none is known. Read before a sign-out deletes what it is read
+    /// from.</param>
     /// <param name="GooglePaired">Whether Google Messages has a pairing saved here.</param>
     /// <param name="GoogleConnected">Whether Google Messages is connected now.</param>
     /// <param name="LoginGate">The provider's lifecycle lock, shared with the start's restore.</param>
-    /// <param name="MessengerKeysRoot">The helper's private root on the keys volume (<c>&lt;keys&gt;/Messenger</c>).</param>
-    /// <param name="EncryptedFlag">Messenger's <c>encrypted.on</c> beside its session, which goes with a device that is set aside.</param>
+    /// <param name="MessengerKeysRoot">The helper's private root on the keys volume
+    /// (<c>&lt;keys&gt;/Messenger</c>).</param>
+    /// <param name="EncryptedFlag">Messenger's <c>encrypted.on</c> beside its session, which goes with a device that is
+    /// set aside.</param>
     /// <param name="GoogleNumber">The paired phone's number, once a conversation has loaded.</param>
     /// <param name="MessengerName">The Facebook account's name, once a conversation has loaded.</param>
     internal sealed record Parts(string App, DateTimeOffset Started, ServerImage Image, Func<string?> ChromeSandbox,
@@ -63,7 +73,8 @@ internal sealed class LinuxServerAdmin(LinuxServerAdmin.Parts parts) : MessageLi
     {
         var accounts = new List<ServerAccount>();
         if (parts.GoogleRuns && parts.GooglePaired())
-            // A pairing removed on the phone, or a sign-in Google refused, is Saved ("not connected"), not Paired (as WindowsServerAdmin).
+            // A pairing removed on the phone, or a sign-in Google refused, is Saved ("not connected"), not Paired (as
+            // WindowsServerAdmin).
             accounts.Add(new(ServerAccountProviders.GoogleMessages, parts.GoogleConnected() ? ServerAccountStates.Connected
                 : parts.GoogleNeedsSignIn?.Invoke() == true ? ServerAccountStates.Saved : ServerAccountStates.Paired, Removable: parts.GoogleRemove is not null, Name: parts.GoogleNumber?.Invoke()));
         var messenger = parts.Messenger.State;
@@ -76,8 +87,9 @@ internal sealed class LinuxServerAdmin(LinuxServerAdmin.Parts parts) : MessageLi
     }
 
     /// <summary>
-    /// Told of an account removed here, as a client's sign-out tells the server (<c>ProtocolServices.AccountEnded</c>: <c>messenger</c>, <c>instagram</c>, or
-    /// <c>google-reset</c>), so what the server keeps of it goes too: the whole history's copies of its conversations. A Voice number's sign-out forgets its own.
+    /// Told of an account removed here, as a client's sign-out tells the server (<c>ProtocolServices.AccountEnded</c>:
+    /// <c>messenger</c>, <c>instagram</c>, or <c>google-reset</c>), so what the server keeps of it goes too: the whole
+    /// history's copies of its conversations. A Voice number's sign-out forgets its own.
     /// </summary>
     public Action<string, string?>? Ended { get; set; }
 
@@ -88,7 +100,8 @@ internal sealed class LinuxServerAdmin(LinuxServerAdmin.Parts parts) : MessageLi
             case ServerAccountProviders.GoogleMessages:
                 return Told(await RemoveGoogleAsync(cancellationToken).ConfigureAwait(false), "google-reset", null);
             case ServerAccountProviders.GoogleVoice:
-                // What the server kept of the number goes with the sign-out, only when the number is gone: a sign-in of it again meanwhile keeps its own.
+                // What the server kept of the number goes with the sign-out, only when the number is gone: a sign-in of
+                // it again meanwhile keeps its own.
                 return await RemoveVoiceAsync(key).ConfigureAwait(false);
             case ServerAccountProviders.Messenger:
             case ServerAccountProviders.Instagram:
@@ -127,7 +140,8 @@ internal sealed class LinuxServerAdmin(LinuxServerAdmin.Parts parts) : MessageLi
         return new(true);
     }
 
-    // The phone is asked to drop the server when it can be; the pairing is forgotten either way (GoogleMessagesBackend.RemoveAsync).
+    // The phone is asked to drop the server when it can be; the pairing is forgotten either way
+    // (GoogleMessagesBackend.RemoveAsync).
     private async Task<AccountRemoved> RemoveGoogleAsync(CancellationToken cancellationToken)
     {
         if (!parts.GoogleRuns || parts.GoogleRemove is not { } remove)
@@ -147,7 +161,8 @@ internal sealed class LinuxServerAdmin(LinuxServerAdmin.Parts parts) : MessageLi
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            // The start's restore takes this same provider lock. The key read, sign-out and quarantine therefore concern one identity.
+            // The start's restore takes this same provider lock. The key read, sign-out and quarantine therefore
+            // concern one identity.
             if (provider == ServerAccountProviders.Instagram)
             {
                 if (parts.Instagram.State is { Saved: false, Connected: false }) { parts.Log("server account remove provider=instagram outcome=none"); return new(false); }
@@ -169,9 +184,10 @@ internal sealed class LinuxServerAdmin(LinuxServerAdmin.Parts parts) : MessageLi
         finally { gate.Release(); }
     }
 
-    // The device's folder out of the live root, kept: set_aside, none (nothing there, or no key known) or failed (the sign-out stands; a later sign-in here would reuse the device).
-    // Its encryption flag goes into the folder first: left behind, it said encryption was on for a server signed out of
-    // Messenger, and a later sign-in there began with a reconnect to a device that is not there.
+    // The device's folder out of the live root, kept: set_aside, none (nothing there, or no key known) or failed (the
+    // sign-out stands; a later sign-in here would reuse the device). Its encryption flag goes into the folder first:
+    // left behind, it says encryption is on for a server signed out of Messenger, and a later sign-in there begins with
+    // a reconnect to a device that is not there.
     private string SetAside(string? device, string? key)
     {
         if (device is null || key is null || !Directory.Exists(device)) return "none";

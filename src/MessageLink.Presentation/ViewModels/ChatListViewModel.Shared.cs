@@ -3,7 +3,7 @@ using MessageLink.Presentation.Services;
 
 namespace MessageLink.Presentation.ViewModels;
 
-// What another device changed, reaching a client of a Messages Server's list: a pin, mute,
+// What another device changed, reaching a client of a Message Link Server's list: a pin, mute,
 // marked unread, archive here, snooze or name made elsewhere, and the pinned order. The rows come with this PC's settings
 // already applied again (LocalPreferenceChatReader.ReapplyAsync); a burst of them is applied here at once, with one redraw.
 public sealed partial class ChatListViewModel

@@ -4,8 +4,9 @@ namespace MessageLink.Protocol;
 
 public sealed partial class ProtocolDispatcher
 {
-    // Contacts saved through the phone (protocol 29): only to a connection that negotiated it, and only on a server that keeps them (a server's network door). Every
-    // request is held to its limits here, so the port sees only what fits.
+    // Contacts saved through the phone (protocol 29): only to a connection that negotiated it, and only on a server
+    // that keeps them (a server's network door). Every request is held to its limits here, so the port sees only what
+    // fits.
     private static Dictionary<string, Route> AddPhoneContactsRoutes(Dictionary<string, Route> routes)
     {
         routes[ProtocolMethods.PhoneContactsOffer] = PhoneContactsRoute<PhoneContactsOfferParams, Done>(async (port, offer, ct) =>
@@ -63,10 +64,12 @@ public sealed partial class ProtocolDispatcher
     private static ProtocolException PhoneContactsInvalid(string message) => new(new ProtocolError(ProtocolErrorCodes.InvalidRequest, message));
 }
 
-/// <summary>What a request from a PC must be to be kept (protocol 29): the server's door and the PC's dialog hold it to the same rules.</summary>
+/// <summary>What a request from a PC must be to be kept (protocol 29): the server's door and the PC's dialog hold it to
+/// the same rules.</summary>
 public static class PhoneContactRules
 {
-    /// <summary>Whether <paramref name="request"/> is one a PC may submit; <paramref name="why"/> says what is wrong when not, in words a person can read.</summary>
+    /// <summary>Whether <paramref name="request"/> is one a PC may submit; <paramref name="why"/> says what is wrong
+    /// when not, in words a person can read.</summary>
     public static bool Submittable(PhoneContactRequest request, out string why)
     {
         why = "";

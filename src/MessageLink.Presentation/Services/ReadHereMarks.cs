@@ -18,11 +18,11 @@ namespace MessageLink.Presentation.Services;
 /// <para>Thread-safe: the list applies marks on the interface thread, the notification repeats on the pool.</para>
 /// <para>The marks are one <see cref="SharedRow{T, TNote}"/> under the hold policy, since a mark lost would leave a conversation read here showing unread:
 /// a change the replica could not bring onto the server's row, one made before the row was read or while it is read again, and one whose write failed are
-/// held and made over the row at the next load or catch-up. Over a client's replica of a Messages Server the row is shared with the server's other clients,
+/// held and made over the row at the next load or catch-up. Over a client's replica of a Message Link server the row is shared with the server's other clients,
 /// so a private read on one device clears the row's bold on the others; each change made again over another device's row is made by the same rule it was
 /// made by here: a mark is the later moment per conversation, then the cap, and dropping a mark is made again only over a mark no newer than the one
 /// dropped, so a read made on another device meanwhile stays. Over a replica the row is written at most once in <see cref="DefaultWriteDelay"/> however many marks
-/// come (it is the whole row, up to the cap). The in-process app and the loopback keep the store they always had, with the same rules and nothing shared.</para>
+/// come (it is the whole row, up to the cap). The in-process app and the loopback keep a store of their own, with the same rules and nothing shared.</para>
 /// </remarks>
 public sealed class ReadHereMarks
 {
@@ -31,7 +31,7 @@ public sealed class ReadHereMarks
 
     /// <summary>
     /// How long a mark waits for others before the row is written, over a client's replica (each write is the whole row, sent to the server and on to every
-    /// device), and a quit writes what waits at once (<see cref="WriteNowAsync"/>). A store that shares nothing writes at once, as it always did.
+    /// device), and a quit writes what waits at once (<see cref="WriteNowAsync"/>). A store that shares nothing writes at once.
     /// </summary>
     public static readonly TimeSpan DefaultWriteDelay = TimeSpan.FromSeconds(2);
 

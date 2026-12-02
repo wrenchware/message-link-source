@@ -8,17 +8,20 @@ using MessageLink.Server.Network;
 namespace MessageLink.Server.Linux;
 
 /// <summary>
-/// The server's door on the owner's tailnet (chosen 2026-10-15): <c>messages-tailnet</c> beside the server, a Tailscale node of
-/// its own in this container (helpers/Tailnet/door), run while <c>MESSAGES_TAILNET=1</c>. It passes each tailnet device's connection to the network host's relay
-/// socket behind a line naming the device (<see cref="TailnetRelay"/>), so Unraid publishes the port on the home network only and the
-/// server still tells devices apart.
+/// The server's door on its owner's tailnet: <c>messages-tailnet</c> beside the server, a Tailscale node of its own in
+/// this container (helpers/Tailnet/door), run while <c>MESSAGES_TAILNET=1</c>. It passes each tailnet device's
+/// connection to the network host's relay socket behind a line naming the device (<see cref="TailnetRelay"/>), so
+/// Unraid publishes the port on the home network only and the server still tells devices apart.
 /// <para>
-/// The door is started with an empty environment (it inherits no helper key, no password, no Tailscale auth key) and its node's state in the keys volume's
-/// <c>Tailnet</c> folder. Its standard output is read line by line: the sign-in link and the Tailnet Lock key go to the container's own log, as a pairing code
-/// does; its report for the server's page (state, sign-in link, owner, key expiry, Tailnet Lock, access rules) to the <see cref="TailnetBoard"/> the page reads,
-/// held in memory and never logged; and every other line, fixed words and counts, to the server's log. A door that ends by itself is started again, waiting 2 s and doubling to 5 minutes (back
-/// to 2 s after a run of 10 minutes). The stop ends its input, which it takes as the word to close its node, and kills it after 5 s. The page's "Use another Tailscale
-/// account" (<see cref="SignOut"/>) writes <c>logout</c> on its input instead: the door signs out and ends, its state folder is emptied, and it starts again at once.
+/// The door is started with an empty environment (it inherits no helper key, no password, no Tailscale auth key) and
+/// its node's state in the keys volume's <c>Tailnet</c> folder. Its standard output is read line by line: the sign-in
+/// link and the Tailnet Lock key go to the container's own log, as a pairing code does; its report for the server's
+/// page (state, sign-in link, owner, key expiry, Tailnet Lock, access rules) to the <see cref="TailnetBoard"/> the page
+/// reads, held in memory and never logged; and every other line, fixed words and counts, to the server's log. A door
+/// that ends by itself is started again, waiting 2 s and doubling to 5 minutes (back to 2 s after a run of 10 minutes).
+/// The stop ends its input, which it takes as the word to close its node, and kills it after 5 s. The page's "Use
+/// another Tailscale account" (<see cref="SignOut"/>) writes <c>logout</c> on its input instead: the door signs out and
+/// ends, its state folder is emptied, and it starts again at once.
 /// </para>
 /// </summary>
 internal sealed partial class TailnetDoor
@@ -26,10 +29,12 @@ internal sealed partial class TailnetDoor
     public const string Executable = "messages-tailnet";
     public const string StateFolder = "Tailnet";
 
-    /// <summary>The relay socket: a private folder in the container's own temporary space, never a volume, made fresh by each start.</summary>
+    /// <summary>The relay socket: a private folder in the container's own temporary space, never a volume, made fresh
+    /// by each start.</summary>
     public static string RelaySocket => Path.Combine(Path.GetTempPath(), "messages-tailnet", "relay.sock");
 
-    /// <summary>The first wait before a door that ended is started again; doubled each time up to <see cref="LongestWait"/>. A check shortens it.</summary>
+    /// <summary>The first wait before a door that ended is started again; doubled each time up to
+    /// <see cref="LongestWait"/>. A check shortens it.</summary>
     internal static TimeSpan FirstWait { get; set; } = TimeSpan.FromSeconds(2);
     internal static readonly TimeSpan LongestWait = TimeSpan.FromMinutes(5);
     /// <summary>A run this long resets the wait: the door ending after it is not a door that cannot start.</summary>
@@ -37,13 +42,15 @@ internal sealed partial class TailnetDoor
     /// <summary>How long the stop gives the door to close its node after its input ends.</summary>
     internal static TimeSpan StopWait { get; set; } = TimeSpan.FromSeconds(5);
     private const int LongestLine = 1024;
-    // The page's report names the owner's devices (page.go caps them at maxDevices), so it may be longer than any other line.
+    // The page's report names the tailnet owner's devices (page.go caps them at maxDevices), so it may be longer than
+    // any other line.
     private const int LongestPageLine = 64 * 1024;
 
     [GeneratedRegex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$", RegexOptions.CultureInvariant)]
     private static partial Regex Name();
 
-    // The door's own lines (main.go's say): "tailnet" and words, each alone or with a value of letters, digits, '_' and '-'.
+    // The door's own lines (main.go's say): "tailnet" and words, each alone or with a value of letters, digits, '_' and
+    // '-'.
     [GeneratedRegex("^tailnet(?: [a-z_]+(?:=[A-Za-z0-9_-]+)?)+$", RegexOptions.CultureInvariant)]
     private static partial Regex LogLine();
 
@@ -61,7 +68,8 @@ internal sealed partial class TailnetDoor
     [GeneratedRegex("^tskey-[A-Za-z0-9_-]{8,500}$", RegexOptions.CultureInvariant)]
     private static partial Regex AuthKey();
 
-    /// <summary>Whether <paramref name="key"/> has the form of a Tailscale auth key (<c>tskey-...</c>), the only thing the door is ever handed on its input.</summary>
+    /// <summary>Whether <paramref name="key"/> has the form of a Tailscale auth key (<c>tskey-...</c>), the only thing
+    /// the door is ever handed on its input.</summary>
     internal static bool LooksLikeAuthKey(string? key) => key is not null && AuthKey().IsMatch(key);
 
     private readonly ProcessStartInfo start;
@@ -69,7 +77,8 @@ internal sealed partial class TailnetDoor
     private readonly Action<string> log, console;
     private readonly TailnetBoard? board;
     private readonly MessageLink.Server.TailnetOutbound? outbound;
-    // The secret this run of the door was given for its dial door (dial.go): the way out opens with it when the door says its port.
+    // The secret this run of the door was given for its dial door (dial.go): the way out opens with it when the door
+    // says its port.
     private byte[]? dialSecret;
     private readonly Func<ProcessStartInfo, Process> launch;
     private readonly CancellationTokenSource stopping = new();
@@ -80,12 +89,14 @@ internal sealed partial class TailnetDoor
 
     private readonly string stateFolder;
     private int forgetting, leaving, loggedOut;
-    // The leave for a reset under way, shared by every caller until the door has ended: true when the door said it signed out of Tailscale (its exit code
-    // alone says only that it was asked, since it ends with ForgetCode even when the sign-out failed) and its state is gone.
+    // The leave for a reset under way, shared by every caller until the door has ended: true when the door said it
+    // signed out of Tailscale (its exit code alone says only that it was asked, since it ends with ForgetCode even when
+    // the sign-out failed) and its state is gone.
     private TaskCompletionSource<bool>? signedOut;
     private readonly object leaveGate = new();
 
-    /// <summary>The exit code with which the door says it signed out on the server's "logout" line (main.go's forgetCode): its state is then removed and it starts at once.</summary>
+    /// <summary>The exit code with which the door says it signed out on the server's "logout" line (main.go's
+    /// forgetCode): its state is then removed and it starts at once.</summary>
     internal const int ForgetCode = 3;
 
     private TailnetDoor(ProcessStartInfo start, string stateFolder, string? authKey, Action<string> log, Action<string> console, Func<ProcessStartInfo, Process> launch,
@@ -97,16 +108,18 @@ internal sealed partial class TailnetDoor
     }
 
     /// <summary>
-    /// Reset server on a PC's own server: signs the node out of Tailscale as <see cref="SignOut"/> does, so it leaves the owner's tailnet
-    /// console, forgets its state, and does not start again. True once the door said it signed out and its state is gone, within <paramref name="wait"/>; false when
-    /// no door runs, the sign-out failed, or it took longer.
+    /// Reset server on a PC's own server: signs the node out of Tailscale as <see cref="SignOut"/> does, so it leaves
+    /// its owner's tailnet console, forgets its state, and does not start again. True once the door said it signed out
+    /// and its state is gone, within <paramref name="wait"/>; false when no door runs, the sign-out failed, or it took
+    /// longer.
     /// </summary>
     public async Task<bool> LeaveAsync(TimeSpan wait)
     {
         Task<bool> pending;
         lock (leaveGate)
         {
-            // A second reset while the first is still leaving waits for the same outcome rather than asking a door that has already gone.
+            // A second reset while the first is still leaving waits for the same outcome rather than asking a door that
+            // has already gone.
             if (signedOut is { } already) pending = already.Task;
             else
             {
@@ -137,9 +150,10 @@ internal sealed partial class TailnetDoor
     }
 
     /// <summary>
-    /// "Use another Tailscale account": asks the running door to sign its node out (a <c>logout</c> line on its input); once it has ended, its state
-    /// folder is removed and it starts again at once, with no identity, so it asks for a new sign-in link. False when no door is running to ask.
-    /// Logged: <c>server tailnet sign_out asked</c>, then <c>server tailnet forgotten</c> or <c>server tailnet forget failed type=</c>.
+    /// "Use another Tailscale account": asks the running door to sign its node out (a <c>logout</c> line on its input);
+    /// once it has ended, its state folder is removed and it starts again at once, with no identity, so it asks for a
+    /// new sign-in link. False when no door is running to ask. Logged: <c>server tailnet sign_out asked</c>, then
+    /// <c>server tailnet forgotten</c> or <c>server tailnet forget failed type=</c>.
     /// </summary>
     public bool SignOut()
     {
@@ -162,7 +176,8 @@ internal sealed partial class TailnetDoor
         return true;
     }
 
-    // The door's state (its node key and Tailscale's own files), removed so it starts as a new machine. Whatever is in the folder is the door's: nothing else is kept there.
+    // The door's state (its node key and Tailscale's own files), removed so it starts as a new machine. Whatever is in
+    // the folder is the door's: nothing else is kept there.
     private bool Forget()
     {
         try
@@ -188,13 +203,16 @@ internal sealed partial class TailnetDoor
     }
 
     /// <summary>
-    /// Starts the door for a server on <paramref name="port"/> whose relay socket is <paramref name="socket"/>, or says why not (<c>server tailnet refused
-    /// reason=name|no_door</c>) and returns null. <paramref name="console"/> is the container's own output; <paramref name="launch"/> a check's stand-in for the
-    /// process start (the server's is <see cref="HelperJob.Start"/>, from the one thread a parent-death signal may come from).
-    /// <paramref name="authKey"/> is <c>MESSAGES_TAILNET_AUTHKEY</c> (headless setups): written as the first line of each run's input and nowhere else, so
-    /// the door's environment stays empty and no argument names it. One not of Tailscale's form is dropped (<c>server tailnet authkey refused reason=form</c>) and the
-    /// sign-in link is offered as without one. Tailscale uses it only while the node has no identity yet. With <paramref name="outbound"/>, each run is given a
-    /// new secret for its dial door (a <c>dial</c> line after the key), and the way out opens on the port the door then says and closes when that run ends.
+    /// Starts the door for a server on <paramref name="port"/> whose relay socket is <paramref name="socket"/>, or says
+    /// why not (<c>server tailnet refused reason=name|no_door</c>) and returns null. <paramref name="console"/> is the
+    /// container's own output; <paramref name="launch"/> a check's stand-in for the process start (the server's is
+    /// <see cref="HelperJob.Start"/>, from the one thread a parent-death signal may come from).
+    /// <paramref name="authKey"/> is <c>MESSAGES_TAILNET_AUTHKEY</c> (headless setups): written as the first line of
+    /// each run's input and nowhere else, so the door's environment stays empty and no argument names it. One not of
+    /// Tailscale's form is dropped (<c>server tailnet authkey refused reason=form</c>) and the sign-in link is offered
+    /// as without one. Tailscale uses it only while the node has no identity yet. With <paramref name="outbound"/>,
+    /// each run is given a new secret for its dial door (a <c>dial</c> line after the key), and the way out opens on
+    /// the port the door then says and closes when that run ends.
     /// </summary>
     public static TailnetDoor? Start(string executable, string stateFolder, string socket, string name, int port, Action<string> log, Action<string> console,
         Func<ProcessStartInfo, Process>? launch = null, TailnetBoard? board = null, string? authKey = null, bool defaultName = false,
@@ -224,8 +242,8 @@ internal sealed partial class TailnetDoor
         return door;
     }
 
-    // Starts the door from the starter thread (parent-death signals on Linux) and places it in the kill-on-close helper job on Windows,
-    // so it ends with the server however the server exits.
+    // Starts the door from the starter thread (parent-death signals on Linux) and places it in the kill-on-close helper
+    // job on Windows, so it ends with the server however the server exits.
     private static Process LaunchDoor(ProcessStartInfo start, Action<string> log)
     {
         var process = HelperJob.Start(start);
@@ -235,8 +253,9 @@ internal sealed partial class TailnetDoor
     }
 
     /// <summary>
-    /// The door's command: its arguments, its pipes, and an environment holding nothing but the server's process id (parentwatch_linux.go). With
-    /// <paramref name="authKeyOnInput"/> the door reads an auth key from its input's first line (<c>--authkey-stdin</c>); the key itself is never in here.
+    /// The door's command: its arguments, its pipes, and an environment holding nothing but the server's process id
+    /// (parentwatch_linux.go). With <paramref name="authKeyOnInput"/> the door reads an auth key from its input's first
+    /// line (<c>--authkey-stdin</c>); the key itself is never in here.
     /// </summary>
     internal static ProcessStartInfo StartInfo(string executable, string stateFolder, string socket, string name, int port, bool authKeyOnInput = false, bool defaultName = false)
     {
@@ -245,7 +264,8 @@ internal sealed partial class TailnetDoor
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
         };
-        // The page socket beside the relay socket (TailnetRelay.PageSocket): the door serves the page there on 443 with Tailscale's certificate.
+        // The page socket beside the relay socket (TailnetRelay.PageSocket): the door serves the page there on 443 with
+        // Tailscale's certificate.
         foreach (var argument in new[] { "--state", stateFolder, "--socket", socket, "--page-socket", MessageLink.Server.Network.TailnetRelay.PageSocket(socket) })
             start.ArgumentList.Add(argument);
         if (!defaultName) { start.ArgumentList.Add("--hostname"); start.ArgumentList.Add(name); }
@@ -253,15 +273,16 @@ internal sealed partial class TailnetDoor
         if (authKeyOnInput) start.ArgumentList.Add("--authkey-stdin");
         start.Environment.Clear();
         if (OperatingSystem.IsLinux()) start.Environment["MESSAGES_HELPER_PARENT_PID"] = Environment.ProcessId.ToString(CultureInfo.InvariantCulture);
-        // On Windows (the PC's own server) a Go program finds the system's own libraries through SystemRoot, a path and nothing secret; the job the
-        // server keeps its helpers in ends the door with the server, so it needs no parent watch.
+        // On Windows (the PC's own server) a Go program finds the system's own libraries through SystemRoot, a path and
+        // nothing secret; the job the server keeps its helpers in ends the door with the server, so it needs no parent
+        // watch.
         if (OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("SystemRoot") is { Length: > 0 } systemRoot) start.Environment["SystemRoot"] = systemRoot;
         return start;
     }
 
     /// <summary>
-    /// Where one of the door's lines goes: <c>page</c> (held for the server's page alone, <see cref="TailnetBoard"/>), <c>console</c> (the container's own log),
-    /// <c>log</c> (the server's), or nowhere (<c>unreadable</c>).
+    /// Where one of the door's lines goes: <c>page</c> (held for the server's page alone, <see cref="TailnetBoard"/>),
+    /// <c>console</c> (the container's own log), <c>log</c> (the server's), or nowhere (<c>unreadable</c>).
     /// </summary>
     internal static string Route(string line) =>
         line.Length > LongestPageLine ? "unreadable"
@@ -273,7 +294,8 @@ internal sealed partial class TailnetDoor
 
     private void Take(string line)
     {
-        // The door's own word that the sign-out went through: the leave for a reset counts only this, not the exit code.
+        // The door's own word that the sign-out went through: the leave for a reset counts only this, not the exit
+        // code.
         if (line == "tailnet logged_out") Interlocked.Exchange(ref loggedOut, 1);
         if (DialPort(line) is { } dialPort && Volatile.Read(ref dialSecret) is { } secret) outbound?.Open(dialPort, secret);
         switch (Route(line))
@@ -301,7 +323,8 @@ internal sealed partial class TailnetDoor
                 var ran = Stopwatch.StartNew();
                 lock (gate) running = process;
                 log("server tailnet started");
-                // The auth key first, before anything could end the input: the door reads it as its first line, then waits for the input to end as before.
+                // The auth key first, before anything could end the input: the door reads it as its first line, then
+                // waits for the input to end.
                 if (authKey is not null) Give(process, authKey);
                 if (outbound is not null)
                 {
@@ -328,7 +351,8 @@ internal sealed partial class TailnetDoor
                 lock (gate) running = null;
                 // That run's way out is gone with it.
                 if (Interlocked.Exchange(ref dialSecret, null) is { } ended) outbound?.Close(ended);
-                // Until the next run says otherwise, the page says Tailscale is starting rather than what a door that ended last said.
+                // Until the next run says otherwise, the page says Tailscale is starting rather than what a door that
+                // ended last said.
                 board?.Set(null);
                 var code = Code(process);
                 var extra = (Interlocked.Exchange(ref unreadable, 0) is var dropped and > 0 ? $" unreadable_lines={dropped}" : "") + (errorLines > 0 ? $" error_lines={errorLines}" : "");
@@ -336,18 +360,21 @@ internal sealed partial class TailnetDoor
                 if (stopping.IsCancellationRequested)
                 {
                     log($"server tailnet stopped code={code}{extra}");
-                    // Stopped while signing out (the page's switch, or the server stopping): a sign-out that went through still forgets the node it left.
+                    // Stopped while signing out (the page's switch, or the server stopping): a sign-out that went
+                    // through still forgets the node it left.
                     if (Interlocked.Exchange(ref forgetting, 0) == 1) Settle(Volatile.Read(ref loggedOut) == 1 && Forget());
                     else Settle(false);
                     break;
                 }
-                // Signed out on the page's "Use another Tailscale account": its state goes, and it starts again at once to ask for a new sign-in.
+                // Signed out on the page's "Use another Tailscale account": its state goes, and it starts again at once
+                // to ask for a new sign-in.
                 if (Interlocked.Exchange(ref forgetting, 0) == 1)
                 {
                     log($"server tailnet exited code={code} reason=sign_out{extra}");
                     var forgotten = Forget();
                     Settle(forgotten && Volatile.Read(ref loggedOut) == 1);
-                    // Left for a reset: the door stays off, and the server, which stops for the reset next, never starts a new node.
+                    // Left for a reset: the door stays off, and the server, which stops for the reset next, never
+                    // starts a new node.
                     if (Interlocked.Exchange(ref leaving, 0) == 1)
                     {
                         log("server tailnet left");
@@ -386,7 +413,8 @@ internal sealed partial class TailnetDoor
         }
     }
 
-    /// <summary>The port of a run's dial door, from its <c>tailnet dial port=</c> line; null for any other line.</summary>
+    /// <summary>The port of a run's dial door, from its <c>tailnet dial port=</c> line; null for any other
+    /// line.</summary>
     internal static int? DialPort(string line) =>
         line.StartsWith("tailnet dial port=", StringComparison.Ordinal)
         && int.TryParse(line.AsSpan("tailnet dial port=".Length), NumberStyles.None, CultureInfo.InvariantCulture, out var port) && port is > 0 and <= 65535 ? port : null;
@@ -397,8 +425,9 @@ internal sealed partial class TailnetDoor
     }
 
     /// <summary>
-    /// Ends the door: no new start, its input ended (the door closes its node and exits), and after <see cref="StopWait"/> a kill. Call it after the network server
-    /// has stopped, so the answers it drains still reach the devices through the door.
+    /// Ends the door: no new start, its input ended (the door closes its node and exits), and after
+    /// <see cref="StopWait"/> a kill. Call it after the network server has stopped, so the answers it drains still
+    /// reach the devices through the door.
     /// </summary>
     public async Task StopAsync()
     {

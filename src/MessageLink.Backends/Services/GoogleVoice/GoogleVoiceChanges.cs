@@ -16,8 +16,8 @@ internal static class GoogleVoiceChanges
             ? arrived.EnumerateObject().Select(chat => (Chat: GoogleVoiceModels.Qualify(accountKey, chat.Name), Ids: chat.Value.EnumerateArray()
                 .Select(id => id.GetString()).OfType<string>().Select(id => GoogleVoiceModels.Qualify(accountKey, id)).ToArray())).ToArray()
             : [];
-        // The summaries are stale now. They go before anything is announced, so the notification worker and the chat list
-        // read them afresh instead of the summary from before the message.
+        // The summaries are stale now. They go before anything is announced, so the notification worker and the chat
+        // list read them afresh instead of the summary from before the message.
         reads.Invalidate(accountKey, changed.Concat(arrivals.Select(arrival => arrival.Chat)));
         foreach (var (chat, ids) in arrivals)
             if (ids.Length > 0) realtime.TryWrite(new(RealtimeKind.MessageChanged, chat, ids, true, received));

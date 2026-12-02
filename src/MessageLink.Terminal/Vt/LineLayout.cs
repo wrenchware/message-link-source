@@ -4,7 +4,7 @@ using MessageLink.Presentation.Services;
 namespace MessageLink.Terminal.Vt;
 
 /// <summary>
-/// One console line laid out in cells, as the window's rows drew it: a time column, a service tag column and the body, the body wrapped under itself
+/// One console line laid out in cells: a time column, a service tag column and the body, the body wrapped under itself
 /// (a hanging indent to the body column). A wide line (command output) runs the whole width, its leading spaces kept as the indent its wrapped rows
 /// hang under. In a terminal too narrow for the columns, the time and tag run in front of the body instead. Every row is at most the width it is laid
 /// out to.

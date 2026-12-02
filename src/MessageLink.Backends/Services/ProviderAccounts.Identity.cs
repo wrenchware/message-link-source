@@ -30,9 +30,10 @@ internal sealed partial class ProviderAccounts
                 _ => await instagram.SavedIdentityAsync()
             };
             var legacySaved = service switch { "google" => google.Files.SessionSaved, "messenger" => messenger.SessionSaved, _ => instagram.HasSavedSession };
-            // A saved Messenger or Instagram session whose account can't be told, even by its second witness (Messenger's saved list, Instagram's account
-            // folder), keeps the original slot for that account: another one signing in would take over its server history and scheduled sends.
-            // Removing the account frees the slot. Google's older pairings, which never named an account, still pair again here.
+            // A saved Messenger or Instagram session whose account can't be told, even by its second witness
+            // (Messenger's saved list, Instagram's account folder), keeps the original slot for that account: another
+            // one signing in would take over its server history and scheduled sends. Removing the account frees the
+            // slot. Google's older pairings, which never named an account, still pair again here.
             if (key is null && service is "messenger" or "instagram" && legacySaved && legacy is null)
                 throw new AccountRefusedException(AccountRefusal.SameAccount);
             if (key is not null && legacySaved && legacy is null)

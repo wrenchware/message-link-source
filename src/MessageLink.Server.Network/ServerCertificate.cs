@@ -7,9 +7,10 @@ namespace MessageLink.Server.Network;
 
 /// <summary>
 /// The host's TLS certificate: self-signed, ECDSA P-256, made on the first start and kept with its private key in
-/// <c>&lt;data&gt;/tls/</c> (<c>server.crt</c> and <c>server.key</c>, PEM; the folder 0700 and the files 0600 off Windows). Every later start reuses it, so
-/// the fingerprint a client pinned stays good; it changes only when the owner deletes the files. Each start logs
-/// <c>server tls fingerprint sha256=&lt;hex&gt;</c> (not a secret: it is what the owner pins). The key is never logged.
+/// <c>&lt;data&gt;/tls/</c> (<c>server.crt</c> and <c>server.key</c>, PEM; the folder 0700 and the files 0600 off
+/// Windows). Every later start reuses it, so the fingerprint a client pinned stays good; it changes only when the
+/// server's owner deletes the files. Each start logs <c>server tls fingerprint sha256=&lt;hex&gt;</c> (not a secret: it
+/// is what a client pins). The key is never logged.
 /// </summary>
 internal static class ServerCertificate
 {
@@ -22,11 +23,13 @@ internal static class ServerCertificate
     private const UnixFileMode PrivateFolder = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 
     /// <summary>
-    /// The certificate with its key, made first if there is none. <paramref name="hostNames"/> (names and addresses) and the machine's name go in a new
-    /// certificate's subject alternative names; an existing one is never remade to add them, because that would change its fingerprint. A certificate
-    /// with no key beside it is refused rather than replaced: the owner deletes the folder to rotate, and every client pins the new fingerprint.
-    /// With <paramref name="seal"/> (the Windows server) the key file holds the PEM sealed with it (DPAPI, to the server's user), and a plain
-    /// one found there is sealed in place; without it (Linux) the key is plain PEM in the keys volume, as before.
+    /// The certificate with its key, made first if there is none. <paramref name="hostNames"/> (names and addresses)
+    /// and the machine's name go in a new certificate's subject alternative names; an existing one is never remade to
+    /// add them, because that would change its fingerprint. A certificate with no key beside it is refused rather than
+    /// replaced: the server's owner deletes the folder to rotate, and every client pins the new fingerprint. With
+    /// <paramref name="seal"/> (the Windows server) the key file holds the PEM sealed with it (DPAPI, to the server's
+    /// user), and a plain one found there is sealed in place; without it (Linux) the key is plain PEM in the keys
+    /// volume.
     /// </summary>
     public static X509Certificate2 LoadOrCreate(string dataFolder, IEnumerable<string> hostNames, Action<string> log, MessageLink.Core.Services.IStateProtector? seal = null)
     {
@@ -35,8 +38,8 @@ internal static class ServerCertificate
         var keyPath = Path.Combine(folder, KeyFile);
         if (!File.Exists(certificatePath))
         {
-            // A key with no certificate is what a start that died between the two writes leaves (the key is written first). Nobody can have pinned a
-            // certificate that was never written, so both are made again.
+            // A key with no certificate is what a start that died between the two writes leaves (the key is written
+            // first). Nobody can have pinned a certificate that was never written, so both are made again.
             Create(folder, certificatePath, keyPath, hostNames, seal);
             log("server tls created");
         }
@@ -57,7 +60,8 @@ internal static class ServerCertificate
         if (seal is null || stored.AsSpan().StartsWith("-----BEGIN"u8))
         {
             keyPem = System.Text.Encoding.UTF8.GetString(stored);
-            // A plain key where the server seals them (written before it did, or put there by hand): sealed in place now.
+            // A plain key where the server seals them (from an earlier server that kept it plain, or put there by
+            // hand): sealed in place.
             if (seal is not null)
             {
                 WritePrivate(keyPath, seal.ProtectAsync(stored).GetAwaiter().GetResult());
@@ -72,8 +76,9 @@ internal static class ServerCertificate
         }
         CryptographicOperations.ZeroMemory(stored);
         using var pem = X509Certificate2.CreateFromPem(File.ReadAllText(certificatePath), keyPem);
-        // SChannel (Windows) cannot serve TLS from a key that lives only in memory, which is what a PEM gives. Through PKCS#12 the key gets a container of its
-        // own, which goes when the certificate is disposed (no PersistKeySet); off Windows the same round trip is merely harmless.
+        // SChannel (Windows) cannot serve TLS from a key that lives only in memory, which is what a PEM gives. Through
+        // PKCS#12 the key gets a container of its own, which goes when the certificate is disposed (no PersistKeySet);
+        // off Windows the same round trip is merely harmless.
         return X509CertificateLoader.LoadPkcs12(pem.Export(X509ContentType.Pkcs12), null);
     }
 
@@ -96,7 +101,8 @@ internal static class ServerCertificate
         WritePrivate(certificatePath, System.Text.Encoding.UTF8.GetBytes(certificate.ExportCertificatePem()));
     }
 
-    /// <summary>The configured names and addresses and the machine's name, each once; what is neither a host name nor an address is left out.</summary>
+    /// <summary>The configured names and addresses and the machine's name, each once; what is neither a host name nor
+    /// an address is left out.</summary>
     internal static X509Extension AlternativeNames(IEnumerable<string> hostNames)
     {
         var builder = new SubjectAlternativeNameBuilder();
@@ -111,8 +117,9 @@ internal static class ServerCertificate
         return builder.Build();
     }
 
-    // Written whole to a temporary file that only the owner can read, flushed to the disk, then moved into place. Every paired
-    // device pins this certificate, and a rename can outlive unflushed data in a power cut (DurableFile), leaving it zeroed.
+    // Written whole to a temporary file that only the server's account can read, flushed to the disk, then moved into
+    // place. Every paired device pins this certificate, and a rename can outlive unflushed data in a power cut
+    // (DurableFile), leaving it zeroed.
     private static void WritePrivate(string path, byte[] bytes)
     {
         var temporary = path + ".tmp";

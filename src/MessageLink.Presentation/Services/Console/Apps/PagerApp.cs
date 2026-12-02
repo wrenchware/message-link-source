@@ -88,8 +88,8 @@ public sealed partial class PagerApp : ConsoleApp
             Invalidate();
         }
         catch (Exception) { Message = "This log could not be read."; Invalidate(); }
-        // A read Switch left behind clears nothing: the flag is the current log's read's by then, and clearing it let the next tick
-        // start a second read from the same place, so its lines went in twice.
+        // A read Switch left behind clears nothing: the flag is the current log's read's by then, and clearing it would let the next tick
+        // start a second read from the same place, so its lines would go in twice.
         finally { if (version == generation) reading = false; }
     }
 

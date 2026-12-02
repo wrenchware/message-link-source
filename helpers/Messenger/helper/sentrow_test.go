@@ -37,8 +37,8 @@ func photoRow(key int64) *table.LSTable {
 	}
 }
 
-// The app confirms a send by asking for the message; with the pairing but no row it used to get unknown_message for
-// ever. The lookup now reads the newest page once, anchored past the present so the newest message is inside it.
+// The app confirms a send by asking for the message; with the pairing but no row it would get unknown_message for
+// ever. The lookup reads the newest page once, anchored past the present so the newest message is inside it.
 func TestLookupOfSentMessageWithoutRowReadsTheNewestPage(t *testing.T) {
 	// Either form of the id the app may hold: the offline threading id or Facebook's.
 	for _, id := range []string{"777", "mid:photo"} {

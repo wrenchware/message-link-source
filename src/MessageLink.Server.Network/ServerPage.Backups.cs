@@ -9,28 +9,34 @@ using MessageLink.Protocol;
 namespace MessageLink.Server.Network;
 
 /// <summary>
-/// What the page needs for the server's backup and restore: the backup itself, how many accounts are signed in on the server
-/// (a restore goes only onto a server with none), signing every account out (Reset server), and a start again of the server, which applies a restore or a reset
-/// before anything opens (<see cref="ServerRestore.StartAsync"/>). <paramref name="Restart"/> answers false when the server cannot start itself again.
+/// What the page needs for the server's backup and restore: the backup itself, how many accounts are signed in on the
+/// server (a restore goes only onto a server with none), signing every account out (Reset server), and a start again of
+/// the server, which applies a restore or a reset before anything opens (<see cref="ServerRestore.StartAsync"/>).
+/// <paramref name="Restart"/> answers false when the server cannot start itself again.
 /// </summary>
 internal sealed record ServerPageBackups(ServerBackupService Service, Func<CancellationToken, Task<int>> SignedIn,
     Func<CancellationToken, Task<(int SignedOut, int Left, bool Failed)>> SignOutAll, Func<string, bool> Restart);
 
-// The Backups card, the restore from a backup with its review of the devices, and Reset server. Every step that changes something asks for the page's password again,
-// as a pairing code does; a restore and a reset ask for more (a confirmation that the old server is off, the word RESET typed). The backup's password is never put in
-// an address or a page: between the choice of file and the review of the devices it waits in memory, under a random id, for ten minutes.
+// The Backups card, the restore from a backup with its review of the devices, and Reset server. Every step that changes
+// something asks for the page's password again, as a pairing code does; a restore and a reset ask for more (a
+// confirmation that the old server is off, the word RESET typed). The backup's password is never put in an address or a
+// page: between the choice of file and the review of the devices it waits in memory, under a random id, for ten
+// minutes.
 internal sealed partial class ServerPage
 {
     private const int MaxBackupForm = 8 * 1024;
     private static readonly TimeSpan RestoreChoiceLifetime = TimeSpan.FromMinutes(10);
     private readonly SemaphoreSlim restoreStaging = new(1, 1);
-    // Set, under restoreStaging, once a staged restore asked the server to start again: it never clears, as this process is ending.
+    // Set, under restoreStaging, once a staged restore asked the server to start again: it never clears, as this
+    // process is ending.
     private bool restoreRestarting;
-    // The backup chosen to restore, between reading it and the review of its devices: its file, its password, what it holds and the copy prepared to restore from.
+    // The backup chosen to restore, between reading it and the review of its devices: its file, its password, what it
+    // holds and the copy prepared to restore from.
     private sealed record RestoreChoice(string File, string Password, RestorePreview Preview, string PreparedFile);
     private readonly PageGrants<RestoreChoice> restoreChoices;
 
-    // A backup's forms, the restore's review of the devices with a box for each among them, are larger than a form of one button. GET of a form's own path goes home.
+    // A backup's forms, the restore's review of the devices with a box for each among them, are larger than a form of
+    // one button. GET of a form's own path goes home.
     private static IEnumerable<Route> BackupRoutes =>
     [
         new("/backups", Verbs.Both, (page, call) => call.Post ? page.BackupsAsync(call.Context, call.Form!, call.Session) : Gone(call)) { Body = MaxBackupForm, Present = HasBackups, Place = "/manage/backups" },
@@ -47,7 +53,8 @@ internal sealed partial class ServerPage
 
     private static bool HasBackups(ServerPage page) => page.backups is not null;
 
-    // What became of a folder typed on the card, said on the card: at the top of the page, above where it jumps to, it went unseen and the box looked as if nothing had happened.
+    // What became of a folder typed on the card, said on the card: at the top of the page, above where it jumps to, it
+    // goes unseen and the box looks as if nothing happened.
     private static string? FolderWords(string? done) => done switch
     {
         "backup_folder" => "Backups go to that folder now.",
@@ -69,8 +76,9 @@ internal sealed partial class ServerPage
         _ => null,
     };
 
-    // The Backups card's Location line: where backups go, what kind of place it is, and the way to the Backup location screen to change it. No picture: the
-    // card's other lines have none, and one here pushed its words out of line with theirs.
+    // The Backups card's Location line: where backups go, what kind of place it is, and the way to the Backup location
+    // screen to change it. No picture: the card's other lines have none, and one here pushes its words out of line with
+    // theirs.
     private string LocationLine(bool fromSteps)
     {
         var service = backups!.Service;
@@ -99,10 +107,12 @@ internal sealed partial class ServerPage
     // The field a problem is about: marked, and the cursor put in it.
     private static string Invalid(string? field, string id) => field == id ? " aria-invalid=\"true\" autofocus" : "";
 
-    // Where the Backups screen reloads itself while a backup or a check runs, so it shows the end without a click; null when nothing runs.
+    // Where the Backups screen reloads itself while a backup or a check runs, so it shows the end without a click; null
+    // when nothing runs.
     private const string WatchBackup = "/manage/backups?done=backup_watch", WatchCheck = "/manage/backups?done=check_watch";
 
-    /// <returns>Where the page reloads itself to while a backup or a check runs (<see cref="WatchBackup"/>, <see cref="WatchCheck"/>), or null.</returns>
+    /// <returns>Where the page reloads itself to while a backup or a check runs (<see cref="WatchBackup"/>,
+    /// <see cref="WatchCheck"/>), or null.</returns>
     private async Task<string?> BackupsCardAsync(StringBuilder body, string token, HttpRequest request, CancellationToken cancellationToken)
     {
         var done = request.Query["done"].ToString();
@@ -119,7 +129,8 @@ internal sealed partial class ServerPage
         else if (FolderWords(done) is { } folderSaid) body.Append(Notice(folderSaid));
         if (ServerRestore.LastOutcome(service.Paths) is { } outcome && time.GetUtcNow() - outcome.At < TimeSpan.FromDays(2))
             body.Append(Notice(OutcomeWords(outcome)));
-        // A reset or a restore chosen while the server could not start again by itself waits for the next start; it can be called off until then.
+        // A reset or a restore chosen while the server could not start again by itself waits for the next start; it can
+        // be called off until then.
         if (ServerRestore.Pending(service.Paths) is var waiting and (PendingRestore.ResetWaiting or PendingRestore.PlanWaiting))
             body.Append(Notice(waiting == PendingRestore.ResetWaiting ? "A reset waits for the server to start again." : "A restore waits for the server to start again."))
                 .Append(PendingCancel(token));
@@ -132,7 +143,8 @@ internal sealed partial class ServerPage
             body.Append("</section>");
             return null;
         }
-        // Back up now and Check now start their work a moment after the page is asked for, so the page that follows the click shows it starting even before it has.
+        // Back up now and Check now start their work a moment after the page is asked for, so the page that follows the
+        // click shows it starting even before it has.
         var progress = service.Progress;
         var running = progress is not null || status.State == ServerBackupStates.Running || done == "backup_started";
         var checking = !running && (service.IsChecking || done == "backup_checking");
@@ -230,7 +242,8 @@ internal sealed partial class ServerPage
         _ => "The restore didn't finish, and nothing was changed. Try again.",
     };
 
-    // POST /backups: Back up now, Check latest, on and off. The sign-in is enough: none of them gives anything to anyone.
+    // POST /backups: Back up now, Check latest, on and off. The sign-in is enough: none of them gives anything to
+    // anyone.
     private async Task BackupsAsync(HttpContext context, IFormCollection form, string? session)
     {
         var service = backups!.Service;
@@ -264,8 +277,8 @@ internal sealed partial class ServerPage
                 var chosen = service.ChooseFolder(typed);
                 var fromSteps = form["from"].ToString() == "steps";
                 log($"server page backup folder outcome={chosen}");
-                // Back to Backups when it took (or was kept without its schedule); else where the choice was made, saying why: the browser at that folder, or the
-                // location screen with what was typed still in its box.
+                // Back to Backups when it took (or was kept without its schedule); else where the choice was made,
+                // saying why: the browser at that folder, or the location screen with what was typed still in its box.
                 Redirect(context.Response, chosen is "chosen" or "chosen_settings" ? CardWith(fromSteps, chosen == "chosen" ? null : chosen)
                     : form["via"].ToString() == "browse" ? BrowseAt(typed, fromSteps, chosen) : LocationAt(fromSteps, chosen, typed));
                 return;
@@ -326,7 +339,8 @@ internal sealed partial class ServerPage
         Redirect(context.Response, "/manage/backups?done=backup_password");
     }
 
-    // Restore, step one: which backup, its password, and that the old server is off. The file is read whole before anything else is asked.
+    // Restore, step one: which backup, its password, and that the old server is off. The file is read whole before
+    // anything else is asked.
     private async Task RestoreAsync(HttpContext context, IFormCollection? form, string token)
     {
         const string title = "Restore from a backup";
@@ -404,13 +418,15 @@ internal sealed partial class ServerPage
         {
             if (!keepPrepared && preparedPath is not null) try { File.Delete(preparedPath); } catch (IOException) { }
         }
-        // For this browser alone, as a file server's sign-in is: the backup's password waits in it. A choice made before it is replaced, its copy discarded.
+        // For this browser alone, as a file server's sign-in is: the backup's password waits in it. A choice made
+        // before it is replaced, its copy discarded.
         var id = restoreChoices.Issue(new(name, password, preview, Path.GetFileName(preparedPath!)), Session(context.Request));
         log($"server page restore read outcome=ok kind={preview.Kind} devices={preview.Devices.Count}");
         await PageAsync(context, StatusCodes.Status200OK, title, ReviewBody(context, token, id, preview, null)).ConfigureAwait(false);
     }
 
-    // Step two: every device the backup would bring back, with when it was last seen, each kept unless unticked; or all forgotten. Then the page's password.
+    // Step two: every device the backup would bring back, with when it was last seen, each kept unless unticked; or all
+    // forgotten. Then the page's password.
     private string ReviewBody(HttpContext context, string token, string id, RestorePreview preview, string? problem)
     {
         var body = new StringBuilder("<section>");
@@ -443,12 +459,14 @@ internal sealed partial class ServerPage
         return body.Append("</section>").ToString();
     }
 
-    // The choice applied: kept as a plan sealed with the server's key, and the server started again, which restores before it opens anything.
+    // The choice applied: kept as a plan sealed with the server's key, and the server started again, which restores
+    // before it opens anything.
     private async Task RestoreReviewAsync(HttpContext context, IFormCollection form, string token)
     {
         const string title = "Restore from a backup";
         var (id, session) = (form["choice"].ToString(), Session(context.Request));
-        // Gone (ten minutes old, replaced by a later read, another browser's): back to the start, and its prepared copy with it.
+        // Gone (ten minutes old, replaced by a later read, another browser's): back to the start, and its prepared copy
+        // with it.
         if (!restoreChoices.TryUse(id, session, out var choice))
         {
             Redirect(context.Response, "/restore");
@@ -463,9 +481,11 @@ internal sealed partial class ServerPage
         var keep = form["keep"].Select(value => value ?? "").ToHashSet(StringComparer.Ordinal);
         var forget = form["forget_all"] == "yes" ? ["*"] : choice.Preview.Devices.Where(device => !keep.Contains(device.Id)).Select(device => device.Id).ToList();
         var service = backups.Service;
-        // One staging at a time (the plan is written through one temporary file, so two at once could leave one's plan under the other's answer), and the choice
-        // taken before it is staged: of two submissions of one choice, the one that finds it gone stages nothing and goes back to the start. The restart is asked for
-        // inside it too, and once one is underway nothing more is staged, so the plan the server starts again for is the one this answer names.
+        // One staging at a time (the plan is written through one temporary file, so two at once could leave one's plan
+        // under the other's answer), and the choice taken before it is staged: of two submissions of one choice, the
+        // one that finds it gone stages nothing and goes back to the start. The restart is asked for inside it too, and
+        // once one is underway nothing more is staged, so the plan the server starts again for is the one this answer
+        // names.
         bool restarting;
         await restoreStaging.WaitAsync(context.RequestAborted).ConfigureAwait(false);
         try
@@ -483,7 +503,8 @@ internal sealed partial class ServerPage
             try { await service.StageRestoreAsync(new RestorePlan(1, choice.File, choice.Password, forget, time.GetUtcNow(), choice.PreparedFile)).ConfigureAwait(false); }
             catch (Exception failure)
             {
-                // Nothing was kept, whatever was thrown, so the choice waits again for the try the page offers, unless a newer one was read meanwhile.
+                // Nothing was kept, whatever was thrown, so the choice waits again for the try the page offers, unless
+                // a newer one was read meanwhile.
                 if (!restoreChoices.PutBack(taken)) service.DiscardPrepared(choice.PreparedFile);
                 if (failure is not (IOException or UnauthorizedAccessException)) throw;
                 await PlainAsync(context, StatusCodes.Status500InternalServerError, "The server couldn't keep the restore. Nothing was changed; try again.").ConfigureAwait(false);
@@ -499,13 +520,16 @@ internal sealed partial class ServerPage
             : "The restore is ready. Start the server again to apply it: it restores before it opens anything.") + (restarting ? "" : PendingCancel(token)) + "</section>").ConfigureAwait(false);
     }
 
-    // How long Reset server waits for the tailnet door to sign out: the door's own logout bound (15 s, main.go) and its exit.
+    // How long Reset server waits for the tailnet door to sign out: the door's own logout bound (15 s, main.go) and its
+    // exit.
     internal static readonly TimeSpan TailnetLeaveWait = TimeSpan.FromSeconds(20);
 
-    // Google Messages is removed by the reset as on its own line since 2026-11-22: the phone is asked when it can be (GoogleMessagesBackend.RemoveAsync).
+    // Google Messages is removed by the reset as on its own line: the phone is asked when it can be
+    // (GoogleMessagesBackend.RemoveAsync).
     private const string GoogleOnReset = "For Google Messages, the server asks your phone to remove it from Device pairing; if your phone still lists the server, remove it there.";
 
-    // Reset server: every account signed out, everything the server holds gone at its next start. The word RESET and the page's password.
+    // Reset server: every account signed out, everything the server holds gone at its next start. The word RESET and
+    // the page's password.
     private async Task ResetAsync(HttpContext context, IFormCollection? form, string token)
     {
         const string title = "Reset server";
@@ -515,7 +539,8 @@ internal sealed partial class ServerPage
             if (problem is not null) body.Append(Problem(problem));
             body.Append(Para("This signs every account out of the server and deletes everything it holds: conversations, settings and paired devices. Backups in the backups folder are kept. The server starts again empty, ready to restore a backup or to be set up as new."))
                 .Append(Para(ResetLeavesTailnet
-                    // A PC's own server: the reset PC leaves the tailnet console; Message Link on this PC still opens the page.
+                    // A PC's own server: the reset PC leaves the tailnet console; Message Link on this PC still opens
+                    // the page.
                     ? GoogleOnReset + " The server also leaves your tailnet, so turn on Tailscale again here to reach it from your phone. The server's password stays."
                     : GoogleOnReset + " The server's password and its name on your tailnet stay, so you can reach this page again."))
                 .Append("<form method=\"post\" action=\"/reset\"><input type=\"hidden\" name=\"form\" value=\"").Append(Html(token)).Append("\">")
@@ -542,8 +567,9 @@ internal sealed partial class ServerPage
             await PageAsync(context, StatusCodes.Status500InternalServerError, title, Ask("An account couldn't be signed out, so nothing was reset. Try again, or remove it on the Accounts card of this page.")).ConfigureAwait(false);
             return;
         }
-        // A PC's own server leaves the tailnet first, while its door still runs: signed out of Tailscale, so the owner's console no longer lists it, and its state
-        // forgotten. A sign-out that fails or takes too long does not hold the reset back; the line says so.
+        // A PC's own server leaves the tailnet first, while its door still runs: signed out of Tailscale, so the
+        // tailnet's console stops listing it, and its state forgotten. A sign-out that fails or takes too long does not
+        // hold the reset back; the line says so.
         var tailnetOutcome = "kept";
         if (ResetLeavesTailnet)
         {
@@ -560,12 +586,14 @@ internal sealed partial class ServerPage
         await PageAsync(context, StatusCodes.Status200OK, title, "<section>" + Para(restarting
             ? "Resetting. The server starts again on its own, empty; reload this page in a minute. Your browser may warn about the page once: the server makes a new certificate."
             : "The reset is ready. Start the server again to finish it.")
-            // Tailscale didn't confirm the sign-out (offline, or slow): the node may still be listed, and only its console can remove it now.
+            // Tailscale didn't confirm the sign-out (offline, or slow): the node may still be listed, and only its
+            // console can remove it now.
             + (tailnetOutcome == "not_left" ? Para("The server couldn't sign out of Tailscale. Remove this PC from Tailscale's admin console.") : "")
             + (restarting ? "" : PendingCancel(token)) + "</section>").ConfigureAwait(false);
     }
 
-    // Calls off a reset or a restore that waits for the next start (Restart answered that the server cannot start itself again).
+    // Calls off a reset or a restore that waits for the next start (Restart answered that the server cannot start
+    // itself again).
     private static string PendingCancel(string token) =>
         "<form method=\"post\" action=\"/backups\"><input type=\"hidden\" name=\"form\" value=\"" + Html(token) + "\"><button type=\"submit\" name=\"do\" value=\"cancel\" class=\"quiet\">Cancel it</button></form>";
 

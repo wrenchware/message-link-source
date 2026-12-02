@@ -2,7 +2,7 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services.GoogleVoice;
 
-// The Voice accounts behind IGoogleVoiceAccounts, so a window (or a remote client, later) manages them without holding
+// The Voice accounts behind IGoogleVoiceAccounts, so a window or a remote client manages them without holding
 // GoogleVoiceAccounts. Every call is the manager's own; nothing here decides anything.
 internal sealed class GoogleVoiceAccountsPort(GoogleVoiceAccounts voice) : IGoogleVoiceAccounts
 {

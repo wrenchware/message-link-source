@@ -44,7 +44,8 @@ internal static class ServerBackupAccounts
             throw new BackupFileException(BackupFileFailure.Unreadable);
     }
 
-    /// <summary>The added accounts' registry, each one's search archive and its Messenger pages, staged; the registry removed when the backup had none.</summary>
+    /// <summary>The added accounts' registry, each one's search archive and its Messenger pages, staged; the registry
+    /// removed when the backup had none.</summary>
     internal static async Task StageAsync(ServerBackupContents contents, RestoreStaging staging, ServerBackupPaths paths)
     {
         if (contents.Manifest.Accounts is not { } added)

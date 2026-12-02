@@ -9,7 +9,8 @@ namespace MessageLink.Storage;
 public sealed class MediaDiskCache(string path, IStateProtector protector, long capacity = 512L * 1024 * 1024)
 {
     private readonly SemaphoreSlim gate = new(1);
-    // As large as anything a provider here lets be received (Google Messages, 100 MB): a bigger item was not kept, so each view of it downloaded it again.
+    // As large as anything a provider here lets be received (Google Messages, 100 MB): a bigger item would not be kept,
+    // so each view of it would download it again.
     private const int ItemLimit = 100 * 1024 * 1024;
     private static string Key(string profile, string id) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(profile + "\n" + id)));
     private SqliteConnection Open()
@@ -55,11 +56,11 @@ public sealed class MediaDiskCache(string path, IStateProtector protector, long 
         catch { connection.Dispose(); throw; }
     }
     /// <summary>
-    /// The entry's bytes, or null when it is not held. <paramref name="renewFor"/>, for a caller whose entries all live for
-    /// that long, keeps a picture someone goes on looking at: each read pushes its expiry out to that long from now, at
-    /// most once a day per entry (RenewSlack) and joined to the batched marks below, so a picture seen every week is not
-    /// downloaded again because it was first saved thirty days ago. Never for short-lived markers, which a read must not
-    /// keep alive.
+    /// The entry's bytes, or null when it is not held. <paramref name="renewFor"/>, for a caller whose entries all live
+    /// for that long, keeps a picture someone goes on looking at: each read pushes its expiry out to that long from
+    /// now, at most once a day per entry (RenewSlack) and joined to the batched marks below, so a picture seen every
+    /// week is not downloaded again because it was first saved thirty days ago. Never for short-lived markers, which a
+    /// read must not keep alive.
     /// </summary>
     public async Task<byte[]?> ReadAsync(string profile, string id, CancellationToken token = default, TimeSpan? renewFor = null)
     {
@@ -90,7 +91,7 @@ public sealed class MediaDiskCache(string path, IStateProtector protector, long 
             }
             finally { gate.Release(); }
             if (encrypted is null) return null;
-            // The blob has been copied out of SQLite. Protection work no longer serializes independent media reads.
+            // The blob has been copied out of SQLite, so protection work does not serialize independent media reads.
             var result = await protector.UnprotectAsync(encrypted);
             token.ThrowIfCancellationRequested();
             return result.Length <= ItemLimit ? result : null;
@@ -101,8 +102,8 @@ public sealed class MediaDiskCache(string path, IStateProtector protector, long 
     // How far a renewing read lets an entry's expiry fall behind before it is pushed out again: once a day at most.
     private static readonly TimeSpan RenewSlack = TimeSpan.FromDays(1);
 
-    /// <summary>Whether an entry is held, without reading it: asked before preparing something large ahead (a GIF's clip),
-    /// so what is already here is neither decrypted nor fetched again.</summary>
+    /// <summary>Whether an entry is held, without reading it: asked before preparing something large ahead (a GIF's
+    /// clip), so what is already here is neither decrypted nor fetched again.</summary>
     public async Task<bool> HoldsAsync(string profile, string id, CancellationToken token = default)
     {
         try
@@ -126,11 +127,11 @@ public sealed class MediaDiskCache(string path, IStateProtector protector, long 
         catch { return false; }
     }
 
-    // Reading an entry marks it recently used, for eviction. That was a standalone UPDATE per read, and SQLite's journal
-    // makes each about 6.5 ms against 0.6 ms for the read itself; with every read serialized behind the one gate, a
-    // launch burst of 31 avatars took 204 ms instead of 16 (measured on a 370 MB synthetic cache). The marks are gathered
-    // and written together a moment later in one transaction. A mark lost to the app closing only ages an entry.
-    // The offline checks shorten it, to wait for those marks without sitting through two seconds each time.
+    // Reading an entry marks it recently used, for eviction. As a standalone UPDATE per read, SQLite's journal makes
+    // each about 6.5 ms against 0.6 ms for the read itself; with every read serialized behind the one gate, a launch
+    // burst of 31 avatars took 204 ms that way instead of 16 (measured on a 370 MB synthetic cache). The marks are
+    // gathered and written together a moment later in one transaction. A mark lost to the app closing only ages an
+    // entry. The offline checks shorten it, to wait for those marks without sitting through two seconds each time.
     public TimeSpan TouchDelay { get; init; } = TimeSpan.FromSeconds(2);
     // Key to the new expiry a renewal asked for, or null for a plain read's mark.
     private readonly Dictionary<string, long?> touched = [];
@@ -147,7 +148,7 @@ public sealed class MediaDiskCache(string path, IStateProtector protector, long 
         _ = FlushTouchesAsync();
     }
     // Extends an entry that already holds these exact bytes, as rewriting them would, without rewriting them: a rewrite
-    // is a protect, a purge, an upsert and a journaled commit of its own, and every avatar the app kept came back
+    // is a protect, a purge, an upsert and a journaled commit of its own, and every avatar the app keeps comes back
     // unchanged after each launch's check. It joins the batched marks above. An update, not an insert: an entry evicted
     // or expired in the meantime stays gone, and the next launch simply fetches that picture again.
     public void Renew(string profile, string id, TimeSpan lifetime) =>
@@ -271,8 +272,8 @@ public sealed class MediaDiskCache(string path, IStateProtector protector, long 
                 using var command = connection.CreateCommand(); command.Transaction = transaction;
                 command.CommandText = "SELECT COALESCE((SELECT bytes FROM media_usage WHERE id=1),0)";
                 var bytes = Convert.ToInt64(command.ExecuteScalar());
-                // The delete trigger takes each entry's bytes off the running total as it goes; the total is then set to
-                // exactly nothing, so a count that had drifted cannot outlive the entries it counted.
+                // The delete trigger takes each entry's bytes off the running total as it goes; the total is then set
+                // to exactly nothing, so a count that had drifted cannot outlive the entries it counted.
                 command.CommandText = "DELETE FROM media";
                 var entries = command.ExecuteNonQuery();
                 command.CommandText = "UPDATE media_usage SET bytes=0 WHERE id=1";
@@ -287,8 +288,8 @@ public sealed class MediaDiskCache(string path, IStateProtector protector, long 
         finally { gate.Release(); }
     }
 
-    /// <summary>Gives the cache's free pages back to the disk (incremental vacuum), inside its gate. A cache made before
-    /// it could vacuum incrementally is rewritten once so that it can.</summary>
+    /// <summary>Gives the cache's free pages back to the disk (incremental vacuum), inside its gate. A cache made
+    /// before it could vacuum incrementally is rewritten once so that it can.</summary>
     public async Task<StoreCompaction> CompactAsync(CancellationToken token = default)
     {
         await gate.WaitAsync(token);

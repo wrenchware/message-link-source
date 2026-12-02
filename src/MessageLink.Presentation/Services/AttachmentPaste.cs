@@ -3,8 +3,8 @@ namespace MessageLink.Presentation.Services;
 /// <summary>
 /// A paste of copied files or a copied picture, from the paste until it is staged, refused or lost. The whole paste is one attachment operation,
 /// as a drop is (AttachmentDrop): the composer is busy from the paste, through reading the copied files, until staging ends. A conversation window
-/// refuses to close while its composer is busy, so it can no longer close mid-read and leave the paste to stage into a composer no window shows, and a
-/// drop can no longer start alongside it.
+/// refuses to close while its composer is busy, so it cannot close mid-read and leave the paste to stage into a composer no window shows, and a
+/// drop cannot start alongside it.
 /// </summary>
 public static class AttachmentPaste
 {

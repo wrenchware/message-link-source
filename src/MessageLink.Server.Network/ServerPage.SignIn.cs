@@ -8,16 +8,21 @@ using MessageLink.Protocol;
 
 namespace MessageLink.Server.Network;
 
-// Signing in to a service on the server's page: the server's own browser, shown on the page as the Windows app shows it, and driven from the page.
+// Signing in to a service on the server's page: the server's own browser, shown on the page as the Windows app shows
+// it, and driven from the page.
 //
-// The view is a page of its own (SignInPath) whose few lines of script, allowed by their hash alone, open a socket to the page's own address (SignInSocketPath). The socket is the page's,
-// never the client door's: it takes the page's sign-in cookie, the page's form token and the page's own origin, all three, from the home network only (the door's FromTrustedNetwork),
-// and the client socket still refuses anything that names an origin. A signed-in page counts as the server's owner, but opening the browser asks for the password again, as
-// every other dangerous step on the page does: it can open on a copy of the kept Google profile, Voice's web app included, and a cookie alone reaches any HTTPS service on this
-// address. The answer is a pass the socket spends: one use, this browser's session and this service, for two minutes. The sign-in itself runs through the host's one
-// RemoteSignInSessions, as the app's does, so one sign-in is open at a time across the app and the page and input reaches it only from the socket that started it.
+// The view is a page of its own (SignInPath) whose few lines of script, allowed by their hash alone, open a socket to
+// the page's own address (SignInSocketPath). The socket is the page's, never the client door's: it takes the page's
+// sign-in cookie, the page's form token and the page's own origin, all three, from the home network only (the door's
+// FromTrustedNetwork), and the client socket still refuses anything that names an origin. A signed-in page counts as
+// the server's owner, but opening the browser asks for the password again, as every other dangerous step on the page
+// does: it can open on a copy of the kept Google profile, Voice's web app included, and a cookie alone reaches any
+// HTTPS service on this address. The answer is a pass the socket spends: one use, this browser's session and this
+// service, for two minutes. The sign-in itself runs through the host's one RemoteSignInSessions, as the app's does, so
+// one sign-in is open at a time across the app and the page and input reaches it only from the socket that started it.
 //
-// Logged: `page sign-in service= outcome=` with fixed words only (a refused socket the first time and then one in a hundred). Never a picture, a key, typed text, a cookie or a token.
+// Logged: `page sign-in service= outcome=` with fixed words only (a refused socket the first time and then one in a
+// hundred). Never a picture, a key, typed text, a cookie or a token.
 internal sealed partial class ServerPage
 {
     /// <summary>The page that shows the server's browser for one service.</summary>
@@ -41,7 +46,8 @@ internal sealed partial class ServerPage
 
     private void ConnectList(StringBuilder body, IReadOnlyList<ServerAccount>? accounts, bool walkthrough, HttpContext context, string token)
     {
-        // The Windows server signs in with Messages' native windows on its own desktop: Connect there, from a browser on that PC, and nowhere else.
+        // The Windows server signs in with Message Link's native windows on its own desktop: Connect there, from a
+        // browser on that PC, and nowhere else.
         if (DesktopSignIn is not null)
         {
             DesktopSignInForms(body, context, token, accounts);
@@ -86,8 +92,9 @@ internal sealed partial class ServerPage
         _ => "Sign in to Instagram.",
     };
 
-    // The page is the only place a server's accounts connect, so a server that can't show a sign-in here says what it needs. Its one image has Chrome: this is a server
-    // run on the host's network (SignInExposure.cs) or installed without it.
+    // The page is the only place a server's accounts connect, so a server that can't show a sign-in here says what it
+    // needs. Its one image has Chrome: this is a server run on the host's network (SignInExposure.cs) or installed
+    // without it.
     private const string NoSignIn = "This server can't show sign-in pages, so accounts can't be connected here yet. It needs Google Chrome and a network of its own.";
 
     private static string Elsewhere(string service, ProtocolServices? services) =>
@@ -129,7 +136,8 @@ internal sealed partial class ServerPage
             return;
         }
         var action = SignInPath + "?service=" + service + (accountKey.Length > 0 ? "&amp;account=" + accountKey : "") + (walkthrough ? "&amp;from=welcome" : "");
-        // A browser that typed the password a moment ago is shown no field (PasswordAgainField), so it isn't asked for one either.
+        // A browser that typed the password a moment ago is shown no field (PasswordAgainField), so it isn't asked for
+        // one either.
         string Ask(string? problem) => AskBody(context, "open_browser", action, token, !AsksPassword(context, "open_browser") ? $"Sign in to {name} on the next screen." : "Enter the server password to sign in to an account.", "Continue", problem);
         if (form is null)
         {
@@ -165,8 +173,8 @@ internal sealed partial class ServerPage
 
     // ---- The pass the password buys ----
 
-    // A pass for one service (and account) and this session, which the view's socket spends, waiting SignInGrantLife for it: the view opens it as it loads.
-    // Bounded, so no number of views opened holds more than a few dozen.
+    // A pass for one service (and account) and this session, which the view's socket spends, waiting SignInGrantLife
+    // for it: the view opens it as it loads. Bounded, so no number of views opened holds more than a few dozen.
     private static readonly TimeSpan SignInGrantLife = TimeSpan.FromMinutes(2);
     private readonly PageGrants<string> signInGrants;
 
@@ -195,9 +203,10 @@ internal sealed partial class ServerPage
     // ---- The socket ----
 
     /// <summary>
-    /// The view's socket, as the door hands it over (from the home network only). Refused before the upgrade, with a status and nothing else, unless it is a WebSocket GET from a page signed in
-    /// with the page's cookie, naming the page's own origin and carrying the page's form token, for a service this server signs in. Then one sign-in runs for as long as the socket is open:
-    /// closing it is Cancel.
+    /// The view's socket, as the door hands it over (from the home network only). Refused before the upgrade, with a
+    /// status and nothing else, unless it is a WebSocket GET from a page signed in with the page's cookie, naming the
+    /// page's own origin and carrying the page's form token, for a service this server signs in. Then one sign-in runs
+    /// for as long as the socket is open: closing it is Cancel.
     /// </summary>
     internal async Task SignInSocketAsync(HttpContext context, bool draining, Action admitted, CancellationToken stopping)
     {
@@ -245,7 +254,7 @@ internal sealed partial class ServerPage
             log($"page sign-in service={service} outcome=failed_upgrade");
             return;
         }
-        // Through the door: the socket no longer holds one of its places.
+        // Through the door: the socket gives back its place there.
         admitted();
         await RunSignInAsync(socket, services!, service, session!, stopping, accountKey.Length == 0 ? null : accountKey).ConfigureAwait(false);
     }
@@ -258,8 +267,8 @@ internal sealed partial class ServerPage
         await using var link = new PageSignInLink(socket, service);
         var driver = new RemoteSignInDriver(link, RemoteSignInFaces.Page, link, link, log);
         log($"page sign-in service={service} outcome=started");
-        // A sign-out anywhere (or the password changed) ends it: checked now and then, and before each batch of input is passed on. The cookie's value is checked, never the request,
-        // which the server may reuse once this returns.
+        // A sign-out anywhere (or the password changed) ends it: checked now and then, and before each batch of input
+        // is passed on. The cookie's value is checked, never the request, which the server may reuse once this returns.
         bool StillSignedIn()
         {
             if (SessionOf(session) is not null) return true;
@@ -269,9 +278,11 @@ internal sealed partial class ServerPage
         }
         using var recheck = new Timer(_ => StillSignedIn(), null, parts.SignInRecheck, parts.SignInRecheck);
         var run = Task.Run(() => services.SignIns.RunAsync(services, service, driver, "page-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)), false, 0, 0, stop.Token, accountKey));
-        // Cancelling a pending WebSocket receive aborts the socket. Keep reading through the sign-in's cancellation so its final status and close handshake can still reach the page.
+        // Cancelling a pending WebSocket receive aborts the socket. Keep reading through the sign-in's cancellation so
+        // its final status and close handshake can still reach the page.
         var reading = ReadInputAsync(socket, link, services, StillSignedIn, receiveStop.Token, stop.Token);
-        // The page going away (Cancel, a closed tab) or a sign-out cancels the sign-in; the server stopping does through `stopping`.
+        // The page going away (Cancel, a closed tab) or a sign-out cancels the sign-in; the server stopping does
+        // through `stopping`.
         if (await Task.WhenAny(run, reading).ConfigureAwait(false) == reading)
             try { stop.Cancel(); } catch (ObjectDisposedException) { }
 
@@ -298,7 +309,8 @@ internal sealed partial class ServerPage
         catch (RemoteSignInBusyException busy) { outcome = "busy"; words = BusyWords(busy.Face); }
         catch (NotSupportedException) { outcome = "not_supported"; words = Elsewhere(service, services); }
         catch (InvalidOperationException failure) when (ProtocolDispatcher.IsCodeWord(failure.Message)) { outcome = failure.Message; words = FailedWords(service, failure.Message); }
-        // Another account into a held slot, one already added: its own sentence says what to do, where the plain line would have the person try the same again.
+        // Another account into a held slot, one already added: its own sentence says what to do, where the plain line
+        // would have the person try the same again.
         catch (MessageLink.App.Services.AccountRefusedException refused) { outcome = "account_refused reason=" + refused.Word; words = refused.Message; }
         catch (Exception failure) { outcome = "failed_" + failure.GetType().Name; words = FailedWords(service, null); }
         log($"page sign-in service={service} outcome={outcome}");
@@ -311,7 +323,8 @@ internal sealed partial class ServerPage
                 await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
         }
         catch (Exception) { }
-        // The page answers the close (a browser does by itself), which ends the reading; only then is anything cut, so the last word is never lost to a reset.
+        // The page answers the close (a browser does by itself), which ends the reading; only then is anything cut, so
+        // the last word is never lost to a reset.
         try { await reading.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); }
         catch (Exception) { }
         try { stop.Cancel(); } catch (ObjectDisposedException) { }
@@ -322,8 +335,9 @@ internal sealed partial class ServerPage
         socket.Dispose();
     }
 
-    // What the page sends: batches of input, {"events": [...]}, each passed on in order to the sign-in this socket holds. A message too large ends the socket; one that is not a batch is dropped.
-    // Nothing read here is logged, kept or put into an error.
+    // What the page sends: batches of input, {"events": [...]}, each passed on in order to the sign-in this socket
+    // holds. A message too large ends the socket; one that is not a batch is dropped. Nothing read here is logged, kept
+    // or put into an error.
     private static async Task ReadInputAsync(WebSocket socket, PageSignInLink link, ProtocolServices services, Func<bool> stillSignedIn, CancellationToken cancellationToken, CancellationToken signInStop)
     {
         var buffer = new byte[MaxSignInMessage];
@@ -365,7 +379,8 @@ internal sealed partial class ServerPage
 
     private static string DoneWords(string service, RemoteSignInResult result)
     {
-        // The title (the service "is connected") is the view's; this is the line under it. No count: the first page joined reads as all there is.
+        // The title (the service "is connected") is the view's; this is the line under it. No count: the first page
+        // joined reads as all there is.
         const string arriving = "Your conversations arrive on your devices in a moment.";
         return service switch
         {
@@ -404,11 +419,14 @@ internal sealed partial class ServerPage
         + "@media(hover:hover) and (pointer:fine){#keyboard{display:none}}";
 
     /// <summary>
-    /// The view's one script: the server's browser drawn on the canvas, and what the person does sent back in the page's own pixels. Pointer and wheel on the canvas; a tap is a click and a
-    /// drag scrolls on a touch screen; keys and text through a hidden field that keeps an input method's composition whole and sends what it makes as text; paste as text; Done and Cancel.
-    /// A right-click isn't passed on: the server's browser would open its own menu, whose Paste is grey (its clipboard is the server's, and empty). Instead the hidden field moves
-    /// under the pointer, so this browser's own menu opens for it, and its Paste arrives as any paste does.
-    /// Nothing is sent anywhere but this page's own socket. Allowed by its hash (<see cref="SignInScriptHash"/>), so no other script can run.
+    /// The view's one script: the server's browser drawn on the canvas, and what the person does sent back in the
+    /// page's own pixels. Pointer and wheel on the canvas; a tap is a click and a drag scrolls on a touch screen; keys
+    /// and text through a hidden field that keeps an input method's composition whole and sends what it makes as text;
+    /// paste as text; Done and Cancel. A right-click isn't passed on: the server's browser would open its own menu,
+    /// whose Paste is grey (its clipboard is the server's, and empty). Instead the hidden field moves under the
+    /// pointer, so this browser's own menu opens for it, and its Paste arrives as any paste does. Nothing is sent
+    /// anywhere but this page's own socket. Allowed by its hash (<see cref="SignInScriptHash"/>), so no other script
+    /// can run.
     /// </summary>
     internal const string SignInScript = """
 (function(){
@@ -508,6 +526,7 @@ cancel.addEventListener('click',function(){finish('Canceled','Nothing was change
 })();
 """;
 
-    /// <summary>The Content-Security-Policy source that lets <see cref="SignInScript"/> run, and nothing else.</summary>
+    /// <summary>The Content-Security-Policy source that lets <see cref="SignInScript"/> run, and nothing
+    /// else.</summary>
     internal static readonly string SignInScriptHash = "sha256-" + Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(SignInScript)));
 }

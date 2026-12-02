@@ -90,8 +90,9 @@ public sealed record MessageRow
         {
             Message = message, Key = facts.Key, SourceChat = chat, IsMergedSource = showService, Sender = sender,
             ShowLock = newest && !message.IsDeleted && !message.IsHidden && ConversationEncryption.LockAllowed(message, chat),
-            // A send still going says so only on the newest row, like any receipt: photos sent one at a time each carried a
-            // "sending" mark that went as each was confirmed, and each row shrank by it. One that needs attention keeps it.
+            // A send still going says so only on the newest row, like any receipt. Otherwise photos sent one at a
+            // time would each carry a "sending" mark that goes as each is confirmed, and each row would shrink by it. One
+            // that needs attention keeps it.
             ShowReceipt = latestOutgoing || message.EditedAt is not null ||
                 (message.IsOutgoing && (PendingRows.Of(message) is { } local ? local is not (LocalSendState.Sending or LocalSendState.Pending) : message.Delivery.SendState is not (null or "SUCCESS" or "PENDING"))),
             ContinuesGroup = continuesGroup,
@@ -234,8 +235,8 @@ public sealed record MessageRow
         return delivery.SendState == "SUCCESS" ? "sent" : null;
     }
 
-    // A conversation's people by id, first one listed winning as a search through the list did. Made once per participant
-    // list, which a conversation's every copy (`with`) shares, instead of searched several times for every row.
+    // A conversation's people by id, the first one listed winning, as in a search through the list. Made once per
+    // participant list, which a conversation's every copy (`with`) shares, instead of searched several times for every row.
     private static class People
     {
         private static readonly ConditionalWeakTable<IReadOnlyList<ChatParticipant>, Index> Indexes = new();
@@ -253,7 +254,7 @@ public sealed record MessageRow
 
 /// <summary>
 /// What a message works out from itself alone, once per message object: a render draws the same objects again and again,
-/// and the text work here (a full parse with the link pattern) ran for every row on every receipt.
+/// and the text work here (a full parse with the link pattern) would otherwise run for every row on every receipt.
 /// </summary>
 internal sealed class MessageFacts
 {

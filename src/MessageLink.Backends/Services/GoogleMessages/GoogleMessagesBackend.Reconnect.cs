@@ -4,10 +4,10 @@ using MessageLink.Core.Services;
 namespace MessageLink.App.Services.GoogleMessages;
 
 // One connection attempt at a time, a pause after a failed one, and a lost pairing that stays lost until the user pairs
-// again. Every Google read calls ConnectAsync. Each used to queue behind the lock and then make an attempt of its own,
-// so with a phone that had removed this computer, attempt after attempt ran its whole minute back to back for as long
-// as the app was open — 45 minutes in the case that found it — and anything else needing the lock, Pair again
-// included, waited behind the queue.
+// again. Every Google read calls ConnectAsync. If each queued behind the lock and made an attempt of its own, a phone
+// that had removed this computer would run attempt after attempt, each its whole minute, back to back for as long as
+// the app was open (45 minutes observed), and anything else needing the lock, Pair again included, would wait behind
+// the queue.
 internal sealed partial class GoogleMessagesBackend
 {
     private DateTimeOffset retryAfter = DateTimeOffset.MinValue;
@@ -40,7 +40,8 @@ internal sealed partial class GoogleMessagesBackend
     // Whether the window has a kept browser profile to refresh from (MainWindow.GoogleRecovery). Without one, an old
     // sign-in is still tried as it is, since nothing could refresh it first.
     internal Func<bool>? SilentRefreshAvailable { get; set; }
-    // The sign-in a presumed expiry was last raised for, so an old sign-in is refreshed first once, not on every connect.
+    // The sign-in a presumed expiry was last raised for, so an old sign-in is refreshed first once, not on every
+    // connect.
     private DateTimeOffset? presumedFor;
     // Why the last sign-in failed, as the helper's fixed code, so the dialog can offer what can still help.
     internal string? LastSignInFailure { get; private set; }
@@ -53,8 +54,9 @@ internal sealed partial class GoogleMessagesBackend
     private void ThrowIfNotConnectable()
     {
         if (signIn.PairingLost) throw GoogleReadFailure.Map("pairing_lost");
-        // While the window renews the sign-in nothing tells anyone to renew it: a read said "Open Settings and choose Renew
-        // sign-in" over the conversation while the invisible refresh that made it unnecessary was still running.
+        // While the window renews the sign-in nothing tells anyone to renew it: otherwise a read would say "Open
+        // Settings and choose Renew sign-in" over the conversation while the invisible refresh that makes it
+        // unnecessary is still running.
         if (authenticationRequired && signIn.Held(DateTimeOffset.UtcNow)) throw GoogleReadFailure.Renewing();
         // An expired sign-in is renewed; anything else that refused the saved session is paired again.
         if (authenticationRequired) throw GoogleReadFailure.Map(signIn.SignInExpired ? "authentication_required" : "pairing_required");
@@ -62,11 +64,11 @@ internal sealed partial class GoogleMessagesBackend
         if (DateTimeOffset.UtcNow < retryAfter) throw GoogleReadFailure.Map("connect_backoff");
     }
 
-    // Never paired on this PC: Google Messages is not set up, which is nobody's failure and nothing to retry. A first run
-    // logged "connect starting" and "connect failed" every three seconds for the whole session and said a service needed
-    // authorization (2026-10-02 clean-PC run). Now nothing is attempted, retried or announced, and it is logged once a run.
-    // Pairing writes the session and connects as it always did; while it runs, the "signing in" answer stands. Callers
-    // other than launch's Connect rarely get here: the list and the realtime loop leave an unpaired Google Messages out
+    // Never paired on this PC: Google Messages is not set up, which is nobody's failure and nothing to retry.
+    // Attempting would log "connect starting" and "connect failed" every three seconds for the whole session and say a
+    // service needed authorization, so nothing is attempted, retried or announced, and it is logged once a run. Pairing
+    // writes the session and connects; while it runs, the "signing in" answer stands. Callers other than launch's
+    // Connect rarely get here: the list and the realtime loop leave an unpaired Google Messages out
     // (MessagingRouter.GoogleMessagesExpected).
     internal const string NotSetUp = "Google Messages isn't set up. Pair it in Settings.";
     private int notPairedConnectLogged, notPairedRealtimeLogged;
@@ -105,13 +107,14 @@ internal sealed partial class GoogleMessagesBackend
     }
 
     // Once per expiry, whether Google refused a poll mid-session or the connect at launch, or the sign-in is old enough
-    // that Google is about to (presumed). While the window refreshes the sign-in from its browser profile, nothing says it
-    // needs renewing: the refresh ends the hold when it cannot help (EndSignInRecovery), a renewal ends it by succeeding,
-    // and a timer ends it after GoogleSignInState.Hold regardless, which before said nothing at all mid-session.
+    // that Google is about to (presumed). While the window refreshes the sign-in from its browser profile, nothing says
+    // it needs renewing: the refresh ends the hold when it cannot help (EndSignInRecovery), a renewal ends it by
+    // succeeding, and a timer ends it after GoogleSignInState.Hold regardless.
     private void MarkSignInExpired(string reason, bool presumed = false)
     {
-        // A QR pairing has no Google-account sign-in to expire (GoogleMessagesBackend.QrPairing.cs): a refusal of its credentials is the pairing itself being refused, which
-        // nothing can renew and only pairing again brings back. Said as that, so no renewal is tried and the keeper is never woken.
+        // A QR pairing has no Google-account sign-in to expire (GoogleMessagesBackend.QrPairing.cs): a refusal of its
+        // credentials is the pairing itself being refused, which nothing can renew and only pairing again brings back.
+        // Said as that, so no renewal is tried and the keeper is never woken.
         if (qrSession) { MarkPairingLost("qr_" + GoogleReconnect.Code(reason)); return; }
         if (!signIn.Expire(DateTimeOffset.UtcNow, SignInRefused is not null, out var held, presumed)) return;
         authenticationRequired = true; connected = false;
@@ -130,7 +133,7 @@ internal sealed partial class GoogleMessagesBackend
 
     // A sign-in older than Files.Clock.Stale, with a kept profile to refresh it from and the window listening: the
     // connect is not tried, since Google refuses these at two hours, and the refresh that follows a refusal runs now
-    // instead. Once per sign-in: if the refresh cannot help, the connect goes ahead as it always did.
+    // instead. Once per sign-in: if the refresh cannot help, the connect goes ahead.
     private bool PresumeExpired()
     {
         if (qrSession || Files.Clock.MadeAt is not { } made || DateTimeOffset.UtcNow - made < Files.Clock.Stale || presumedFor == made) return false;
@@ -140,22 +143,24 @@ internal sealed partial class GoogleMessagesBackend
         return signIn.Presumed;
     }
 
-    // The refresh cannot bring the sign-in back now: it failed, has nothing to refresh from, or must wait out its spacing.
-    // The notice held for it is given. The event wakes a realtime loop that was waiting for events when Google refused
-    // mid-session; at launch the loop is between attempts and says it itself on its next pass (RunAsync). The reason is a
-    // fixed log word. True when a notice had been held. A presumed expiry has nothing to say: Google refused nothing, so
-    // it is cleared and the next connect tries the saved sign-in. An expiry, when given, must still be the current one.
+    // The refresh cannot bring the sign-in back now: it failed, has nothing to refresh from, or must wait out its
+    // spacing. The notice held for it is given. The event wakes a realtime loop that was waiting for events when Google
+    // refused mid-session; at launch the loop is between attempts and says it itself on its next pass (RunAsync). The
+    // reason is a fixed log word. True when a notice had been held. A presumed expiry has nothing to say: Google
+    // refused nothing, so it is cleared and the next connect tries the saved sign-in. An expiry, when given, must still
+    // be the current one.
     internal bool EndSignInRecovery(string reason, int? expiry = null)
     {
         if (signIn.Presumed)
         {
-            // Cleared first, so no connect in between reads a sign-in that is neither expired nor connectable (it would say
-            // "needs pairing again"); put back if a refusal confirmed the expiry meanwhile.
+            // Cleared first, so no connect in between reads a sign-in that is neither expired nor connectable (it would
+            // say "needs pairing again"); put back if a refusal confirmed the expiry meanwhile.
             authenticationRequired = false;
             if (signIn.ClearPresumed(expiry))
             {
                 ClearPause();
-                // The connect that follows is the one the presumption held back: the header waits for it as for a renewal.
+                // The connect that follows is the one the presumption held back: the header waits for it as for a
+                // renewal.
                 lastSignedIn = DateTimeOffset.UtcNow;
                 GoogleMessagesLog.Write($"sign_in presumed=cleared reason={GoogleReconnect.Code(reason)}");
                 NoteSignInState();
@@ -171,9 +176,10 @@ internal sealed partial class GoogleMessagesBackend
         return true;
     }
 
-    // Nothing is going to renew the sign-in by itself now, so the helper Google refused is ended: the library kept pinging
-    // and retrying its acknowledgements with the refused cookies every five seconds for as long as the app ran, and each
-    // retry was a line in the log. Its last session is saved first; the next connect after a renewal starts a new one.
+    // Nothing is going to renew the sign-in by itself now, so the helper Google refused is ended: the library would
+    // keep pinging and retrying its acknowledgements with the refused cookies every five seconds for as long as the app
+    // runs, and each retry is a line in the log. Its last session is saved first; the next connect after a renewal
+    // starts a new one.
     private async Task RetireRefusedHelperAsync()
     {
         await gate.WaitAsync();
@@ -190,10 +196,10 @@ internal sealed partial class GoogleMessagesBackend
         finally { gate.Release(); }
     }
 
-    // Google's logout marker: reconnect, and doubt the pairing only if it comes again (GoogleReconnect.LogoutConfirmed).
-    // A second one is not proof either: it is treated as a refused sign-in, whose renewal asks Google about the pairing
-    // itself and marks it lost only if Google no longer knows it (reauth.go). It used to mark the pairing lost outright,
-    // which left only Pair as a new device on offer for a pairing that might stand.
+    // Google's logout marker: reconnect, and doubt the pairing only if it comes again
+    // (GoogleReconnect.LogoutConfirmed). A second one is not proof either: it is treated as a refused sign-in, whose
+    // renewal asks Google about the pairing itself and marks it lost only if Google has forgotten it (reauth.go).
+    // Marked lost outright, it would leave only Pair as a new device on offer for a pairing that might stand.
     private DateTimeOffset? lastLogoutMarker;
     private void NoteLogoutMarker()
     {
@@ -220,10 +226,10 @@ internal sealed partial class GoogleMessagesBackend
         NoteSignInState();
     }
 
-    // One read at the moment Google is expected to refuse the sign-in (GoogleSignInClock): a refusal is then heard within
-    // seconds and renewed, rather than whenever the next ping or acknowledgement happens to go out, up to twenty minutes
-    // later, with the app showing Google Messages as connected meanwhile. A read, so it sends and marks nothing; if Google
-    // still accepts the sign-in, that too is worth knowing. The outcome is a fixed log word.
+    // One read at the moment Google is expected to refuse the sign-in (GoogleSignInClock): a refusal is then heard
+    // within seconds and renewed, rather than whenever the next ping or acknowledgement happens to go out, up to twenty
+    // minutes later, with the app showing Google Messages as connected meanwhile. A read, so it sends and marks
+    // nothing; if Google still accepts the sign-in, that too is worth knowing. The outcome is a fixed log word.
     internal async Task<string> CheckSignInAsync(CancellationToken token)
     {
         if (!connected || helper is null) return "skipped";

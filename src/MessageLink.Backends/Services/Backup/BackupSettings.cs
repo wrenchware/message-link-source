@@ -3,24 +3,25 @@ using System.Text.Json;
 namespace MessageLink.App.Services.Backup;
 
 /// <summary>
-/// Whether backups run, where they go, and how the last one went. LastFailure is a short code (ServerBackupFailures); it
-/// is cleared by the next success. The password is kept apart, sealed.
+/// Whether backups run, where they go, and how the last one went. LastFailure is a short code (ServerBackupFailures);
+/// it is cleared by the next success. The password is kept apart, sealed.
 /// </summary>
 /// <remarks>
 /// Install is the tag this PC's backup names carry (<see cref="BackupFolder"/>). MessengerLeftOut says why the last
 /// backup holds no Messenger history although Messenger is used here: not_connected or failed. MessengerKept names the
 /// newest backup holding each Messenger account's history, by the helper's one-way account key; pruning never removes
-/// those, so days of backups made without that history cannot push out the last one that has it.
-/// LastName is the file the last backup was written as, which a check reads back (BackupReadBack);
-/// LastVerifiedAt and LastVerifyResult say when that last happened and what it found. PasswordSetAt is when the
-/// password was last set: a backup older than it is sealed under the one before.
+/// those, so days of backups made without that history cannot push out the last one that has it. LastName is the file
+/// the last backup was written as, which a check reads back (BackupReadBack); LastVerifiedAt and LastVerifyResult say
+/// when that last happened and what it found. PasswordSetAt is when the password was last set: a backup older than it
+/// is sealed under the one before.
 /// </remarks>
 internal sealed record BackupSettings(bool Enabled = false, string? Folder = null, DateTimeOffset? LastSuccess = null,
     long LastBytes = 0, DateTimeOffset? LastFailureAt = null, string? LastFailure = null, string? Install = null,
     string? MessengerLeftOut = null, Dictionary<string, string>? MessengerKept = null, string? LastName = null,
     DateTimeOffset? LastVerifiedAt = null, string? LastVerifyResult = null, DateTimeOffset? PasswordSetAt = null, string? DestinationId = null)
 {
-    // LastName may be a usable partial archive. Keep the last complete file separately so partial retries cannot evict it.
+    // LastName may be a usable partial archive. Keep the last complete file separately so partial retries cannot evict
+    // it.
     public string? LastCompleteName { get; init; }
     // A usable partial still consumes the day's archive slot; success and stale warnings remain separate.
     public DateTimeOffset? LastWrittenAt { get; init; }
@@ -32,10 +33,10 @@ internal sealed record BackupSettings(bool Enabled = false, string? Folder = nul
     // A failure is tried again sooner than a day, but not so soon that a folder that is gone fills the log.
     public static readonly TimeSpan RetryAfterFailure = TimeSpan.FromHours(1);
     // The latest backup is first read back a day after it is written, then weekly: backups go daily into a folder the
-    // app never reads again, so one that no longer decrypts would otherwise be found only during a restore.
+    // app never reads again, so one that does not decrypt would otherwise be found only during a restore.
     public static readonly TimeSpan FirstVerify = TimeSpan.FromDays(1), VerifyInterval = TimeSpan.FromDays(7);
-    // A check that found the backup in use or the location unreachable, or did not run (a backup held the slot, or the saved
-    // password could not be read), is tried again after this long (the schedule's poll) rather than every minute.
+    // A check that found the backup in use or the location unreachable, or did not run (a backup held the slot, or the
+    // saved password could not be read), is tried again after this long (the schedule's poll) rather than every minute.
     public static readonly TimeSpan VerifyRetry = TimeSpan.FromMinutes(10);
 
     /// <summary>When the next scheduled backup is due, or null when none will run: off, no password, or no folder.
@@ -47,8 +48,9 @@ internal sealed record BackupSettings(bool Enabled = false, string? Folder = nul
         var due = LatestWrite is { } done && done <= now + Interval ? done + Interval : DateTimeOffset.MinValue;
         if (LastFailureAt is { } failed && (LastSuccess is null || failed > LastSuccess) && failed <= now + Interval &&
             failed + RetryAfterFailure > due) due = failed + RetryAfterFailure;
-        // The latest backup did not read back: a fresh copy follows within the retry interval rather than tomorrow, until
-        // one is written. An attempt that fails meanwhile is tried again the same interval after that failure, never at once.
+        // The latest backup did not read back: a fresh copy follows within the retry interval rather than tomorrow,
+        // until one is written. An attempt that fails meanwhile is tried again the same interval after that failure,
+        // never at once.
         if (UnreadableIsLatest && LastVerifiedAt is { } checkedAt && checkedAt <= now + Interval)
         {
             var after = LastFailureAt is { } failedSince && failedSince > checkedAt && failedSince <= now + Interval ? failedSince : checkedAt;
@@ -59,7 +61,8 @@ internal sealed record BackupSettings(bool Enabled = false, string? Folder = nul
 
     /// <summary>When the latest backup is next read back, or null when there is nothing to check: off, or never backed
     /// up. First a day after a backup, then a week after the last check; the backup written to replace one that did not
-    /// read back is itself read back a day after it is written (as is one replacing a backup in a retired format).</summary>
+    /// read back is itself read back a day after it is written (as is one replacing a backup in a retired
+    /// format).</summary>
     public DateTimeOffset? NextVerifyDue(DateTimeOffset now)
     {
         if (!Enabled || LatestWrite is not { } done) return null;
@@ -81,7 +84,8 @@ internal sealed record BackupSettings(bool Enabled = false, string? Folder = nul
     public bool VerifyIsDue(DateTimeOffset now, bool hasPassword, DateTimeOffset? notBefore) =>
         VerifyWake(now, hasPassword, notBefore) is { } at && at <= now;
 
-    /// <summary>When the schedule next has something to do: a backup or a check, whichever is sooner; null for neither.</summary>
+    /// <summary>When the schedule next has something to do: a backup or a check, whichever is sooner; null for
+    /// neither.</summary>
     public DateTimeOffset? NextScheduled(DateTimeOffset now, bool hasPassword, DateTimeOffset? verifyNotBefore)
     {
         var backup = NextDue(now, hasPassword);
@@ -103,15 +107,16 @@ internal sealed record BackupSettings(bool Enabled = false, string? Folder = nul
     /// <summary>Whether the latest backup was read back and could not be, with no newer backup since.</summary>
     public bool UnreadableIsLatest => LastVerifyResult == "unreadable" && LastVerifiedAt is { } checkedAt && (LatestWrite is null || checkedAt > LatestWrite);
 
-    /// <summary>These settings once a check has finished with <paramref name="result"/>. A check that could not read the file (in use, or online only) leaves
-    /// standing what an earlier check found wrong with that same file: it is still the latest, and its replacement stays due.</summary>
+    /// <summary>These settings once a check has finished with <paramref name="result"/>. A check that could not read
+    /// the file (in use, or online only) leaves standing what an earlier check found wrong with that same file: it is
+    /// still the latest, and its replacement stays due.</summary>
     public BackupSettings Verified(DateTimeOffset at, string result) =>
         result is "busy" or "online_only" && LastVerifyResult is "unreadable" or "retired" && LastVerifiedAt is { } found && (LatestWrite is null || found > LatestWrite)
             ? this : this with { LastVerifiedAt = at, LastVerifyResult = result };
 
-    /// <summary>These settings once a backup has been written as <paramref name="name"/>, Messenger's history left out of it for
-    /// <paramref name="leftOut"/> (its manifest's word) or not. Which backups hold each account's history (MessengerKept) is the server's to say
-    /// (ServerBackupArchive).</summary>
+    /// <summary>These settings once a backup has been written as <paramref name="name"/>, Messenger's history left out
+    /// of it for <paramref name="leftOut"/> (its manifest's word) or not. Which backups hold each account's history
+    /// (MessengerKept) is the server's to say (ServerBackupArchive).</summary>
     public BackupSettings Succeeded(DateTimeOffset at, long bytes, string name, string? leftOut) => this with
     {
         LastSuccess = at, LastWrittenAt = at, LastBytes = bytes, LastFailure = null, LastFailureAt = null, LastName = name,
@@ -140,7 +145,8 @@ internal sealed record BackupSettings(bool Enabled = false, string? Folder = nul
 
     public static BackupSettings Load(string path) => File.Exists(path) ? TryLoad(path) ?? new() : new();
 
-    /// <summary>The settings in a file that is there, or null when it cannot be read; the server tells that apart from a file never written.</summary>
+    /// <summary>The settings in a file that is there, or null when it cannot be read; the server tells that apart from
+    /// a file never written.</summary>
     public static BackupSettings? TryLoad(string path)
     {
         try { return JsonSerializer.Deserialize<BackupSettings>(File.ReadAllText(path)); }
@@ -151,7 +157,8 @@ internal sealed record BackupSettings(bool Enabled = false, string? Folder = nul
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + ".tmp";
-        // On the disk before the rename (DurableFile): a rename kept over data lost to a power cut is a file of zeros, which reads as backups off.
+        // On the disk before the rename (DurableFile): a rename kept over data lost to a power cut is a file of zeros,
+        // which reads as backups off.
         using (var file = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
         {
             file.Write(JsonSerializer.SerializeToUtf8Bytes(this));

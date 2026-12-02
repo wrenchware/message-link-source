@@ -23,7 +23,7 @@ public sealed record InterruptedSend(string LocalId, string ChatId, DateTimeOffs
 public sealed class InterruptedSends : IDisposable
 {
     private static readonly TimeSpan Retention = TimeSpan.FromDays(7);
-    // SharedCategories.Refused and its RefusedLegacyRow: filed as outbox: until protocol 35, and renamed in place by the stores that held it (SqlitePrivateStateStore,
+    // SharedCategories.Refused and its RefusedLegacyRow: filed as outbox: before protocol 35, and moved in place by the stores that hold it (SqlitePrivateStateStore,
     // ReplicatedStateStore).
     private const string Category = "refused", Id = "unsettled";
     private readonly Outbox outbox;
@@ -31,8 +31,8 @@ public sealed class InterruptedSends : IDisposable
     private readonly PrivateState? state;
     private readonly SemaphoreSlim writing = new(1);
     private readonly HashSet<string> looked = [];
-    // Replaced, never changed in place: a save or a draw enumerates it from whatever thread raised it while an answer is applied on the dispatcher (the
-    // harness caught a save enumerating it while an outcome changed it).
+    // Replaced, never changed in place: a save or a draw enumerates it from whatever thread raised it while an answer is applied on the dispatcher, so
+    // changed in place, a save could enumerate it while an outcome changed it.
     private List<InterruptedSend> carried = [];
     private ProfileEpoch? loadedFor;
     private bool loaded;
@@ -120,7 +120,7 @@ public sealed class InterruptedSends : IDisposable
     }
 
     // The server's record of a send this PC made this session is left out: the message itself shows how it ended, with Retry when it
-    // was refused, and the banner said it again and outlived the resend. Other devices still see the record.
+    // was refused, and the banner would say it again and outlive the resend. Other devices still see the record.
     public IReadOnlyList<InterruptedSend> ForChat(string chatId) =>
         carried.Concat(hostRows.Where(Shown)).Where(send => send.ChatId == chatId).ToArray();
     // The conversations with a carried send, so a reset can dismiss those it clears.
@@ -176,7 +176,7 @@ public sealed class InterruptedSends : IDisposable
         }
     }
 
-    // A send another part of the app began and cannot vouch for: Send later's, when Messages closed or crashed after the
+    // A send another part of the app began and cannot vouch for: Send later's, when Message Link closed or crashed after the
     // message was handed to be sent. Recorded like any send left open, never sent again. One already carried under the
     // same id (the outbox's own record of it) is kept as it is, since that one may know more. A record that could not be saved is taken back and the failure thrown:
     // the caller keeps its own copy and asks again, and a second call must not find this one and take it for kept.
@@ -221,7 +221,7 @@ public sealed class InterruptedSends : IDisposable
         if (removed > 0) carried = [.. carried.Where(send => send.ChatId != chatId)];
         if (removed == 0 && server.Length == 0) return;
         // The server's own are dismissed on the server, so they go from every device; one that could not be reached stays drawn, and nothing is sent or asked of a provider either way.
-        // Each await stays on the caller's thread: Changed redraws the composer, and raised from the pool it crashed the app.
+        // Each await stays on the caller's thread: Changed redraws the composer, and raised from the pool it crashes the app.
         foreach (var send in server)
         {
             try { await host!.DismissUnsettledAsync(send.OperationId!); hostRows = [.. hostRows.Where(known => !ReferenceEquals(known, send))]; }

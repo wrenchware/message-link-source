@@ -4,14 +4,15 @@ using MessageLink.Presentation.Services;
 
 namespace MessageLink.App.Services.GoogleMessages;
 
-// Removing Google Messages from the server (its page's Remove). Until 2026-11-22 the only way was unpairing on the phone,
-// and a server whose phone had done that kept trying the dead pairing: the owner had to wait for it to fail before the
-// page offered anything. Now the server asks the phone to drop it, when it is connected and can ask, and forgets the
+// Removing Google Messages from the server (its page's Remove). Unpairing on the phone alone leaves a server that keeps
+// trying the dead pairing, and its page offers nothing until that fails. The server asks the phone to drop it, when it
+// is connected and can ask, and forgets the
 // pairing whatever the answer: the session, the sign-in's cookies, its age and the browser profile that renewed it, the
 // search archive and what is held in memory. Nothing connects again until someone pairs it on the page.
 internal sealed partial class GoogleMessagesBackend
 {
-    /// <summary>The words <see cref="RemoveAsync"/> answers with: whether the phone was asked to drop this computer, and how that went.</summary>
+    /// <summary>The words <see cref="RemoveAsync"/> answers with: whether the phone was asked to drop this computer,
+    /// and how that went.</summary>
     internal static class Removal
     {
         public const string None = "none", Unpaired = "unpaired", NotConnected = "not_connected", Failed = "unpair_failed", TimedOut = "unpair_timeout";
@@ -19,17 +20,18 @@ internal sealed partial class GoogleMessagesBackend
 
     internal async Task<string> RemoveAsync(CancellationToken token = default)
     {
-        // The server's own invisible renewal is ended, not waited for: against a phone that has removed the server it runs a
-        // minute before failing, and the first Remove in the sandbox was refused during one. A pairing someone
-        // is making on the page is theirs to finish or close; it is not torn away under them.
+        // The server's own invisible renewal is ended, not waited for: against a phone that has removed the server it
+        // runs a minute before failing, and a Remove during one would be refused. A pairing someone is making on the
+        // page is theirs to finish or close; it is not torn away under them.
         if (invisibleRenewal is { } renewal)
         {
             try { renewal.Cancel(); } catch (ObjectDisposedException) { }
             GoogleMessagesLog.Write("remove renewal=ended");
         }
         else if (signingIn) throw new BackendException(BackendFailure.NotReady, "Google Messages is signing in. Finish or close that sign-in, then remove it.");
-        // Ends a connect attempt in progress; the gate keeps new ones off while the pairing goes. signingIn is left alone: it is a
-        // person's sign-in's, and a removal that set and cleared it could clear one that began meanwhile.
+        // Ends a connect attempt in progress; the gate keeps new ones off while the pairing goes. signingIn is left
+        // alone: it is a person's sign-in's, and a removal that set and cleared it could clear one that began
+        // meanwhile.
         try { attempt?.Cancel(); } catch (ObjectDisposedException) { }
         string outcome;
         string? profile;
@@ -37,7 +39,8 @@ internal sealed partial class GoogleMessagesBackend
         try
         {
             if (!Files.SessionSaved && helper is null) { GoogleMessagesLog.Write("remove outcome=none"); return Removal.None; }
-            // Read while the pairing it comes from is still on disk: an archive never loaded this run (Google never connected) is cleared all the same.
+            // Read while the pairing it comes from is still on disk: an archive never loaded this run (Google never
+            // connected) is cleared all the same.
             try { profile = archive.Profile ?? await NotificationIdentity.ProfileAsync(tokens, token); }
             catch (Exception failure) when (failure is not OperationCanceledException) { profile = null; GoogleMessagesLog.Write($"remove profile=unknown reason={GoogleMessagesLog.Reason(failure)}"); }
             outcome = await AskPhoneToUnpairAsync();
@@ -48,8 +51,9 @@ internal sealed partial class GoogleMessagesBackend
             connected = false;
             if (previous is not null) await previous.DisposeAsync();
             while (realtime.Reader.TryRead(out _)) { }
-            // Under the session writes' own lock: a save the old helper started has passed its last check before its rename, and would otherwise put the file back
-            // after this delete. Any save after this finds itself detached. The pairing a new device replaced goes too.
+            // Under the session writes' own lock: a save the old helper started has passed its last check before its
+            // rename, and would otherwise put the file back after this delete. Any save after this finds itself
+            // detached. The pairing a new device replaced goes too.
             await sessionWrites.WaitAsync(CancellationToken.None);
             try { File.Delete(Files.SessionFile); File.Delete(Files.SessionFile + ".previous"); }
             finally { sessionWrites.Release(); }
@@ -65,7 +69,8 @@ internal sealed partial class GoogleMessagesBackend
             GoogleMessagesLog.Write($"remove outcome=removed phone={outcome}");
         }
         finally { gate.Release(); }
-        // The search archive and what is held in memory, as Troubleshooting's reset clears them; with no pairing nothing reads them again.
+        // The search archive and what is held in memory, as Troubleshooting's reset clears them; with no pairing
+        // nothing reads them again.
         if (profile is not null)
             try { await ResetLocalAsync(profile); }
             catch (Exception failure) { GoogleMessagesLog.Write($"remove archive=failed reason={GoogleMessagesLog.Reason(failure)}"); }

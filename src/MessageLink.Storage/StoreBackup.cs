@@ -4,11 +4,12 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Storage;
 
-// What the server's backup reads out of each store and writes back into a new one: rows as they are kept, each store's own key still sealed
-// by the protector that sealed it, so the backup unseals that key alone and the restoring server seals it again with its own protector (its master key is never
-// replaced). Each store is read in one transaction on a connection of its own, so a store in use is read as one moment of it (history.db's write-ahead log gives
-// the snapshot without holding a writer up). A restore writes a new file at a path of its choosing, whole, in one transaction: a stop half way leaves a file the
-// restore sweeps, never one that is opened.
+// What the server's backup reads out of each store and writes back into a new one: rows as they are kept, each store's
+// own key still sealed by the protector that sealed it, so the backup unseals that key alone and the restoring server
+// seals it again with its own protector (its master key is never replaced). Each store is read in one transaction on a
+// connection of its own, so a store in use is read as one moment of it (history.db's write-ahead log gives the snapshot
+// without holding a writer up). A restore writes a new file at a path of its choosing, whole, in one transaction: a
+// stop half way leaves a file the restore sweeps, never one that is opened.
 
 /// <summary>One conversation's own row of <c>history.db</c> as it is kept.</summary>
 public sealed record HistoryRawChat(string Id, long Seq, long ResetSeq, byte[] Payload);
@@ -19,7 +20,8 @@ public sealed record HistoryRawRow(string Id, long Seq, bool Removed, byte[]? Ha
 /// <summary>One record of the search archive as it is kept, under its profile's digest.</summary>
 public sealed record ArchiveRawRecord(string Id, string Profile, int Kind, byte[] Payload);
 
-/// <summary>A new store being filled by a restore, in one transaction: <c>Complete</c> commits it, disposing without it leaves a file nothing opens.</summary>
+/// <summary>A new store being filled by a restore, in one transaction: <c>Complete</c> commits it, disposing without it
+/// leaves a file nothing opens.</summary>
 public abstract class RawStoreImport : IDisposable
 {
     private protected readonly SqliteConnection connection;
@@ -61,8 +63,9 @@ public abstract class RawStoreImport : IDisposable
 public sealed partial class HistoryDatabase
 {
     /// <summary>
-    /// Reads every row of the file at <paramref name="path"/> as it is kept, in one read transaction: its key still sealed, its epoch and its newest change number,
-    /// then each conversation, message and list row. Null when there is no file or it holds no key yet.
+    /// Reads every row of the file at <paramref name="path"/> as it is kept, in one read transaction: its key still
+    /// sealed, its epoch and its newest change number, then each conversation, message and list row. Null when there is
+    /// no file or it holds no key yet.
     /// </summary>
     public static (byte[] SealedKey, string Epoch, long Seq)? ExportRaw(string path, Action<HistoryRawChat> chat, Action<HistoryRawMessage> message, Action<HistoryRawRow> row,
         CancellationToken cancellationToken = default)
@@ -102,8 +105,9 @@ public sealed partial class HistoryDatabase
     }
 
     /// <summary>
-    /// A new file at <paramref name="path"/> (whatever was there goes, its log too) holding <paramref name="sealedKey"/>, the restoring server's seal of the backup's key,
-    /// under a new epoch: every copy a client made of the old file starts over, since its revisions name the old epoch.
+    /// A new file at <paramref name="path"/> (whatever was there goes, its log too) holding
+    /// <paramref name="sealedKey"/>, the restoring server's seal of the backup's key, under a new epoch: every copy a
+    /// client made of the old file starts over, since its revisions name the old epoch.
     /// </summary>
     public static Import ImportRaw(string path, byte[] sealedKey) => new(path, sealedKey);
 
@@ -133,7 +137,8 @@ public sealed partial class HistoryDatabase
         public void Row(HistoryRawRow row) => Run("INSERT INTO rows(id, seq, removed, hash, payload) VALUES($id, $seq, $removed, $hash, $payload)",
             ("$id", row.Id), ("$seq", row.Seq), ("$removed", row.Removed ? 1 : 0), ("$hash", row.Hash), ("$payload", row.Payload));
 
-        /// <summary>Commits the file with <paramref name="seq"/> as its newest change number, and folds its log into it so the file stands alone.</summary>
+        /// <summary>Commits the file with <paramref name="seq"/> as its newest change number, and folds its log into it
+        /// so the file stands alone.</summary>
         public void Complete(long seq)
         {
             Run("INSERT INTO meta(name, value) VALUES('seq', $seq)", ("$seq", seq));
@@ -147,7 +152,8 @@ public sealed partial class HistoryDatabase
 
 public sealed partial class MessageArchive
 {
-    /// <summary>Every profile's key (still sealed) and every record as it is kept, in one read transaction. Nothing when there is no file.</summary>
+    /// <summary>Every profile's key (still sealed) and every record as it is kept, in one read transaction. Nothing
+    /// when there is no file.</summary>
     public static void ExportRaw(string path, Action<string, byte[]> profileKey, Action<ArchiveRawRecord> record, string? snapshotFolder = null, CancellationToken cancellationToken = default)
     {
         if (!File.Exists(path)) return;
@@ -198,7 +204,8 @@ public sealed partial class MessageArchive
 
 public sealed partial class SavedPhotoStore
 {
-    /// <summary>Every photo (its bytes still sealed) and every reference (its owner still sealed), in one read transaction. Nothing when there is no file.</summary>
+    /// <summary>Every photo (its bytes still sealed) and every reference (its owner still sealed), in one read
+    /// transaction. Nothing when there is no file.</summary>
     public static void ExportRaw(string path, Action<string, byte[], long> photo, Action<string, string, byte[]> reference, string? snapshotFolder = null, CancellationToken cancellationToken = default)
     {
         if (!File.Exists(path)) return;
@@ -238,7 +245,8 @@ public sealed partial class SavedPhotoStore
             return new SavedPhotoStore(path, NoProtector.Instance).Open();
         }
 
-        /// <summary><paramref name="bytes"/> is the photo's own size (what the store's capacity counts), not its sealed size.</summary>
+        /// <summary><paramref name="bytes"/> is the photo's own size (what the store's capacity counts), not its sealed
+        /// size.</summary>
         public void Photo(string key, byte[] sealedBytes, long bytes, long kept) => Run("INSERT INTO photos(key, payload, bytes, kept) VALUES($key, $payload, $bytes, $kept)",
             ("$key", key), ("$payload", sealedBytes), ("$bytes", bytes), ("$kept", kept));
 
@@ -250,9 +258,10 @@ public sealed partial class SavedPhotoStore
 }
 
 /// <summary>
-/// A store read for a backup. A store with a rollback journal holds every writer for as long as a reader's transaction lasts, and a backup compresses and encrypts as it
-/// reads, so the store is first copied whole (<c>VACUUM INTO</c>, one short read) into <c>snapshotFolder</c>, and the backup reads the copy, which goes when this is
-/// disposed. The copy holds the store's bytes as they are (still sealed). With no folder the store itself is read, in one transaction.
+/// A store read for a backup. A store with a rollback journal holds every writer for as long as a reader's transaction
+/// lasts, and a backup compresses and encrypts as it reads, so the store is first copied whole (<c>VACUUM INTO</c>, one
+/// short read) into <c>snapshotFolder</c>, and the backup reads the copy, which goes when this is disposed. The copy
+/// holds the store's bytes as they are (still sealed). With no folder the store itself is read, in one transaction.
 /// </summary>
 internal sealed class StoreSnapshot : IDisposable
 {
@@ -279,7 +288,8 @@ internal sealed class StoreSnapshot : IDisposable
         return new(path, copy);
     }
 
-    /// <summary>A read-only connection to the copy (or the store), inside one read transaction the caller begins.</summary>
+    /// <summary>A read-only connection to the copy (or the store), inside one read transaction the caller
+    /// begins.</summary>
     public SqliteConnection Open()
     {
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = copy ?? path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
@@ -296,7 +306,8 @@ internal sealed class StoreSnapshot : IDisposable
     }
 }
 
-// The stores above are made with a protector they never use (the restore seals what goes in itself); anything that did use one would fail loudly.
+// The stores above are made with a protector they never use (the restore seals what goes in itself); anything that did
+// use one would fail loudly.
 internal sealed class NoProtector : IStateProtector
 {
     public static readonly NoProtector Instance = new();
@@ -306,7 +317,8 @@ internal sealed class NoProtector : IStateProtector
 
 public sealed partial class ScheduledFileStore
 {
-    /// <summary>Every kept file (its bytes still sealed), its place, and whether it is still pending, in one read transaction. Nothing when there is no file.</summary>
+    /// <summary>Every kept file (its bytes still sealed), its place, and whether it is still pending, in one read
+    /// transaction. Nothing when there is no file.</summary>
     public static void ExportRaw(string path, Action<string, int, byte[], bool> file, string? snapshotFolder = null, CancellationToken cancellationToken = default)
     {
         if (!File.Exists(path)) return;
@@ -337,7 +349,8 @@ public sealed partial class ScheduledFileStore
             return new ScheduledFileStore(path, NoProtector.Instance).Open();
         }
 
-        /// <summary><paramref name="bytes"/> is the file's own size (what the store's capacity counts), not its sealed size.</summary>
+        /// <summary><paramref name="bytes"/> is the file's own size (what the store's capacity counts), not its sealed
+        /// size.</summary>
         public void File(string id, int place, byte[] sealedBytes, long bytes, bool pending) => Run("INSERT INTO files(id, place, payload, bytes, pending) VALUES($id, $place, $payload, $bytes, $pending)",
             ("$id", id), ("$place", place), ("$payload", sealedBytes), ("$bytes", bytes), ("$pending", pending ? 1 : 0));
 

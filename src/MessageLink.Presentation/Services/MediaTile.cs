@@ -95,9 +95,9 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
     private long? waitingSince;
     private string? notedWaiting;
     private bool watched, goneRaised;
-    // This tile shows the picture we sent, from this PC. Google's copy of it is a preview at first and the full size
-    // later, without its dimensions: a ring over our own photo said the phone was fetching it, and the full size was
-    // downloaded only to replace the same picture. Later updates of the same photo now take its identity and nothing else.
+    // This tile shows a picture sent from this PC. Google's copy of it is a preview at first and the full size later,
+    // without its dimensions: a ring over the PC's own photo would say the phone was fetching it, and the full size would
+    // be downloaded only to replace the same picture. Later updates of the same photo take its identity and nothing else.
     private bool ownPixels;
 
     // What is drawn. The status starts as the control's widgets do: present, with an idle ring and no backdrop, so it draws
@@ -139,7 +139,7 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
     public event EventHandler? Gone;
     /// <summary>A link card's picture area folded (gone or dormant): the row it is in measures again.</summary>
     public event EventHandler? LinkFolded;
-    /// <summary>Our own send's decoded picture is still drawn.</summary>
+    /// <summary>This PC's own send's decoded picture is still drawn.</summary>
     public bool OwnsPixels => ownPixels && picture is not null;
     /// <summary>A link card built with a picture area (one with a picture to ask for), which folds when it is gone or dormant.</summary>
     public bool HasLinkArea => hasLinkArea;
@@ -167,7 +167,7 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
         // meanwhile (the incoming-photo warmer, or a conversation while a gallery was closed) is drawn from the cache instead.
         if (gone && LinkPictureKnownMissing && !source.TryGet(attachment, out _)) { Watch(); return; }
         // A picture already decoded is drawn in the frame its tile appears in. Waiting for the account check first
-        // left one or more frames of empty grey box on every row scrolled back into view. The check still runs, just
+        // would leave one or more frames of empty grey box on every row scrolled back into view. The check still runs, just
         // after, and an account changed meanwhile takes the picture away again and loads this account's.
         if (source.ScopeRecentlyChecked)
         {
@@ -221,7 +221,7 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
 
     /// <summary>
     /// Exact outbox correlation: still the same photo, now carrying its service identity. Keep the decoded local pixels;
-    /// replacing them here used to flash an empty tile while downloading our own send. With nothing drawn, an update.
+    /// replacing them here would flash an empty tile while this PC's own send downloads. With nothing drawn, an update.
     /// </summary>
     public void Confirm(MessageAttachment value)
     {
@@ -265,9 +265,9 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
         if (!shown || picture is not null) return;
         if (origin() is not { } at || at.Chat != chat) return;
         // News naming its message during a read is kept for that read's answer: an "unavailable" that began before the news
-        // says nothing about it, and the last scheduled try swallowing it left the tile dormant with nothing left to wake it
-        // . Any read, a gone picture's asking again included (LoadAsync clears gone). Only news naming
-        // it: a read naming none comes with every update of a busy conversation, and kept, it replaced every backoff.
+        // says nothing about it, and swallowed by the last scheduled try it would leave the tile
+        // dormant with nothing left to wake it. Any read, a gone picture's asking again included (LoadAsync clears gone). Only news naming
+        // it: a read naming none comes with every update of a busy conversation, and kept, it would replace every backoff.
         if (loading is not null) { heardDuringLoad |= ids is not null && ids.Any(at.Messages.Contains); return; }
         if (!notYet && !gone) return;
         // A gone picture comes back only for its own message handed out again; a not-yet one also tries when its
@@ -311,7 +311,7 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
         {
             if (picture is null) kind = MediaTileKind.Loading;
             // A picture asking again after a quiet wait (not yet, connecting, gone) stays quiet: a ring that came and went
-            // with each retry was that blink.
+            // with each retry is that blink.
             if (notedWaiting is null) _ = ShowSpinnerIfSlowAsync(operation.Token, operation);
         }
         Publish();
@@ -327,8 +327,8 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
             needsLoad = false; waitingTries = 0; notYet = false; notYetTries = 0;
             NoteRecovered();
             // The picture is on screen, so nothing is being waited for and nothing may spin. A pending state that says the
-            // phone is still working ("preview", "downloading") described a fetch this tile is not making: once the thumbnail
-            // decoded, the ring turned forever over a picture that opened perfectly at full size. It keeps its tooltip and
+            // phone is still working ("preview", "downloading") describes a fetch this tile is not making: once the thumbnail
+            // decodes, a ring would turn forever over a picture that opens perfectly at full size. It keeps its tooltip and
             // gives up its ring. The states somebody can act on, where the phone needs them to do something, still show their glyph.
             if (PendingState() is { } after)
             {
@@ -349,11 +349,11 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
                     // The provider is still connecting, or renewing its sign-in. Wait and try again a bounded number of
                     // times; its readiness also asks failed tiles to retry. After that, the ordinary failure and Retry
                     // show. A sign-in that may only be a reconnect shows nothing at all: a warning over a reel card for
-                    // the three seconds Instagram took to reconnect at launch was a fault that was not there.
+                    // the three seconds Instagram takes to reconnect at launch reports a fault that is not there.
                     retryVisible = false;
-                    // Quiet too for the first try of any wait, and while the launch is still settling: Instagram now says
-                    // "reconnecting" (NotReady) where it said "sign in", and a ring for those three seconds is the same fault
-                    // that was not there. A wait that outlasts its first retry shows its ring.
+                    // Quiet too for the first try of any wait, and while the launch is still settling: Instagram says
+                    // "reconnecting" (NotReady) while it reconnects, and a ring for those three seconds reports the same fault
+                    // that is not there. A wait that outlasts its first retry shows its ring.
                     var quiet = quietUnavailable || reason == "signin" || waitingTries == 0 ||
                         ProgressIndicator.QuietRemaining(ProgressIndicator.StartupQuiet, clock, launched) > TimeSpan.Zero;
                     if (quiet) HideStatus(); else ShowStatus("Waiting for connection", true);
@@ -444,7 +444,7 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
     };
 
     // A picture already on screen is not being waited for, whatever the phone says it is still doing: a ring over it
-    // turned until the full size came, and over our own sent photos for good. It keeps the words in its
+    // would turn until the full size came, and over this PC's own sent photos for good. It keeps the words in its
     // tooltip; a state somebody has to act on still shows its glyph.
     private void ShowPending((string Text, bool Busy) pending)
     {
@@ -477,7 +477,7 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
         retryVisible = false;
         kind = MediaTileKind.Gone;
         // A link preview's picture is the page's, not something anyone sent: without it the card is its title, description
-        // and site. A grey 220 px box with "This photo is no longer stored" read as a sent photo gone missing.
+        // and site. A grey 220 px box with "This photo is no longer stored" reads as a sent photo gone missing.
         var folded = hasLinkArea;
         if (folded)
         {
@@ -507,7 +507,7 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
         if (notYetTries < MediaAnswers.NotYetDelays.Length) { _ = RetryWhenReadyAsync(MediaAnswers.NotYetDelays[notYetTries++]); return; }
         // Asked again over forty seconds and its message still not handed out: whatever it waits for is not coming by itself
         // (older history nothing reads again, a row drawn from a kept copy). An empty tile, or a link card's empty grey
-        // picture area, left like that for the session read as something broken. So it says so as quietly as a gone picture
+        // picture area, left like that for the session reads as something broken. So it says so as quietly as a gone picture
         // does (the faint glyph, a link card folded to its words) but is not called gone: it stays in a gallery, and it
         // still listens, so a read that hands its message out brings the picture back.
         if (picture is null) kind = MediaTileKind.Dormant;
@@ -596,10 +596,10 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
 }
 
 // Link pictures a provider has said are gone, so a card rebuilt for the same link is built folded. Rebuilt with the area open
-// and folded again after each load, the card made its conversation jump by the picture's height every time its row was
+// and folded again after each load, the card would make its conversation jump by the picture's height every time its row was
 // rebuilt (a WebP the helper could not yet read). Only a picture whose message had been handed out before it was
-// asked for goes in here: one simply not known yet to the helper went in too, and a reel card at launch lost its picture for
-// the whole session. A card built folded still listens for its message, and opens when its picture comes; the
+// asked for goes in here: one simply not known yet to the helper would cost a reel card at launch its picture for the
+// whole session. A card built folded still listens for its message, and opens when its picture comes; the
 // entry goes when it does. Interface thread only.
 internal static class MissingLinkPictures
 {

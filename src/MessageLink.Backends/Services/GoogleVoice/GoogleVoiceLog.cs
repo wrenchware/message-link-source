@@ -31,7 +31,7 @@ internal static class GoogleVoiceLog
     }
 
     // Queued and drained on a background thread, for the same reason as the Google Messages log beside it: an append
-    // here happened on whichever thread logged, and that was routinely the interface thread.
+    // here would happen on whichever thread logged, routinely the interface thread.
     public static void Write(string line)
     {
         if (written > Limit || !Diagnostics.Recording) return;
@@ -67,8 +67,9 @@ internal static class GoogleVoiceLog
         }
     }
 
-    // A helper diagnostic as name=value pairs. Only fixed field names, numbers and short plain words (HTTP statuses, step
-    // names, well-known cookie names) are written; anything else is dropped rather than risk logging what it holds.
+    // A helper diagnostic as name=value pairs. Only fixed field names, numbers and short plain words (HTTP statuses,
+    // step names, well-known cookie names) are written; anything else is dropped rather than risk logging what it
+    // holds.
     private static readonly HashSet<string> FieldNames = new(StringComparer.Ordinal) { "login", "status", "realtime", "refresh", "cookies", "added", "changed", "removed", "voicemails", "withMedia", "shape", "voicemail", "type", "kb",
         "send", "archived", "listExtra", "olderPage", "threads", "overlap", "nextToken", "replace", "recovery",
         "contactList", "listedNumbers", "lookedUp", "matched", "lookup", "unnamed", "named",

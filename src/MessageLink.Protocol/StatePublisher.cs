@@ -7,17 +7,19 @@ namespace MessageLink.Protocol;
 /// The server's side of pushed state: builds the <see cref="ServerState"/> and appends it to the <see cref="EventLog"/>
 /// as a <c>state</c> event whenever it differs from the last one appended, compared as serialized JSON. It looks again
 /// <list type="bullet">
-/// <item>when a connection event is about to be recorded (<see cref="Watch"/>), so the state is in the log before the event that announced it;</item>
-/// <item>when an account port raises <c>Changed</c> (<see cref="Attach"/>), counted in the state's revisions so a change the snapshot does not
-/// show still reaches a client;</item>
-/// <item>and every <see cref="Interval"/>, which is the safety net for anything no event announced (a renewal that settles on its own, a
-/// session file that appeared).</item>
+/// <item>when a connection event is about to be recorded (<see cref="Watch"/>), so the state is in the log before the
+/// event that announced it;</item>
+/// <item>when an account port raises <c>Changed</c> (<see cref="Attach"/>), counted in the state's revisions so a
+/// change the snapshot does not show still reaches a client;</item>
+/// <item>and every <see cref="Interval"/>, which is the safety net for anything no event announced (a renewal that
+/// settles on its own, a session file that appeared).</item>
 /// </list>
-/// An unchanged state appends nothing. The first look (<see cref="Start"/>) happens before any reader subscribes, so a subscriber always
-/// has a state to be followed by.
-/// <para>It also owns which scopes wait on the user to sign in again (<see cref="ScopeState.WaitsOnSignIn"/>): a scope's
-/// <c>AuthenticationRequired</c> starts the wait, and the scope seen connected, or no longer set up, ends it. Clients read that flag rather than keep
-/// the events themselves, since a client that restarts or resumes its feed is not told an <c>AuthenticationRequired</c> again.</para>
+/// An unchanged state appends nothing. The first look (<see cref="Start"/>) happens before any reader subscribes, so a
+/// subscriber always has a state to be followed by.
+/// <para>It also owns which scopes wait on the user to sign in again (<see cref="ScopeState.WaitsOnSignIn"/>): a
+/// scope's <c>AuthenticationRequired</c> starts the wait, and the scope seen connected, or taken out of setup, ends it.
+/// Clients read that flag rather than keep the events themselves, since a client that restarts or resumes its feed is
+/// not told an <c>AuthenticationRequired</c> again.</para>
 /// </summary>
 public sealed class StatePublisher : IDisposable
 {
@@ -36,7 +38,8 @@ public sealed class StatePublisher : IDisposable
     private bool disposed;
     private int appended;
 
-    /// <param name="interval">How often the server looks again with nothing to announce it; a few seconds in production.</param>
+    /// <param name="interval">How often the server looks again with nothing to announce it; a few seconds in
+    /// production.</param>
     public StatePublisher(EventLog log, Func<ServerState> build, TimeSpan? interval = null, Action<string>? write = null)
     {
         this.log = log;
@@ -51,7 +54,8 @@ public sealed class StatePublisher : IDisposable
     /// <summary>How many state events this publisher has appended.</summary>
     public int Appended => Volatile.Read(ref appended);
 
-    /// <summary>Takes the first look and starts the timer. Call once the log's server is ready and before a reader subscribes.</summary>
+    /// <summary>Takes the first look and starts the timer. Call once the log's server is ready and before a reader
+    /// subscribes.</summary>
     public void Start()
     {
         Refresh();
@@ -59,8 +63,8 @@ public sealed class StatePublisher : IDisposable
     }
 
     /// <summary>
-    /// Builds the state, and appends it if it differs from the last appended. Returns whether it did. A build that throws appends
-    /// nothing and is logged as a fixed word; the next look tries again.
+    /// Builds the state, and appends it if it differs from the last appended. Returns whether it did. A build that
+    /// throws appends nothing and is logged as a fixed word; the next look tries again.
     /// </summary>
     public bool Refresh()
     {
@@ -84,22 +88,26 @@ public sealed class StatePublisher : IDisposable
         }
     }
 
-    // Under the gate. A wait ends when its scope is seen connected (or no longer set up), not at its Connected event: a Connected the ports do not yet
-    // agree with ends nothing, and a later drop of a scope that did connect is only a drop.
+    // Under the gate. A wait ends when its scope is seen connected (or taken out of setup), not at its Connected event:
+    // a Connected the ports do not yet agree with ends nothing, and a later drop of a scope that did connect is only a
+    // drop.
     private ServerState SignInWaits(ServerState state)
     {
         if (signInStops.Count == 0) return state;
-        // A scope gone from the state (a Voice number signed out) ends its wait too: added back later, it starts afresh.
+        // A scope gone from the state (a Voice number signed out) ends its wait too: added back later, it starts
+        // afresh.
         signInStops.RemoveWhere(stopped => state.Scopes.FirstOrDefault(scope => scope.Scope == stopped) is not { Connected: false, Configured: true });
         return state with { Scopes = [.. state.Scopes.Select(scope => signInStops.Contains(scope.Scope) ? scope with { WaitsOnSignIn = true } : scope)] };
     }
 
-    /// <summary>The newest state appended and the sequence number it was given, or none before the first look.</summary>
+    /// <summary>The newest state appended and the sequence number it was given, or none before the first
+    /// look.</summary>
     public (ServerState State, long Seq)? Latest { get { lock (gate) return latest; } }
 
     /// <summary>
-    /// Wire this to <see cref="EventLog.BeforeSourceEvent"/>: a connection change looks again now, so the state precedes the event. A scope's
-    /// <c>AuthenticationRequired</c> starts its wait on sign-in (<see cref="ScopeState.WaitsOnSignIn"/>).
+    /// Wire this to <see cref="EventLog.BeforeSourceEvent"/>: a connection change looks again now, so the state
+    /// precedes the event. A scope's <c>AuthenticationRequired</c> starts its wait on sign-in
+    /// (<see cref="ScopeState.WaitsOnSignIn"/>).
     /// </summary>
     public void Watch(RealtimeEvent change)
     {
@@ -108,9 +116,10 @@ public sealed class StatePublisher : IDisposable
     }
 
     /// <summary>
-    /// Follows each account port's <c>Changed</c>: it counts as a change of that account, and the state is looked at again soon. The facts
-    /// no state shows (the phone's SIMs changed, the default SMS app changed, the conversations were renumbered, Instagram stopped
-    /// reconnecting) are appended to the log as account signals, in the order they were raised.
+    /// Follows each account port's <c>Changed</c>: it counts as a change of that account, and the state is looked at
+    /// again soon. The facts no state shows (the phone's SIMs changed, the default SMS app changed, the conversations
+    /// were renumbered, Instagram stopped reconnecting) are appended to the log as account signals, in the order they
+    /// were raised.
     /// </summary>
     public void Attach(IMessengerAccount messengerAccount, IInstagramAccount instagramAccount, IGoogleMessagesAccount googleAccount, IGoogleVoiceAccounts voiceAccounts)
     {
@@ -118,7 +127,8 @@ public sealed class StatePublisher : IDisposable
         void Instagram(object? sender, EventArgs args) => Changed(ref instagram);
         void Google(object? sender, EventArgs args) => Changed(ref google);
         void Voice(object? sender, EventArgs args) => Changed(ref voice);
-        // The default SMS app's line is part of Google's snapshot but is announced by an event of its own: the state first, then the signal.
+        // The default SMS app's line is part of Google's snapshot but is announced by an event of its own: the state
+        // first, then the signal.
         void DefaultSms(object? sender, EventArgs args) => Enqueue(() => { Refresh(); log.AppendSignal(new AccountSignal(AccountSignals.DefaultSmsApp)); });
         void Sims(object? sender, EventArgs args) => Enqueue(() => log.AppendSignal(new AccountSignal(AccountSignals.Sims)));
         void Renumbered(object? sender, bool value) => Enqueue(() => log.AppendSignal(new AccountSignal(AccountSignals.Renumbered, value)));
@@ -135,8 +145,8 @@ public sealed class StatePublisher : IDisposable
             });
     }
 
-    // The ports raise these from whichever thread noticed, sometimes inside their own locks, so each is handled on another thread; one
-    // chain keeps them in the order they were raised.
+    // The ports raise these from whichever thread noticed, sometimes inside their own locks, so each is handled on
+    // another thread; one chain keeps them in the order they were raised.
     private readonly object chainGate = new();
     private Task chain = Task.CompletedTask;
 
@@ -156,8 +166,8 @@ public sealed class StatePublisher : IDisposable
         Soon();
     }
 
-    // An account raises Changed from whichever thread noticed, sometimes in bursts and sometimes inside its own lock, so the look happens
-    // on another thread, once for the whole burst.
+    // An account raises Changed from whichever thread noticed, sometimes in bursts and sometimes inside its own lock,
+    // so the look happens on another thread, once for the whole burst.
     private void Soon()
     {
         if (Interlocked.Exchange(ref queued, 1) == 1) return;

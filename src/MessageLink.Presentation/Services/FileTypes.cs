@@ -2,7 +2,7 @@ namespace MessageLink.Presentation.Services;
 
 /// <summary>
 /// One table of the kinds of file people send, read both ways: the type a picked file is sent as, by its name's ending, and the ending a received file
-/// with no ending of its own is saved with, by its type. Two tables drifted: a picked .flac went as audio/flac while a received audio/flac saved with no
+/// with no ending of its own is saved with, by its type. Two tables would drift: a picked .flac would go as audio/flac while a received audio/flac saved with no
 /// ending. The phone's ReceivedNames holds the same rows (Fixtures/file-types.json, which FileTypeChecks writes and the phone's ReceivedNamesTest reads).
 /// </summary>
 public static class FileTypes
@@ -48,9 +48,9 @@ public static class FileTypes
 
     /// <summary>
     /// The type a picked or dropped file is staged and sent as: its ending's, from the table. Windows' own, from the registry's Content Type, is used only
-    /// for an ending the table doesn't hold. That registry is wrong for files people send (owner's PC): .zip is x-zip-compressed, which
-    /// Google's format list lacks, so the phone saved the file with no extension; .csv is Excel's type and .rtf Word's, so they would be sent as .xls and
-    /// .doc; .vcf is text/x-vcard, which Google takes for plain text. A PC whose .heic/.heif carry only PerceivedType=image gave iPhone
+    /// for an ending the table doesn't hold. That registry is wrong for files people send: .zip is x-zip-compressed, which
+    /// Google's format list lacks, so the phone saves the file with no extension; .csv is Excel's type and .rtf Word's, so they would be sent as .xls and
+    /// .doc; .vcf is text/x-vcard, which Google takes for plain text. A PC whose .heic/.heif carry only PerceivedType=image gives iPhone
     /// photos no type at all. The recipient's phone names a Google Messages file by date and type alone, so this type is all that decides its extension
     /// there. SVG and ICO stay out: an image/ type would let them into a photo set, and no service sends either as a photo.
     /// </summary>

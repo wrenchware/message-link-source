@@ -16,10 +16,10 @@ const replaceCheckBudget = 40 * time.Second
 
 // Fresh Google-account cookies for the running connection, from the app's kept browser profile, taken before Google
 // refuses the ones in use. Google ends a sign-in two hours after it was made; the profile, loaded ten minutes before
-// that, is handed new ones (2026-09-25 13:28), while the running connection went on working until the two hours were up.
-// Until now the only way to use new cookies was the renewal after a refusal, which ends this helper and starts another
-// (reauthenticate): about ten seconds with nothing arriving, every two hours. Here nothing stops: the library reads its
-// cookies under a lock for each request it makes, so the next request simply carries the new ones.
+// that, is handed new ones, while the running connection goes on working until the two hours are up. The renewal after a
+// refusal ends this helper and starts another (reauthenticate): about ten seconds with nothing arriving, every two hours.
+// Here nothing stops: the library reads its cookies under a lock for each request it makes, so the next request simply
+// carries the new ones.
 //
 // The cookies are checked with Google first, on a client of their own, as the renewal checks them: the configuration page
 // must name the paired account. What that answer set on them (a new OSID, say) is kept, as the renewal keeps it. Nothing

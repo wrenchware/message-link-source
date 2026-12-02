@@ -6,8 +6,9 @@ using MessageLink.Protocol;
 
 namespace MessageLink.Server.Network;
 
-// The server's log on its page, live: the page draws its end, and its few lines of script, allowed by their hash alone on this page alone, ask its own server for what was written since.
-// The words only ever go in as text. A person scrolling up to read stops it following; the lines keep arriving below them.
+// The server's log on its page, live: the page draws its end, and its few lines of script, allowed by their hash alone
+// on this page alone, ask its own server for what was written since. The words only ever go in as text. A person
+// scrolling up to read stops it following; the lines keep arriving below them.
 internal sealed partial class ServerPage
 {
     /// <summary>What was written to the log since a place in it, as JSON, for the log page's script.</summary>
@@ -43,7 +44,8 @@ internal sealed partial class ServerPage
             .Append("<script>").Append(LogScript).Append("</script>").ToString();
     }
 
-    // What was written since `from`, or the end of the log again when that place is no more: the file is a new run (its first bytes differ), or shorter than the place.
+    // What was written since `from`, or the end of the log again when that place is no more: the file is a new run (its
+    // first bytes differ), or shorter than the place.
     private async Task LogTailAsync(HttpContext context)
     {
         var cancellationToken = context.RequestAborted;
@@ -66,12 +68,14 @@ internal sealed partial class ServerPage
         await response.WriteAsync(JsonSerializer.Serialize(new { exists = chunk is not null, reset, next = chunk?.Next ?? 0, head = chunk?.Head ?? "", text = chunk?.Text ?? "" }), Encoding.UTF8, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>The log page's policy: every other page's, with its script instead and a way to its own server.</summary>
+    /// <summary>The log page's policy: every other page's, with its script instead and a way to its own
+    /// server.</summary>
     internal static string LogPolicy => $"default-src 'none'; img-src 'self'; font-src 'self'; style-src 'unsafe-inline'; script-src '{LogScriptHash}' '{JoinScriptHash}'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
     /// <summary>
-    /// The log page's script: asks about once a second what was written since, while the tab is in view, one question at a time, and later and later while it gets no answer. New lines go in as
-    /// their own text, which leaves a selection alone, and old ones go only while following. Nothing is sent anywhere but this page's own server.
+    /// The log page's script: asks about once a second what was written since, while the tab is in view, one question
+    /// at a time, and later and later while it gets no answer. New lines go in as their own text, which leaves a
+    /// selection alone, and old ones go only while following. Nothing is sent anywhere but this page's own server.
     /// </summary>
     internal const string LogScript = """
 (function(){

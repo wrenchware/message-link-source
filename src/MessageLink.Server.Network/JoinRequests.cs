@@ -5,13 +5,16 @@ using MessageLink.Protocol;
 namespace MessageLink.Server.Network;
 
 /// <summary>
-/// The devices asking to join (protocol 21): a device with nothing but the server's address connects without a token on a join connection
-/// (<see cref="JoinSession"/>), and the request is held here until the owner approves it on the server's page,
-/// turns it away, it runs out after <see cref="Lifetime"/>, or the device leaves. Nobody could otherwise reach anything without a token, so the door is narrow: at most
-/// <see cref="MaxWaiting"/> join connections at once, one per source (an IPv4 address, or an IPv6 /64, as <see cref="PairingCodes.Key"/> counts them), a source asking
-/// again only after <see cref="SourceSpacing"/> (longer after an unanswered request), and any two let in <see cref="GlobalSpacing"/> apart. A request is shown only
-/// once its code is known and its wait arrived; an approval pairs on that connection only after acknowledgement.
-/// <para>Logs counts and fixed words only (<c>server join refused reason=</c>, sampled; <c>server join waiting</c>, and the session's <c>outcome=</c>): never a name, a code or an address.</para>
+/// The devices asking to join (protocol 21): a device with nothing but the server's address connects without a token on
+/// a join connection (<see cref="JoinSession"/>), and the request is held here until the server's owner approves it on
+/// the server's page, turns it away, it runs out after <see cref="Lifetime"/>, or the device leaves. Nobody could
+/// otherwise reach anything without a token, so the door is narrow: at most <see cref="MaxWaiting"/> join connections
+/// at once, one per source (an IPv4 address, or an IPv6 /64, as <see cref="PairingCodes.Key"/> counts them), a source
+/// asking again only after <see cref="SourceSpacing"/> (longer after an unanswered request), and any two let in
+/// <see cref="GlobalSpacing"/> apart. A request is shown only once its code is known and its wait arrived; an approval
+/// pairs on that connection only after acknowledgement.
+/// <para>Logs counts and fixed words only (<c>server join refused reason=</c>, sampled; <c>server join waiting</c>, and
+/// the session's <c>outcome=</c>): never a name, a code or an address.</para>
 /// </summary>
 internal sealed class JoinRequests(TimeProvider time, Action<string> log, string? pausePath = null)
 {
@@ -21,12 +24,15 @@ internal sealed class JoinRequests(TimeProvider time, Action<string> log, string
     public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
     /// <summary>The least time between two join connections let in, from anywhere.</summary>
     public static readonly TimeSpan GlobalSpacing = TimeSpan.FromSeconds(1);
-    /// <summary>The minimum spacing; a deny or abandoned request imposes <see cref="UnansweredSpacing"/> from its end.</summary>
+    /// <summary>The minimum spacing; a deny or abandoned request imposes <see cref="UnansweredSpacing"/> from its
+    /// end.</summary>
     public static readonly TimeSpan SourceSpacing = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan UnansweredSpacing = TimeSpan.FromMinutes(5);
-    /// <summary>How long an approval waits to hear that the device kept its token (under the app's 20 s for an action).</summary>
+    /// <summary>How long an approval waits to hear that the device kept its token (under the app's 20 s for an
+    /// action).</summary>
     public static readonly TimeSpan DeliveryWait = TimeSpan.FromSeconds(15);
-    /// <summary>How long an approved device of protocol <see cref="ProtocolVersion.JoinFinish"/> has for its person to type the finish code (<see cref="JoinSession"/>).</summary>
+    /// <summary>How long an approved device of protocol <see cref="ProtocolVersion.JoinFinish"/> has for its person to
+    /// type the finish code (<see cref="JoinSession"/>).</summary>
     public static readonly TimeSpan FinishWait = TimeSpan.FromMinutes(5);
     private const int MaxSources = 1024;
 
@@ -46,19 +52,23 @@ internal sealed class JoinRequests(TimeProvider time, Action<string> log, string
         /// <summary>Set once both nonces are known; visibility also requires Waiting.</summary>
         public string? Code { get; set; }
         public bool Waiting { get; set; }
-        /// <summary>The version the join connection negotiated: from <see cref="ProtocolVersion.JoinFinish"/>, an approval makes a finish code instead of pairing at once.</summary>
+        /// <summary>The version the join connection negotiated: from <see cref="ProtocolVersion.JoinFinish"/>, an
+        /// approval makes a finish code instead of pairing at once.</summary>
         public int Protocol { get; set; }
-        /// <summary>What the code and the finish code's proof cover besides the nonce above: the device's nonce and the certificate the server answered with.</summary>
+        /// <summary>What the code and the finish code's proof cover besides the nonce above: the device's nonce and the
+        /// certificate the server answered with.</summary>
         public byte[]? ClientNonce { get; set; }
         public byte[]? CertificateHash { get; set; }
-        /// <summary>Made on approval for a device of <see cref="ProtocolVersion.JoinFinish"/>; shown only to the owner, never logged.</summary>
+        /// <summary>Made on approval for a device of <see cref="ProtocolVersion.JoinFinish"/>; shown only to the
+        /// server's owner, never logged.</summary>
         public string? FinishCode { get; set; }
-        /// <summary>Old entries of this device the owner chose to remove, once it has joined.</summary>
+        /// <summary>Old entries of this device the server's owner picked to remove, once it has joined.</summary>
         public IReadOnlyList<string> Replaces { get; set; } = [];
         public TaskCompletionSource<Outcome> Decided { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         /// <summary>
-        /// The device id once the device said it kept its token; null when it could not be handed over, or when the approval stopped waiting first (whichever is set
-        /// first stands: the session reads it before it pairs and before it counts the device as joined, so the owner is never told the opposite of what happened).
+        /// The device id once the device said it kept its token; null when it could not be handed over, or when the
+        /// approval stopped waiting first (whichever is set first stands: the session reads it before it pairs and
+        /// before it counts the device as joined, so the server's owner is never told the opposite of what happened).
         /// </summary>
         public TaskCompletionSource<string?> Delivered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
@@ -89,13 +99,15 @@ internal sealed class JoinRequests(TimeProvider time, Action<string> log, string
         Changed?.Invoke();
     }
 
-    /// <summary>Raised when the requests shown change (one asked, was answered, ran out or left), from the thread that changed them.</summary>
+    /// <summary>Raised when the requests shown change (one asked, was answered, ran out or left), from the thread that
+    /// changed them.</summary>
     public event Action? Changed;
 
     /// <summary>Now, by the clock requests run out by.</summary>
     public DateTimeOffset Now => time.GetUtcNow();
 
-    /// <summary>Lets a join connection in, or says why not. One let in holds its place until <see cref="Leave"/>.</summary>
+    /// <summary>Lets a join connection in, or says why not. One let in holds its place until
+    /// <see cref="Leave"/>.</summary>
     public Admission Admit(IPAddress? address, out Request? request)
     {
         request = null;
@@ -131,13 +143,15 @@ internal sealed class JoinRequests(TimeProvider time, Action<string> log, string
     /// <summary>The device's name, as it asked (cleaned as a paired device's is).</summary>
     public void Start(Request request, string? name) => request.Name = DeviceRegistry.CleanName(name);
 
-    /// <summary>A join connection that broke the steps (<c>server join refused reason=</c>): logged the first time and then one in a hundred, as the door's own refusals.</summary>
+    /// <summary>A join connection that broke the steps (<c>server join refused reason=</c>): logged the first time and
+    /// then one in a hundred, as the door's own refusals.</summary>
     public void Refused(string reason)
     {
         lock (gate) SampledLocked(reason);
     }
 
-    /// <summary>Works out the request's code from the device's nonce and the server's own certificate, and shows the request to the owner from now on.</summary>
+    /// <summary>Works out the request's code from the device's nonce and the server's own certificate, and shows the
+    /// request to the server's owner from then on.</summary>
     public string Match(Request request, byte[] clientNonce, byte[] certificateHash)
     {
         lock (gate)
@@ -160,7 +174,7 @@ internal sealed class JoinRequests(TimeProvider time, Action<string> log, string
         Changed?.Invoke();
     }
 
-    /// <summary>The requests the owner can answer now: with a code, not yet answered, not run out.</summary>
+    /// <summary>The requests the server's owner can answer now: with a code, not yet answered, not run out.</summary>
     public IReadOnlyList<JoinRequest> Waiting()
     {
         var now = time.GetUtcNow();
@@ -173,16 +187,18 @@ internal sealed class JoinRequests(TimeProvider time, Action<string> log, string
     }
 
     /// <summary>
-    /// Lets the device in. A device of protocol <see cref="ProtocolVersion.JoinFinish"/> is answered at once with the finish code its person types (it is paired once they
-    /// have); an older one is paired on its own connection, and the answer says as what (or that it could not be, the device having gone).
+    /// Lets the device in. A device of protocol <see cref="ProtocolVersion.JoinFinish"/> is answered at once with the
+    /// finish code its person types (it is paired once they have); an older one is paired on its own connection, and
+    /// the answer says as what (or that it could not be, the device having gone).
     /// </summary>
     public async Task<JoinApproved> ApproveAsync(string? id, string via, IReadOnlyList<string>? replaces = null)
     {
         var request = Answerable(id);
         if (request is null) return new(false);
         string? finish;
-        // Under the gate, so two approvals at once (two of the page's tabs) cannot both make a code: the second finds the first's answer and leaves its code alone.
-        // Made before the session can see the approval, so it proves the code the owner was given; a refusal that wins meanwhile leaves a code nothing reads.
+        // Under the gate, so two approvals at once (two of the page's tabs) cannot both make a code: the second finds
+        // the first's answer and leaves its code alone. Made before the session can see the approval, so it proves the
+        // code the server's owner was given; a refusal that wins meanwhile leaves a code nothing reads.
         lock (gate)
         {
             if (request.Decided.Task.IsCompleted) return new(false);
@@ -198,7 +214,8 @@ internal sealed class JoinRequests(TimeProvider time, Action<string> log, string
         try { device = await request.Delivered.Task.WaitAsync(DeliveryWait).ConfigureAwait(false); }
         catch (TimeoutException)
         {
-            // Given up, and said so first: the session then pairs nothing, or removes what it paired, rather than let in a device the owner was told did not join.
+            // Given up, and said so first: the session then pairs nothing, or removes what it paired, rather than let
+            // in a device the server's owner was told did not join.
             request.Delivered.TrySetResult(null);
             device = await request.Delivered.Task.ConfigureAwait(false);
         }
@@ -219,7 +236,8 @@ internal sealed class JoinRequests(TimeProvider time, Action<string> log, string
         return new(true);
     }
 
-    /// <summary>The connection is done: its place in the door is free, and a request still unanswered is withdrawn.</summary>
+    /// <summary>The connection is done: its place in the door is free, and a request still unanswered is
+    /// withdrawn.</summary>
     public void Leave(Request request)
     {
         lock (gate)
@@ -232,7 +250,8 @@ internal sealed class JoinRequests(TimeProvider time, Action<string> log, string
         request.Delivered.TrySetResult(null);
     }
 
-    /// <summary>Ends the requests that have run out (the network server calls it on its pairing check; a check calls it after moving the clock).</summary>
+    /// <summary>Ends the requests that have run out (the network server calls it on its pairing check; a check calls it
+    /// after moving the clock).</summary>
     public void Sweep()
     {
         lock (gate) SweepLocked(time.GetUtcNow());
@@ -264,7 +283,7 @@ internal sealed class JoinRequests(TimeProvider time, Action<string> log, string
         if (total == 1 || total % 100 == 0) log($"server join refused reason={reason}{(total == 1 ? "" : $" count={total}")}");
     }
 
-    // The address as the owner reads it: IPv4 plainly (a mapped one too), IPv6 as written.
+    // The address as the server's owner reads it: IPv4 plainly (a mapped one too), IPv6 as written.
     private static string Shown(IPAddress? address)
     {
         if (address is null) return "an unknown address";

@@ -5,10 +5,13 @@ using System.Text.RegularExpressions;
 namespace MessageLink.Server.Linux;
 
 /// <summary>
-/// Which Chrome this is and how old (Chrome on the server): the image is meant to always take the newest stable Chrome when it is built, and the server to say when it has been
-/// left running on one for too long. The version is what <c>google-chrome --version</c> prints. The age counts from when the image was built (<c>MESSAGES_CHROME_BUILT</c>, written by the Dockerfile from the
-/// build argument <c>CHROME_REFRESH</c> that <c>install-unraid.sh</c> sets to the build time, as <c>yyyyMMddTHHmmssZ</c>); an image built by hand without it falls back to the date of Chrome's own program file,
-/// which is when Google built it (older than the image, so it flags a stale Chrome a little early rather than late).
+/// Which Chrome this is and how old (Chrome on the server): the image is meant to always take the newest stable Chrome
+/// when it is built, and the server to say when it has been left running on one for too long. The version is what
+/// <c>google-chrome --version</c> prints. The age counts from when the image was built (<c>MESSAGES_CHROME_BUILT</c>,
+/// written by the Dockerfile from the build argument <c>CHROME_REFRESH</c> that <c>install-unraid.sh</c> sets to the
+/// build time, as <c>yyyyMMddTHHmmssZ</c>); an image built by hand without it falls back to the date of Chrome's own
+/// program file, which is when Google built it (older than the image, so it flags a stale Chrome a little early rather
+/// than late).
 /// </summary>
 internal sealed record ChromeBuild(string Version, DateTimeOffset? BuiltAt, string Source)
 {
@@ -31,7 +34,8 @@ internal sealed record ChromeBuild(string Version, DateTimeOffset? BuiltAt, stri
     public static DateTimeOffset? ParseBuilt(string? text) =>
         DateTimeOffset.TryParseExact(text?.Trim(), "yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed) ? parsed : null;
 
-    /// <summary>Reads both from the installed Chrome. Never throws; what cannot be read is <c>unknown</c> and a null date.</summary>
+    /// <summary>Reads both from the installed Chrome. Never throws; what cannot be read is <c>unknown</c> and a null
+    /// date.</summary>
     public static async Task<ChromeBuild> ReadAsync(string executable, string? built, Func<string, string?> programFile, CancellationToken cancellationToken)
     {
         var version = ParseVersion(await RunAsync(executable, cancellationToken).ConfigureAwait(false));
@@ -44,7 +48,8 @@ internal sealed record ChromeBuild(string Version, DateTimeOffset? BuiltAt, stri
         return new(version, null, "none");
     }
 
-    /// <summary>Chrome's own program file: its real path (the installed name is a link), or the folder's <c>chrome</c> beside the launcher script.</summary>
+    /// <summary>Chrome's own program file: its real path (the installed name is a link), or the folder's <c>chrome</c>
+    /// beside the launcher script.</summary>
     public static string? ProgramFile(string executable)
     {
         try

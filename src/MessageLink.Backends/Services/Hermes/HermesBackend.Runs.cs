@@ -7,12 +7,14 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services.Hermes;
 
-// Every turn is a Hermes run. Hermes admits it durably and runs it whether or not anyone reads its events, so the run's id, the cursor into
-// its events and the id its reply takes are saved with the owner's message before anything else: a broken connection resumes the events from the cursor, and a
-// server start follows every run still open, read-only. When Hermes no longer keeps the events (300 s after a run starts with no reader, or after Hermes
-// restarts) the run's status is asked on FollowSteps until it ends, for up to FollowFor, and its whole output replaces whatever showed. A run Hermes lost in a
-// crash ("unknown") would hold every later turn in the session: it is resolved here, which reruns nothing. A start whose answer was lost is asked once more
-// with the same idempotency key, and only when Hermes keeps its keys across its own restarts; otherwise the message is uncertain and never sent again.
+// Every turn is a Hermes run. Hermes admits it durably and runs it whether or not anyone reads its events, so the run's
+// id, the cursor into its events and the id its reply takes are saved with the user's message before anything else: a
+// broken connection resumes the events from the cursor, and a server start follows every run still open, read-only.
+// When Hermes has dropped the events (300 s after a run starts with no reader, or after Hermes restarts) the run's
+// status is asked on FollowSteps until it ends, for up to FollowFor, and its whole output replaces whatever showed. A
+// run Hermes lost in a crash ("unknown") would hold every later turn in the session: it is resolved here, which reruns
+// nothing. A start whose answer was lost is asked once more with the same idempotency key, and only when Hermes keeps
+// its keys across its own restarts; otherwise the message is uncertain and never sent again.
 internal sealed partial class HermesBackend : IHermesReplies
 {
     /// <summary>The waits between asking how a run stands while its events can't be read; the last repeats.</summary>
@@ -22,12 +24,14 @@ internal sealed partial class HermesBackend : IHermesReplies
     internal TimeSpan FollowFor { get; init; } = TimeSpan.FromDays(1);
     /// <summary>The longest a start waits for Hermes's answer before its outcome is unknown.</summary>
     internal TimeSpan StartTimeout { get; init; } = TimeSpan.FromSeconds(60);
-    /// <summary>The longest a run's events go without a line (Hermes sends a keepalive every ten seconds) before the connection counts as broken.</summary>
+    /// <summary>The longest a run's events go without a line (Hermes sends a keepalive every ten seconds) before the
+    /// connection counts as broken.</summary>
     internal TimeSpan EventsIdle { get; init; } = TimeSpan.FromSeconds(60);
 
     // The runs followed now, so a load that runs again never follows one twice.
     private readonly ConcurrentDictionary<string, byte> following = new(StringComparer.Ordinal);
-    // The runs Hermes was asked to stop, or may have been: a later refused Stop of the same run never takes its Stopping back.
+    // The runs Hermes was asked to stop, or may have been: a later refused Stop of the same run never takes its
+    // Stopping back.
     private readonly ConcurrentDictionary<string, byte> stopsTaken = new(StringComparer.Ordinal);
 
     private (Uri Address, string Key)? Current(string profile) =>
@@ -39,7 +43,8 @@ internal sealed partial class HermesBackend : IHermesReplies
         Interlocked.Increment(ref turnsRunning);
         try
         {
-            // Once more at most, in a new session, when Hermes couldn't continue this one (HermesBackend.Restart): a retry never asks for another.
+            // Once more at most, in a new session, when Hermes couldn't continue this one (HermesBackend.Restart): a
+            // retry never asks for another.
             var retrying = false;
             while (await OneTurnAsync(profile, chatId, address, key, sessionId, outgoing, turn, images, accepted, generation, retrying).ConfigureAwait(false) is { } next)
             {
@@ -61,7 +66,8 @@ internal sealed partial class HermesBackend : IHermesReplies
         }
     }
 
-    // One run for the turn. Returns the session and what to carry when the turn is to be sent once more in a new session, else null.
+    // One run for the turn. Returns the session and what to carry when the turn is to be sent once more in a new
+    // session, else null.
     private async Task<(string SessionId, TurnReports Turn)?> OneTurnAsync(string profile, string chatId, Uri address, string key, string sessionId,
         HermesStoredMessage outgoing, TurnReports turn, IReadOnlyList<string> images, TaskCompletionSource<Exception?> accepted, int generation, bool retrying)
     {
@@ -69,7 +75,8 @@ internal sealed partial class HermesBackend : IHermesReplies
         var run = new HermesRunState(null, NewMessageId(profile), Through: turn.Through, Handoff: turn.Handoff is not null, Retry: retrying, Session: sessionId);
         try
         {
-            // Saved before Hermes is asked: a server that stops from here on finds the message at its next start and says how it stands.
+            // Saved before Hermes is asked: a server that stops from here on finds the message at its next start and
+            // says how it stands.
             await EditAsync(profile, outgoing.Id, m => m with { Run = run }).ConfigureAwait(false);
             string runId;
             try { runId = await StartAsync(address, profile, key, sessionId, turn.Prompt, images, outgoing.Kind).ConfigureAwait(false); }
@@ -79,11 +86,13 @@ internal sealed partial class HermesBackend : IHermesReplies
                 var unknown = failure.Failure == HermesFailure.Unknown;
                 log(unknown ? $"hermes send outcome=unknown kind={outgoing.Kind} profile={Tag(profile)} code={failure.Code}"
                     : $"hermes send outcome=refused kind={outgoing.Kind} profile={Tag(profile)} failure={failure.Failure} code={failure.Code}");
-                // A refusal the send hasn't answered yet goes back to it (SendAsync takes the message out); an unknown outcome is never a refusal.
+                // A refusal the send hasn't answered yet goes back to it (SendAsync takes the message out); an unknown
+                // outcome is never a refusal.
                 var answered = !accepted.TrySetResult(unknown ? null : failure) || unknown;
-                // Refused for certain: an end that couldn't be saved is tried once more as the refusal it is, never ended again as uncertain (TurnAsync's
-                // catch), which once said a message the send had just taken back may have reached Hermes. Still unsaved, the thread stays as it was
-                // saved, and a start reads its unstarted run as it reads any.
+                // Refused for certain: an end that couldn't be saved is tried once more as the refusal it is, never
+                // ended again as uncertain (TurnAsync's catch), which would say a message the send had just taken back
+                // may have reached Hermes. Still unsaved, the thread stays as it was saved, and a start reads its
+                // unstarted run as it reads any.
                 var outcome = HermesTurn.Refused(failure.Failure, answered);
                 for (var tries = 1; ; tries++)
                 {
@@ -105,7 +114,8 @@ internal sealed partial class HermesBackend : IHermesReplies
             following[runId] = 0;
             try
             {
-                // Kept from the start (SendAsync); accepted now, and told to clients with its run's id saved (HermesThreadCommit).
+                // Kept from the start (SendAsync); accepted now, and told to clients with its run's id saved
+                // (HermesThreadCommit).
                 await EditAsync(profile, outgoing.Id, m => m with { Run = run }).ConfigureAwait(false);
                 accepted.TrySetResult(null);
                 return await FollowAsync(new(profile, chatId, outgoing.Id, sessionId, run, turn, generation, started, outgoing.At), resumed: false, []).ConfigureAwait(false);
@@ -115,8 +125,9 @@ internal sealed partial class HermesBackend : IHermesReplies
         finally { await SettledAsync(profile, turn).ConfigureAwait(false); }
     }
 
-    // POST /v1/runs, bounded. A start whose answer was lost is asked once more with the same key when Hermes keeps keys across its restarts: the repeat
-    // then answers the run the first one made, or makes it if none was. Without that, a repeat could run the turn twice.
+    // POST /v1/runs, bounded. A start whose answer was lost is asked once more with the same key when Hermes keeps keys
+    // across its restarts: the repeat then answers the run the first one made, or makes it if none was. Without that, a
+    // repeat could run the turn twice.
     private async Task<string> StartAsync(Uri address, string profile, string key, string sessionId, string? prompt, IReadOnlyList<string> images, string kind)
     {
         var idempotency = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
@@ -135,8 +146,9 @@ internal sealed partial class HermesBackend : IHermesReplies
             if (!await client.DurableKeysAsync(address, profile, key, asking.Token).ConfigureAwait(false)) throw;
             log($"hermes send asked_again kind={kind} profile={Tag(profile)} code={lost.Code}");
             await Task.Delay(FollowSteps[0], clock, stop.Token).ConfigureAwait(false);
-            // Only a run id settles it. A refusal of the repeat (a key changed meanwhile, Hermes down now) says nothing of the first start, which
-            // Hermes may be running: still uncertain, never a refusal that takes the message back.
+            // Only a run id settles it. A refusal of the repeat (a key changed meanwhile, Hermes down now) says nothing
+            // of the first start, which Hermes may be running: still uncertain, never a refusal that takes the message
+            // back.
             try { return await Once().ConfigureAwait(false); }
             catch (HermesException again) when (again.Failure != HermesFailure.Unknown)
             {
@@ -146,13 +158,15 @@ internal sealed partial class HermesBackend : IHermesReplies
         }
     }
 
-    /// <summary>A run followed: whose it is, the session it was sent in, what it carried, and when its message was written (FollowFor counts from there).</summary>
+    /// <summary>A run followed: whose it is, the session it was sent in, what it carried, and when its message was
+    /// written (FollowFor counts from there).</summary>
     private sealed record Follow(string Profile, string ChatId, string OutgoingId, string SessionId, HermesRunState Run, TurnReports Turn, int Generation,
         long Started, DateTimeOffset Asked);
 
-    // Follows a run to its end and applies it: its events while Hermes keeps them, from the cursor; otherwise its status on FollowSteps. `resumed`: this side
-    // restarted since the run began, so its words are not all here and the reply shows whole at the end. `rehold`: the requests it held, held again.
-    // Returns the new session and what to carry there when the turn is to be sent once more (HermesBackend.Restart), else null.
+    // Follows a run to its end and applies it: its events while Hermes keeps them, from the cursor; otherwise its
+    // status on FollowSteps. `resumed`: this side restarted since the run began, so its words are not all here and the
+    // reply shows whole at the end. `rehold`: the requests it held, held again. Returns the new session and what to
+    // carry there when the turn is to be sent once more (HermesBackend.Restart), else null.
     private async Task<(string SessionId, TurnReports Turn)?> FollowAsync(Follow run, bool resumed, IReadOnlyList<Held> rehold)
     {
         var (profile, chatId, runId) = (run.Profile, run.ChatId, run.Run.Id!);
@@ -167,8 +181,9 @@ internal sealed partial class HermesBackend : IHermesReplies
         var (gone, ended, left, step) = (false, false, false, 0);
         var deadline = run.Asked + FollowFor;
         Typing(chatId, approvals.Count > 0 ? WaitingStatus : null, stopped: false);
-        // What Hermes holds now: held here too, and what it no longer holds let go. Asked on every look at the status, and before the events when they
-        // may have passed a request by: followed again after a restart, or after a gap in them.
+        // What Hermes holds now: held here too, and what it has dropped let go. Asked on every look at the status, and
+        // before the events when they may have passed a request by: followed again after a restart, or after a gap in
+        // them.
         async Task HeldNowAsync(HermesRunStatus open)
         {
             foreach (var request in open.Pending)
@@ -185,7 +200,8 @@ internal sealed partial class HermesBackend : IHermesReplies
             if (resumed && Current(profile) is { } first) await LookAgainAsync(first.Address, first.Key).ConfigureAwait(false);
             while (!ended)
             {
-                // Removed or unconfigured meanwhile: nothing to follow it with. Left as it stands, its requests too; a profile added back follows it again.
+                // Removed or unconfigured meanwhile: nothing to follow it with. Left as it stands, its requests too; a
+                // profile added back follows it again.
                 if (Current(profile) is not { } now) { log($"hermes run left profile={Tag(profile)}"); left = true; return null; }
                 var progressed = false;
                 if (!gone)
@@ -216,20 +232,23 @@ internal sealed partial class HermesBackend : IHermesReplies
                                     switch (taken.Action)
                                     {
                                         case TurnAction.Progress:
-                                            // Hermes's tool line never replaces the wait for an answer: the tool it names is the one waiting.
+                                            // Hermes's tool line never replaces the wait for an answer: the tool it
+                                            // names is the one waiting.
                                             if (!approvals.Any(a => held.ContainsKey(a.MessageId))) Typing(chatId, taken.Text, stopped: false);
                                             break;
                                         case TurnAction.Approval:
                                             if (taken.Text is { } before && reply is not null)
                                             {
-                                                // What comes after the request is a reply of its own, under its own id: moved in the same save that closes this one.
+                                                // What comes after the request is a reply of its own, under its own id:
+                                                // moved in the same save that closes this one.
                                                 replyId = NewMessageId(profile);
                                                 var (next, closing) = (replyId, reply.Id);
                                                 await threads.ChangeAsync(profile, thread => Edited(Edited(thread, run.OutgoingId, m => m.Run?.Id == runId ? m with { Run = m.Run with { ReplyId = next } } : m) ?? thread,
                                                     closing, m => m with { Text = before, State = HermesMessageState.Done })).ConfigureAwait(false);
                                                 reply = null;
                                             }
-                                            // The request is saved before the cursor passes it, so a stop between the two reads it again (and shows it once).
+                                            // The request is saved before the cursor passes it, so a stop between the
+                                            // two reads it again (and shows it once).
                                             if (await HoldAsync(profile, chatId, (HermesApprovalRequest)piece).ConfigureAwait(false) is { } entry && !approvals.Contains(entry)) approvals.Add(entry);
                                             await EditAsync(profile, run.OutgoingId, m => m.Run?.Id == runId ? m with { Run = m.Run with { Seq = cursor } } : m).ConfigureAwait(false);
                                             break;
@@ -238,7 +257,8 @@ internal sealed partial class HermesBackend : IHermesReplies
                                             if (taken.Action == TurnAction.ReplyStarted || clock.GetElapsedTime(shownAt, at) >= FillEvery)
                                             {
                                                 reply = reply is null ? new(replyId, clock.GetUtcNow(), false, fold.ReplySoFar, State: HermesMessageState.Streaming) : reply with { Text = fold.ReplySoFar };
-                                                // Shown, not saved: the words and the cursor go with whatever save comes next.
+                                                // Shown, not saved: the words and the cursor go with whatever save
+                                                // comes next.
                                                 await threads.FillAsync(profile, run.OutgoingId, runId, cursor, reply).ConfigureAwait(false);
                                                 shownAt = at;
                                             }
@@ -253,7 +273,8 @@ internal sealed partial class HermesBackend : IHermesReplies
                     }
                     // A refusal to read its events (the key changed, Hermes at its limit): its status says the rest.
                     catch (HermesException failure) { log($"hermes run events_refused profile={Tag(profile)} failure={failure.Failure} code={failure.Code}"); }
-                    // The deadline ended the stream: the status below says how the run stands, and the deadline then that it is lost.
+                    // The deadline ended the stream: the status below says how the run stands, and the deadline then
+                    // that it is lost.
                     catch (OperationCanceledException) when (!stop.IsCancellationRequested) { }
                     await threads.FillAsync(profile, run.OutgoingId, runId, cursor, null).ConfigureAwait(false);
                 }
@@ -263,9 +284,9 @@ internal sealed partial class HermesBackend : IHermesReplies
                 if (status is (true, null)) { fold.Take(new HermesFinished("lost")); break; }
                 if (status.Run is { Ended: true } done)
                 {
-                    // A status says less than the run's own end: a failure's provider status isn't in it (so no session restart), and its output is
-                    // Hermes's failure text for a hard failure or the words so far for one that ended early. Shown either way, as chat completions showed
-                    // Hermes's failure text, under the couldn't-finish line.
+                    // A status says less than the run's own end: a failure's provider status isn't in it (so no session
+                    // restart), and its output is Hermes's failure text for a hard failure or the words so far for one
+                    // that ended early. Shown either way, under the couldn't-finish line.
                     fold.Take(new HermesFinished(done.Status switch { "completed" => "stop", "cancelled" => "cancelled", _ => "error" }, Output: done.Output, Session: done.Session));
                     break;
                 }
@@ -284,7 +305,8 @@ internal sealed partial class HermesBackend : IHermesReplies
         }
         finally
         {
-            // Leaving with the server, or with the profile, a request stays as it is, to be held again when the run is followed again.
+            // Leaving with the server, or with the profile, a request stays as it is, to be held again when the run is
+            // followed again.
             if (stop.IsCancellationRequested || left) Release(approvals);
             else await TurnEndedAsync(approvals).ConfigureAwait(false);
         }
@@ -296,9 +318,10 @@ internal sealed partial class HermesBackend : IHermesReplies
         }
         var (kind, text, stopAsked) = await OutgoingAsync(profile, run.OutgoingId).ConfigureAwait(false);
         var moved = null as (string SessionId, TurnReports Turn)?;
-        // Whether the turn ran a tool, or may have: the run says so when Hermes sends tool progress, and Hermes's own record of the session says so either way.
-        // The record reads the session's latest turn, which is this one only while no other run of the thread is open: a turn queued behind it may already
-        // have started there, and then the record can't say.
+        // Whether the turn ran a tool, or may have: the run says so when Hermes sends tool progress, and Hermes's own
+        // record of the session says so either way. The record reads the session's latest turn, which is this one only
+        // while no other run of the thread is open: a turn queued behind it may already have started there, and then
+        // the record can't say.
         if (fold.Faulted && Current(profile) is { } last)
         {
             var alone = !await OtherRunOpenAsync(profile, runId).ConfigureAwait(false);
@@ -315,7 +338,8 @@ internal sealed partial class HermesBackend : IHermesReplies
         return outcome.Retry ? moved : null;
     }
 
-    // The run's status, bounded: (true, null) when Hermes answered that it has no such run, (false, null) when it couldn't say.
+    // The run's status, bounded: (true, null) when Hermes answered that it has no such run, (false, null) when it
+    // couldn't say.
     private async Task<(bool Answered, HermesRunStatus? Run)> StatusAsync(Uri address, string profile, string key, string runId)
     {
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
@@ -326,7 +350,8 @@ internal sealed partial class HermesBackend : IHermesReplies
         return (false, null);
     }
 
-    // A run Hermes lost in a crash, closed so the session goes on. True once Hermes closed it; false to ask again on the next step.
+    // A run Hermes lost in a crash, closed so the session goes on. True once Hermes closed it; false to ask again on
+    // the next step.
     private async Task<bool> ResolveAsync(Uri address, string profile, string key, string runId, HermesRunStatus unknown)
     {
         if (unknown.AdmissionId is not { } admission || unknown.Generation is not { } generation) return false;
@@ -346,7 +371,8 @@ internal sealed partial class HermesBackend : IHermesReplies
     private Task<bool> OtherRunOpenAsync(string profile, string runId) =>
         threads.HoldAsync(book => book.Thread(profile).Messages.Any(m => m.Run is { } other && other.Id != runId));
 
-    // A run no longer followed here while Hermes may still hold its requests: they leave memory unsettled, saved pending, to be held again.
+    // A run not followed here any more while Hermes may still hold its requests: they leave memory unsettled, saved
+    // pending, to be held again.
     private void Release(IEnumerable<Held> entries)
     {
         foreach (var entry in entries)
@@ -361,8 +387,9 @@ internal sealed partial class HermesBackend : IHermesReplies
             return (message?.Kind ?? "message", message is null ? null : TurnText(message.Text, message.Files ?? []), message?.Run?.StopAsked == true);
         });
 
-    // Under the gate, a thread as read from its file: reports sequenced, every run still open listed to be followed again, a message whose start never
-    // answered said as uncertain, and a request whose run has settled closed. `changed`: the messages it settles.
+    // Under the gate, a thread as read from its file: reports sequenced, every run still open listed to be followed
+    // again, a message whose start never answered said as uncertain, and a request whose run has settled closed.
+    // `changed`: the messages it settles.
     private HermesThread Opened(HermesThread thread, List<string> changed, List<(string Profile, string MessageId)> resumes)
     {
         thread = Sequenced(thread);
@@ -375,7 +402,8 @@ internal sealed partial class HermesBackend : IHermesReplies
         {
             if (m.Run is { Id: null })
             {
-                // The server stopped between saving the message and Hermes's answer to its start: it may or may not have reached Hermes.
+                // The server stopped between saving the message and Hermes's answer to its start: it may or may not
+                // have reached Hermes.
                 messages.Add(m with { Run = null, State = HermesMessageState.Unknown });
                 changed.Add(m.Id);
                 lost = true;
@@ -408,7 +436,8 @@ internal sealed partial class HermesBackend : IHermesReplies
         foreach (var (profile, messageId) in resumes) _ = Task.Run(() => ResumeAsync(profile, messageId));
     }
 
-    // A run still open when this side last stopped, followed again from its cursor with nothing sent; the requests it held held again.
+    // A run still open when this side last stopped, followed again from its cursor with nothing sent; the requests it
+    // held held again.
     private async Task ResumeAsync(string profile, string outgoingId)
     {
         var chatId = HermesIds.Chat(profile);
@@ -424,7 +453,8 @@ internal sealed partial class HermesBackend : IHermesReplies
                 if (thread.Messages.FirstOrDefault(m => m.Id == outgoingId) is not { Run.Id: { } id } found || !following.TryAdd(id, 0)) return null;
                 runId = id;
                 turn = new(found.Run.Through, null, found.Run.Handoff ? thread.Handoff : null);
-                // The handoff it carried is out with it: a turn sent meanwhile goes without one, as it would have before the restart.
+                // The handoff it carried is out with it: a turn sent meanwhile goes without one, as it would have
+                // before the restart.
                 if (turn.Handoff is { } handoff) handoffsSent[profile] = handoff;
                 foreach (var m in thread.Messages)
                     if (m is { Approval.Pending: true, Hold: { } hold } && hold.RunId == id && !held.ContainsKey(m.Id)) rehold.Add(Track(profile, chatId, m));
@@ -440,7 +470,8 @@ internal sealed partial class HermesBackend : IHermesReplies
             runId = null;
             await SettledAsync(profile, turn).ConfigureAwait(false);
             if (next is null || Current(profile) is not { } now) return;
-            // Hermes couldn't continue the session and the turn certainly ran no tool: sent once more in the new one, as a turn followed from its start is.
+            // Hermes couldn't continue the session and the turn certainly ran no tool: sent once more in the new one,
+            // as a turn followed from its start is.
             var images = await ImagesAsync(outgoing).ConfigureAwait(false);
             var done = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
             done.TrySetResult(null);
@@ -502,8 +533,8 @@ internal sealed partial class HermesBackend : IHermesReplies
             log($"hermes run stop_asked profile={Tag(profile)}");
             return true;
         }
-        // Hermes has it as lost or ended (409): the run's own end says which, as the run is followed. One that may have reached Hermes (a broken
-        // connection, no answer in time) is taken as asked.
+        // Hermes has it as lost or ended (409): the run's own end says which, as the run is followed. One that may have
+        // reached Hermes (a broken connection, no answer in time) is taken as asked.
         catch (Exception failure) when (failure is HermesException { Failure: HermesFailure.Conflict or HermesFailure.Unknown }
             or OperationCanceledException && !stop.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {

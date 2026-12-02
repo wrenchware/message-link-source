@@ -6,8 +6,8 @@ namespace MessageLink.Presentation.Services;
 /// <summary>
 /// The copies kept of conversations open in no window, brought up to date once per sync batch: marked to be read when an event names them, and the messages
 /// a batch names taken into them from what each service already holds. A conversation open in a window (<see cref="ConversationCache.IsShowing"/>) is that
-/// view's to keep current. Every window's view model used to do this for the same batch, the first to ask claiming it and the others
-/// still marking and removing copies by their own open conversation.
+/// view's to keep current. Done once here rather than by each window's view model, so no window marks or removes copies by
+/// its own open conversation.
 /// </summary>
 /// <remarks>Runs on the interface thread, as the cache it keeps does.</remarks>
 public sealed class KeptCopies(ConversationCache cache, MergedConversations? merges = null, IMessagePeek? peek = null, Func<bool>? linkPreviews = null,
@@ -16,7 +16,7 @@ public sealed class KeptCopies(ConversationCache cache, MergedConversations? mer
     // At most this many messages looked up, and conversations kept, per batch. Each lookup is memory a backend already holds —
     // Messenger's is a call to its own helper — and each conversation not in memory is one read and one write of its saved
     // copy on the store's one gate; the batch's sends and receipts wait behind them, so a backfill naming hundreds is left
-    // to the openings' reads, as before.
+    // to the openings' reads.
     // A saved copy costs a read and a write on that gate, each a few to a hundred milliseconds, and the next batch waits for
     // them: fewer of those than of copies already in memory.
     private const int LookupsPerBatch = 100, ChatsPerBatch = 32, SavedPerBatch = 6;
@@ -26,7 +26,7 @@ public sealed class KeptCopies(ConversationCache cache, MergedConversations? mer
 
     /// <summary>
     /// The batch's first half, before any window applies it and after <see cref="Invalidate"/>: an ordinary batch's receipts and merged conversations'
-    /// messages taken into their copies, as each window used to before its own open conversation.
+    /// messages taken into their copies.
     /// </summary>
     public async Task BeforeWindowsAsync(IMessageSender lookup, IReadOnlyList<RealtimeEvent> events, bool full, CancellationToken token)
     {
@@ -61,13 +61,13 @@ public sealed class KeptCopies(ConversationCache cache, MergedConversations? mer
             // A deletion that names no conversation could be any of them.
             if (events.Any(e => e.Kind == RealtimeKind.ChatDeleted && e.ChatId is null && e.Ids is null)) { cache.Clear(); return; }
             // A resync or a connection says only that something may have moved: every copy is kept, to be read when it opens
-            // (ConversationCache.MarkAllNeedRead), where all were dropped and each reopening fell back to an older saved copy.
+            // (ConversationCache.MarkAllNeedRead): dropped, each reopening would fall back to an older saved copy.
             // An open conversation's is read again by the batch; a conversation deleted in it still goes.
             var marked = cache.MarkAllNeedRead();
             foreach (var deleted in events.Where(e => e.Kind == RealtimeKind.ChatDeleted))
                 foreach (var id in (deleted.Ids ?? []).Concat(deleted.ChatId is null ? [] : new[] { deleted.ChatId }))
                 { cache.Remove(id); if (merges is not null && merges.DisplayId(id) is { } display && display != id) cache.Remove(display); }
-            // Counts only: how many copies a resync kept to be read on opening, where it used to drop every one.
+            // Counts only: how many copies a resync kept to be read on opening.
             if (marked > 0) log?.Invoke($"history kept resync marked={marked} held={cache.SnapshotCount} full={full}");
             return;
         }
@@ -76,19 +76,19 @@ public sealed class KeptCopies(ConversationCache cache, MergedConversations? mer
             // Receipts are taken into the copies they name where they are (KeepReceiptsAsync).
             if (IsReceipt(change)) continue;
             // Only a chat event's ids are conversations. A message event's are its messages, and working out which merge
-            // each belonged to walked every merge's members per id to find none — megabytes for one backfill batch.
+            // each belongs to would walk every merge's members per id to find none — megabytes for one backfill batch.
             foreach (var affected in Names(change))
             {
                 var display = merges?.DisplayId(affected) ?? affected;
                 if (cache.IsShowing(display)) continue;
                 // A conversation that is not open keeps its rows for a change, marked to be read again when it opens; the
                 // messages the change names are brought into it where it is (KeepMergesAsync for a merge, KeepSinglesAsync for
-                // one of its own). Dropped, it reopened on its older saved copy, about a second behind. Deleted,
+                // one of its own). Dropped, it would reopen on its older saved copy, about a second behind. Deleted,
                 // it goes, and so does a merge a member left.
                 if (change.Kind != RealtimeKind.ChatDeleted && !MergedConversations.IsMerged(affected) && cache.Peek(display) is { } kept)
                 { if (!kept.NeedsRead) cache.Replace(kept, kept with { NeedsRead = true }); }
                 else cache.Remove(display);
-                // A merge's member is drawn only as part of the merge; its own copy goes, as before.
+                // A merge's member is drawn only as part of the merge; its own copy goes.
                 if (display != affected) cache.Remove(affected);
             }
         }
@@ -109,11 +109,11 @@ public sealed class KeptCopies(ConversationCache cache, MergedConversations? mer
 
     // Receipts change who has read rows a conversation already holds, not what it holds. A copy kept here of a conversation
     // not open takes the rows they name again from the service's own copy — Instagram answers from memory — instead of
-    // being dropped, since dropped, its next opening read the newest page again, which for Instagram is a request. A row the
-    // service cannot give drops the kept history as before, and one changed meanwhile, by a later batch, is left as it is.
+    // being dropped, since dropped, its next opening would read the newest page again, which for Instagram is a request. A
+    // row the service cannot give drops the kept history, and one changed meanwhile, by a later batch, is left as it is.
     // A receipt for a conversation a window shows is that window's, but one whose window closed (or moved to another conversation) while another receipt
     // was looked up is in no window the batch then goes to: the pass takes its windows after this half (SyncViewModel). Its copy takes the receipt here,
-    // once the others are done, or reopening drew the old receipt as current until the next update. Returns those still shown.
+    // once the others are done, or reopening would draw the old receipt as current until the next update. Returns those still shown.
     private async Task<List<(RealtimeEvent Change, string Kept)>> KeepReceiptsAsync(IMessageSender lookup, IReadOnlyList<RealtimeEvent> events, CancellationToken token)
     {
         var shown = new List<(RealtimeEvent Change, string Kept)>();
@@ -162,7 +162,7 @@ public sealed class KeptCopies(ConversationCache cache, MergedConversations? mer
 
     // A merged conversation that is not open takes the messages its members' events name, from each service's own copy,
     // into the rows it keeps, so opening it again draws what is there now at once instead of its older saved copy. A row
-    // it cannot have leaves it to be read whole on opening, as before. A merge opened meanwhile is brought up to date by its
+    // it cannot have leaves it to be read whole on opening. A merge opened meanwhile is brought up to date by its
     // view, and a copy changed meanwhile is left as it is (ConversationCache.Replace).
     private async Task KeepMergesAsync(IMessageSender lookup, IReadOnlyList<RealtimeEvent> events, CancellationToken token)
     {
@@ -174,15 +174,15 @@ public sealed class KeptCopies(ConversationCache cache, MergedConversations? mer
             if (!MergedConversations.IsMerged(display) || cache.IsShowing(display)) continue;
             var began = System.Diagnostics.Stopwatch.GetTimestamp();
             // One keeper at a time for this conversation (ConversationCache.KeepingAsync): Instagram's catch-up writing the same
-            // saved copy meanwhile lost its rows to this write, or this one's to it.
+            // saved copy meanwhile would lose its rows to this write, or this one's to it.
             using var turn = await cache.KeepingAsync(display, token);
             var snapshot = cache.Peek(display);
             var fromSaved = snapshot is null;
             if (fromSaved)
             {
                 // Not opened since launch, or made room for others: its saved copy is what opening would draw first, so that
-                // is the copy to bring up to date (2026-10-01: texts that came while it was closed appeared only after the
-                // read, 3.9 s, with a 749 px jump). One without the members it has now opens as it always did.
+                // is the copy to bring up to date; otherwise texts that came while it was closed appear only after the read
+                // (3.9 s, with a 749 px jump). One without the members it has now is left alone and read in full on opening.
                 try { snapshot = await cache.ReadSavedAsync(display); }
                 catch (Exception ex) when (ex is not OperationCanceledException) { snapshot = null; }
                 if (snapshot is null || merges.AddedSince(display, snapshot.Chat.MemberChatIds) || cache.IsShowing(display) || cache.Peek(display) is not null) continue;
@@ -229,11 +229,10 @@ public sealed class KeptCopies(ConversationCache cache, MergedConversations? mer
 
     // A conversation of its own that is not open takes the messages a batch names into the copy kept of it: the one in
     // memory, marked to be read when it opens, or else its saved copy on disk. Only what a service holds in memory, and
-    // whole (IMessagePeek.PeekWholeAsync): no request, and never the list's words for an Instagram photo. Before, any event
-    // naming it dropped its copy and the saved copy was never touched while it was closed, so a message that came meanwhile
-    // slid in a second after the click, behind the read: an Instagram read is about 600 ms, and Google Voice reads on every
-    // opening. One that cannot be had whole is left to that read, as before. A conversation in a merge is drawn only as
-    // part of it.
+    // whole (IMessagePeek.PeekWholeAsync): no request, and never the list's words for an Instagram photo. Otherwise a
+    // message that came meanwhile slides in a second after the click, behind the read: an Instagram read is about 600 ms,
+    // and Google Voice reads on every opening. One that cannot be had whole is left to that read. A conversation in a
+    // merge is drawn only as part of it.
     private async Task KeepSinglesAsync(IMessageSender lookup, IReadOnlyList<RealtimeEvent> events, CancellationToken token)
     {
         if ((peek ?? lookup as IMessagePeek) is not { } memory) return;
@@ -275,7 +274,7 @@ public sealed class KeptCopies(ConversationCache cache, MergedConversations? mer
             $"from_saved={saved} changed={changed} missing={missing} deferred={deferred} ms={(long)System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds}");
     }
 
-    // A message for a kept copy: memory's whole copy when there is one, else the service's own resolve, as before — unless
+    // A message for a kept copy: memory's whole copy when there is one, else the service's own resolve — unless
     // memory holds only part of it (an Instagram glimpse of a photo or a share in a conversation not read this session),
     // which the resolve would hand back as it is and a reel would be drawn with no picture. That one is left to the
     // opening's read: null.

@@ -4,9 +4,10 @@ using System.Text;
 namespace MessageLink.Protocol;
 
 /// <summary>
-/// A QR code (ISO/IEC 18004) of some text in byte mode, as the server's page and Manage server draw a join code (<see cref="JoinLink"/>) and the
-/// Tailscale sign-in link. Made here rather than by a library or a script: the page runs no script and loads nothing from elsewhere, so the code is drawn by the
-/// server as SVG. The smallest version that holds the text at the asked error correction is used, then the mask with the lowest penalty.
+/// A QR code (ISO/IEC 18004) of some text in byte mode, as the server's page and Manage server draw a join code
+/// (<see cref="JoinLink"/>) and the Tailscale sign-in link. Made here rather than by a library or a script: the page
+/// runs no script and loads nothing from elsewhere, so the code is drawn by the server as SVG. The smallest version
+/// that holds the text at the asked error correction is used, then the mask with the lowest penalty.
 /// </summary>
 public sealed class QrCode
 {
@@ -22,7 +23,8 @@ public sealed class QrCode
     private readonly bool[,] dark;
     private readonly bool[,] function;
 
-    /// <summary>Whether the module at column <paramref name="x"/>, row <paramref name="y"/> is dark. Outside the code is light.</summary>
+    /// <summary>Whether the module at column <paramref name="x"/>, row <paramref name="y"/> is dark. Outside the code
+    /// is light.</summary>
     public bool this[int x, int y] => x >= 0 && y >= 0 && x < Size && y < Size && dark[y, x];
 
     private QrCode(int version)
@@ -33,7 +35,8 @@ public sealed class QrCode
         function = new bool[Size, Size];
     }
 
-    /// <summary>The code of <paramref name="text"/> as UTF-8 bytes. Throws <see cref="ArgumentException"/> when it is too long for any version.</summary>
+    /// <summary>The code of <paramref name="text"/> as UTF-8 bytes. Throws <see cref="ArgumentException"/> when it is
+    /// too long for any version.</summary>
     public static QrCode Encode(string text, Correction correction = Correction.Medium) => Encode(Encoding.UTF8.GetBytes(text), correction);
 
     /// <summary>The code of <paramref name="data"/> in byte mode.</summary>
@@ -75,8 +78,9 @@ public sealed class QrCode
     }
 
     /// <summary>
-    /// The code as an SVG image: a light square with <paramref name="border"/> modules of quiet zone around it and the dark modules as one path, one unit to a module,
-    /// so it scales to any size crisply. Dark on light whatever the page's colours: a reader needs that contrast.
+    /// The code as an SVG image: a light square with <paramref name="border"/> modules of quiet zone around it and the
+    /// dark modules as one path, one unit to a module, so it scales to any size crisply. Dark on light whatever the
+    /// page's colours: a reader needs that contrast.
     /// </summary>
     public string ToSvg(int border = 4, string? label = null)
     {
@@ -231,7 +235,8 @@ public sealed class QrCode
 
     private static readonly bool[] FinderLike = [true, false, true, true, true, false, true, false, false, false, false];
 
-    // The standard's four penalties: runs of five or more, 2x2 blocks, finder-like patterns, and dark modules away from half.
+    // The standard's four penalties: runs of five or more, 2x2 blocks, finder-like patterns, and dark modules away from
+    // half.
     private long Penalty()
     {
         long penalty = 0;
@@ -364,7 +369,8 @@ public sealed class QrCode
     private static int DataCodewords(int version, Correction correction) =>
         RawModules(version) / 8 - EccPerBlock[(int)correction][version] * Blocks[(int)correction][version];
 
-    // Per correction level, indexed by version (0 unused): the error correction codewords in each block, and the number of blocks (ISO/IEC 18004 table 9).
+    // Per correction level, indexed by version (0 unused): the error correction codewords in each block, and the number
+    // of blocks (ISO/IEC 18004 table 9).
     private static readonly int[][] EccPerBlock =
     [
         [-1, 7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28, 28, 28, 30, 30, 26, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30],

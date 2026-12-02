@@ -6,15 +6,18 @@ using MessageLink.GoogleMessages.Spike;
 
 namespace MessageLink.App.Services.GoogleMessages;
 
-// A saved session made by a QR pairing, which this app no longer starts: it holds no Google-account sign-in, so there is nothing to expire or renew.
+// A saved session made by a QR pairing, which this app does not start: it holds no Google-account sign-in, so there is
+// nothing to expire or renew.
 internal sealed partial class GoogleMessagesBackend
 {
-    // Whether the saved pairing is a QR pairing: no Google-account sign-in to expire, renew or time. Read from the session when it is connected with or written, and
-    // never guessed: a missing or unreadable session leaves it as it was.
+    // Whether the saved pairing is a QR pairing: no Google-account sign-in to expire, renew or time. Read from the
+    // session when it is connected with or written, and never guessed: a missing or unreadable session leaves it as it
+    // was.
     private volatile bool qrSession;
     public bool QrSession => qrSession;
-    // The one commit, in the order SignInAsync's is: the connected helper is let go, the old pairing's bookkeeping is made, the new one is written, and what belonged to the
-    // old sign-in is cleared. A failure to write leaves the old pairing on disk as it was (the write is a move of a finished file over it).
+    // The one commit, in the order SignInAsync's is: the connected helper is let go, the old pairing's bookkeeping is
+    // made, the new one is written, and what belonged to the old sign-in is cleared. A failure to write leaves the old
+    // pairing on disk as it was (the write is a move of a finished file over it).
     private async Task CommitQrSessionAsync(JsonElement session)
     {
         BeginSignIn();
@@ -27,7 +30,8 @@ internal sealed partial class GoogleMessagesBackend
                 LastSignInFailure = null;
                 var saved = Files.SessionSaved;
                 byte[]? replaced = saved ? await File.ReadAllBytesAsync(Files.SessionFile) : null;
-                // Detached before it is disposed, so the old helper's end cannot mark the new connection down or write its session over the new one.
+                // Detached before it is disposed, so the old helper's end cannot mark the new connection down or write
+                // its session over the new one.
                 var previous = helper;
                 helper = null;
                 latestSession = null;
@@ -39,8 +43,9 @@ internal sealed partial class GoogleMessagesBackend
                 finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(plain); }
                 qrSession = true;
                 if (tokens is GoogleSessionProfile profile) profile.Invalidate();
-                // What belonged to the Google-account sign-in: its age (nothing renews or times a QR pairing), the cookies it handed over last, and the browser profile that
-                // renewed it - a full Google sign-in left on the disk of a server that has no use for it.
+                // What belonged to the Google-account sign-in: its age (nothing renews or times a QR pairing), the
+                // cookies it handed over last, and the browser profile that renewed it - a full Google sign-in left on
+                // the disk of a server that has no use for it.
                 Files.Cookies.Forget();
                 await Files.Clock.ClearAsync();
                 await Files.BrowserProfile.ForgetAsync();
@@ -53,7 +58,8 @@ internal sealed partial class GoogleMessagesBackend
         finally { signingIn = false; }
     }
 
-    // Read where the session is read (ConnectAsync) and where it is written; a session that is not an object leaves the answer as it was.
+    // Read where the session is read (ConnectAsync) and where it is written; a session that is not an object leaves the
+    // answer as it was.
     private void NoteSessionKind(JsonElement session)
     {
         if (session.ValueKind != JsonValueKind.Object) return;
@@ -63,8 +69,9 @@ internal sealed partial class GoogleMessagesBackend
     }
 }
 
-// What kind of pairing a saved session is. A Google-account pairing (Gaia) names the phone it was made with (dest_reg_id) and carries the account's cookies; a QR pairing has
-// neither, which is how libgm itself tells them apart (AuthData.IsGoogleAccount, HasCookies).
+// What kind of pairing a saved session is. A Google-account pairing (Gaia) names the phone it was made with
+// (dest_reg_id) and carries the account's cookies; a QR pairing has neither, which is how libgm itself tells them apart
+// (AuthData.IsGoogleAccount, HasCookies).
 internal static class GoogleSessionKind
 {
     public static bool IsQr(JsonElement session)

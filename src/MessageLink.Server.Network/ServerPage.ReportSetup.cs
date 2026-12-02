@@ -7,24 +7,30 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Server.Network;
 
-// Reports set up in one command (docs/research/hermes-reports-plan.md, "Setup in one command"): Set up and New code ask for the password again, then show one
-// command to run where Hermes runs. It downloads the installer over a connection pinned to this server's public key, checks its SHA-256 against the one the
-// command names and only then runs it (never piped into a shell); the installer makes the profile's code there and sends the server only its token's hash, with
-// the one-time setup code the command carries. This page then shows the result as it comes, asking the server every two seconds, as the join requests do.
+// Reports set up in one command (docs/research/hermes-reports-plan.md, "Setup in one command"): Set up and New code ask
+// for the password again, then show one command to run where Hermes runs. It downloads the installer over a connection
+// pinned to this server's public key, checks its SHA-256 against the one the command names and only then runs it (never
+// piped into a shell); the installer makes the profile's code there and sends the server only its token's hash, with
+// the one-time setup code the command carries. This page then shows the result as it comes, asking the server every two
+// seconds, as the join requests do.
 internal sealed partial class ServerPage
 {
     internal const string SetupWatchPath = "/hermes/reports/setup";
 
-    /// <summary>curl's pin for this server's public key (<see cref="ReportInstaller.PublicKeyPin"/>), set by the host.</summary>
+    /// <summary>curl's pin for this server's public key (<see cref="ReportInstaller.PublicKeyPin"/>), set by the
+    /// host.</summary>
     internal string? PublicKeyPin => parts.PublicKeyPin;
 
-    /// <summary>Whether this server runs in a container: Hermes in a container beside it reaches it by its container name, which the command then tries.</summary>
+    /// <summary>Whether this server runs in a container: Hermes in a container beside it reaches it by its container
+    /// name, which the command then tries.</summary>
     internal bool InContainer => parts.InContainer;
 
-    /// <summary>The container name this server's image is documented to run as (docker/messages-server), tried before the page's own address.</summary>
+    /// <summary>The container name this server's image is documented to run as (docker/messages-server), tried before
+    /// the page's own address.</summary>
     internal const string ContainerName = "messages-server";
 
-    // What the command carries besides the code may only be these characters, so nothing a request named can break out of its quotes.
+    // What the command carries besides the code may only be these characters, so nothing a request named can break out
+    // of its quotes.
     private static readonly Regex CommandSafe = new("^[A-Za-z0-9.:\\[\\]_-]+$", RegexOptions.CultureInvariant);
 
     private async Task SetupAsync(HttpContext context, IFormCollection? form, string token, string profile, AgentReportsState state, HermesAgentState agent)
@@ -61,9 +67,10 @@ internal sealed partial class ServerPage
         await PageAsync(context, StatusCodes.Status200OK, title, SetupBody(command, where, token, profile, name, issued.Id)).ConfigureAwait(false);
     }
 
-    // The addresses Hermes may reach this server at, tried in this order after the one the profile's current code names: the address kept from the last code,
-    // this server's container name when it runs in one, and the address this page was opened at. Hermes in a container beside it reaches it by that name; a
-    // Hermes on Windows never does, even when the last code named it.
+    // The addresses Hermes may reach this server at, tried in this order after the one the profile's current code
+    // names: the address kept from the last code, this server's container name when it runs in one, and the address
+    // this page was opened at. Hermes in a container beside it reaches it by that name; a Hermes on Windows never does,
+    // even when the last code named it.
     private IReadOnlyList<string> SetupAddresses(string? kept, HttpRequest request, bool containerName)
     {
         var found = new List<string>();
@@ -79,13 +86,14 @@ internal sealed partial class ServerPage
         return found;
     }
 
-    // Where the installer is downloaded from: the address this page was opened at, which the browser reached, when it is one of the addresses given (a Hermes on
-    // Windows is never given the container name, even when the page was opened at it), else the last of them.
+    // Where the installer is downloaded from: the address this page was opened at, which the browser reached, when it
+    // is one of the addresses given (a Hermes on Windows is never given the container name, even when the page was
+    // opened at it), else the last of them.
     private string PageAddress(HttpRequest request, IReadOnlyList<string> addresses) =>
         AgentReportCode.Url(Address(request)) is { } url && addresses.Contains(url.Host + ":" + url.Port) ? url.Host + ":" + url.Port : addresses.LastOrDefault() ?? "";
 
-    // This PC on the tailnet, for a command run on another computer: its tailnet address, then its MagicDNS name, on the door's port. None while the door
-    // isn't running signed in, untagged.
+    // This PC on the tailnet, for a command run on another computer: its tailnet address, then its MagicDNS name, on
+    // the door's port. None while the door isn't running signed in, untagged.
     private IReadOnlyList<string>? TailnetSetupAddresses()
     {
         // Untagged only: a tagged door takes no report or setup through it (NetworkServer.ReportPlace).
@@ -98,8 +106,8 @@ internal sealed partial class ServerPage
     /// <summary>What Hermes runs on, asked on both servers' setup forms: it picks PowerShell or sh.</summary>
     private enum HermesSystem { Windows, Unix }
 
-    /// <summary>Where the command has Hermes reach this server: the Linux server's own addresses, the Windows server's loopback (This PC), or its tailnet
-    /// addresses (Another computer).</summary>
+    /// <summary>Where the command has Hermes reach this server: the Linux server's own addresses, the Windows server's
+    /// loopback (This PC), or its tailnet addresses (Another computer).</summary>
     private abstract record SetupReach
     {
         public sealed record Server : SetupReach;
@@ -120,8 +128,9 @@ internal sealed partial class ServerPage
         _ => DefaultSystem,
     };
 
-    // The form's answer: the command names the addresses checked here. Null when it chose Another computer but Tailscale stopped since the form was shown,
-    // which the form then says before any code is made (a new code would replace a waiting one).
+    // The form's answer: the command names the addresses checked here. Null when it chose Another computer but
+    // Tailscale stopped since the form was shown, which the form then says before any code is made (a new code would
+    // replace a waiting one).
     private SetupAnswer? AnswerOf(IFormCollection form)
     {
         var system = SystemOf(form["system"]);
@@ -132,8 +141,9 @@ internal sealed partial class ServerPage
 
     private const string TailnetFirst = "Turn on Tailscale for this PC first.";
 
-    // The setup forms' questions. On the Windows server, where Hermes runs: this PC, or another computer through this PC's tailnet door, which is offered only
-    // while the door runs signed in (another computer joins the owner's tailnet, so the choice says what that exposes). On both, what Hermes runs on.
+    // The setup forms' questions. On the Windows server, where Hermes runs: this PC, or another computer through this
+    // PC's tailnet door, which is offered only while the door runs signed in (another computer joins the server's owner's
+    // tailnet, so the choice says what that exposes). On both, what Hermes runs on.
     private string SetupFields(string? where, string? system)
     {
         var fields = new StringBuilder();
@@ -159,11 +169,12 @@ internal sealed partial class ServerPage
         return fields.Append("</fieldset>").ToString();
     }
 
-    // The command for the form's answer and what its page says of where to run it. Hermes on Windows gets PowerShell at the server's
-    // addresses, Linux, macOS and WSL get sh. The Windows server's This PC is its loopback: WSL shares it only with mirrored networking, and a Docker Desktop
-    // container reaches it at host.docker.internal, arriving from 127.0.0.1 (measured 2026-12-01; PROVIDERS.md, Hermes). Another computer reaches this PC at its
-    // tailnet address through its door, whose token is then taken from that computer alone (AgentReportPlace). Adding an assistant also has
-    // the server reach Hermes, which WSL's default networking blocks from outside it.
+    // The command for the form's answer and what its page says of where to run it. Hermes on Windows gets PowerShell at
+    // the server's addresses, Linux, macOS and WSL get sh. The Windows server's This PC is its loopback: WSL shares it
+    // only with mirrored networking, and a Docker Desktop container reaches it at host.docker.internal, arriving from
+    // 127.0.0.1 (measured; PROVIDERS.md, Hermes). Another computer reaches this PC at its tailnet address through its
+    // door, whose token is then taken from that computer alone (AgentReportPlace). Adding an assistant also has the
+    // server reach Hermes, which WSL's default networking blocks from outside it.
     private (string Command, string Where) SetupCommand(HttpRequest request, string code, string profile, string? kept, bool add, SetupAnswer answer)
     {
         const string There = "Run this on the computer that runs Hermes. If Hermes runs in Docker, run it in that computer's terminal, not in the container's console.";
@@ -192,7 +203,8 @@ internal sealed partial class ServerPage
         }
     }
 
-    // POSIX sh with curl, for Linux, macOS and WSL: the code in the environment only; the file saved, checked and then run, and removed afterwards.
+    // POSIX sh with curl, for Linux, macOS and WSL: the code in the environment only; the file saved, checked and then
+    // run, and removed afterwards.
     private string Shell(string code, string profile, string page, IReadOnlyList<string> addresses, string port, bool add)
     {
         return "MLSETUP=" + code + " sh -c 'set -e; f=$(mktemp); trap \"rm -f \\\"\\$f\\\"\" EXIT; "
@@ -202,8 +214,8 @@ internal sealed partial class ServerPage
             + "sh \"$f\"" + port + (add ? " --add" : "") + " " + profile + " " + fingerprint() + " " + string.Join(' ', addresses) + "'";
     }
 
-    // PowerShell with curl.exe, for Hermes on Windows, where it runs with its own Python: install.py downloaded from the page's address, given every address
-    // to try.
+    // PowerShell with curl.exe, for Hermes on Windows, where it runs with its own Python: install.py downloaded from
+    // the page's address, given every address to try.
     private string WindowsCommand(string code, string profile, string page, IReadOnlyList<string> addresses, bool add)
     {
         return "$env:MLSETUP='" + code + "'; $f=Join-Path $env:TEMP ('ml-setup-'+[guid]::NewGuid()+'.py'); try { "
@@ -255,9 +267,10 @@ internal sealed partial class ServerPage
     }
 
     /// <summary>
-    /// The command page's own few lines: every two seconds while the tab is in view, and later and later while the server doesn't answer, it asks how the
-    /// command stands and shows it. Once it is done (or has run out) the command leaves the page; done shows the address Hermes uses, when, and where it came
-    /// from, with Turn off beside it. Words only ever go in as text.
+    /// The command page's own few lines: every two seconds while the tab is in view, and later and later while the
+    /// server doesn't answer, it asks how the command stands and shows it. Once it is done (or has run out) the command
+    /// leaves the page; done shows the address Hermes uses, when, and where it came from, with Turn off beside it.
+    /// Words only ever go in as text.
     /// </summary>
     internal const string SetupScript = """
 (function(){

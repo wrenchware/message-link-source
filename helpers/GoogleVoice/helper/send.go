@@ -65,7 +65,7 @@ func (g *sendGuard) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, err
 }
 
-// Sends a text, without Google's optional anti-abuse signature (the user's choice, as a hosted upstream bridge sends).
+// Sends a text, without Google's optional anti-abuse signature, as a hosted upstream bridge sends.
 // The text is never logged.
 func (a *adapter) sendText(ctx context.Context, client *libgv.Client, chatID, text string) (any, string) {
 	return a.sendRequest(ctx, client, &gvproto.ReqSendSMS{ThreadID: chatID, Text: text})

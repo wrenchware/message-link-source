@@ -11,7 +11,7 @@ public sealed partial class ChatListViewModel
     /// <summary>
     /// Puts every filter the list has back to showing everything in one scope, and says which ones were on. This is
     /// the one place that knows the whole set: a filter left out here is one that can hide a conversation somebody
-    /// asked to open, and Calls or Voicemails once did exactly that.
+    /// asked to open, as Calls or Voicemails can.
     /// </summary>
     public ChatListFilters ClearFilters(InboxScope scope)
     {

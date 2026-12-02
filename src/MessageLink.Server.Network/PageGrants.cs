@@ -4,13 +4,15 @@ using System.Text;
 namespace MessageLink.Server.Network;
 
 /// <summary>
-/// How one kind of the page's grants lives: for how long (from when it was given, or with <see cref="Sliding"/> from its last use), and how many may be held at once
-/// (one more pushes out the oldest, so a capacity of one is a slot each new grant replaces).
+/// How one kind of the page's grants lives: for how long (from when it was given, or with <see cref="Sliding"/> from
+/// its last use), and how many may be held at once (one more pushes out the oldest, so a capacity of one is a slot each
+/// new grant replaces).
 /// </summary>
 internal readonly record struct GrantRules(TimeSpan Lifetime, int Capacity, bool Sliding = false);
 
 /// <summary>
-/// A grant taken by <see cref="PageGrants{T}.TryTake"/>, so a step that could not finish may put it back: its value, and what the store knows it by (never the token).
+/// A grant taken by <see cref="PageGrants{T}.TryTake"/>, so a step that could not finish may put it back: its value,
+/// and what the store knows it by (never the token).
 /// </summary>
 internal sealed class Grant<T>
 {
@@ -23,13 +25,15 @@ internal sealed class Grant<T>
 }
 
 /// <summary>
-/// The page's short-lived grants of one kind (a sign-in view's pass, a phone's New code, the setup's half-finished password, a restore's chosen backup, a file
-/// server's sign-in): each held in memory under a random token the browser carries, for the session that was given it alone, until its lifetime ends.
+/// The page's short-lived grants of one kind (a sign-in view's pass, a phone's New code, the setup's half-finished
+/// password, a restore's chosen backup, a file server's sign-in): each held in memory under a random token the browser
+/// carries, for the session that was given it alone, until its lifetime ends.
 /// <para>
-/// The token is 32 random bytes as hex (<see cref="TokenLength"/>); only its SHA-256 is kept, compared with every held one in fixed time, as is the session. A
-/// grant past its lifetime is never handed out: it is forgotten on the next call, and by a sweep every <see cref="SweepEvery"/> while any is held, so a password
-/// in one is not kept for as long as the server runs. <c>dropped</c> hears of every grant forgotten that way, pushed out, replaced, dropped or disposed of
-/// (never one taken, which its taker now owns), outside the store's lock.
+/// The token is 32 random bytes as hex (<see cref="TokenLength"/>); only its SHA-256 is kept, compared with every held
+/// one in fixed time, as is the session. A grant past its lifetime is never handed out: it is forgotten on the next
+/// call, and by a sweep every <see cref="SweepEvery"/> while any is held, so a password in one is not kept for as long
+/// as the server runs. <c>dropped</c> hears of every grant forgotten that way, pushed out, replaced, dropped or
+/// disposed of (never one taken, which its taker now owns), outside the store's lock.
 /// </para>
 /// </summary>
 internal sealed class PageGrants<T> : IDisposable
@@ -37,7 +41,8 @@ internal sealed class PageGrants<T> : IDisposable
     /// <summary>A token's length: 32 random bytes, as lowercase hex.</summary>
     public const int TokenLength = 64;
 
-    /// <summary>How often the sweep looks while a grant is held: one is gone within this of its lifetime even if nothing asks.</summary>
+    /// <summary>How often the sweep looks while a grant is held: one is gone within this of its lifetime even if
+    /// nothing asks.</summary>
     public static readonly TimeSpan SweepEvery = TimeSpan.FromSeconds(10);
 
     private sealed record Entry(byte[] Digest, string? Session, T Value, DateTimeOffset At, long Order);
@@ -71,7 +76,8 @@ internal sealed class PageGrants<T> : IDisposable
         }
     }
 
-    /// <summary>A new grant of <paramref name="value"/> for <paramref name="session"/> (null for a browser not signed in yet, as at setup); its token.</summary>
+    /// <summary>A new grant of <paramref name="value"/> for <paramref name="session"/> (null for a browser not signed
+    /// in yet, as at setup); its token.</summary>
     public string Issue(T value, string? session)
     {
         var token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(TokenLength / 2));
@@ -92,15 +98,18 @@ internal sealed class PageGrants<T> : IDisposable
         return token;
     }
 
-    /// <summary>The grant under <paramref name="token"/> when it is <paramref name="session"/>'s and still lives; a sliding one lives on from now. It stays held.</summary>
+    /// <summary>The grant under <paramref name="token"/> when it is <paramref name="session"/>'s and still lives; a
+    /// sliding one lives on from now. It stays held.</summary>
     public bool TryUse(string? token, string? session, out T value) => Look(token, session, touch: rules.Sliding, out value);
 
-    /// <summary>The same as <see cref="TryUse"/>, but a look only: a sliding grant's lifetime runs on as it was (filling in a form again isn't using what it holds).</summary>
+    /// <summary>The same as <see cref="TryUse"/>, but a look only: a sliding grant's lifetime runs on as it was
+    /// (filling in a form again isn't using what it holds).</summary>
     public bool TryPeek(string? token, string? session, out T value) => Look(token, session, touch: false, out value);
 
     /// <summary>
-    /// Spends the grant under <paramref name="token"/>: it is gone whatever the answer, so a token is asked of once (another session's or a late one is spent too).
-    /// The grant when it was <paramref name="session"/>'s and still lived.
+    /// Spends the grant under <paramref name="token"/>: it is gone whatever the answer, so a token is asked of once
+    /// (another session's or a late one is spent too). The grant when it was <paramref name="session"/>'s and still
+    /// lived.
     /// </summary>
     public bool TryTake(string? token, string? session, out Grant<T> grant)
     {
@@ -123,8 +132,8 @@ internal sealed class PageGrants<T> : IDisposable
     }
 
     /// <summary>
-    /// A grant taken and not used up (its step failed) held again as it was, unless another was given since or its lifetime ran out: then false, and the caller
-    /// still owns it.
+    /// A grant taken and not used up (its step failed) held again as it was, unless another was given since or its
+    /// lifetime ran out: then false, and the caller still owns it.
     /// </summary>
     public bool PutBack(Grant<T> grant)
     {
@@ -144,7 +153,8 @@ internal sealed class PageGrants<T> : IDisposable
         return back;
     }
 
-    /// <summary>Changes the grant under <paramref name="token"/> in place (a file server that refused its password keeps only its name); its lifetime is unchanged.</summary>
+    /// <summary>Changes the grant under <paramref name="token"/> in place (a file server that refused its password
+    /// keeps only its name); its lifetime is unchanged.</summary>
     public void Change(string token, Func<T, T> change)
     {
         lock (gate)

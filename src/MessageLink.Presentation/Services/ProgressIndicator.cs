@@ -19,7 +19,7 @@ public static class ProgressIndicator
     public static readonly TimeSpan Delay = TimeSpan.FromSeconds(2);
 
     // For the first seconds after launch every provider is restoring at once, and a recovery or reconnection notice
-    // there announces the start-up itself rather than anything slow about one conversation. The user asked for none
+    // there announces the start-up itself rather than anything slow about one conversation, so none shows
     // within five seconds of starting. A recovery that begins inside it never shows its pill; the offline notice
     // still appears once the period has passed if the connection is still missing.
     public static readonly TimeSpan StartupQuiet = TimeSpan.FromSeconds(5);

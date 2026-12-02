@@ -3,12 +3,13 @@ using MessageLink.Core.Services;
 namespace MessageLink.Protocol;
 
 /// <summary>
-/// The composer's edits as the client sends them to a server (<c>typing.noteActivity</c>). Fire and forget: the composer
-/// never waits for a call or sees it fail, and an edit that cannot be told to the server is lost, which at worst lets a typing stop go
-/// out when it was due. At most one call per <see cref="Interval"/> per conversation, and the first edit after a quiet interval goes at once.
-/// Every stop timer in the backends is five seconds, so a pause of up to <see cref="Interval"/> in what the server hears leaves a stop due
-/// between four and five seconds after the last edit, never earlier. The shared composer clock the interface thread reads
-/// (<c>ComposerActivity</c>, 0.9 s) is not served through here: the client notes it for every edit.
+/// The composer's edits as the client sends them to a server (<c>typing.noteActivity</c>). Fire and forget: the
+/// composer never waits for a call or sees it fail, and an edit that cannot be told to the server is lost, which at
+/// worst lets a typing stop go out when it was due. At most one call per <see cref="Interval"/> per conversation, and
+/// the first edit after a quiet interval goes at once. Every stop timer in the backends is five seconds, so a pause of
+/// up to <see cref="Interval"/> in what the server hears leaves a stop due between four and five seconds after the last
+/// edit, never earlier. The shared composer clock the interface thread reads (<c>ComposerActivity</c>, 0.9 s) is not
+/// served through here: the client notes it for every edit.
 /// </summary>
 public sealed class ComposerActivityProxy(ProtocolClient client, TimeProvider? clock = null) : IComposerActivitySink
 {
@@ -32,7 +33,8 @@ public sealed class ComposerActivityProxy(ProtocolClient client, TimeProvider? c
         lock (gate)
         {
             if (sent.TryGetValue(chatId, out var previous) && time.GetElapsedTime(previous, now) < Interval) return false;
-            // A conversation not typed in for a minute is forgotten, so the table stays as large as the conversations typed in lately.
+            // A conversation not typed in for a minute is forgotten, so the table stays as large as the conversations
+            // typed in lately.
             if (sent.Count >= 16)
                 foreach (var stale in sent.Where(pair => time.GetElapsedTime(pair.Value, now) > TimeSpan.FromMinutes(1)).Select(pair => pair.Key).ToArray()) sent.Remove(stale);
             sent[chatId] = now;

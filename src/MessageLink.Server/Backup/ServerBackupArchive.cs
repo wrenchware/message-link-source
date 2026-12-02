@@ -5,9 +5,11 @@ using MessageLink.App.Services.Backup;
 namespace MessageLink.Server.Backup;
 
 /// <summary>
-/// What a server backup holds, readable only after it is decrypted ("What a server backup holds"). <paramref name="Id"/> names this backup,
-/// <paramref name="Epoch"/> the server's history epoch when it was made, <paramref name="Counts"/> the items of each part and <paramref name="Pages"/> how many pages
-/// each paged part came in. <paramref name="Messenger"/> and <paramref name="LeftOut"/> are as in a PC backup (<see cref="BackupManifest"/>).
+/// What a server backup holds, readable only after it is decrypted ("What a server backup holds").
+/// <paramref name="Id"/> names this backup, <paramref name="Epoch"/> the server's history epoch when it was made,
+/// <paramref name="Counts"/> the items of each part and <paramref name="Pages"/> how many pages each paged part came
+/// in. <paramref name="Messenger"/> and <paramref name="LeftOut"/> are as in a PC backup
+/// (<see cref="BackupManifest"/>).
 /// </summary>
 internal sealed record ServerBackupManifest(string Format, int Version, string Id, DateTimeOffset Created, string App, string? Epoch,
     Dictionary<string, int> Counts, Dictionary<string, int> Pages, BackupMessengerSummary? Messenger, string? LeftOut)
@@ -36,14 +38,17 @@ internal sealed record ServerBackupManifest(string Format, int Version, string I
     public int PagesOf(string part) => Pages.GetValueOrDefault(part);
 }
 
-/// <summary>A row of <c>state.db</c> (one of <see cref="LocalStateBackup.Categories"/>) or of the shared state, its value unsealed.</summary>
+/// <summary>A row of <c>state.db</c> (one of <see cref="LocalStateBackup.Categories"/>) or of the shared state, its
+/// value unsealed.</summary>
 internal sealed record PlainRow(string Key, byte[] Value, int Since = 0);
 /// <summary>A device as <c>devices.json</c> keeps it: its token's SHA-256 only.</summary>
 internal sealed record BackupDevice(string Id, string Name, DateTimeOffset Created, DateTimeOffset? LastSeen, string Hash);
 /// <summary>A saved photo, its bytes unsealed.</summary>
 internal sealed record BackupPhoto(string Key, byte[] Bytes, long Kept);
-/// <summary>A piece of a scheduled message's file (protocol 37), unsealed, by the message's id, the file's place in it and where in the file the piece starts: a file is cut into
-/// pieces of at most <see cref="ScheduledFilesBackup.Piece"/>, so no page passes what a reader takes (<see cref="ServerBackupArchive.MaxPage"/>) however large the file.</summary>
+/// <summary>A piece of a scheduled message's file (protocol 37), unsealed, by the message's id, the file's place in it
+/// and where in the file the piece starts: a file is cut into pieces of at most
+/// <see cref="ScheduledFilesBackup.Piece"/>, so no page passes what a reader takes
+/// (<see cref="ServerBackupArchive.MaxPage"/>) however large the file.</summary>
 internal sealed record BackupScheduledFile(string Id, int Place, long Offset, byte[] Bytes, bool Pending);
 /// <summary>A reference to a saved photo, with the conversation it came from (its owner) unsealed.</summary>
 internal sealed record BackupPhotoRef(string Ref, string Photo, string Owner);
@@ -51,22 +56,25 @@ internal sealed record BackupPhotoRef(string Ref, string Photo, string Owner);
 internal sealed record BackupArchiveKey(string Profile, byte[] Key);
 
 /// <summary>
-/// The server's identity as a backup carries it: its certificate and key, its devices (with the generation the list had), each phone's push address, the
-/// Firebase project's two files, whether requests to join are paused, the key its shared state is filed under, the backup's own settings, and the hash of the
-/// password its page's first run chose (absent from a backup made before it, or of a server whose password is in its environment). Never a sign-in.
+/// The server's identity as a backup carries it: its certificate and key, its devices (with the generation the list
+/// had), each phone's push address, the Firebase project's two files, whether requests to join are paused, the key its
+/// shared state is filed under, the backup's own settings, and the hash of the password its page's first run chose
+/// (absent from a backup made before it, or of a server whose password is in its environment). Never a sign-in.
 /// </summary>
 internal sealed record ServerIdentityPart(string? Certificate, string? CertificateKey, long DevicesGeneration, List<BackupDevice> Devices, JsonElement? Push,
     string? FirebaseSettings, string? FirebaseAccount, bool JoinPaused, string? SpaceKey, BackupSettingsPart? Backup, string? PagePassword = null);
 
-/// <summary>The backup's own settings worth keeping across a restore: on or off, and the tag its file names carry, so the restored server goes on pruning its own.</summary>
+/// <summary>The backup's own settings worth keeping across a restore: on or off, and the tag its file names carry, so
+/// the restored server goes on pruning its own.</summary>
 internal sealed record BackupSettingsPart(bool Enabled, string? Install, Dictionary<string, string>? MessengerKept);
 
 /// <summary>The whole history's key (unsealed) and where its numbers stood.</summary>
 internal sealed record HistoryPart(byte[] Key, string Epoch, long Seq);
 
 /// <summary>
-/// The payload inside a server backup: a ZIP of manifest.json (last), identity.json, history.json, archive.json and the paged parts, each page one entry of JSON
-/// lines' worth of rows (<see cref="Parts"/>), and Messenger's history pages exactly as the helper exported them.
+/// The payload inside a server backup: a ZIP of manifest.json (last), identity.json, history.json, archive.json and the
+/// paged parts, each page one entry of JSON lines' worth of rows (<see cref="Parts"/>), and Messenger's history pages
+/// exactly as the helper exported them.
 /// </summary>
 internal static class ServerBackupArchive
 {
@@ -80,7 +88,8 @@ internal static class ServerBackupArchive
         public const string State = "state", Shared = "shared", Retired = "retired", HistoryChats = "history-chats", HistoryMessages = "history-messages",
             HistoryRows = "history-rows", Archive = "archive", Photos = "photos", PhotoRefs = "photo-refs", Messenger = "messenger",
             ScheduledFiles = "scheduled-files";
-        // ScheduledFiles writes no page when nothing is scheduled with files, so such a backup is the entries it always was, and an older server still opens it.
+        // ScheduledFiles writes no page when nothing is scheduled with files, so such a backup is the entries it always
+        // was, and an older server still opens it.
         public static IReadOnlyList<string> All { get; } = [State, Shared, Retired, HistoryChats, HistoryMessages, HistoryRows, Archive, Photos, PhotoRefs, ScheduledFiles];
     }
 
@@ -96,13 +105,15 @@ internal static class ServerBackupArchive
     public static void Put(ZipArchive zip, string name, byte[] content)
     {
         var entry = zip.CreateEntry(name, CompressionLevel.Optimal);
-        // A fixed time, as a PC backup's: the ZIP says nothing about when each part was written beyond what the manifest says.
+        // A fixed time, as a PC backup's: the ZIP says nothing about when each part was written beyond what the
+        // manifest says.
         entry.LastWriteTime = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
         using var stream = entry.Open();
         stream.Write(content);
     }
 
-    /// <summary>The names of every entry a backup with <paramref name="manifest"/> is written with, and nothing else.</summary>
+    /// <summary>The names of every entry a backup with <paramref name="manifest"/> is written with, and nothing
+    /// else.</summary>
     public static HashSet<string> ExpectedEntries(ServerBackupManifest manifest)
     {
         var names = new HashSet<string>(StringComparer.Ordinal) { ManifestEntry, IdentityEntry, HistoryEntry, ArchiveEntry };
@@ -119,8 +130,9 @@ internal static class ServerBackupArchive
     }
 }
 
-/// <summary>Writes one paged part: rows go into a page until it reaches <see cref="ServerBackupArchive.PageBytes"/>, then the page is one entry. <see cref="Complete"/>
-/// writes the last page and records the part's count and pages for the manifest.</summary>
+/// <summary>Writes one paged part: rows go into a page until it reaches <see cref="ServerBackupArchive.PageBytes"/>,
+/// then the page is one entry. <see cref="Complete"/> writes the last page and records the part's count and pages for
+/// the manifest.</summary>
 internal sealed class PartWriter<T>(BackupWriting writing, string part)
 {
     private readonly List<T> rows = [];
@@ -159,8 +171,9 @@ internal sealed class ServerBackupContents : IDisposable
 
     private ServerBackupContents(ZipArchive zip, ServerBackupManifest manifest) { this.zip = zip; Manifest = manifest; }
 
-    /// <summary>What the payload is, by its manifest's format: a server backup (<see cref="ServerBackupArchive.Format"/>), a PC backup (<see cref="BackupArchive.Format"/>)
-    /// or what else it says, which no reader takes (null for none).</summary>
+    /// <summary>What the payload is, by its manifest's format: a server backup
+    /// (<see cref="ServerBackupArchive.Format"/>), a PC backup (<see cref="BackupArchive.Format"/>) or what else it
+    /// says, which no reader takes (null for none).</summary>
     public static string? FormatOf(Stream payload)
     {
         payload.Position = 0;
@@ -178,7 +191,8 @@ internal sealed class ServerBackupContents : IDisposable
         finally { payload.Position = 0; }
     }
 
-    /// <summary>Reads the manifest. A payload this build cannot read is refused as <see cref="BackupFileFailure.Unsupported"/>, one in a format's earlier name as
+    /// <summary>Reads the manifest. A payload this build cannot read is refused as
+    /// <see cref="BackupFileFailure.Unsupported"/>, one in a format's earlier name as
     /// <see cref="BackupFileFailure.Retired"/>, anything else wrong as Unreadable.</summary>
     public static ServerBackupContents Open(Stream payload)
     {
@@ -238,8 +252,9 @@ internal sealed class ServerBackupContents : IDisposable
     }
 
     /// <summary>
-    /// Reads every part once, as a restore would, and checks nothing else went in and every count holds. Throws <see cref="BackupFileException"/> (Unreadable) when not, or Retired for a
-    /// Messenger page in the format's earlier name.
+    /// Reads every part once, as a restore would, and checks nothing else went in and every count holds. Throws
+    /// <see cref="BackupFileException"/> (Unreadable) when not, or Retired for a Messenger page in the format's earlier
+    /// name.
     /// </summary>
     public void Verify(CancellationToken cancellationToken)
     {
@@ -291,5 +306,6 @@ internal sealed class ServerBackupContents : IDisposable
     public void Dispose() => zip.Dispose();
 }
 
-/// <summary>A retired id's digest and when it was retired: it stays retired through a restore, so a client's create of a message that already went is still refused.</summary>
+/// <summary>A retired id's digest and when it was retired: it stays retired through a restore, so a client's create of
+/// a message that already went is still refused.</summary>
 internal sealed record RetiredRow(string Id, long At);

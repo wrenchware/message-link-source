@@ -5,32 +5,33 @@ namespace MessageLink.App.Services;
 
 // The application's own diagnostic log, beside each provider's: how the interface itself behaved, in durations and
 // counts. Nothing here records a conversation, a person or anything typed. A run replaces the previous file, and at its
-// cap the file is rolled in place (Roll): the run's first lines stay, the oldest of the rest go and the newest are kept,
-// so the space it takes is bounded by the cap rather than by how long the app has been in use.
+// cap the file is rolled in place (Roll): the run's first lines stay, the oldest of the rest go and the newest are
+// kept, so the space it takes is bounded by the cap rather than by how long the app has been in use.
 //
-// Lines are queued and written on a background thread. This log exists to find work that holds up the interface
-// thread, and a file append on that thread is exactly such work: an instrument that disturbs what it measures is
-// worse than none.
+// Lines are queued and written on a background thread. This log exists to find work that holds up the interface thread,
+// and a file append on that thread is exactly such work: an instrument that disturbs what it measures is worse than
+// none.
 internal static class AppLog
 {
     private const long Limit = 1 << 20;
-    // What a roll keeps: the run's start (launch steps, the first sync) and its latest lines. A log that simply stopped at
-    // the cap went silent two days before a 61-hour run was read, and hid the lines of a merged-read bug.
-    // A roll comes every few hours of active use and costs one rewrite of under a megabyte on the drain's thread.
+    // What a roll keeps: the run's start (launch steps, the first sync) and its latest lines. A log that simply stops
+    // at the cap went silent two days before the end of a 61-hour run, and hid the lines a bug needed. A roll comes
+    // every few hours of active use and costs one rewrite of under a megabyte on the drain's thread.
     internal const long HeadBytes = 128 << 10, TailBytes = 512 << 10;
-    // The caps below matter only once a roll has failed (the file could not be rewritten): the log then stops as it did
-    // before rolling. A diagnostic waiting for something rare (the history layout watch) keeps a small reserve past the
+    // The caps below matter only once a roll has failed (the file could not be rewritten): the log then stops at the
+    // cap. A diagnostic waiting for something rare (the history layout watch) keeps a small reserve past the
     // cap, since the periodic responsiveness lines fill a megabyte in under two hours of active use.
     private const long ReservedLimit = Limit + (256 << 10);
-    // The record of a crash gets a reserve of its own past both. A crash in the long sessions where the paste crash was
-    // seen would otherwise find the file already full and leave nothing at all.
+    // The record of a crash gets a reserve of its own past both. A crash late in a long session would otherwise find
+    // the file already full and leave nothing at all.
     private const long CrashLimit = ReservedLimit + (64 << 10);
     private static readonly ConcurrentQueue<(string Text, long Cap)> Pending = new();
     private static readonly object Gate = new();
     private static int draining;
     private static string? path;
     private static long written;
-    // Where the kept start ends, fixed by the first roll so every later one keeps the same lines; rolling is off once one failed.
+    // Where the kept start ends, fixed by the first roll so every later one keeps the same lines; rolling is off once
+    // one failed.
     private static long head = -1;
     private static bool rolling = true;
 
@@ -41,8 +42,8 @@ internal static class AppLog
 
     public static string FilePath => AppPaths.Combine(fileName);
 
-    // Also given every line, timestamped and as written, on the drain's thread: the Linux server's standard output, which is
-    // where a container's log is read. Set before the first line.
+    // Also given every line, timestamped and as written, on the drain's thread: the Linux server's standard output,
+    // which is where a container's log is read. Set before the first line.
     public static Action<string>? Mirror { get; set; }
 
     private static string? Path
@@ -70,7 +71,7 @@ internal static class AppLog
 
     // For a process about to end: queued with its own reserve and written before this returns, on the calling thread.
     // WinUI ends the process the moment an unhandled exception's handler returns, and a line left to the background
-    // drain was, in all likelihood, never written.
+    // drain is, in all likelihood, never written.
     public static void WriteNow(string line)
     {
         Enqueue(line, CrashLimit);
@@ -123,9 +124,10 @@ internal static class AppLog
     }
 
     // Rewrites the file as its first lines (up to headBytes, ending at a line break, and the same lines on every later
-    // roll), one line saying it rolled, and its last lines (up to tailBytes, starting at a line). Returns the new length.
-    // Shared like every reader here: the viewer and the console's /logs may have it open, and both start over at a file
-    // shorter than where they last read (DiagnosticLogs.ReadFromAsync), as the server's log copies do (ServerLogCopies).
+    // roll), one line saying it rolled, and its last lines (up to tailBytes, starting at a line). Returns the new
+    // length. Shared like every reader here: the viewer and the console's /logs may have it open, and both start over
+    // at a file shorter than where they last read (DiagnosticLogs.ReadFromAsync), as the server's log copies do
+    // (ServerLogCopies).
     internal static long Roll(string file, ref long head, long headBytes, long tailBytes)
     {
         using var stream = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);

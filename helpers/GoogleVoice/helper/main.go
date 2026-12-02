@@ -33,7 +33,7 @@ const backgroundRefresh = 15 * time.Minute
 const maxTransientRetries = 5
 
 // A realtime channel that ran this long before failing was working; its failure starts a new count. libgv's channel
-// never returns without an error, and until 0.1.309 the nine-minute cookie rotation restarted it (and the count) anyway.
+// never returns without an error.
 const realtimeStable = 5 * time.Minute
 
 // How many failures in a row the realtime channel has had, counting one that ended after running for `ran`.
@@ -869,7 +869,7 @@ func idShape(id string) string {
 func (a *adapter) voicemailAudio(ctx context.Context, client *libgv.Client, messageID string) ([]byte, string, string) {
 	// Refused only for a voicemail Voice said has no recording. One not seen since this helper started is asked for: the app keeps
 	// voicemails across the helper's restarts (every server update and the nightly one), and the list shows each conversation's newest
-	// without its thread being read, so knowing only what was read since starting left older voicemails unplayable. The id's
+	// without its thread being read, so knowing only what was read since starting would leave older voicemails unplayable. The id's
 	// shape and the audio-only answer below still hold.
 	a.mu.Lock()
 	audio, seen := a.voicemailsWithAudio[messageID]

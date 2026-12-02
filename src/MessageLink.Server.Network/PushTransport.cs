@@ -8,32 +8,39 @@ using MessageLink.Protocol;
 
 namespace MessageLink.Server.Network;
 
-/// <summary>What became of one push: Firebase took it, Firebase says the token is gone for good (its registration is forgotten), or it failed this time.</summary>
+/// <summary>What became of one push: Firebase took it, Firebase says the token is gone for good (its registration is
+/// forgotten), or it failed this time.</summary>
 public enum PushOutcome { Sent, Gone, Failed }
 
-/// <summary>What became of one push, with Google's HTTP status when it answered (0 when nothing came back), for the health the server's page shows.</summary>
+/// <summary>What became of one push, with Google's HTTP status when it answered (0 when nothing came back), for the
+/// health the server's page shows.</summary>
 public readonly record struct PushResult(PushOutcome Outcome, int Status = 0);
 
-/// <summary>Which of a phone's pending pushes Firebase lets a newer one of the same kind replace while the phone can't take them.</summary>
+/// <summary>Which of a phone's pending pushes Firebase lets a newer one of the same kind replace while the phone can't
+/// take them.</summary>
 public enum PushCollapse
 {
     /// <summary>Each one kept: a notification, a read withdrawal.</summary>
     None,
     /// <summary>A catch-up hint: the newest replays every missed conversation, so only it is needed.</summary>
     Sync,
-    /// <summary>The server's heartbeat (protocol 36): only the newest says anything, and none outlives the phone's deadline.</summary>
+    /// <summary>The server's heartbeat (protocol 36): only the newest says anything, and none outlives the phone's
+    /// deadline.</summary>
     Heartbeat,
 }
 
-/// <summary>How a sealed push reaches a phone: Firebase on a server set up with the owner's project; the sample server writes them down instead.</summary>
+/// <summary>How a sealed push reaches a phone: Firebase on a server set up with its owner's own project; the sample
+/// server writes them down instead.</summary>
 public interface IPushTransport
 {
-    /// <summary>Sends <paramref name="sealedPush"/> (base64) to <paramref name="token"/>; <paramref name="urgent"/> for one that shows a notification (Firebase demotes an app whose urgent pushes show nothing).</summary>
+    /// <summary>Sends <paramref name="sealedPush"/> (base64) to <paramref name="token"/>; <paramref name="urgent"/> for
+    /// one that shows a notification (Firebase demotes an app whose urgent pushes show nothing).</summary>
     Task<PushOutcome> SendAsync(string token, string sealedPush, bool urgent, CancellationToken cancellationToken = default);
     /// <summary>
-    /// <see cref="SendAsync"/> with Google's status where the transport has one, and <paramref name="collapse"/> where it has a queue (a transport without one
-    /// sends each). <paramref name="urgent"/> on a sync only for the one wake a burst of the owner's own sends gets (PushNotifier.BurstSpacing), since an urgent
-    /// push that shows nothing counts against the app.
+    /// <see cref="SendAsync"/> with Google's status where the transport has one, and <paramref name="collapse"/> where
+    /// it has a queue (a transport without one sends each). <paramref name="urgent"/> on a sync only for the one wake a
+    /// burst of the user's own sends gets (PushNotifier.BurstSpacing), since an urgent push that shows nothing counts
+    /// against the app.
     /// </summary>
     async Task<PushResult> SendWithStatusAsync(string token, string sealedPush, bool urgent, PushCollapse collapse, CancellationToken cancellationToken = default) =>
         new(await SendAsync(token, sealedPush, urgent, cancellationToken).ConfigureAwait(false));
@@ -42,30 +49,35 @@ public interface IPushTransport
 /// <summary>A server's pushes: what it offers phones, and how it sends to them.</summary>
 public sealed record PushSetup(PushOffer Offer, IPushTransport Transport);
 
-/// <summary>Why two files are not a Firebase setup: not the Android app's settings, not a service account key, from two projects, or with no app for Messages in it.</summary>
+/// <summary>Why two files are not a Firebase setup: not the Android app's settings, not a service account key, from two
+/// projects, or with no app for Message Link in it.</summary>
 public enum PushProblem { None, NotAppSettings, NotServiceAccount, ProjectsDiffer, NoApp }
 
 /// <summary>
-/// What Google said when the server tried the key with a send that is checked and not delivered (Cloud Messaging's <c>validate_only</c>): it may send; it refused the
-/// key itself (no access token); Cloud Messaging's API is turned off for the project; the key's account is not allowed to send; or Google could not be asked just now.
+/// What Google said when the server tried the key with a send that is checked and not delivered (Cloud Messaging's
+/// <c>validate_only</c>): it may send; it refused the key itself (no access token); Cloud Messaging's API is turned off
+/// for the project; the key's account is not allowed to send; or Google could not be asked just now.
 /// </summary>
 public enum PushKeyCheck { Accepted, Refused, Unreachable, ApiDisabled, NotAllowed }
 
-/// <summary>Which Firebase file a dropped file is: the Android app's settings, a service account's private key, or neither.</summary>
+/// <summary>Which Firebase file a dropped file is: the Android app's settings, a service account's private key, or
+/// neither.</summary>
 public enum FirebaseFileKind { Unknown, AppSettings, ServiceAccount }
 
 /// <summary>
-/// Firebase Cloud Messaging's HTTP v1 API, as the owner's own project (2026-10-15: no relay). Set up by two files the owner puts in
-/// the server's push folder: <c>google-services.json</c> (the Android app's settings, which the server offers phones: none of it secret) and
-/// <c>service-account.json</c> (the project's private key, which only signs the server's requests for an access token and never leaves it). Nothing of a
-/// push but its sealed bytes reaches Firebase, and nothing of a token or key is logged.
+/// Firebase Cloud Messaging's HTTP v1 API, as the server's owner's own project, with no relay between. Set up by two
+/// files the server's owner puts in the server's push folder: <c>google-services.json</c> (the Android app's settings,
+/// which the server offers phones: none of it secret) and <c>service-account.json</c> (the project's private key, which
+/// only signs the server's requests for an access token and never leaves it). Nothing of a push but its sealed bytes
+/// reaches Firebase, and nothing of a token or key is logged.
 /// </summary>
 public sealed class FirebaseTransport : IPushTransport, IDisposable
 {
     public const string AppSettingsFile = "google-services.json";
     public const string ServiceAccountFile = "service-account.json";
 
-    /// <summary>The Android packages Messages is (the phone build and the development copy are <c>.dev</c>): a project needs an app for at least one of them.</summary>
+    /// <summary>The Android packages Message Link is (the phone build and the development copy are <c>.dev</c>): a
+    /// project needs an app for at least one of them.</summary>
     public static readonly IReadOnlyList<string> Packages = ["com.wrenchware.messages", "com.wrenchware.messages.dev"];
     private const string Scope = "https://www.googleapis.com/auth/firebase.messaging";
 
@@ -85,8 +97,8 @@ public sealed class FirebaseTransport : IPushTransport, IDisposable
     }
 
     /// <summary>
-    /// The setup in <paramref name="folder"/>, or null when either file is missing (no project set up: the server offers no pushes). A file that is there but
-    /// cannot be read is logged by its kind and also gives null.
+    /// The setup in <paramref name="folder"/>, or null when either file is missing (no project set up: the server
+    /// offers no pushes). A file that is there but cannot be read is logged by its kind and also gives null.
     /// </summary>
     public static PushSetup? TryLoad(string folder, Action<string> log, HttpClient? http = null)
     {
@@ -107,9 +119,10 @@ public sealed class FirebaseTransport : IPushTransport, IDisposable
     }
 
     /// <summary>
-    /// The setup two files' text make (<see cref="AppSettingsFile"/>'s and <see cref="ServiceAccountFile"/>'s), or why they make none; <c>Failure</c> names the
-    /// kind of what failed in the file that could not be read. An app for Messages is not required here (a phone of another package is refused at registration);
-    /// the server's page asks for one before it keeps the files.
+    /// The setup two files' text make (<see cref="AppSettingsFile"/>'s and <see cref="ServiceAccountFile"/>'s), or why
+    /// they make none; <c>Failure</c> names the kind of what failed in the file that could not be read. An app for
+    /// Message Link is not required here (a phone of another package is refused at registration); the server's page
+    /// asks for one before it keeps the files.
     /// </summary>
     public static (PushSetup? Setup, PushProblem Problem, string? Failure) Read(string settings, string account, Action<string> log, HttpClient? http = null)
     {
@@ -144,8 +157,9 @@ public sealed class FirebaseTransport : IPushTransport, IDisposable
         or ArgumentException or FormatException or IndexOutOfRangeException;
 
     /// <summary>
-    /// Which Firebase file <paramref name="text"/> is, and the project it names: google-services.json (<c>project_info</c> and its <c>client</c> list) or a service
-    /// account key (<c>type</c> service_account, or a <c>private_key</c>, with its <c>project_id</c>). Anything else, or a project id that is not one, is
+    /// Which Firebase file <paramref name="text"/> is, and the project it names: google-services.json
+    /// (<c>project_info</c> and its <c>client</c> list) or a service account key (<c>type</c> service_account, or a
+    /// <c>private_key</c>, with its <c>project_id</c>). Anything else, or a project id that is not one, is
     /// <see cref="FirebaseFileKind.Unknown"/>. Nothing of the key is read here but its project.
     /// </summary>
     public static (FirebaseFileKind Kind, string? Project) Classify(string text)
@@ -162,17 +176,20 @@ public sealed class FirebaseTransport : IPushTransport, IDisposable
         return (FirebaseFileKind.Unknown, null);
     }
 
-    // A project id as Google makes them (6 to 30 lowercase letters, digits and hyphens), so one put into a link or the page is nothing else.
+    // A project id as Google makes them (6 to 30 lowercase letters, digits and hyphens), so one put into a link or the
+    // page is nothing else.
     private static string? ProjectWord(JsonNode? node) =>
         node is JsonValue value && value.TryGetValue<string>(out var id) && id.Length is >= 4 and <= 64 && id.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-') ? id : null;
 
-    /// <summary>The topic the key is tried against: nothing subscribes to it, and a <c>validate_only</c> send delivers nothing anyway.</summary>
+    /// <summary>The topic the key is tried against: nothing subscribes to it, and a <c>validate_only</c> send delivers
+    /// nothing anyway.</summary>
     internal const string CheckTopic = "messages-server-check";
 
     /// <summary>
-    /// Tries the key as a push would go, without sending one: an access token from Google, then Cloud Messaging's <c>validate_only</c> send to <see cref="CheckTopic"/>,
-    /// which proves the API is on for the project and the key's account may send. Nothing reaches a phone. Logged as
-    /// <c>push check outcome=accepted|key_refused|api_disabled|not_allowed|unreachable status=</c>.
+    /// Tries the key as a push would go, without sending one: an access token from Google, then Cloud Messaging's
+    /// <c>validate_only</c> send to <see cref="CheckTopic"/>, which proves the API is on for the project and the key's
+    /// account may send. Nothing reaches a phone. Logged as <c>push check
+    /// outcome=accepted|key_refused|api_disabled|not_allowed|unreachable status=</c>.
     /// </summary>
     public async Task<PushKeyCheck> CheckAsync(CancellationToken cancellationToken = default)
     {
@@ -185,9 +202,11 @@ public sealed class FirebaseTransport : IPushTransport, IDisposable
     {
         string bearer;
         try { bearer = await AccessTokenAsync(cancellationToken).ConfigureAwait(false); }
-        // Google answers a key it does not know, or one deleted or disabled, with a 400 or 401 (invalid_grant); anything else is no answer about the key.
+        // Google answers a key it does not know, or one deleted or disabled, with a 400 or 401 (invalid_grant);
+        // anything else is no answer about the key.
         catch (TokenRefusedException refused) when (refused.Status is 400 or 401 or 403) { return (PushKeyCheck.Refused, refused.Status); }
-        // The asker gave up (the page closed, the server stopping): no answer, and nothing to keep on the strength of it.
+        // The asker gave up (the page closed, the server stopping): no answer, and nothing to keep on the strength of
+        // it.
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception failure) when (failure is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException) { return (PushKeyCheck.Unreachable, 0); }
         var body = new JsonObject
@@ -208,8 +227,9 @@ public sealed class FirebaseTransport : IPushTransport, IDisposable
             var text = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.Unauthorized) { accessToken = null; return (PushKeyCheck.Refused, status); }
             if (response.StatusCode != HttpStatusCode.Forbidden) return (PushKeyCheck.Unreachable, status);
-            // Google says which: the API turned off for the project (its ErrorInfo reason SERVICE_DISABLED, and "has not been used in project ... or it is
-            // disabled" in its words), or the account lacking cloudmessaging.messages.create (PERMISSION_DENIED, IAM_PERMISSION_DENIED).
+            // Google says which: the API turned off for the project (its ErrorInfo reason SERVICE_DISABLED, and "has
+            // not been used in project ... or it is disabled" in its words), or the account lacking
+            // cloudmessaging.messages.create (PERMISSION_DENIED, IAM_PERMISSION_DENIED).
             var disabled = text.Contains("SERVICE_DISABLED", StringComparison.Ordinal) || text.Contains("API_DISABLED", StringComparison.Ordinal)
                 || text.Contains("has not been used", StringComparison.OrdinalIgnoreCase) || text.Contains("it is disabled", StringComparison.OrdinalIgnoreCase);
             return (disabled ? PushKeyCheck.ApiDisabled : PushKeyCheck.NotAllowed, status);
@@ -223,7 +243,8 @@ public sealed class FirebaseTransport : IPushTransport, IDisposable
         public int Status { get; } = status;
     }
 
-    /// <summary>What phones are offered, from the Android app's google-services.json: the project, its sender, its key, and each Android package's app.</summary>
+    /// <summary>What phones are offered, from the Android app's google-services.json: the project, its sender, its key,
+    /// and each Android package's app.</summary>
     public static PushOffer OfferFrom(JsonNode settings)
     {
         var project = settings["project_info"]!;
@@ -241,9 +262,10 @@ public sealed class FirebaseTransport : IPushTransport, IDisposable
     public Task<PushResult> SendWithStatusAsync(string token, string sealedPush, bool urgent, PushCollapse collapse, CancellationToken cancellationToken = default) =>
         SendCoreAsync(token, sealedPush, urgent, collapse, cancellationToken);
 
-    // A collapse key for sync and heartbeat only: the latest hint causes a replay of every missed conversation, and the latest heartbeat is the only one that
-    // says anything. Collapsing normal read withdrawals or incoming notifications too would lose the other chats' notification removals or words; a long PC
-    // send batch, or a day of heartbeats held in Doze, must not fill FCM's 100-message offline queue. A heartbeat older than the phone's three-hour deadline
+    // A collapse key for sync and heartbeat only: the latest hint causes a replay of every missed conversation, and the
+    // latest heartbeat is the only one that says anything. Collapsing normal read withdrawals or incoming notifications
+    // too would lose the other chats' notification removals or words; a long PC send batch, or a day of heartbeats held
+    // in Doze, must not fill FCM's 100-message offline queue. A heartbeat older than the phone's three-hour deadline
     // proves nothing, so Firebase drops it then.
     internal static JsonObject MessageBody(string token, string sealedPush, bool urgent, PushCollapse collapse = PushCollapse.None)
     {
@@ -274,8 +296,9 @@ public sealed class FirebaseTransport : IPushTransport, IDisposable
             using var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
             if (response.IsSuccessStatusCode) return new(PushOutcome.Sent, (int)response.StatusCode);
             var text = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            // The token itself is no longer good (the app was uninstalled, or its data cleared): FCM says UNREGISTERED, or the token is not one.
-            // SENDER_ID_MISMATCH: a token from another Firebase project (the files were replaced), which this project can never reach.
+            // The token itself is dead (the app was uninstalled, or its data cleared): FCM says UNREGISTERED, or the
+            // token is not one. SENDER_ID_MISMATCH: a token from another Firebase project (the files were replaced),
+            // which this project can never reach.
             var gone = response.StatusCode == HttpStatusCode.NotFound || text.Contains("UNREGISTERED", StringComparison.Ordinal) || text.Contains("SENDER_ID_MISMATCH", StringComparison.Ordinal) ||
                 (response.StatusCode == HttpStatusCode.BadRequest && text.Contains("registration token", StringComparison.OrdinalIgnoreCase));
             if (response.StatusCode == HttpStatusCode.Unauthorized) accessToken = null;
@@ -289,7 +312,8 @@ public sealed class FirebaseTransport : IPushTransport, IDisposable
         }
     }
 
-    // An OAuth access token for the project, from a JWT the service account signs (RFC 7523), kept until five minutes before it runs out.
+    // An OAuth access token for the project, from a JWT the service account signs (RFC 7523), kept until five minutes
+    // before it runs out.
     private async Task<string> AccessTokenAsync(CancellationToken cancellationToken)
     {
         await tokenGate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -315,7 +339,8 @@ public sealed class FirebaseTransport : IPushTransport, IDisposable
         finally { tokenGate.Release(); }
     }
 
-    /// <summary>The signed JWT the token request carries: the service account, Firebase Messaging's scope, an hour from <paramref name="now"/>.</summary>
+    /// <summary>The signed JWT the token request carries: the service account, Firebase Messaging's scope, an hour from
+    /// <paramref name="now"/>.</summary>
     internal string Assertion(DateTimeOffset now)
     {
         static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');

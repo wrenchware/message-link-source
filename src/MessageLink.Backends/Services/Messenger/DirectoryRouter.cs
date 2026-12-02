@@ -12,7 +12,8 @@ internal sealed class DirectoryRouter(ConversationOwners owners)
     // Changing an existing group is Messenger's alone, so its limits are the only ones there are.
     public int GroupNameMaximum => ((IGroupManagement)owners.Messenger).GroupNameMaximum;
     public int AddMaximum => ((IGroupManagement)owners.Messenger).AddMaximum;
-    // The rule is Core's (MessengerGroupMembership), so a client answers it too; the harness holds it to Messenger's own naming.
+    // The rule is Core's (MessengerGroupMembership), so a client answers it too; the harness holds it to Messenger's
+    // own naming.
     public bool IsMember(ChatSummary chat, ContactPerson person) => MessengerGroupMembership.IsMember(chat, person);
     public Task<ChatSummary> RenameGroupAsync(string chatId, string title, CancellationToken cancellationToken = default)
         => owners.Of(chatId).RenameGroupAsync(chatId, title, cancellationToken);

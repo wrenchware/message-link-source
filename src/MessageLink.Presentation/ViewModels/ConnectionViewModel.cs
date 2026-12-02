@@ -42,7 +42,7 @@ public sealed partial class ConnectionViewModel(IChatBackend backend) : Observab
 
     // What the backend now says about a connection it stopped without anyone pressing Connect (a sign-in Google refused, a
     // pairing gone), so the status line does not keep an older "Connected" or "renewing". The accounts stay listed: the
-    // account is still this one, and clearing them dropped the chat list's filter for it. Ignored while Connect runs,
+    // account is still this one, and clearing them would drop the chat list's filter for it. Ignored while Connect runs,
     // which writes its own answer.
     public void ReportStopped(string status)
     {

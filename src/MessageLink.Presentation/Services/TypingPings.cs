@@ -2,7 +2,7 @@ namespace MessageLink.Presentation.Services;
 
 /// <summary>
 /// When each conversation's last typing ping went out from here, so a send can say how long before it the last one left
-/// (2026-10-04: does a typing ping delay a send?). The measurement comes first: each provider's send line carries
+/// (to measure whether a typing ping delays a send). The measurement comes first: each provider's send line carries
 /// since_typing_ms, the time from the last typing start this account sent in that conversation to the send, or none.
 /// </summary>
 /// <remarks>

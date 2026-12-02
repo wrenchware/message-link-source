@@ -20,7 +20,8 @@ internal sealed record MessengerChat(string Id, string Title, MessengerPerson[] 
     // The group changes the helper says Messenger takes from this account here: an ordinary group it is in, with
     // removing for its admins. Appended.
     bool CanRename = false, bool CanAddMembers = false, bool CanRemoveMembers = false,
-    // Who wrote the preview's words in a group, as its messages name them; none for this account and one-to-ones. Appended.
+    // Who wrote the preview's words in a group, as its messages name them; none for this account and one-to-ones.
+    // Appended.
     string? PreviewSender = null, string? PreviewName = null,
     // A Marketplace buyer and seller's chat, by Facebook's own thread kind. Appended.
     bool Marketplace = false);
@@ -36,10 +37,11 @@ internal sealed record MessengerMessage(string Id, string ChatId, string Sender,
     // How many of the other people a message this account sent has reached, reading counted as reaching; and when it
     // was read, in milliseconds, only where Facebook said when and the helper saw that reading happen. Appended.
     int Delivered = 0, long SeenAt = 0,
-    // A line Facebook writes into the conversation rather than a person ("Jay started this chat."), and a row Facebook's
-    // own phone app does not show (Marketplace's "Message sent" card). Appended.
+    // A line Facebook writes into the conversation rather than a person ("Jay started this chat."), and a row
+    // Facebook's own phone app does not show (Marketplace's "Message sent" card). Appended.
     bool Notice = false, bool Hidden = false,
-    // The buyer's Marketplace profile, on a Marketplace chat's "started this chat." line: Messenger's "View buyer profile". Appended.
+    // The buyer's Marketplace profile, on a Marketplace chat's "started this chat." line: Messenger's "View buyer
+    // profile". Appended.
     string? Profile = null,
     // A laid-out card's answers in Facebook's words (Marketplace Assistant's "Have you sold this item?"); only whether
     // there are any is used, for the card's "Answer in Messenger" link. Appended.
@@ -85,8 +87,8 @@ internal static class MessengerModels
 
     public static ChatSummary Map(MessengerChat chat)
     {
-        // A group's line names who wrote it, as its messages do: the phone's line gained the name when the conversation was read and lost it when the
-        // phone let it go (its diary), as a Google group's did before GoogleModels named the writer.
+        // A group's line names who wrote it, as its messages do: otherwise the phone app's line gains the name when the
+        // conversation is read and loses it when the phone app lets the conversation go.
         var writer = chat.Group && !chat.PreviewOutgoing && !string.IsNullOrEmpty(chat.PreviewSender) ? chat.PreviewSender : null;
         var preview = string.IsNullOrWhiteSpace(chat.Preview) ? null
             : new ChatMessage(Qualify("preview:" + chat.Id), Qualify(chat.Id), writer is null ? "" : Person(writer), writer is null ? null : chat.PreviewName, chat.At, "", chat.Preview, "text",
@@ -110,7 +112,8 @@ internal static class MessengerModels
     {
         < 0 => new(null),
         0 => null,
-        // Past what a moment can be is not a mute this app can show; reading it as none is the direction that is noticed.
+        // Past what a moment can be is not a mute this app can show; reading it as none is the direction that is
+        // noticed.
         > 253402300799999 => null,
         _ => new(DateTimeOffset.FromUnixTimeMilliseconds(mutedUntil)),
     };
@@ -126,7 +129,7 @@ internal static class MessengerModels
         };
 
     // The message half of a helper "changed" event. Receipts name messages whose only change is who has received or
-    // read them: they redraw those rows like any change but are not new messages, and announcing them as new made
+    // read them: they redraw those rows like any change but are not new messages, and announcing them as new would make
     // every receipt look like an arrival to the chat list.
     public static IEnumerable<RealtimeEvent> MessageEvents(JsonElement data, DateTimeOffset received)
     {
@@ -162,9 +165,9 @@ internal static class MessengerModels
     {
         var attachments = (message.Media ?? []).Select(item => new MessageAttachment(
             item.Name,
-            // Audio (a voice message, or a recording sent as a file) plays in place, as it does from the other services.
-            // A shared card with no picture, only its words (the helper's shareCardWords), is a link card all the same:
-            // "img" with no id is the card with its picture area folded away, on the PC and the phone alike.
+            // Audio (a voice message, or a recording sent as a file) plays in place, as it does from the other
+            // services. A shared card with no picture, only its words (the helper's shareCardWords), is a link card all
+            // the same: "img" with no id is the card with its picture area folded away, on the PC and the phone alike.
             item.Video ? "video" : item.Mime?.StartsWith("image/", StringComparison.Ordinal) == true || Pictureless(item) ? "img"
                 : item.Mime?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true ? "audio" : "file",
             Pictureless(item) ? null : item.Mime, item.Size == 0 ? null : item.Size, false, item.Animated || item.Mime == "image/gif", false,
@@ -182,8 +185,8 @@ internal static class MessengerModels
             // Marketplace's "Message sent" card, which the Messenger phone app does not show either; the
             // helper names it by its shape. Only that: anything else with nothing to draw still notifies and shows.
             message.Hidden && !message.Deleted,
-            // Messenger reports a correction separately from the message, so "edited" is something the helper tells us
-            // rather than something the message carries.
+            // Messenger reports a correction separately from the message, so "edited" is something the helper tells the
+            // app rather than something the message carries.
             message.EditedAt == 0 ? null : DateTimeOffset.FromUnixTimeMilliseconds(message.EditedAt),
             string.IsNullOrEmpty(message.ReplyTo) ? null : Qualify(message.ReplyTo), attachments,
             (message.Reactions ?? []).Select(item => new MessageReaction(item.Key, Person(item.Sender))).ToArray(),
@@ -195,7 +198,8 @@ internal static class MessengerModels
                 message.Outgoing && message.SeenAt > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(message.SeenAt) : null,
                 (message.SeenBy ?? []).ToDictionary(Person, _ => (bool?)true),
                 (message.ReadMark ?? []).Select(Person).ToArray()),
-            // The helper builds it from the buyer's id (Facebook sends no button); only an https address on a line becomes one.
+            // The helper builds it from the buyer's id (Facebook sends no button); only an https address on a line
+            // becomes one.
             Action: message.Notice && message.Profile is { } profile && profile.StartsWith("https://www.facebook.com/", StringComparison.Ordinal)
                 ? new NoticeAction(BuyerProfileTitle, profile) : AnswerAction(message));
     }
@@ -204,10 +208,11 @@ internal static class MessengerModels
     public const string BuyerProfileTitle = "View buyer profile";
     public const string AnswerTitle = "Answer in Messenger";
 
-    // A card that asks something with buttons (the Marketplace Assistant's "Have you sold this item?"): the conversation
-    // in Facebook's Messenger page, where the buttons can be pressed. A press sends a value Messenger's own script makes,
-    // not the button's hidden text (seen live 2026-11-14), so this app does not press them. Facebook's page rather than
-    // messenger.com: the account signs in through facebook.com, and Marketplace conversations are Facebook's.
+    // A card that asks something with buttons (the Marketplace Assistant's "Have you sold this item?"): the
+    // conversation in Facebook's Messenger page, where the buttons can be pressed. A press sends a value Messenger's
+    // own script makes, not the button's hidden text (observed), so this app does not press them. Facebook's page
+    // rather than messenger.com: the account signs in through facebook.com, and Marketplace conversations are
+    // Facebook's.
     private static NoticeAction? AnswerAction(MessengerMessage message) =>
         !message.Deleted && message.Choices?.Any(choice => !string.IsNullOrWhiteSpace(choice)) == true &&
         long.TryParse(message.ChatId, NumberStyles.None, CultureInfo.InvariantCulture, out var thread) && thread > 0

@@ -26,7 +26,7 @@ type shareCTAKey struct {
 
 // Retain partial rows so a CTA or picture arriving later updates the same message. Items have their own MessageId
 // (attachments.go index 4) and ThreadKey (index 2). Upstream does not define an item-to-container join; requiring an
-// item FBID to match a container (or our synthesized container ID) is unnecessary and loses otherwise complete items.
+// item FBID to match a container (or this helper's synthesized container ID) is unnecessary and loses otherwise complete items.
 type shareRows struct {
 	items      map[shareRowKey]*table.LSInsertAttachmentItem
 	containers map[shareRowKey]*table.LSInsertXmaAttachment

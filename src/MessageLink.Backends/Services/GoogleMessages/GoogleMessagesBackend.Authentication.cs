@@ -9,8 +9,8 @@ namespace MessageLink.App.Services.GoogleMessages;
 internal sealed partial class GoogleMessagesBackend
 {
     // Renews the saved pairing, or with asNewDevice (or none saved) pairs this computer afresh with the phone's emoji
-    // step. A pairing the phone removed cannot be renewed; only a new one brings it back. renewOnly is for the invisible
-    // refresh, which must never start a pairing the user cannot see: with no saved pairing it fails instead.
+    // step. A pairing the phone removed cannot be renewed; only a new one brings it back. renewOnly is for the
+    // invisible refresh, which must never start a pairing the user cannot see: with no saved pairing it fails instead.
     // pairIfRenewalCannot is for a sign-in someone is watching with no "Pair as a new device" beside it (the Windows
     // server page): once its turn comes it pairs at once if the renewal before it found the phone gone, and goes on to
     // pairing in the same window if its own renewal fails that way (GoogleSignInPlan).
@@ -56,9 +56,9 @@ internal sealed partial class GoogleMessagesBackend
                 if (renewing) renewingNow();
                 if (renewOnly && fresh) throw new BackendException(BackendFailure.AuthenticationRequired,"There is no saved Google Messages pairing to renew.");
                 GoogleMessagesLog.Write($"sign_in starting mode={(!fresh ? "renew" : saved ? "new_device" : "pair")} age_min={Files.Clock.AgeMinutes(DateTimeOffset.UtcNow)?.ToString() ?? "unknown"}");
-                // Detach before disposal so the old pump's EOF callback cannot mark the
-                // replacement connection disconnected or enqueue an obsolete status. What it last handed over (a token it
-                // refreshed while the connection was down) is saved first, as ConnectAsync does when it replaces one.
+                // Detach before disposal so the old pump's EOF callback cannot mark the replacement connection
+                // disconnected or enqueue an obsolete status. What it last handed over (a token it refreshed while the
+                // connection was down) is saved first, as ConnectAsync does when it replaces one.
                 var previousHelper = helper;
                 if (previousHelper is not null && latestSession is { } lastKnown) await PersistSessionAsync(previousHelper,lastKnown,"replaced");
                 helper = null;
@@ -66,7 +66,8 @@ internal sealed partial class GoogleMessagesBackend
                 while (realtime.Reader.TryRead(out _)) { }
                 await using var renewal = await Helpers.StartAsync(null, Slot.HelperEnvironment, token);
                 JsonElement result;
-                // Whether Google issued new sign-in cookies, which is what restarts its two-hour clock (GoogleSignInClock).
+                // Whether Google issued new sign-in cookies, which is what restarts its two-hour clock
+                // (GoogleSignInClock).
                 string[] minted=[];
                 // The pairing a new one replaces, as it is on disk, kept in memory until the new one is safely written.
                 byte[]? replaced = null;
@@ -91,11 +92,12 @@ internal sealed partial class GoogleMessagesBackend
                     pairingEmoji.Report(challenge.GetProperty("emoji").GetString() ?? "");
                     result=await renewal.CallAsync("pair.finish",null,token);
                 }
-                // Only commit validated same-account credentials; failures leave the saved pairing intact. Once the helper
-                // has answered, the phone and Google have accepted it: it is written whatever happens to the caller now, and
-                // written durably. A pairing the phone had accepted used to be thrown away by a cancellation or a failed
-                // profile copy before it. The bookkeeping for a new pairing (the old one kept beside it, local state kept
-                // under the old device) comes first but cannot fail it, and is harmless if the write then fails.
+                // Only commit validated same-account credentials; failures leave the saved pairing intact. Once the
+                // helper has answered, the phone and Google have accepted it: it is written whatever happens to the
+                // caller now, and written durably, so a cancellation or a failed profile copy before it cannot throw
+                // away a pairing the phone has accepted. The bookkeeping for a new pairing (the old one kept beside it,
+                // local state kept under the old device) comes first but cannot fail it, and is harmless if the write
+                // then fails.
                 if (ValidateAccount is { } validate) await validate(AccountIdentity(result), CancellationToken.None);
                 if (replaced is not null) await KeepLocalProfileAsync(result,replaced,protector);
                 var updated = Encoding.UTF8.GetBytes(result.GetRawText());
@@ -105,16 +107,19 @@ internal sealed partial class GoogleMessagesBackend
                     await CommitSessionAsync(encrypted);
                 }
                 finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(updated); }
-                // A new pairing may be another device or account. Said here, where the session was replaced, so that whoever servers this backend
-                // answers with the new key at once whether or not its window tells it (ServerIdentityPort).
+                // A new pairing may be another device or account. Said here, where the session was replaced, so that
+                // whoever servers this backend answers with the new key at once whether or not its window tells it
+                // (ServerIdentityPort).
                 if (tokens is GoogleSessionProfile profile) profile.Invalidate();
                 NoteSessionKind(result);
                 Files.Cookies.Remember(cookies);
                 NoteSignedIn();
-                // A new pairing may be another phone; what the old one said about its default SMS app or its SIMs no longer holds.
+                // A new pairing may be another phone; what the old one said about its default SMS app or its SIMs does
+                // not hold for it.
                 if (fresh) { ForgetDefaultSms(); ForgetSims(); }
-                // A browser sign-in, a new pairing, or a refresh in which Google issued new cookies starts the clock again;
-                // a refresh that handed back the same cookies does not, since Google still counts from the old sign-in.
+                // A browser sign-in, a new pairing, or a refresh in which Google issued new cookies starts the clock
+                // again; a refresh that handed back the same cookies does not, since Google still counts from the old
+                // sign-in.
                 var madeNow = fresh || minted.Length > 0;
                 if (madeNow) await Files.Clock.RecordAsync(DateTimeOffset.UtcNow);
                 GoogleMessagesLog.Write($"sign_in saved minted={(fresh ? "new" : minted.Length > 0 ? "yes" : "no")} changed=[{string.Join(",", minted)}]");
@@ -124,8 +129,8 @@ internal sealed partial class GoogleMessagesBackend
                 GoogleMessagesLog.Write($"sign_in failed reason={GoogleMessagesLog.Reason(ex)}");
                 LastSignInFailure = ex.Message;
                 if (renewing) renewalFailure = ex.Message;
-                // Google no longer knows the pairing this renewal tried to keep, so renewing again cannot work: the state,
-                // the invisible refresh, the banner and the dialog turn to pairing as a new device.
+                // Google has forgotten the pairing this renewal tried to keep, so renewing again cannot work: the
+                // state, the invisible refresh, the banner and the dialog turn to pairing as a new device.
                 if (renewing && ex.Message == "pairing_lost") MarkPairingLost("renew");
                 throw SignInFailure(ex.Message);
             }
@@ -135,8 +140,9 @@ internal sealed partial class GoogleMessagesBackend
         finally { signingIn = false; }
     }
 
-    // What a sign-in the helper refused says. Another Google account than the paired one is an account refusal, so the server page and the sign-in window
-    // show its sentence rather than their plain line, which would have the person try the same account again.
+    // What a sign-in the helper refused says. Another Google account than the paired one is an account refusal, so the
+    // server page and the sign-in window show its sentence rather than their plain line, which would have the person
+    // try the same account again.
     internal static BackendException SignInFailure(string code) => code == "wrong_account"
         ? new AccountRefusedException(AccountRefusal.GoogleWrongAccount)
         : new BackendException(BackendFailure.AuthenticationRequired, code switch

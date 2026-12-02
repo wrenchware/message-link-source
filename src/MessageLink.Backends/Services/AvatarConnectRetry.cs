@@ -2,11 +2,10 @@ using MessageLink.Presentation.Services;
 
 namespace MessageLink.App.Services;
 
-// Avatars asked for before their service had connected. That answer is no answer about the picture, but a row took it as
-// one: it drew initials, asked once more six seconds later and then never again that session, and Messenger takes several
-// seconds to connect at a launch, so its rows kept their initials until the next one. Now such an avatar
-// waits for its own service's Connected and asks once then: one request per avatar per connect, Instagram's included,
-// paced by the caller (ChatAvatar).
+// Avatars asked for before their service had connected. That answer is no answer about the picture, and Messenger takes
+// several seconds to connect at a launch: a row that took it as one and asked again on a timer would keep its initials
+// until the next launch. Such an avatar waits for its own service's Connected and asks once then: one request per
+// avatar per connect, Instagram's included, paced by the caller (ChatAvatar).
 internal static class AvatarConnectRetry
 {
     internal const string Google = "google-direct:", Messenger = "messenger:", Instagram = "instagram:", Voice = "gvoice:";
@@ -47,9 +46,9 @@ internal static class AvatarConnectRetry
     };
 }
 
-// Who is waiting for which service. Held weakly: a row that is gone must not be kept alive by waiting (a timer or an event
-// handler holding its owner was the 0.1.312 leak of every conversation view). The interface thread's alone in the app;
-// locked anyway, because the harness drives it from wherever.
+// Who is waiting for which service. Held weakly: a row that is gone must not be kept alive by waiting (a timer or an
+// event handler holding its owner leaks every conversation view). The interface thread's alone in the app; locked
+// anyway, because the harness drives it from wherever.
 internal sealed class AvatarConnectWaits<T> where T : class
 {
     // The most asked of a service at one connect; any beyond wait for the next. More rows than this are never realised

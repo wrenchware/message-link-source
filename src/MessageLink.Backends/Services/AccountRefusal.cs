@@ -2,13 +2,15 @@ using MessageLink.Core.Backend;
 
 namespace MessageLink.App.Services;
 
-/// <summary>Why a sign-in was refused for the account it signed in with (<see cref="ProviderAccounts"/>' binding, or Google's helper renewing another account's pairing).</summary>
+/// <summary>Why a sign-in was refused for the account it signed in with (<see cref="ProviderAccounts"/>' binding, or
+/// Google's helper renewing another account's pairing).</summary>
 internal enum AccountRefusal { NoIdentity, SameAccount, ReconnectFirst, GoogleNoIdentity, AlreadyAdded, GoogleWrongAccount }
 
 /// <summary>
-/// An account refusal: its sentence tells the person what to do, so every face that ends a sign-in (the server page, the desktop's sign-in window) shows it
-/// as it is, and logs <see cref="Word"/>, never the sentence. Every other failure keeps its face's generic line: a provider's message may carry a URL or a
-/// credential, so faces relay this type, never a message they recognize.
+/// An account refusal: its sentence tells the person what to do, so every face that ends a sign-in (the server page,
+/// the desktop's sign-in window) shows it as it is, and logs <see cref="Word"/>, never the sentence. Every other
+/// failure keeps its face's generic line: a provider's message may carry a URL or a credential, so faces relay this
+/// type, never a message they recognize.
 /// </summary>
 internal sealed class AccountRefusedException(AccountRefusal refusal) : BackendException(FailureOf(refusal), Sentence(refusal))
 {
@@ -16,7 +18,8 @@ internal sealed class AccountRefusedException(AccountRefusal refusal) : BackendE
 
     public string Word => WordOf(Refusal);
 
-    /// <summary>The refusal a <see cref="Word"/> names, for a face that carries the word (a redirect's query) rather than the exception.</summary>
+    /// <summary>The refusal a <see cref="Word"/> names, for a face that carries the word (a redirect's query) rather
+    /// than the exception.</summary>
     internal static AccountRefusal? FromWord(string word) => Enum.GetValues<AccountRefusal>().Cast<AccountRefusal?>().FirstOrDefault(refusal => WordOf(refusal!.Value) == word);
 
     private static string WordOf(AccountRefusal refusal) => refusal switch

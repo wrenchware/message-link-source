@@ -17,8 +17,8 @@ func historyMarked(a *adapter, key int64) bool {
 	return marked
 }
 
-// A first fetch that failed leaves a conversation that holds messages to be asked again. The mark used to be set
-// before the fetch, so every later open answered from memory, with only the message the list had named, until a restart.
+// A first fetch that failed leaves a conversation that holds messages to be asked again. A mark set before the
+// fetch would make every later open answer from memory, with only the message the list had named, until a restart.
 func TestFailedFirstHistoryFetchIsTriedAgain(t *testing.T) {
 	a := newAdapter(&output{})
 	defer a.stop()

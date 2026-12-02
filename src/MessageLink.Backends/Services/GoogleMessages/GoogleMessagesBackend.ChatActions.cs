@@ -26,8 +26,9 @@ internal sealed partial class GoogleMessagesBackend : IChatSettingsBackend, ICha
         return Summary(chat);
     }
 
-    // Google has no "spam" alone: its action blocks the number and reports it, and moves the conversation to Spam & blocked.
-    // Not spam is its Unblock. Google's own event or the next list read corrects this if the phone did otherwise.
+    // Google has no "spam" alone: its action blocks the number and reports it, and moves the conversation to Spam &
+    // blocked. Not spam is its Unblock. Google's own event or the next list read corrects this if the phone did
+    // otherwise.
     private async Task<ChatSummary> SetSpamAsync(string chatId, bool value, CancellationToken cancellationToken)
     {
         var native = Models.Native(chatId);

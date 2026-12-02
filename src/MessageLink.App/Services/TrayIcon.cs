@@ -9,7 +9,7 @@ internal enum TrayEvent { None, Open, Menu }
 // What an add came to (TrayIcon.Add): put up as asked, put up by its uID because the shell refused its GUID, or refused.
 internal enum TrayAdd { Refused, Added, AddedWithoutGuid }
 
-// Notification-area icon: a click (or Enter/Space on the focused icon) opens Messages, and the context menu is built from
+// Notification-area icon: a click (or Enter/Space on the focused icon) opens Message Link, and the context menu is built from
 // the window's current state each time it opens (MenuProvider). A hidden window on the UI thread receives its messages.
 // The icon switches to a red-dot variant while there are unread conversations. At sign-in the notification area may not
 // be ready yet, so a failed add is retried every two seconds, fifteen times, and again whenever Explorer announces a
@@ -77,7 +77,7 @@ internal sealed class TrayIcon : IDisposable
 
     /// <summary>
     /// The app's and the server's icons' fixed identities. Windows 11 remembers where a person put a window + uID icon per executable path, and each Store
-    /// version installs to a folder of its own, so every update was a new icon back in the overflow; a GUID icon keeps one entry, whose path follows the update
+    /// version installs to a folder of its own, so every update would be a new icon back in the overflow; a GUID icon keeps one entry, whose path follows the update
     /// with the placement kept (measured on a test package's upgrades). Never change them: a new value forgets every person's placement.
     /// </summary>
     public static readonly Guid AppIdentity = new("82340bbe-d7f8-4f64-8a75-3dea2c6b6f0d"), ServerIdentity = new("f3038c63-4d9a-4911-84a2-3b340500812f");

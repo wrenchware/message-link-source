@@ -11,8 +11,8 @@ internal sealed partial class GoogleMediaBackend : IMediaService
     internal static bool OwnsMedia(MessageAttachment attachment) => Named(attachment.Id) || Named(attachment.SourceUrl);
     private static bool Named(string? value) => value is not null && (value.StartsWith("google-media:", StringComparison.Ordinal) || value.StartsWith("google-preview:", StringComparison.Ordinal));
 
-    // Google Messages sends each photo as its own message, and each copy carries its receipt's transaction id, so all of
-    // them can be drawn when Send is pressed. Still photos only, as chosen together in the composer.
+    // Google Messages sends each photo as its own message, and each copy carries its receipt's transaction id, so all
+    // of them can be drawn when Send is pressed. Still photos only, as chosen together in the composer.
     bool IMediaService.DrawsPhotosAtOnce(string chatId, IReadOnlyList<AttachmentFile> files)
         => files.Count is >= 2 and <= AttachmentBatchRules.ItemLimit &&
             files.All(file => file.MimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) &&
@@ -26,7 +26,8 @@ internal sealed partial class GoogleMediaBackend : IMediaService
         return bytes;
     }
 
-    // By its id, a video's still under ":thumbnail", as this backend keeps them; only a picture it can save (CanSave) is warmed.
+    // By its id, a video's still under ":thumbnail", as this backend keeps them; only a picture it can save (CanSave)
+    // is warmed.
     internal static string? WarmKey(MessageAttachment picture) =>
         picture.Id?.StartsWith("google-media:", StringComparison.Ordinal) == true ? picture.Id + (picture.Type == "video" ? ":thumbnail" : "") : null;
 }

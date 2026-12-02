@@ -489,10 +489,10 @@ func previewDimension(value string) int64 {
 	return n
 }
 
-// Many sites now publish their sharing picture only as WebP (a kayak-tour page shared in a Google conversation; this fetcher is the same file in both helpers),
-// which this fetcher refused, so its card lost its picture and the app said Google no longer stored it. The app is handed
-// JPEG, PNG or GIF whatever codecs Windows has, so a WebP is decoded here and drawn again: JPEG when it is opaque, PNG
-// when it has transparency, which JPEG would turn black. An animated WebP does not decode and stays refused, as before.
+// Many sites publish their sharing picture only as WebP (this fetcher is the same file in both helpers). Refusing it
+// would leave the card without its picture. The app is handed JPEG, PNG or GIF whatever codecs Windows has, so a WebP
+// is decoded here and drawn again: JPEG when it is opaque, PNG when it has transparency, which JPEG would turn black.
+// An animated WebP does not decode and stays refused.
 func webpAsJPEGOrPNG(body []byte, config image.Config) ([]byte, string, error) {
 	if int64(config.Width)*int64(config.Height) > previewWebPPixelLimit {
 		return nil, "", errPreviewResponse

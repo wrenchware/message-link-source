@@ -19,8 +19,9 @@ internal interface IHelperRestartTarget
     int MutationsInFlight { get; }
 
     /// <summary>
-    /// Opaque: which helper this is and how many contact-visible calls have ever begun on it. It differs from an earlier reading
-    /// once a send has begun since, or the helper was replaced; null when there is no helper to read it from.
+    /// Opaque: which helper this is and how many contact-visible calls have ever begun on it. It differs from an
+    /// earlier reading once a send has begun since, or the helper was replaced; null when there is no helper to read it
+    /// from.
     /// </summary>
     string? Mark { get; }
 
@@ -28,9 +29,9 @@ internal interface IHelperRestartTarget
     /// Stops the helper and resumes from the saved session. Null when it reconnected; <see cref="HelperRestarts.Busy"/>
     /// when a call someone would see began before the helper could be stopped, in which case nothing was stopped; any
     /// other fixed code when it failed or was refused. With force the helper is stopped whatever is in flight: those
-    /// calls' outcomes are then unknown, and they are reported as such and never sent again. With a <paramref name="through"/>
-    /// mark as well, only while no call has begun since that mark was read, and Busy otherwise: the yes covered the sends it
-    /// was asked about, not one that came after.
+    /// calls' outcomes are then unknown, and they are reported as such and never sent again. With a
+    /// <paramref name="through"/> mark as well, only while no call has begun since that mark was read, and Busy
+    /// otherwise: the yes covered the sends it was asked about, not one that came after.
     /// </summary>
     Task<string?> RestartAsync(bool force, string? through = null);
 }
@@ -49,12 +50,12 @@ internal enum HelperRestartStep { Waiting, Asking, Restarting }
 
 /// <summary>
 /// Restarts one helper at a time per service, and never under a send: it first waits for the calls someone else would
-/// see to be answered, and past <see cref="Patience"/> it has the caller ask before going on. A helper that takes a new one
-/// between the wait and the stop is not stopped, since the provider refuses to (<see cref="Busy"/>).
+/// see to be answered, and past <see cref="Patience"/> it has the caller ask before going on. A helper that takes a new
+/// one between the wait and the stop is not stopped, since the provider refuses to (<see cref="Busy"/>).
 /// </summary>
 /// <remarks>
-/// Polled, as shutdown's wait is: this runs when someone presses a button, and a wait that every reply had to wake would
-/// cost every reply something for the sake of that moment.
+/// Polled, as shutdown's wait is: this runs when someone presses a button, and a wait that every reply had to wake
+/// would cost every reply something for the sake of that moment.
 /// </remarks>
 internal sealed class HelperRestarts(TimeProvider time, Action<string> log)
 {
@@ -69,14 +70,15 @@ internal sealed class HelperRestarts(TimeProvider time, Action<string> log)
     public bool IsRunning(string scope) { lock (running) return running.Contains(scope); }
 
     /// <summary>
-    /// The restart, for a caller that cannot be asked in the middle of it and knows things at the moment of the stop that this server cannot
-    /// (a client of the server, <see cref="IHelperRestarter"/>; the client's side is <see cref="HelperRestartStages"/>), in two kinds of call. Settle waits for the sends on the helper and stops
-    /// nothing: <c>settled</c> once none is in flight, or <c>asking</c> past <see cref="Patience"/>, with the mark of what is. The stop
-    /// call never waits, so the caller can hold its own controls for exactly that long and state again whether it is signing in: it stops
-    /// the helper when nothing is in flight, and answers <c>waiting</c> when a send has begun since the settle. Its force is the person's
-    /// yes to <c>asking</c>, and counts only with that answer's token: it stops the helper under those sends and no others. A send that
-    /// began after the question makes the answer <c>asking</c> again, with a new token; with none left in flight a yes is an ordinary
-    /// restart.
+    /// The restart, for a caller that cannot be asked in the middle of it and knows things at the moment of the stop
+    /// that this server cannot (a client of the server, <see cref="IHelperRestarter"/>; the client's side is
+    /// <see cref="HelperRestartStages"/>), in two kinds of call. Settle waits for the sends on the helper and stops
+    /// nothing: <c>settled</c> once none is in flight, or <c>asking</c> past <see cref="Patience"/>, with the mark of
+    /// what is. The stop call never waits, so the caller can hold its own controls for exactly that long and state
+    /// again whether it is signing in: it stops the helper when nothing is in flight, and answers <c>waiting</c> when a
+    /// send has begun since the settle. Its force is the person's yes to <c>asking</c>, and counts only with that
+    /// answer's token: it stops the helper under those sends and no others. A send that began after the question makes
+    /// the answer <c>asking</c> again, with a new token; with none left in flight a yes is an ordinary restart.
     /// </summary>
     public async Task<HelperRestartResult> RunAsync(string scope, IHelperRestartTarget target, bool settle, bool force, string? token)
     {
@@ -93,13 +95,15 @@ internal sealed class HelperRestarts(TimeProvider time, Action<string> log)
                     if (time.GetElapsedTime(began) >= Patience) return Finish(target, new("asking", null, Waited(began), Token: target.Mark));
                     await Task.Delay(Poll, time);
                 }
-                // Anything could have changed while it waited, such as a helper that stopped and is already reconnecting by itself.
+                // Anything could have changed while it waited, such as a helper that stopped and is already
+                // reconnecting by itself.
                 if (Safe(target.Refusal) is { } later) return Finish(target, new("refused", later, Waited(began)));
                 return Finish(target, new("settled", null, Waited(began)));
             }
             for (var busy = 0; ; busy++)
             {
-                // Only the provider's own seal says authoritatively that nothing began since the token; this look is the quick answer.
+                // Only the provider's own seal says authoritatively that nothing began since the token; this look is
+                // the quick answer.
                 string? through = null;
                 if (target.MutationsInFlight > 0)
                 {
@@ -113,8 +117,9 @@ internal sealed class HelperRestarts(TimeProvider time, Action<string> log)
                 catch (Exception failure) { code = failure is OperationCanceledException ? "cancelled" : failure.GetType().Name; }
                 if (code == Busy && busy < BusyLimit)
                 {
-                    // A send that began since the look above (the provider could not stop the helper under it) is answered by the look at
-                    // the top of the next round. Busy with none in flight is something else holding the helper, such as a connect starting.
+                    // A send that began since the look above (the provider could not stop the helper under it) is
+                    // answered by the look at the top of the next round. Busy with none in flight is something else
+                    // holding the helper, such as a connect starting.
                     if (target.MutationsInFlight == 0 && Safe(target.Refusal) is { } holding) return Finish(target, new("refused", holding, 0));
                     await Task.Delay(Poll, time);
                     continue;
@@ -133,8 +138,8 @@ internal sealed class HelperRestarts(TimeProvider time, Action<string> log)
         catch (Exception failure) { return failure.GetType().Name; }
     }
 
-    // Fixed words only: the helper's name and a code, both reduced to what a code can be made of, in the line and in the answer
-    // that a caller (possibly in another process) is given.
+    // Fixed words only: the helper's name and a code, both reduced to what a code can be made of, in the line and in
+    // the answer that a caller (possibly in another process) is given.
     private HelperRestartResult Finish(IHelperRestartTarget target, HelperRestartResult result)
     {
         if (result.Code is not null) result = result with { Code = Word(result.Code) };
@@ -186,10 +191,11 @@ internal sealed class HelperRestarts(TimeProvider time, Action<string> log)
 }
 
 /// <summary>
-/// A client's side of a restart asked of the server in two kinds of call (<see cref="IHelperRestarter"/>): the wait for sends, then the
-/// stop. What only the client knows is read afresh for the stop call, so a sign-in begun during the wait is refused just before the
-/// helper would be stopped, and the client's controls are held for the stop call alone, not for the wait before it. Everything the
-/// client is given is called on the context the restart was started on (no ConfigureAwait), since it is the client's window state.
+/// A client's side of a restart asked of the server in two kinds of call (<see cref="IHelperRestarter"/>): the wait for
+/// sends, then the stop. What only the client knows is read afresh for the stop call, so a sign-in begun during the
+/// wait is refused just before the helper would be stopped, and the client's controls are held for the stop call alone,
+/// not for the wait before it. Everything the client is given is called on the context the restart was started on (no
+/// ConfigureAwait), since it is the client's window state.
 /// </summary>
 internal static class HelperRestartStages
 {
@@ -201,9 +207,12 @@ internal static class HelperRestartStages
     private enum Verdict { No, Yes, Withdrawn }
 
     /// <param name="signingIn">Whether the client is signing in to that service itself, read at every call.</param>
-    /// <param name="hold">Makes the client's own Connect and Sign out do nothing until the returned handle is disposed; taken for the stop call only.</param>
-    /// <param name="sending">Whether the client can see a send of its own to that service in flight: what the question is watched against.</param>
-    /// <param name="ask">Puts the question to the person; true goes on regardless. Its token is cancelled when the sends it is about were answered meanwhile.</param>
+    /// <param name="hold">Makes the client's own Connect and Sign out do nothing until the returned handle is disposed;
+    /// taken for the stop call only.</param>
+    /// <param name="sending">Whether the client can see a send of its own to that service in flight: what the question
+    /// is watched against.</param>
+    /// <param name="ask">Puts the question to the person; true goes on regardless. Its token is cancelled when the
+    /// sends it is about were answered meanwhile.</param>
     /// <param name="step">What the restart is doing now (the client's line).</param>
     public static async Task<HelperRestartResult> RunAsync(IHelperRestarter restarter, string scope, Func<bool> signingIn, Func<IDisposable> hold,
         Func<bool> sending, Func<CancellationToken, Task<bool>> ask, Action<HelperRestartStep> step, TimeProvider time)
@@ -230,9 +239,10 @@ internal static class HelperRestartStages
                     step(HelperRestartStep.Waiting);
                     answer = await Call(settle: true);
                     break;
-                // Sends are still in flight and nothing was stopped: whether to go on is the person's to say. A yes goes back with the
-                // token of the sends it was asked about, and if others began since, the server asks again rather than cut those off. A
-                // question withdrawn because they were answered is an ordinary restart, which finds that out for itself.
+                // Sends are still in flight and nothing was stopped: whether to go on is the person's to say. A yes
+                // goes back with the token of the sends it was asked about, and if others began since, the server asks
+                // again rather than cut those off. A question withdrawn because they were answered is an ordinary
+                // restart, which finds that out for itself.
                 case "asking":
                     step(HelperRestartStep.Asking);
                     var verdict = await AskAsync(ask, sending, time);
@@ -247,8 +257,9 @@ internal static class HelperRestartStages
         return new("failed", HelperRestarts.Busy, 0);
     }
 
-    // Watched against the sends the client can see: when the last of them has been answered the question is withdrawn. A question about
-    // sends it never saw stays until it is answered, and the server's token is what keeps a yes from covering a send it was not asked about.
+    // Watched against the sends the client can see: when the last of them has been answered the question is withdrawn.
+    // A question about sends it never saw stays until it is answered, and the server's token is what keeps a yes from
+    // covering a send it was not asked about.
     private static async Task<Verdict> AskAsync(Func<CancellationToken, Task<bool>> ask, Func<bool> sending, TimeProvider time)
     {
         using var retract = new CancellationTokenSource();

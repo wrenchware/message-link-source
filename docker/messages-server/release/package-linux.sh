@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The Linux package of one published server image, for messages-server-promote.yml (docs/release.md, "Server image channels";
-# chosen 2026-11-12). Writes into --out:
+# The Linux package of one published server image, for messages-server-promote.yml (docs/release.md, "Server image channels").
+# Writes into --out:
 #
 #   messages-server-<version>-linux-x64.tar.gz and its .sha256
 #   messages-server-linux-x64.tar.gz and its .sha256: the same package under the name a release's "latest" address gives,
@@ -54,8 +54,8 @@ signing_key=${MESSAGES_PACKAGE_SIGNING_KEY:-}
 [ -n "$signing_key" ] && [ -s "$signing_key" ] || fail "MESSAGES_PACKAGE_SIGNING_KEY must name the package signing key's file; a package is never made unsigned."
 if [ -e "$out" ] && [ -n "$(ls -A "$out")" ]; then fail "$out is not empty."; fi
 
-# The app's project holds the version. A commit from before the 2026-11 rename is not packaged: the public source history
-# restarted after it, so a rollback that far is refused before it gets here.
+# The app's project holds the version. A commit without it is older than the public source history and is not
+# packaged; a rollback that far is refused before it gets here.
 project="$source/src/MessageLink.App/MessageLink.App.csproj"
 [ -f "$project" ] || fail "the checkout has no src/MessageLink.App/MessageLink.App.csproj."
 version=$(sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' "$project" | head -n 1 | tr -d ' \r')

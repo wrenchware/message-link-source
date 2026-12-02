@@ -63,7 +63,7 @@ public sealed partial class ComposerViewModel
 
     /// <summary>
     /// Enter while editing. Null when nothing was asked of the service: empty or too long (the state stays and Status
-    /// says why), or unchanged (editing ends, as the dialog's Save did with unchanged text).
+    /// says why), or unchanged (editing ends).
     /// </summary>
     public async Task<MessageMutationOutcome?> SaveEditAsync(MessageActionsViewModel actions)
     {

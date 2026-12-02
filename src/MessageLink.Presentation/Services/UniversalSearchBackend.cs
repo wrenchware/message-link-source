@@ -12,9 +12,9 @@ namespace MessageLink.Presentation.Services;
 public sealed class UniversalSearchBackend(ISearchBackend archive, LocalSearchCatalog catalog, IAccessTokenStore tokens, MergedConversations? merges = null,
     IKeptHistorySearch? kept = null) : ISearchBackend, ISearchScopeInfo
 {
-    // The local side resumes after the last hit it gave, by that hit's place in the order. An index into the list was wrong by
-    // the next page: the catalogue takes messages in and lets them go between pages, which moved every later hit, so one was
-    // shown twice or never.
+    // The local side resumes after the last hit it gave, by that hit's place in the order. An index into the list would be wrong
+    // by the next page: the catalogue takes messages in and lets them go between pages, which moves every later hit, so one
+    // would show twice or never.
     private sealed record Place(DateTimeOffset? Time, string ChatId, string? MessageId);
     private sealed record Cursor(string Request, int Generation, string? ArchiveNext, bool ArchiveDone, SearchHit[] Buffer, Place? LastLocal);
     private static readonly string[] SessionServices = ["Messenger", "Instagram", "Voice"];

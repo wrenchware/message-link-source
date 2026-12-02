@@ -13,9 +13,10 @@ public static class ServerBackupSteps
 }
 
 /// <summary>
-/// How far a running backup is, for the server page's progress bar. Each step weighs what it reads: the history, search archive and saved photos by the size of
-/// their databases on disk, which their exported payloads roughly match; Messenger's history (paged from its helper, size unknown until the last page) a quarter
-/// of those, and filling toward its end without reaching it; the sealing and, for a network share, the copy a small fixed part. Read across threads.
+/// How far a running backup is, for the server page's progress bar. Each step weighs what it reads: the history, search
+/// archive and saved photos by the size of their databases on disk, which their exported payloads roughly match;
+/// Messenger's history (paged from its helper, size unknown until the last page) a quarter of those, and filling toward
+/// its end without reaching it; the sealing and, for a network share, the copy a small fixed part. Read across threads.
 /// </summary>
 internal sealed class ServerBackupProgress
 {

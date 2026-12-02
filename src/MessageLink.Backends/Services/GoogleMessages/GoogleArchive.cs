@@ -29,17 +29,19 @@ internal static class GoogleCrawlProgress
             : (state with { CatchUpCursor = next, CatchUpHead = head }, false);
     }
 }
-// WholeList: read by the paged request (0.1.379). A list saved before then holds only the phone's first 50, so it answers at
+// WholeList: read by the paged request. A list saved without it holds only the phone's first 50, so it answers at
 // once but is read again rather than trusted for six hours.
 internal sealed record GoogleSavedContacts(GoogleContact[] Contacts, DateTimeOffset SavedAt, bool WholeList = false);
 internal sealed record GoogleArchiveHit(string MessageId, string ChatId, DateTimeOffset At);
 // The message an attachment came from, and the next newer saved message of its conversation, if any.
 internal sealed record GoogleMediaSource(string ChatId, string MessageId, DateTimeOffset At, string? NewerId, DateTimeOffset? NewerAt)
 {
-    // What the helper's ui.mediaRelearn takes: the page cursor in the shape the helper's pageCursor makes (milliseconds), and the message the page must hold.
-    // With no newer saved message the page is anchored at the message itself, a millisecond after it: a null cursor read the
-    // conversation's newest page, which misses it once Google holds a page of messages newer than the archive does. Which part of a cursor Google's phone
-    // pages by is not known, so that anchor is a guess: the helper checks the page holds the message and does not spend the attachment's five minutes when not.
+    // What the helper's ui.mediaRelearn takes: the page cursor in the shape the helper's pageCursor makes
+    // (milliseconds), and the message the page must hold. With no newer saved message the page is anchored at the
+    // message itself, a millisecond after it: a null cursor read the conversation's newest page, which misses it once
+    // Google holds a page of messages newer than the archive does. Which part of a cursor Google's phone pages by is
+    // not known, so that anchor is a guess: the helper checks the page holds the message and does not spend the
+    // attachment's five minutes when not.
     public object Parameters(string mediaId) => new
     {
         id = mediaId, chatId = ChatId, messageId = MessageId,
@@ -49,7 +51,8 @@ internal sealed record GoogleMediaSource(string ChatId, string MessageId, DateTi
             : new { lastItemID = MessageId, lastItemTimestamp = At.ToUnixTimeMilliseconds() + 1 },
     };
 
-    /// <summary>What the page is anchored at: the next newer saved message, or the message itself (<c>self</c>, a guess the helper verifies).</summary>
+    /// <summary>What the page is anchored at: the next newer saved message, or the message itself (<c>self</c>, a guess
+    /// the helper verifies).</summary>
     public string Anchor => NewerId is not null && NewerAt is not null ? "newer" : "self";
 }
 
@@ -67,22 +70,24 @@ internal sealed class GoogleArchive(MessageArchive store)
     private readonly TextSearchIndex index = new();
     private readonly Dictionary<string, (string ChatId, DateTimeOffset At, int Content, bool Searchable)> documents = new(StringComparer.Ordinal);
     // Which message each photo or video came from, by the helper's attachment id: ids only, filled as messages are
-    // indexed. The helper resolves an attachment only from a reference held in its memory, and on 2026-10-12 a video sent
-    // before the Messages Server existed answered media_unavailable from it. This is what lets the helper re-learn one
+    // indexed. The helper resolves an attachment only from a reference held in its memory, and a video sent
+    // before the server existed answered media_unavailable from it. This is what lets the helper re-learn one
     // (MediaSource): the saved message is the lasting record, so nothing new is stored.
     private readonly Dictionary<string, string> mediaOwners = new(StringComparer.Ordinal);
     private readonly Dictionary<string, GoogleChat> chats = new(StringComparer.Ordinal);
     private readonly Dictionary<string, GoogleCrawlState> crawl = new(StringComparer.Ordinal);
-    // Each conversation's newest encryption switch line: when, and which way. Metadata like documents, filled as messages
-    // are indexed, so answering it reads no message from disk.
+    // Each conversation's newest encryption switch line: when, and which way. Metadata like documents, filled as
+    // messages are indexed, so answering it reads no message from disk.
     private readonly Dictionary<string, (DateTimeOffset At, bool Encrypted)> switches = new(StringComparer.Ordinal);
     private readonly List<(string Profile, MessageArchive.Entry Entry)> pending = [];
-    // What each message was last queued as, by a hash of its bytes, so one remembered again unchanged (the newest page of a conversation, every time it is
-    // read) is not encrypted and written again. Bounded, oldest first out; one that falls out is written once more, as before.
+    // What each message was last queued as, by a hash of its bytes, so one remembered again unchanged (the newest page
+    // of a conversation, every time it is read) is not encrypted and written again. Bounded, oldest first out; one that
+    // falls out is written once more, as before.
     private readonly Dictionary<string, UInt128> written = new(StringComparer.Ordinal);
     private readonly Queue<string> writtenOrder = new();
     internal const int WrittenLimit = 8192;
-    // Conversations whose last write failed: written again when next remembered, even unchanged, since a failed write means the data is written again later.
+    // Conversations whose last write failed: written again when next remembered, even unchanged, since a failed write
+    // means the data is written again later.
     private readonly HashSet<string> unwrittenChats = new(StringComparer.Ordinal);
     private GoogleSavedContacts? contacts;
     private string? profile;
@@ -98,9 +103,10 @@ internal sealed class GoogleArchive(MessageArchive store)
     public int MessageCount => index.Count;
     public bool IsLoaded => loading is { IsCompletedSuccessfully: true, Result: true };
 
-    // Loads once per profile; a different paired account resets the in-memory view. A load that failed is tried again once
-    // LoadRetryAfter has passed: kept as the answer, one unreadable moment left search and history indexing off until the
-    // process restarted, on a server until the container did. What the failed load read stays; the next one adds the rest.
+    // Loads once per profile; a different paired account resets the in-memory view. A load that failed is tried again
+    // once LoadRetryAfter has passed: kept as the answer, one unreadable moment would leave search and history indexing
+    // off until the process restarts, on a server until the container does. What the failed load read stays; the next
+    // one adds the rest.
     public Task<bool> LoadAsync(string account, Func<Task>? beforeMessageBatch = null)
     {
         lock (sync)
@@ -128,7 +134,8 @@ internal sealed class GoogleArchive(MessageArchive store)
     private string? chatsReadFor;
     public bool ChatsRead(string account) { lock (sync) return chatsReadFor == account; }
 
-    // The saved conversations alone, ahead of the paced message load, as LoadCrawlStatesAsync reads its records. Rows already here are newer and stay.
+    // The saved conversations alone, ahead of the paced message load, as LoadCrawlStatesAsync reads its records. Rows
+    // already here are newer and stay.
     public async Task<bool> LoadChatsAsync(string account)
     {
         try
@@ -177,8 +184,9 @@ internal sealed class GoogleArchive(MessageArchive store)
     }
 
     // Each conversation's crawl record, read ahead of the paced message load (a few hundred small rows, against tens of
-    // thousands of messages indexed for search), so the catch-up at connect knows which conversations had messages while
-    // the app was closed. Records already here are newer and stay; the full load's TryAdd leaves these the same way.
+    // thousands of messages indexed for search), so the catch-up at connect knows which conversations had messages
+    // while the app was closed. Records already here are newer and stay; the full load's TryAdd leaves these the same
+    // way.
     public async Task<bool> LoadCrawlStatesAsync(string account)
     {
         try
@@ -222,14 +230,14 @@ internal sealed class GoogleArchive(MessageArchive store)
     }
 
     /// <summary>
-    /// The newest encryption switch line saved for a conversation, and how far the saved history runs on from it without
-    /// a gap. Nothing until everything saved has been read, because part way through a newer line the other way may still
-    /// be on disk.
+    /// The newest encryption switch line saved for a conversation, and how far the saved history runs on from it
+    /// without a gap. Nothing until everything saved has been read, because part way through a newer line the other way
+    /// may still be on disk.
     /// </summary>
     /// <remarks>
     /// A finished crawl saved everything from the start of the conversation up to its boundary: the newest message when
-    /// it began, or when it last caught up. Messages saved after that, live or from an opened conversation, can have gaps
-    /// between them, so they vouch for nothing beyond themselves.
+    /// it began, or when it last caught up. Messages saved after that, live or from an opened conversation, can have
+    /// gaps between them, so they vouch for nothing beyond themselves.
     /// </remarks>
     public SavedEncryptionSwitch? Switch(string chatId)
     {
@@ -280,8 +288,9 @@ internal sealed class GoogleArchive(MessageArchive store)
     }
 
     /// <summary>
-    /// Whether two copies of a conversation say the same. A record compares its array by reference, so two copies from two reads of the list were never equal and
-    /// every list rewrote every row: here it is every field equal and the same people in the same order (a person holds no array of its own).
+    /// Whether two copies of a conversation say the same. A record compares its array by reference, so two copies from
+    /// two reads of the list would never be equal and every list would rewrite every row: here it is every field equal
+    /// and the same people in the same order (a person holds no array of its own).
     /// </summary>
     internal static bool SameChat(GoogleChat known, GoogleChat chat) =>
         known with { Participants = chat.Participants } == chat && (known.Participants ?? []).SequenceEqual(chat.Participants ?? []);
@@ -432,8 +441,8 @@ internal sealed class GoogleArchive(MessageArchive store)
                     try { await store.UpsertAsync(group.Key, entries); }
                     catch
                     {
-                        // Expendable: a failed write only means that data is fetched or indexed again later. So what it held is not taken for written, and is
-                        // written when it is next remembered, unchanged or not.
+                        // Expendable: a failed write only means that data is fetched or indexed again later. So what it
+                        // held is not taken for written, and is written when it is next remembered, unchanged or not.
                         lock (sync)
                             if (profile == group.Key)
                                 foreach (var entry in entries)

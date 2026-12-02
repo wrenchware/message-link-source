@@ -11,8 +11,8 @@ import (
 )
 
 // A removal names the reaction it takes away. Asked for after a different reaction of this account replaced it (an
-// older view of the message), it changes nothing and says so: Facebook's removal clears whatever the account has, and
-// it used to clear the newer reaction. A removal of the reaction the account has now still goes ahead.
+// older view of the message), it changes nothing and says so: Facebook's removal clears whatever the account has, so
+// sending it would clear the newer reaction. A removal of the reaction the account has now still goes ahead.
 func TestStaleReactionRemovalLeavesTheNewerReaction(t *testing.T) {
 	for _, encrypted := range []bool{false, true} {
 		a := newAdapter(&output{encoder: json.NewEncoder(io.Discard)})

@@ -6,8 +6,8 @@ public enum StagedDragStep { None, Begin, Drag, Drop, Cancel }
 // events in the order Windows sends them. A press becomes a drag once it has moved the threshold along the strip.
 //
 // Only the tile losing the pointer cancels a drag. The picture inside the tile is a button, which takes the pointer on
-// the press and lets go of it on the release before the release reaches the tile; that let-go used to be read as the
-// drag being taken away, so every drop was cancelled a moment before it landed and the photo went back.
+// the press and lets go of it on the release before the release reaches the tile; read as the drag being
+// taken away, that let-go would cancel every drop a moment before it landed and send the photo back.
 public sealed class StagedPhotoDrag(double threshold)
 {
     private uint? pointer;
@@ -124,9 +124,8 @@ public static class StagedPhotoOrder
     }
 
     // The size a pasted photo's thumbnail is decoded at: its shorter side 160 pixels, enough to fill a 64-pixel tile at
-    // 250% scaling, and the longer side left to follow the photo's own shape. Zero leaves that side to follow. The
-    // clipboard thumbnail used to be decoded at 240 by 160 whatever the photo's shape, which squeezed a tall
-    // screenshot into a wide tile.
+    // 250% scaling, and the longer side left to follow the photo's own shape. Zero leaves that side to follow. A
+    // fixed 240 by 160 whatever the photo's shape would squeeze a tall screenshot into a wide tile.
     public static (int Width, int Height) PreviewDecode(double? width, double? height)
     {
         if (width is not > 0 || height is not > 0 || !double.IsFinite(width.Value) || !double.IsFinite(height.Value)) return (240, 0);

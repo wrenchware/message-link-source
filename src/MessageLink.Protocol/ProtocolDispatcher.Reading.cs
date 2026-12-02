@@ -5,26 +5,33 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Protocol;
 
-// The reading methods of the host (ProtocolMethods.Reading.cs): mark read and typing out with the client's admission, link previews, and a
-// history window with the call that waits for its refresh. None is journaled; see ProtocolMethods.Reading.cs for why.
+// The reading methods of the host (ProtocolMethods.Reading.cs): mark read and typing out with the client's admission,
+// link previews, and a history window with the call that waits for its refresh. None is journaled; see
+// ProtocolMethods.Reading.cs for why.
 public sealed partial class ProtocolDispatcher
 {
-    /// <summary>The most messages one <see cref="ProtocolMethods.MessagesLoadLinkPreviews"/> names (the app asks for the newest 200).</summary>
+    /// <summary>The most messages one <see cref="ProtocolMethods.MessagesLoadLinkPreviews"/> names (the app asks for
+    /// the newest 200).</summary>
     public const int MaxLinkPreviewIds = 512;
 
-    /// <summary>The most rows one side of a <see cref="ProtocolMethods.HistoryWindow"/> may ask for (the app asks for a few dozen).</summary>
+    /// <summary>The most rows one side of a <see cref="ProtocolMethods.HistoryWindow"/> may ask for (the app asks for a
+    /// few dozen).</summary>
     public const int MaxWindowRows = 1000;
 
-    /// <summary>The longest scope <see cref="ProtocolMethods.ServerRestartHelper"/> names (the longest real one is a Voice account's, about 60).</summary>
+    /// <summary>The longest scope <see cref="ProtocolMethods.ServerRestartHelper"/> names (the longest real one is a
+    /// Voice account's, about 60).</summary>
     public const int MaxRestartScope = 128;
 
-    /// <summary>The longest token a <see cref="ProtocolMethods.ServerRestartHelper"/> gives back (the server's are two numbers and a dot).</summary>
+    /// <summary>The longest token a <see cref="ProtocolMethods.ServerRestartHelper"/> gives back (the server's are two
+    /// numbers and a dot).</summary>
     public const int MaxRestartToken = 64;
 
-    /// <summary>The most a <see cref="ProtocolMethods.HistoryWindowRefresh"/> waits for the fresher rows before it answers none.</summary>
+    /// <summary>The most a <see cref="ProtocolMethods.HistoryWindowRefresh"/> waits for the fresher rows before it
+    /// answers none.</summary>
     public static TimeSpan RefreshWait { get; set; } = TimeSpan.FromMinutes(2);
 
-    /// <summary>How many refreshes a connection holds for a client that has not asked for them yet, and for how long.</summary>
+    /// <summary>How many refreshes a connection holds for a client that has not asked for them yet, and for how
+    /// long.</summary>
     public const int MaxHeldRefreshes = 64;
     public static TimeSpan RefreshLifetime { get; set; } = TimeSpan.FromMinutes(10);
 
@@ -32,9 +39,9 @@ public sealed partial class ProtocolDispatcher
 
     private static Dictionary<string, Route> AddReadingRoutes(Dictionary<string, Route> routes)
     {
-        // The read marker, and whether the client's gate let it through. A port that cannot take the admission is called plain, which is
-        // unadmitted: a server that wants a private-reading conversation's read to reach its service on a client's say-so wraps its router
-        // in PrivateReadingServerReadState.
+        // The read marker, and whether the client's gate let it through. A port that cannot take the admission is
+        // called plain, which is unadmitted: a server that wants a private-reading conversation's read to reach its
+        // service on a client's say-so wraps its router in PrivateReadingServerReadState.
         routes[ProtocolMethods.ChatsMarkRead] = Of<IReadStateWriter, MarkReadParams, Done>(s => s.ReadState, async (port, p, ct) =>
         {
             if (port is IAdmittedReadStateWriter admitting) await admitting.MarkReadAsync(p.ChatId, p.MessageId, p.Admitted, p.Explicit, ct).ConfigureAwait(false);
@@ -47,7 +54,8 @@ public sealed partial class ProtocolDispatcher
             else await port.SetTypingAsync(p.ChatId, p.IsTyping, ct).ConfigureAwait(false);
             return new Done();
         });
-        // Neither admitted nor refused: an edit only moves a typing stop that is already pending and starts nothing (IComposerActivitySink).
+        // Neither admitted nor refused: an edit only moves a typing stop that is already pending and starts nothing
+        // (IComposerActivitySink).
         routes[ProtocolMethods.TypingNoteActivity] = Of<IComposerActivitySink, ChatIdParams, Done>(s => s.ComposerActivity, (port, p, _) =>
         {
             port.NoteComposerActivity(p.ChatId);
@@ -59,8 +67,9 @@ public sealed partial class ProtocolDispatcher
             await port.LoadLinkPreviewsAsync(p.ChatId, p.MessageIds, ct).ConfigureAwait(false);
             return new Done();
         });
-        // Not journaled (see HelperRestartParams); every refusal and failure is the answer's own outcome and code word, so the server's log line
-        // (HelperRestarts) and the window's sentence are the same whoever asked. The flag that says the caller is signing in must be stated.
+        // Not journaled (see HelperRestartParams); every refusal and failure is the answer's own outcome and code word,
+        // so the server's log line (HelperRestarts) and the window's sentence are the same whoever asked. The flag that
+        // says the caller is signing in must be stated.
         routes[ProtocolMethods.ServerRestartHelper] = new(typeof(HelperRestartParams), typeof(HelperRestartResult), async (services, _, request, _) =>
         {
             var parameters = ReadParams<HelperRestartParams>(request);
@@ -99,9 +108,10 @@ public sealed partial class ProtocolDispatcher
     }
 
     /// <summary>
-    /// The refreshes a window's reader has been promised, by token. A token is unguessable, is spent when claimed, and goes unclaimed
-    /// only when the client never asks, so the table is bounded: the oldest are dropped past <see cref="MaxHeldRefreshes"/> and
-    /// the ones older than <see cref="RefreshLifetime"/> are dropped when the next is held.
+    /// The refreshes a window's reader has been promised, by token. A token is unguessable, is spent when claimed, and
+    /// goes unclaimed only when the client never asks, so the table is bounded: the oldest are dropped past
+    /// <see cref="MaxHeldRefreshes"/> and the ones older than <see cref="RefreshLifetime"/> are dropped when the next
+    /// is held.
     /// </summary>
     private sealed class PendingRefreshes
     {

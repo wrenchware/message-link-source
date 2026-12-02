@@ -26,7 +26,7 @@ public sealed record UpToEditStart(ChatMessage Message, ProfileEpoch? Epoch, int
 /// <summary>
 /// Up in an empty message box: edit your newest message in the composer, on Messenger and Instagram where the service says it
 /// can be edited (<see cref="EditTarget"/>). Only with nothing written, no reply chosen, no photo waiting and no edit already
-/// in the box; otherwise Up is left to the box exactly as before. The view begins the composer edit with what
+/// in the box; otherwise Up is left to the box. The view begins the composer edit with what
 /// <see cref="BeginAsync"/> gives back, the same edit the message menu's Edit message starts.
 /// </summary>
 /// <remarks>Runs on the interface thread. <paramref name="photoWaiting"/> is the attachment transfers' HasPhoto.</remarks>

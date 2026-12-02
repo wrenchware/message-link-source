@@ -3,7 +3,7 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Presentation.Services;
 
-// What a client of a Messages Server schedules through. The server holds the schedule and fires it; the client draws
+// What a client of a Message Link server schedules through. The server holds the schedule and fires it; the client draws
 // its rows from its replica and asks the server for the four commands. The Presentation library does not know the protocol: the app gives ScheduledSends a
 // link that does (ScheduledServerLink), and a harness gives it a fake.
 
@@ -72,7 +72,7 @@ public sealed record StandInRecord(ScheduledSend Item, string OperationId);
 
 /// <summary>
 /// A send of unknown outcome, or failed, that the server made for a client (<c>refused:</c> rows): all a client needs to say "may not have sent". The words are
-/// the server's to keep for a later slice; no client draws them. <see cref="State"/> is one of <see cref="UnsettledStates"/>.
+/// the server's to keep; no client draws them. <see cref="State"/> is one of <see cref="UnsettledStates"/>.
 /// <see cref="CreatedAt"/> is when the send began (shown); <see cref="RecordedAt"/> is when the server wrote this record, which is what it is kept by: a send interrupted days before a restart is recorded at the restart.
 /// </summary>
 public sealed record SharedUnsettledSend(string OperationId, string ChatId, string? Text, string State, DateTimeOffset CreatedAt, string? ScheduledId = null, DateTimeOffset? RecordedAt = null);
@@ -104,7 +104,7 @@ public interface IScheduledServer : IScheduledSendServerLink, IServerUnsettledLi
 public interface IScheduledSendServerLink
 {
     /// <summary>
-    /// Whether the server fires this client's scheduled sends: true from a server of protocol 9, false from an older one (the client fires its own as before), and null while
+    /// Whether the server fires this client's scheduled sends: true from a server of protocol 9, false from an older one (the client fires its own), and null while
     /// no server has been heard at all. Unknown is neither: such a client fires nothing, since a server that may fire the same message is the one risk.
     /// </summary>
     ValueTask<bool?> ServerFiresAsync(CancellationToken cancellationToken = default);

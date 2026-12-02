@@ -5,9 +5,9 @@ using MessageLink.Server;
 namespace MessageLink.Server.Linux;
 
 /// <summary>
-/// One thread that runs the work it is given in order, and whose awaits come back to it: what the keeper's decisions run on (its state is a single
-/// thread's, as the window's interface thread and the Windows server's STA thread give it). Plain .NET: on Linux there is no browser thread to borrow,
-/// since each renewal's Chromium is its own process.
+/// One thread that runs the work it is given in order, and whose awaits come back to it: what the keeper's decisions
+/// run on (its state is a single thread's, as the window's interface thread and the Windows server's STA thread give
+/// it). Plain .NET: on Linux there is no browser thread to borrow, since each renewal's Chromium is its own process.
 /// </summary>
 internal sealed class SerialQueue : IDisposable
 {
@@ -24,7 +24,8 @@ internal sealed class SerialQueue : IDisposable
 
     public bool OnThread => Thread.CurrentThread == thread;
 
-    /// <summary>False once the queue is closing, and the work is dropped, as a dispatcher queue that is shutting down drops it.</summary>
+    /// <summary>False once the queue is closing, and the work is dropped, as a dispatcher queue that is shutting down
+    /// drops it.</summary>
     public bool TryEnqueue(Action action)
     {
         try { work.Add(action); return true; }
@@ -60,10 +61,11 @@ internal sealed class SerialQueue : IDisposable
 }
 
 /// <summary>
-/// What <see cref="GoogleSignInKeeper"/> asks of the Linux host: the Windows server's answers (<c>ServerSignInHost</c>, which is tied to its STA queue
-/// type), on a <see cref="SerialQueue"/>. A dialog is open when a client said so; closed is the server stopping; the launch's own connect is the
-/// restore's; reconnecting connects Google Messages only; pausing sync does nothing (each client's own); and a renewal's end publishes a Google-scoped
-/// resync, so every client re-reads after the helper swap.
+/// What <see cref="GoogleSignInKeeper"/> asks of the Linux host: the Windows server's answers (<c>ServerSignInHost</c>,
+/// which is tied to its STA queue type), on a <see cref="SerialQueue"/>. A dialog is open when a client said so; closed
+/// is the server stopping; the launch's own connect is the restore's; reconnecting connects Google Messages only;
+/// pausing sync does nothing (each client's own); and a renewal's end publishes a Google-scoped resync, so every client
+/// re-reads after the helper swap.
 /// </summary>
 internal sealed class LinuxSignInHost(SerialQueue queue, ServerClientState clients, Func<CancellationToken, Task> connect, CancellationToken stop,
     Action<string> log, Action? resync = null) : IGoogleSignInHost
@@ -86,7 +88,8 @@ internal sealed class LinuxSignInHost(SerialQueue queue, ServerClientState clien
     public Task ReconnectAsync() => ConnectAsync();
     public void ReloadAfterRelease() => _ = ConnectAsync();
 
-    /// <summary>Marks the Google connect as running; null when one already is (the restore holds it around its own connect).</summary>
+    /// <summary>Marks the Google connect as running; null when one already is (the restore holds it around its own
+    /// connect).</summary>
     public IDisposable? BeginConnect() => Interlocked.CompareExchange(ref connecting, 1, 0) == 0 ? new Connecting(this) : null;
 
     public void EndStartupLoad() => startupLoad.TrySetResult();

@@ -9,7 +9,8 @@ namespace MessageLink.App.Services;
 /// backend implements it itself (Voice's and Hermes' one backend for all their accounts), and ConversationOwners finds
 /// the account an id names. What a service has not built is refused by the defaults here, in the words services share
 /// (<see cref="Cannot"/>, RoutedWords); a service with words of its own says them in its backend. Unknown capability
-/// means unavailable: a member a backend leaves to its default refuses, and ConversationOwnersChecks pins which those are.
+/// means unavailable: a member a backend leaves to its default refuses, and ConversationOwnersChecks pins which those
+/// are.
 /// </summary>
 /// <remarks>
 /// The member names are the Core ports' (IChatReader, IMessageSender, IContactBackend, ...) wherever one says the same,
@@ -20,7 +21,8 @@ internal interface IConversationService
     ServiceTag Tag { get; }
 
     // ---- connection (MessagingRouter, IProviderConnectionState) ----
-    /// <summary>This account's connection; for Voice's and Hermes' backends, whether any of theirs is connected.</summary>
+    /// <summary>This account's connection; for Voice's and Hermes' backends, whether any of theirs is
+    /// connected.</summary>
     bool AnyConnected { get; }
     bool IsConnected(string chatId);
     /// <summary>A scope without an account key: the prefix itself, or Voice's per-account scope.</summary>
@@ -29,11 +31,13 @@ internal interface IConversationService
     bool NeedsSignInOnly(string scope) => false;
 
     // ---- reading (MessagingRouter) ----
-    /// <summary>Whether a window around any moment can be read here; a service that searches only what this session loaded cannot.</summary>
+    /// <summary>Whether a window around any moment can be read here; a service that searches only what this session
+    /// loaded cannot.</summary>
     bool CanReadWindow(string chatId) => false;
     Task<HistoryWindow> ReadWindowAsync(string chatId, DateTimeOffset at, int older, int newer, CancellationToken cancellationToken = default)
         => Task.FromException<HistoryWindow>(new NotSupportedException(RoutedWords.CantOpenAtMessage));
-    /// <summary>What the service already holds after <paramref name="after"/>; null when the opening waits for its read.</summary>
+    /// <summary>What the service already holds after <paramref name="after"/>; null when the opening waits for its
+    /// read.</summary>
     Task<HeldHistory?> ReadHeldAsync(string chatId, DateTimeOffset after, int limit, CancellationToken cancellationToken = default) => Task.FromResult<HeldHistory?>(null);
     Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default);
     Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default);
@@ -41,7 +45,8 @@ internal interface IConversationService
     Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default);
     /// <summary>Only memory the service already holds: never a request (IMessagePeek).</summary>
     ValueTask<ChatMessage?> PeekAsync(string chatId, string messageId, CancellationToken cancellationToken);
-    /// <summary>The same memory, whole copies only: where a service keeps some messages in part (ConversationService.HoldsPartialCopies).</summary>
+    /// <summary>The same memory, whole copies only: where a service keeps some messages in part
+    /// (ConversationService.HoldsPartialCopies).</summary>
     ValueTask<ChatMessage?> PeekWholeAsync(string chatId, string messageId, CancellationToken cancellationToken) => PeekAsync(chatId, messageId, cancellationToken);
     Task<bool> CanMarkReadAsync(string chatId, CancellationToken cancellationToken = default);
     Task MarkReadAsync(string chatId, string messageId, CancellationToken cancellationToken = default);
@@ -61,7 +66,8 @@ internal interface IConversationService
         => Task.FromException<SendReceipt>(Cannot(Tag, "reply to a message"));
     Task ReactAsync(string chatId, string messageId, string reaction, bool remove, CancellationToken cancellationToken = default)
         => Task.FromException(Cannot(Tag, "react to a message"));
-    /// <summary>The conversation described without offering to change it, where the service's own archive is not an operation this build performs.</summary>
+    /// <summary>The conversation described without offering to change it, where the service's own archive is not an
+    /// operation this build performs.</summary>
     async Task<ChatSettings> GetSettingsAsync(string chatId, CancellationToken cancellationToken = default)
         => new(await GetChatAsync(chatId, cancellationToken).ConfigureAwait(false), false);
     Task<ChatSummary> SetAsync(string chatId, ChatSetting setting, bool value, CancellationToken cancellationToken = default)
@@ -87,7 +93,8 @@ internal interface IConversationService
 
     // ---- typing (TypingRouter); only a service whose ConversationService.SendsTyping is set is asked to send ----
     Task SetTypingAsync(string chatId, bool isTyping, CancellationToken cancellationToken = default) => Task.CompletedTask;
-    /// <summary>Every composer edit, in any conversation, to every account; each decides for itself whether it cares.</summary>
+    /// <summary>Every composer edit, in any conversation, to every account; each decides for itself whether it
+    /// cares.</summary>
     void NoteComposerActivity(string? chatId) { }
 
     /// <summary>A refusal in the words services share: "Hermes in Message Link cannot edit a message."</summary>
@@ -108,12 +115,14 @@ internal interface IMediaService
     bool CanSendBatch(string chatId, IReadOnlyList<AttachmentFile> files) => false;
     Task<SendReceipt> SendBatchAsync(string chatId, IReadOnlyList<AttachmentFile> files, CancellationToken cancellationToken = default)
         => throw new NotSupportedException(RoutedWords.NoPhotoSet);
-    /// <summary>Whether every photo can be drawn when Send is pressed: Google Messages' alone (its copies carry their receipts).</summary>
+    /// <summary>Whether every photo can be drawn when Send is pressed: Google Messages' alone (its copies carry their
+    /// receipts).</summary>
     bool DrawsPhotosAtOnce(string chatId, IReadOnlyList<AttachmentFile> files) => false;
 
     // ---- attachments in: the shelf is the router's disk cache and video-still notes ----
     Task<byte[]> ReadImageAsync(MessageAttachment attachment, CancellationToken cancellationToken = default, bool inline = false);
-    /// <summary>A picture read from the service when the disk cache does not hold it (ConversationService.ImageKey).</summary>
+    /// <summary>A picture read from the service when the disk cache does not hold it
+    /// (ConversationService.ImageKey).</summary>
     Task<byte[]> ReadImageAsync(MessageAttachment attachment, bool inline, IMediaShelf shelf, CancellationToken cancellationToken)
         => ReadImageAsync(attachment, cancellationToken, inline);
     /// <summary>The whole video a still is made from (VideoStills), read as playing it reads it.</summary>
@@ -124,16 +133,19 @@ internal interface IMediaService
         return memory.ToArray();
     }
     Task CopyToAsync(MessageAttachment attachment, Stream destination, CancellationToken cancellationToken = default);
-    /// <summary>The attachment's bytes for a save, or for a kept clip's first read (ClipKey). Drafts and saved photos the router serves first.</summary>
+    /// <summary>The attachment's bytes for a save, or for a kept clip's first read (ClipKey). Drafts and saved photos
+    /// the router serves first.</summary>
     Task CopyToAsync(MessageAttachment attachment, Stream destination, IMediaShelf shelf, CancellationToken cancellationToken)
         => CopyToAsync(attachment, destination, cancellationToken);
     bool CanSave(MessageAttachment attachment);
 }
 
-/// <summary>What MediaRouter lends a service for reading: its encrypted disk cache, and its note of a provider's own video still.</summary>
+/// <summary>What MediaRouter lends a service for reading: its encrypted disk cache, and its note of a provider's own
+/// video still.</summary>
 internal interface IMediaShelf
 {
-    /// <summary>From the disk cache when it holds <paramref name="key"/>, otherwise fetched and then kept. A null key is fetched each time.</summary>
+    /// <summary>From the disk cache when it holds <paramref name="key"/>, otherwise fetched and then kept. A null key
+    /// is fetched each time.</summary>
     Task<byte[]> KeptAsync(string? key, Func<CancellationToken, Task<byte[]>> fetch, CancellationToken cancellationToken);
     void NoteProviderStill(MessageAttachment video);
 }

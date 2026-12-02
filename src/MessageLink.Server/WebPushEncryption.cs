@@ -5,19 +5,22 @@ using System.Text;
 namespace MessageLink.Server;
 
 /// <summary>
-/// Web Push message encryption (RFC 8291) in the aes128gcm content coding (RFC 8188): each notification is sealed to the phone's P-256 key and the secret it
-/// made at registration, under a key made for that one message, so Firebase carries only ciphertext of one padded size. The phone opens it with its key in
-/// Android's keystore (android/app/.../push/PushCrypto.kt); the harness holds the two together through a fixture (PushChecks).
+/// Web Push message encryption (RFC 8291) in the aes128gcm content coding (RFC 8188): each notification is sealed to
+/// the phone's P-256 key and the secret it made at registration, under a key made for that one message, so Firebase
+/// carries only ciphertext of one padded size. The phone opens it with its key in Android's keystore
+/// (android/app/.../push/PushCrypto.kt); the harness holds the two together through a fixture (PushChecks).
 /// </summary>
 public static class WebPushEncryption
 {
-    /// <summary>The record size written in the header: more than any notification this server sends, so each is one record.</summary>
+    /// <summary>The record size written in the header: more than any notification this server sends, so each is one
+    /// record.</summary>
     public const int RecordSize = 4096;
 
     /// <summary>
-    /// Seals <paramref name="plaintext"/>, padded with zeros to <paramref name="paddedTo"/> bytes so every push is the same size, for the phone whose public
-    /// key is <paramref name="uaPublic"/> (65-byte uncompressed point) and whose secret is <paramref name="auth"/> (16 bytes). <paramref name="salt"/> and
-    /// <paramref name="sender"/> are fresh for each message unless a check fixes them.
+    /// Seals <paramref name="plaintext"/>, padded with zeros to <paramref name="paddedTo"/> bytes so every push is the
+    /// same size, for the phone whose public key is <paramref name="uaPublic"/> (65-byte uncompressed point) and whose
+    /// secret is <paramref name="auth"/> (16 bytes). <paramref name="salt"/> and <paramref name="sender"/> are fresh
+    /// for each message unless a check fixes them.
     /// </summary>
     public static byte[] Encrypt(ReadOnlySpan<byte> plaintext, byte[] uaPublic, byte[] auth, int paddedTo, byte[]? salt = null, ECDiffieHellman? sender = null)
     {
@@ -58,8 +61,9 @@ public static class WebPushEncryption
     }
 
     /// <summary>
-    /// Whether a push can be sealed to <paramref name="uaPublic"/>: an uncompressed point on P-256, which a key agreement takes. One of the right length that
-    /// is not on the curve would fail every push sealed to it, so a registration is held to this.
+    /// Whether a push can be sealed to <paramref name="uaPublic"/>: an uncompressed point on P-256, which a key
+    /// agreement takes. One of the right length that is not on the curve would fail every push sealed to it, so a
+    /// registration is held to this.
     /// </summary>
     public static bool Accepts(byte[]? uaPublic)
     {
@@ -75,7 +79,8 @@ public static class WebPushEncryption
             ours.DeriveRawSecretAgreement(phone.PublicKey);
             return true;
         }
-        // Windows refuses a point off the curve as parameters "not valid for this platform"; OpenSSL as a cryptographic failure.
+        // Windows refuses a point off the curve as parameters "not valid for this platform"; OpenSSL as a cryptographic
+        // failure.
         catch (Exception failure) when (failure is CryptographicException or PlatformNotSupportedException) { return false; }
     }
 

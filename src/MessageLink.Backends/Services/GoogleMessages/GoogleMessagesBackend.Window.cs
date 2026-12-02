@@ -5,13 +5,13 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services.GoogleMessages;
 
-// A window of a conversation's history around a moment, read from the protected archive: the whole message is kept there,
-// so it maps to the same rows the phone's pages do. Only what the crawl has walked is read this way, since only that is
-// known to have no gaps: all of a conversation it finished, and for one still being crawled, from where the crawl has got
-// to (its cursor) up to now. A result further back than that pages back from the phone as before. A row the archive
-// holds can lack what fetching its photo needs (the helper learns that only from a page the phone sends), so a window with
-// such photos is drawn at once and then asked of the phone, as scrolling back to it would ask, and the phone's copies
-// replace their rows when they come.
+// A window of a conversation's history around a moment, read from the protected archive: the whole message is kept
+// there, so it maps to the same rows the phone's pages do. Only what the crawl has walked is read this way, since only
+// that is known to have no gaps: all of a conversation it finished, and for one still being crawled, from where the
+// crawl has got to (its cursor) up to now. A result further back than that pages back from the phone. A row the archive
+// holds can lack what fetching its photo needs (the helper learns that only from a page the phone sends), so a window
+// with such photos is drawn at once and then asked of the phone, as scrolling back to it would ask, and the phone's
+// copies replace their rows when they come.
 internal sealed partial class GoogleMessagesBackend : IHistoryWindowReader
 {
     private const int WindowPhonePage = 100, WindowPhonePages = 4;
@@ -20,8 +20,8 @@ internal sealed partial class GoogleMessagesBackend : IHistoryWindowReader
         chatId.StartsWith("google-direct:", StringComparison.Ordinal) && archive.IsLoaded && archive.Profile is not null &&
         CrawledFrom(archive.CrawlState(Models.Native(chatId))) is not null;
 
-    // How far back a conversation's archive is known to be whole: everything once its crawl finished, otherwise from the
-    // oldest message the crawl has reached (its cursor names it). Null when it has not begun.
+    // How far back a conversation's archive is known to be whole: everything once its crawl finished, otherwise from
+    // the oldest message the crawl has reached (its cursor names it). Null when it has not begun.
     private static DateTimeOffset? CrawledFrom(GoogleCrawlState? state)
     {
         if (state is null) return null;
@@ -64,28 +64,28 @@ internal sealed partial class GoogleMessagesBackend : IHistoryWindowReader
             $"more_older={start > 0} more_newer={end < timeline.Length} photos_from_phone={unfetchable}");
         var window = new HistoryWindow([.. rows.Select(message => Models.Map(message, chat))], start > 0, end < timeline.Length);
         if (!unfetchable || rows.Count == 0) return window;
-        // The phone's page that ends at the window's newest message starts just past it: at the next message the archive
-        // knows of, or at the newest page when there is none.
+        // The phone's page that ends at the window's newest message starts just past it: at the next message the
+        // archive knows of, or at the newest page when there is none.
         var after = end < timeline.Length ? timeline[end] : default;
         return window with { Refreshed = RefreshWindowAsync(chatId, after.Id is null ? null : after, rows[0].At, cancellationToken) };
     }
 
-    // Where each conversation stood (its newest message's time) in the first list this connection read. Anything newer came
-    // live and was archived as it came; anything up to it is in the archive once a catch-up has reached it. Cleared on every
-    // connection, since what arrived while the last one was down came as neither.
+    // Where each conversation stood (its newest message's time) in the first list this connection read. Anything newer
+    // came live and was archived as it came; anything up to it is in the archive once a catch-up has reached it.
+    // Cleared on every connection, since what arrived while the last one was down came as neither.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> headsAtConnect = new(StringComparer.Ordinal);
     private int connectionNumber;
     private static readonly System.Text.RegularExpressions.Regex MaybeLink =
         new(@"://|www\.|[\p{L}\p{N}-]\.[\p{L}]{2,}", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
-    // An opening conversation's newest messages from the archive, drawn while the phone is asked (2026-10-02: texts that
-    // came while the app was closed appeared a second after opening, behind the older saved copy). Only for a conversation
-    // whose crawl finished and whose last catch-up reached at least where it stood when this connection began, so the
-    // archive holds every message to now. A row the phone's page would draw differently is not drawn early: the helper
-    // attaches a photo's means of fetching, and a link's card, only to a message it has seen in a page or live this
-    // session, and the crawl's pages register neither; a crawled photo would show as gone, and a link would grow a card.
-    // Soon after a launch the archive has not loaded yet (it pauses while the app is in use); a conversation the
-    // connection's own catch-up has filled (PriorityCatchUp) is answered from memory meanwhile.
+    // An opening conversation's newest messages from the archive, drawn while the phone is asked (otherwise texts that
+    // came while the app was closed appear a second after opening, behind the older saved copy). Only for a
+    // conversation whose crawl finished and whose last catch-up reached at least where it stood when this connection
+    // began, so the archive holds every message to now. A row the phone's page would draw differently is not drawn
+    // early: the helper attaches a photo's means of fetching, and a link's card, only to a message it has seen in a
+    // page or live this session, and the crawl's pages register neither; a crawled photo would show as gone, and a link
+    // would grow a card. Soon after a launch the archive has not loaded yet (it pauses while the app is in use); a
+    // conversation the connection's own catch-up has filled (PriorityCatchUp) is answered from memory meanwhile.
     public async Task<HeldHistory?> ReadHeldAsync(string chatId, DateTimeOffset after, int limit, CancellationToken cancellationToken = default)
     {
         if (!chatId.StartsWith("google-direct:", StringComparison.Ordinal)) return null;

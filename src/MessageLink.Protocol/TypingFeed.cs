@@ -3,10 +3,11 @@ using MessageLink.Core.Services;
 namespace MessageLink.Protocol;
 
 /// <summary>
-/// Who is typing, for one reader, kept as the newest snapshot of each conversation. A <see cref="TypingUpdate"/>
-/// is the whole answer for its conversation, so a newer one replaces an older one that was not read yet instead of queueing behind it:
-/// a reader that falls behind skips to the present, and a burst in one conversation costs one slot. At most <c>capacity</c>
-/// conversations are held; past that the one waiting longest is dropped. Nothing here is a sequence, a ring or a log.
+/// Who is typing, for one reader, kept as the newest snapshot of each conversation. A <see cref="TypingUpdate"/> is the
+/// whole answer for its conversation, so a newer one replaces an older one that was not read yet instead of queueing
+/// behind it: a reader that falls behind skips to the present, and a burst in one conversation costs one slot. At most
+/// <c>capacity</c> conversations are held; past that the one waiting longest is dropped. Nothing here is a sequence, a
+/// ring or a log.
 /// </summary>
 internal sealed class TypingSlot(int capacity = TypingSlot.DefaultCapacity)
 {
@@ -19,7 +20,8 @@ internal sealed class TypingSlot(int capacity = TypingSlot.DefaultCapacity)
     private bool completed;
     private long replaced, dropped;
 
-    /// <summary>How many updates were replaced by a newer one for the same conversation before they were read.</summary>
+    /// <summary>How many updates were replaced by a newer one for the same conversation before they were
+    /// read.</summary>
     public long Replaced => Volatile.Read(ref replaced);
 
     /// <summary>How many conversations' updates were dropped because the reader was too far behind.</summary>
@@ -51,7 +53,8 @@ internal sealed class TypingSlot(int capacity = TypingSlot.DefaultCapacity)
         wake?.TrySetResult();
     }
 
-    /// <summary>The next update, waiting for one; null once the slot is completed and empty. Cancelling throws, as a channel's reader does.</summary>
+    /// <summary>The next update, waiting for one; null once the slot is completed and empty. Cancelling throws, as a
+    /// channel's reader does.</summary>
     public async Task<TypingUpdate?> ReadAsync(CancellationToken cancellationToken)
     {
         while (true)
@@ -105,10 +108,12 @@ public sealed class TypingSubscription : IDisposable
     /// <summary>How many conversations' updates this reader lost by falling too far behind.</summary>
     public long Dropped => Slot.Dropped;
 
-    /// <summary>How many updates were folded into a newer one for the same conversation before this reader took them.</summary>
+    /// <summary>How many updates were folded into a newer one for the same conversation before this reader took
+    /// them.</summary>
     public long Replaced => Slot.Replaced;
 
-    /// <summary>The next snapshot of one conversation's typing, waiting for one; null once the subscription has ended.</summary>
+    /// <summary>The next snapshot of one conversation's typing, waiting for one; null once the subscription has
+    /// ended.</summary>
     public Task<TypingUpdate?> ReadAsync(CancellationToken cancellationToken = default) => Slot.ReadAsync(cancellationToken);
 
     public void Dispose()
@@ -119,12 +124,13 @@ public sealed class TypingSubscription : IDisposable
 }
 
 /// <summary>
-/// The host's one reading of the typing port (<see cref="ITypingService.WatchAsync"/>), shared by every connection that asked for typing.
-/// The source is watched only while somebody is subscribed, since some providers poll for it. Typing is ephemeral, so it is not part of
-/// the <see cref="EventLog"/>: nothing is stored, numbered or replayed, a reader that lost its connection simply hears the next change,
-/// and a flood of typing can neither crowd real events out of a subscriber's queue nor make one resync. A source that ends is watched
-/// again after <see cref="RetryDelay"/>, as the event log does for the providers' feed. Typing names people: what is read here is
-/// never logged, only that the source started or ended.
+/// The host's one reading of the typing port (<see cref="ITypingService.WatchAsync"/>), shared by every connection that
+/// asked for typing. The source is watched only while somebody is subscribed, since some providers poll for it. Typing
+/// is ephemeral, so it is not part of the <see cref="EventLog"/>: nothing is stored, numbered or replayed, a reader
+/// that lost its connection simply hears the next change, and a flood of typing can neither crowd real events out of a
+/// subscriber's queue nor make one resync. A source that ends is watched again after <see cref="RetryDelay"/>, as the
+/// event log does for the providers' feed. Typing names people: what is read here is never logged, only that the source
+/// started or ended.
 /// </summary>
 public sealed class TypingHub(ITypingService source, Action<string>? log = null) : IDisposable
 {
@@ -139,7 +145,8 @@ public sealed class TypingHub(ITypingService source, Action<string>? log = null)
 
     public int SubscriberCount { get { lock (gate) return subscribers.Count; } }
 
-    /// <summary>How many times the source has been watched: once however many readers there are, more only after it ended or after nobody was reading.</summary>
+    /// <summary>How many times the source has been watched: once however many readers there are, more only after it
+    /// ended or after nobody was reading.</summary>
     public int SourceRuns => Volatile.Read(ref sourceRuns);
 
     /// <summary>Whether the source is being watched now.</summary>

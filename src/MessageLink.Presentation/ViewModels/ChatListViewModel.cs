@@ -147,9 +147,8 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
 
     /// <summary>
     /// What an empty list says, and which ways out it offers. With no service set up there is nothing to filter or load:
-    /// one line and a way to add an account. A first run showed "No matches in loaded chats." with Clear filters and
-    /// Load more links over a list that had nothing to match (2026-10-02 clean-PC run). Otherwise as before, except that
-    /// Clear filters is offered only while a filter is on.
+    /// one line and a way to add an account, not "No matches in loaded chats." with Clear filters and Load more links over
+    /// a list that has nothing to match. Clear filters is offered only while a filter is on.
     /// </summary>
     public static EmptyListState EmptyState(bool noServiceSetUp, bool hasMore, bool filtered) => noServiceSetUp
         ? new("No accounts connected yet.", EmptyListReason.NoService, OffersAddAccount: true, OffersClearFilters: false)
@@ -201,7 +200,7 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     }
     // Whether the list holds more than one real account, as of the last rebuild; the badge setting and the rebuild share
     // it. A merged row's "local" account is not a service, so one account with a merge in it still shows no badges —
-    // the setter counted that way and the rebuild did not, and turning badges on hid them until the next rebuild.
+    // the setter and the rebuild must count alike, or turning badges on hides them until the next rebuild.
     private bool multipleSources;
     private bool CountSources() => loaded.Select(c => c.AccountId).Where(account => account != MergedAccountId)
         .Distinct(StringComparer.Ordinal).Skip(1).Any();
@@ -218,8 +217,8 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
         ChatKind.Voicemails => callKind == "voicemail",
         _ => true,
     };
-    // Google Voice keeps every call as a thread of its own, and a business that called twice was two rows of "Voice call"
-    // . A call answered, made or not picked up leaves nothing to do, so it has no row, unread or badge of its
+    // Google Voice keeps every call as a thread of its own, and a business that called twice would be two rows of
+    // "Voice call". A call answered, made or not picked up leaves nothing to do, so it has no row, unread or badge of its
     // own: Calls lists it with the rest. A missed call and a voicemail keep theirs. The phone's list follows the same rule.
     private bool Listed(ChatSummary chat) => Kind == ChatKind.Calls || !ShownUnread.IsQuietCall(chat);
     public void SetAccounts(IEnumerable<ChatAccount> accounts)
@@ -231,8 +230,7 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
             .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase).ToArray();
         foreach (var network in networks)
             Filters.Add(new(network.Key, Network: network.Key));
-        // Hermes profiles are one assistant's personas, not separate inboxes: the single Hermes row lists them all (owner,
-        // 2026-11-19), and each conversation's title already says which profile it is.
+        // Hermes profiles are one assistant's personas, not separate inboxes: the single Hermes row lists them all, and each conversation's title already says which profile it is.
         foreach (var network in networks.Where(group => group.Count() > 1 &&
                      !string.Equals(group.Key, HermesThreads.Network, StringComparison.OrdinalIgnoreCase)))
             foreach (var account in network.OrderBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase))
@@ -250,14 +248,13 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     partial void OnHasMoreChanged(bool value) => LoadMoreCommand.NotifyCanExecuteChanged();
 
     // The app refreshes the list on its own at launch and whenever a service connects, and a bar moving over a list that
-    // is already on screen told the user nothing. Only a refresh they chose says it is loading, or one with no list to
+    // is already on screen tells the user nothing. Only a refresh they chose says it is loading, or one with no list to
     // show yet (see LoadAsync).
     [RelayCommand(CanExecute = nameof(CanLoad))]
     private Task RefreshAsync() => LoadAsync(true, announce: false);
     public Task RefreshChosenAsync() => IsBusy ? Task.CompletedTask : LoadAsync(true);
     // A service that hands back a page it already gave has nothing more to give from where paging stands, so Load more
-    // conversations then starts again from the newest page. That was the "Refresh to try again" the menu's Refresh
-    // conversations answered before it moved to Commands.
+    // conversations then starts again from the newest page.
     private bool restartPaging;
     [RelayCommand(CanExecute = nameof(CanLoadMore))]
     private Task LoadMoreAsync() => LoadAsync(restartPaging);
@@ -344,14 +341,14 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
         Chats.Count(item => string.Equals(item.Chat.Network, network, StringComparison.OrdinalIgnoreCase)),
         loaded.Count(chat => string.Equals(chat.Network, network, StringComparison.OrdinalIgnoreCase) && chat.IsArchived));
 
-    // Recomputing the list presents every loaded conversation, sorts them and reconciles the bound collection, and a
-    // batch of realtime events used to do all of that once per changed conversation. Batch work — a realtime batch, the
-    // preview fill — asks through BatchRebuild, which draws at most once per RedrawFlush and never later than that.
+    // Recomputing the list presents every loaded conversation, sorts them and reconciles the bound collection, too much
+    // to do once per changed conversation in a batch of realtime events. Batch work — a realtime batch, the preview
+    // fill — asks through BatchRebuild, which draws at most once per RedrawFlush and never later than that.
     //
-    // It used to be a scope shared by every caller that flushed only when the next rebuild happened to arrive, so a
-    // preview fill waiting on a slow history read held everybody's redraw: a new conversation, a delete, a pin, a
-    // conversation revealed from a notification all sat undrawn until that unrelated read came back. Everything else
-    // now draws at once, except inside a synchronous hold (ClearFilters, RevealChat), which draws once on its way out.
+    // It is not a scope shared by every caller: one that flushed only when the next rebuild arrived would let a preview
+    // fill waiting on a slow history read hold everybody's redraw, so a new conversation, a delete, a pin or a
+    // conversation revealed from a notification would sit undrawn until that unrelated read came back. Everything else
+    // draws at once, except inside a synchronous hold (ClearFilters, RevealChat), which draws once on its way out.
     private int holdDepth;
     private bool rebuildWanted, flushScheduled, disposed;
     private long lastRebuild;
@@ -362,7 +359,7 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     private void Rebuild()
     {
         if (holdDepth > 0) { rebuildWanted = true; return; }
-        // The old shared scope would have left this one undrawn; see NoteWaitingRedraw.
+        // A scope shared with batch work would leave this one undrawn; see NoteWaitingRedraw.
         if (System.Diagnostics.Stopwatch.GetElapsedTime(lastRebuild) < RedrawFlush) NoteWaitingRedraw();
         RebuildNow();
     }
@@ -419,8 +416,8 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
         batches.Since = System.Diagnostics.Stopwatch.GetTimestamp(); batches.Reported = false;
     }
     private static void End(RunningBatches batches) { if (batches.Count > 0) batches.Count--; }
-    // A redraw inside RedrawFlush of the last one, while batch work has waited a second or more, is one the old shared
-    // scope left undrawn until that work finished. Said once per waiting stretch, with how long it had waited: fixed text
+    // A redraw inside RedrawFlush of the last one, while batch work has waited a second or more, is one a scope shared
+    // with that work would leave undrawn until it finished. Said once per waiting stretch, with how long it had waited: fixed text
     // and a timing only, which the app writes to its log.
     private void NoteWaitingRedraw()
     {
@@ -446,8 +443,8 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
         var existing = Chats.ToDictionary(c => c.Chat.Id);
         var desired = new List<ChatItemViewModel>();
         if (newChatDraft is not null) desired.Add(newChatDraft);
-        // Presented once and handed on. The unread count and the pinned list used to each walk the loaded
-        // conversations again and present them again, so a rebuild read every conversation three times over.
+        // Presented once and handed on to the unread count and the pinned list, rather than each of them walking and
+        // presenting the loaded conversations again and a rebuild reading every conversation three times over.
         // The loaded rows are the services' own, so they say which conversations read here the service has caught up with.
         readHere?.Settle(loaded);
         var presented = SettleMutes((merges?.Project(loaded.Select(Present), Present) ?? loaded.Select(Present).ToArray()).ToArray());
@@ -675,8 +672,8 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     private async Task ApplyEventsCoreAsync(IReadOnlyList<RealtimeEvent> events, bool full, CancellationToken token)
     {
         var version = generation;
-        // The whole of a synchronization's allocation turned out to be this method — nine to thirteen megabytes of
-        // it, and thirteen for a resync carrying no events at all. "The list" is four different things though, so
+        // The whole of a synchronization's allocation is this method — nine to thirteen megabytes of it, and
+        // thirteen for a resync carrying no events at all. "The list" is four different things though, so
         // each says its own share: reading the page, replacing what is loaded, applying the events one at a time,
         // and writing the list back to the protected store.
         var mark = GC.GetAllocatedBytesForCurrentThread();
@@ -691,8 +688,8 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
             if (cursor is not null) cursors.Add(cursor);
             HasMore = page.HasMore && cursor is not null;
         }
-        // One rebuild for the batch instead of one per conversation in it. A burst of twenty changed conversations used
-        // to recompute and reconcile the whole list twenty-one times over, on the interface thread.
+        // One rebuild for the batch instead of one per conversation in it, which for a burst of twenty changed
+        // conversations would recompute and reconcile the whole list twenty-one times over, on the interface thread.
         Begin(eventBatches);
         try
         {
@@ -702,18 +699,17 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
                 foreach (var change in events)
                 {
                     // Existing-message reactions and receipts do not change chat ordering or previews, and refreshing the
-                    // authoritative summary for every one of them was a burst of reads for nothing.
+                    // authoritative summary for every one of them would be a burst of reads for nothing.
                     //
                     // Except for a conversation this list is still showing as unread. Reading it on the phone reaches
-                    // this app as a receipt against the messages in it, and skipping those is why a conversation read on
-                    // the phone did not reliably go read here — it stayed unread until something else happened to
-                    // refresh it. The cost stays bounded because the exception applies only to rows that are unread
+                    // this app as a receipt against the messages in it, and skipping those would leave a conversation
+                    // read on the phone unread here until something else happened to refresh it. The cost stays bounded because the exception applies only to rows that are unread
                     // right now, which is the only set where the answer can change. Messenger and Instagram mark their
                     // receipt-only changes the same way, so the same shortcut serves all three.
                     //
                     // Instagram's receipts are only other people's reading; this account's own comes with the poll's
-                    // changed conversations. So one never changes a row, and re-reading an unread row for it was a request
-                    // to Instagram for nothing.
+                    // changed conversations. So one never changes a row, and re-reading an unread row for it would be a
+                    // request to Instagram for nothing.
                     if (change.ReceiptOnly && change.ChatId?.StartsWith("instagram:", StringComparison.Ordinal) == true) continue;
                     if (change.Kind == RealtimeKind.MessageChanged && change.IsNewMessage == false &&
                         (change.ChatId?.StartsWith("google-direct:", StringComparison.Ordinal) == true ||
@@ -729,10 +725,9 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
                     if (deleted) { ReleaseRemoval(id); previewAttempts.Remove(id); previewFallbacks.Remove(id); loaded.RemoveAll(c => c.Id == id); BatchRebuild(); continue; }
                     // What this conversation's preview should say is remembered against the activity it was read at, so
                     // nothing is forgotten here: a genuinely new message moves that activity and the fill refetches by
-                    // itself. Forgetting it on every change meant a conversation whose provider sends no snippet — the
-                    // last thing in it was a photo, or an audio message — fetched a whole page of history again for
-                    // every read receipt against it, and swirled for the second that took. One such conversation can
-                    // do that all day.
+                    // itself. Forgetting it on every change would make a conversation whose provider sends no snippet —
+                    // the last thing in it was a photo, or an audio message — fetch a whole page of history again for
+                    // every read receipt against it, and swirl for the second that takes, all day.
                     // One conversation that cannot be read right now leaves its existing row alone. Failing the whole
                     // batch would put the app into a resync loop over a single unavailable chat.
                     BeginChatLoading(id);
@@ -762,7 +757,7 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
             }
         }
         finally { End(eventBatches); }
-        // Always drawn now, so a batch ends with the list current whatever else is still reading.
+        // Always drawn, so a batch ends with the list current whatever else is still reading.
         Rebuild();
         var applyKb = Since();
         if (page?.Warning is { Length: > 0 }) Status = page.Warning;
@@ -773,8 +768,8 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
             Allocated?.Invoke(this, $"list alloc fetch_kb={fetchKb} apply_kb={applyKb} save_kb={saveKb} loaded={loaded.Count} events={events.Count} resync={full}");
     }
 
-    // Low enough to catch an ordinary batch as well as a resync: the ordinary ones turned out to cost two and a
-    // half megabytes apiece, which the synchronization's own threshold was stepping over.
+    // Low enough to catch an ordinary batch as well as a resync: the ordinary ones cost two and a half megabytes
+    // apiece, under the synchronization's own threshold.
     private const long SlowApplyKb = 1024;
     // Reported rather than logged: this view model is shared presentation and knows nothing about where a log lives.
     public event EventHandler<string>? Allocated;
@@ -785,10 +780,9 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     // the app asks — when the window comes forward, which is when reading something on the phone has most likely
     // just happened.
     //
-    // It asks the whole list, not the unread rows one at a time, and that is not for want of trying the cheaper
-    // thing: a single conversation read is answered from the backend's own map of conversations, which only a list
-    // read refreshes. Asking per row therefore returned the same stale answer for nothing, and silently — no helper
-    // call, no log line, no change. The list read is the question that actually reaches the phone.
+    // It asks the whole list, not the unread rows one at a time: a single conversation read is answered from the
+    // backend's own map of conversations, which only a list read refreshes, so asking per row returns the same stale
+    // answer for nothing, and silently — no helper call, no log line, no change. The list read is the question that actually reaches the phone.
     //
     // The cost is paid only when there is an answer worth having: nothing unread, nothing asked. A conversation
     // marked unread on this PC does not count, because that mark is this person's own and no answer from the
@@ -808,8 +802,8 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     // The list written back to the protected store (SavedChatList), at most once a second however often it changes.
     //
     // This is a cache of what was last seen, read at the next launch so the inbox has something to draw before any
-    // provider connects. It is not the source of anything, and nothing waits on it. It once copied and sealed all
-    // three hundred-odd conversations each time, a measured megabyte, after every realtime event; now only the rows
+    // provider connects. It is not the source of anything, and nothing waits on it. Copying and sealing all
+    // three hundred-odd conversations after every realtime event costs a measured megabyte each time, so only the rows
     // that changed are written, serialized off this thread, and a burst still writes once.
     //
     // Writing the newest state a moment later is exactly as correct as writing every intermediate one, because only
@@ -818,7 +812,7 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     private static readonly TimeSpan SaveInterval = TimeSpan.FromSeconds(1);
     private DateTimeOffset lastSave = DateTimeOffset.MinValue;
     // Set before the write is started, not after. A write with nothing to wait for finishes synchronously, and
-    // assigning the task afterwards then overwrote the "finished" the write itself had already recorded — leaving it
+    // assigning the task afterwards would overwrite the "finished" the write itself had already recorded — leaving it
     // permanently in flight and every later save skipped for good.
     private bool saving;
     // Something changed while a save was already on its way. Noting it rather than dropping it is what makes the

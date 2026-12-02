@@ -10,7 +10,7 @@ public sealed record ReappliedChat(ChatSummary Chat, long Version, bool Names);
 // isInstagram: which conversations belong to a service that cannot archive from here, so an archive kept on this PC
 // applies to them. The default reads the id's service prefix, the same test as the Instagram backend's own.
 // remembersSources: keep the source's own copy of each conversation read, so ReapplyAsync can apply this PC's settings
-// again when another device changed them (a client of a Messages Server only).
+// again when another device changed them (a client of a Message Link server only).
 public sealed class LocalPreferenceChatReader(IChatReader source, ILocalChatPreferences preferences, IAccessTokenStore tokens,
     ILocalContactNames? names = null, IChatSnoozes? snoozes = null, bool mergedOnly = false, Func<string, bool>? isInstagram = null,
     TimeProvider? clock = null, bool remembersSources = false) : IChatReader, ILinkPreviewLoader
@@ -112,7 +112,7 @@ public sealed class LocalPreferenceChatReader(IChatReader source, ILocalChatPref
 
     // applied: a row this reader's settings were already applied to (ReapplyAsync's shown, with no copy of the source's), whose
     // title is no longer the provider's and whose archive may be this PC's own. Only ReapplyAsync passes it, and only when
-    // remembering; every read applies to the source's own copy as before.
+    // remembering; every read applies to the source's own copy.
     private async Task<ChatSummary> ApplyAsync(ChatSummary chat, string? profile, CancellationToken token, bool applied = false)
     {
         var now = (clock ?? TimeProvider.System).GetUtcNow();

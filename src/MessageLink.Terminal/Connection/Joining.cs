@@ -11,7 +11,7 @@ namespace MessageLink.Terminal.Connection;
 
 /// <summary>
 /// Joining a server: with the link from its page (a pairing code, flow A: <see cref="NetworkEndpoint.ClaimAsync"/>), or with its address alone (asking to join,
-/// flow B: <see cref="NetworkEndpoint.JoinAsync"/>, which the owner approves on the server's page and this terminal's person finishes with the code shown there).
+/// flow B: <see cref="NetworkEndpoint.JoinAsync"/>, which the server's owner approves on its page and this terminal's person finishes with the code shown there).
 /// A server saved before is replaced only once the new one has let this terminal in. Nothing here logs an address, a code, a token or a name.
 /// </summary>
 internal static class Joining
@@ -109,7 +109,7 @@ internal static class Joining
     public static Uri PageFor(Uri socket) => new UriBuilder("https", socket.Host, socket.Port) { Query = "section=join" }.Uri;
 
     /// <summary>
-    /// Flow B: asks the server at <paramref name="socket"/> to let this terminal in, shows the code its owner matches on the server's page, waits (Ctrl+C stops),
+    /// Flow B: asks the server at <paramref name="socket"/> to let this terminal in, shows the code the server's owner matches on its page, waits (Ctrl+C stops),
     /// then asks for the finish code the page shows, up to <see cref="NetworkEndpoint.FinishTries"/> times. <paramref name="thenOpening"/>: the console opens next, so
     /// the last sentence does not say to run mlink.
     /// </summary>

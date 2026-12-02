@@ -7,10 +7,11 @@ namespace MessageLink.Core.Services;
 /// that service begins with (an added account's ids keep it: <c>messenger:account:&lt;key&gt;:…</c>), and the name a
 /// person reads. The server's lookup pairs each with the service that answers for it (ConversationOwners).
 /// </summary>
-/// <param name="ScopedByAccount">Whether each account is its own connection scope (<c>gvoice:&lt;key&gt;:</c>) rather than the
-/// prefix alone being one.</param>
+/// <param name="ScopedByAccount">Whether each account is its own connection scope (<c>gvoice:&lt;key&gt;:</c>) rather
+/// than the prefix alone being one.</param>
 /// <param name="HasHelper">Whether a helper process connects it, so Connection health has a card for it.</param>
-/// <param name="AddedAccounts">Whether an added account (<see cref="AccountNamespace"/>) can belong to it, so the account's slot ending takes its conversations there too.</param>
+/// <param name="AddedAccounts">Whether an added account (<see cref="AccountNamespace"/>) can belong to it, so the
+/// account's slot ending takes its conversations there too.</param>
 public sealed record ServiceTag(string Prefix, string Name, bool ScopedByAccount = false, bool HasHelper = true, bool AddedAccounts = false)
 {
     public bool Owns(string? id) => id?.StartsWith(Prefix, StringComparison.Ordinal) == true;
@@ -36,9 +37,10 @@ public static class ServiceTags
     }
 
     /// <summary>
-    /// The conversation id prefixes an ended account owned (<c>ProtocolServices.AccountEnded</c>): an added account's slot (<c>account-slot</c> with its
-    /// key) in every service it can belong to, <c>messenger</c> or <c>instagram</c> signed out, a Voice number by its key, Google Messages' local data reset
-    /// (<c>google-reset</c>), or an account id that carries its own key. None for anything else.
+    /// The conversation id prefixes an ended account owned (<c>ProtocolServices.AccountEnded</c>): an added account's
+    /// slot (<c>account-slot</c> with its key) in every service it can belong to, <c>messenger</c> or <c>instagram</c>
+    /// signed out, a Voice number by its key, Google Messages' local data reset (<c>google-reset</c>), or an account id
+    /// that carries its own key. None for anything else.
     /// </summary>
     public static IReadOnlyList<string> EndedPrefixes(string account, string? key)
     {
@@ -56,8 +58,8 @@ public static class ServiceTags
     }
 
     /// <summary>
-    /// Whether a conversation belongs to an ended prefix from <see cref="EndedPrefixes"/>: a service's own prefix is its first account's, which an added
-    /// account's conversations share but aren't part of.
+    /// Whether a conversation belongs to an ended prefix from <see cref="EndedPrefixes"/>: a service's own prefix is
+    /// its first account's, which an added account's conversations share but aren't part of.
     /// </summary>
     public static bool EndedOwns(string prefix, string id) =>
         id.StartsWith(prefix, StringComparison.Ordinal) && (AccountNamespace.KeyOf(prefix) is not null || AccountNamespace.KeyOf(id) is null);

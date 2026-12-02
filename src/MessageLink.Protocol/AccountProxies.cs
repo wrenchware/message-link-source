@@ -25,7 +25,8 @@ internal static class AccountWire
 {
     /// <summary>
     /// A mutation on an account. A cancel that ends it is the caller's own cancel, which a direct call reports as
-    /// <see cref="OperationCanceledException"/>: the unknown outcome the server records for a cancel after the start is not the caller's news.
+    /// <see cref="OperationCanceledException"/>: the unknown outcome the server records for a cancel after the start is
+    /// not the caller's news.
     /// </summary>
     public static async Task<TResult> MutateAsync<TParams, TResult>(ProtocolClient client, string method, TParams parameters, CancellationToken cancellationToken = default,
         IProgress<string>? progress = null) where TParams : MutationParams
@@ -40,8 +41,9 @@ internal static class AccountWire
     public static string OperationId() => ProtocolClient.NewOperationId();
 
     /// <summary>
-    /// A restore that stops when the caller's flag does. The flag is a function, which cannot cross; the call is cancelled instead, and
-    /// the server's own flag is that cancel. Returns false when it was stopped, whatever became of the restore: nobody is waiting for it.
+    /// A restore that stops when the caller's flag does. The flag is a function, which cannot cross; the call is
+    /// cancelled instead, and the server's own flag is that cancel. Returns false when it was stopped, whatever became
+    /// of the restore: nobody is waiting for it.
     /// </summary>
     public static async Task<(bool Stopped, TResult? Result)> RestoreAsync<TResult>(Func<bool> stopped, Func<CancellationToken, Task<TResult>> call)
     {
@@ -56,7 +58,8 @@ internal static class AccountWire
     }
 }
 
-/// <summary>Messenger's account over the wire: its snapshot and <c>Changed</c> from the server's state, every action as a mutation.</summary>
+/// <summary>Messenger's account over the wire: its snapshot and <c>Changed</c> from the server's state, every action as
+/// a mutation.</summary>
 public sealed class MessengerAccountProxy(ProtocolClient client, ServerStateCache cache) : IMessengerAccount
 {
     public MessengerAccountState State => cache.Messenger;
@@ -70,7 +73,8 @@ public sealed class MessengerAccountProxy(ProtocolClient client, ServerStateCach
     public Task<bool> HasUsableSavedSessionAsync(CancellationToken cancellationToken = default) =>
         client.CallAsync<bool>(ProtocolMethods.AccountsMessengerHasSavedSession, cancellationToken);
 
-    // Cookies, when there are any, are this call's parameters and nothing else; none means the saved session, which the host reads itself.
+    // Cookies, when there are any, are this call's parameters and nothing else; none means the saved session, which the
+    // host reads itself.
     public Task<int> ConnectAsync(Dictionary<string, string>? cookies, CancellationToken cancellationToken = default) =>
         AccountWire.MutateAsync<MessengerConnectParams, int>(client, ProtocolMethods.AccountsMessengerConnect, new(AccountWire.OperationId(), cookies), cancellationToken);
 
@@ -103,12 +107,14 @@ public sealed class InstagramAccountProxy : IInstagramAccount
     private readonly ServerStateCache cache;
     private readonly Remembered<(string Chat, string Message), bool> held;
 
-    /// <param name="memoryLifetime">How long an answer to <see cref="AnswersFromMemory"/> stands before it is asked again.</param>
+    /// <param name="memoryLifetime">How long an answer to <see cref="AnswersFromMemory"/> stands before it is asked
+    /// again.</param>
     public InstagramAccountProxy(ProtocolClient client, ServerStateCache cache, TimeSpan? memoryLifetime = null)
     {
         this.client = client;
         this.cache = cache;
-        // Not in memory until the server says so: Up then does nothing rather than read the thread on a key press (EditTarget).
+        // Not in memory until the server says so: Up then does nothing rather than read the thread on a key press
+        // (EditTarget).
         held = new(key => client.CallAsync<MessageIdParams, bool>(ProtocolMethods.AccountsInstagramAnswersFromMemory, new(key.Chat, key.Message)),
             false, memoryLifetime ?? TimeSpan.FromSeconds(5));
     }
@@ -157,14 +163,15 @@ public sealed class GoogleMessagesAccountProxy : IGoogleMessagesAccount
     private readonly Remembered<string, GoogleSimChip?> sims;
     private readonly Remembered<int, IReadOnlyList<ChatSummary>> known;
 
-    /// <param name="lifetime">How long a copy of a per-conversation answer (a SIM, the known conversations) stands before it is asked again.</param>
+    /// <param name="lifetime">How long a copy of a per-conversation answer (a SIM, the known conversations) stands
+    /// before it is asked again.</param>
     public GoogleMessagesAccountProxy(ProtocolClient client, ServerStateCache cache, TimeSpan? lifetime = null)
     {
         this.client = client;
         this.cache = cache;
         var age = lifetime ?? TimeSpan.FromSeconds(3);
-        // A conversation moved to the other SIM on the phone arrives as a changed summary, which asks again; an answer that differs
-        // is a change of SIMs to everyone listening, as the server's own announcement is.
+        // A conversation moved to the other SIM on the phone arrives as a changed summary, which asks again; an answer
+        // that differs is a change of SIMs to everyone listening, as the server's own announcement is.
         sims = new(async chat => await client.CallNullableAsync<SimForParams, GoogleSimChip>(ProtocolMethods.AccountsGoogleSimFor, new(chat.Length == 0 ? null : chat)).ConfigureAwait(false),
             null, age, (_, _, _) => SimsChanged?.Invoke(this, EventArgs.Empty));
         known = new(_ => client.CallAsync<IReadOnlyList<ChatSummary>>(ProtocolMethods.AccountsGoogleKnownConversations), [], age * 2);
@@ -198,19 +205,21 @@ public sealed class GoogleMessagesAccountProxy : IGoogleMessagesAccount
         remove => cache.RenumberedChanged -= value;
     }
 
-    // The cookies and the pairing result are this mutation's parameters. The emoji the phone asks to be matched come back as progress
-    // frames for this call alone, in order, and are handed to the caller's sink.
+    // The cookies and the pairing result are this mutation's parameters. The emoji the phone asks to be matched come
+    // back as progress frames for this call alone, in order, and are handed to the caller's sink.
     public Task SignInAsync(IReadOnlyDictionary<string, string> cookies, IProgress<string> pairingEmoji, CancellationToken cancellationToken, bool asNewDevice = false) =>
         SignInAsync(cookies, pairingEmoji, cancellationToken, asNewDevice, null);
 
-    // The browser's other Google cookies, when the caller has them, are parameters of the same mutation and nothing else (they are credentials too). With none, the
-    // request is the one an older client wrote: a null member is not written.
+    // The browser's other Google cookies, when the caller has them, are parameters of the same mutation and nothing
+    // else (they are credentials too). With none, the request is the one an older client wrote: a null member is not
+    // written.
     public Task SignInAsync(IReadOnlyDictionary<string, string> cookies, IProgress<string> pairingEmoji, CancellationToken cancellationToken, bool asNewDevice,
         IReadOnlyList<GoogleProfileCookie>? profileCookies) =>
         AccountWire.MutateAsync<GoogleSignInParams, Done>(client, ProtocolMethods.AccountsGoogleSignIn,
             new(AccountWire.OperationId(), cookies as Dictionary<string, string> ?? new Dictionary<string, string>(cookies), asNewDevice, profileCookies is { Count: > 0 } ? profileCookies : null), cancellationToken, pairingEmoji);
 
-    /// <summary>The one sentence Settings shows when the server's Chrome is out of date (protocol 14), or null. A host that does not say so, or speaks less than 14, gets none.</summary>
+    /// <summary>The one sentence Settings shows when the server's Chrome is out of date (protocol 14), or null. A host
+    /// that does not say so, or speaks less than 14, gets none.</summary>
     public string? ChromeOutOfDateSentence => cache.Limits.ChromeOutOfDate && client.Version is >= ProtocolVersion.ChromeAge ? RemoteSignIn.ChromeOutOfDateSentence : null;
 
     // Per conversation: read from a copy of the host's answer (see the header).
@@ -244,7 +253,8 @@ public sealed class GoogleMessagesAccountProxy : IGoogleMessagesAccount
         AccountWire.MutateAsync(client, ProtocolMethods.AccountsGoogleReset, new GoogleResetParams(AccountWire.OperationId(), profile));
 }
 
-/// <summary>The Google Voice accounts over the wire: the list and <c>Changed</c> from the server's state, restore, add and sign out as mutations.</summary>
+/// <summary>The Google Voice accounts over the wire: the list and <c>Changed</c> from the server's state, restore, add
+/// and sign out as mutations.</summary>
 public sealed class GoogleVoiceAccountsProxy(ProtocolClient client, ServerStateCache cache) : IGoogleVoiceAccounts
 {
     public IReadOnlyList<GoogleVoiceAccountState> Accounts => cache.VoiceAccounts;

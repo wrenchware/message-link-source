@@ -5,9 +5,9 @@ import (
 	"time"
 )
 
-// A photo sent into an ordinary (non-encrypted) group was delivered and paired with its id (LSReplaceOptimsiticMessage),
-// yet its row never came over the socket, so the app's check for the message answered unknown_message every time and
-// the send stayed "not confirmed" (observed 2026-10-12). The row is a read away, so a lookup for an id this account
+// A photo sent into an ordinary (non-encrypted) group can be delivered and paired with its id
+// (LSReplaceOptimsiticMessage) while its row never comes over the socket, so the app's check for the message would
+// answer unknown_message every time and the send would stay "not confirmed". The row is a read away, so a lookup for an id this account
 // sent, whose row is missing, asks Facebook for the newest page once. Reading never sends, and nothing here is reached
 // by a send: the message is already out, this only fetches what the account already has.
 //

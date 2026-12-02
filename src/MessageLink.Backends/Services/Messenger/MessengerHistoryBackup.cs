@@ -18,7 +18,8 @@ internal sealed record MessengerHistoryPage(JsonElement Raw, string Account, str
 
     public bool IsLast => Next is null;
 
-    /// <summary>Whether a page is of this kind under an earlier name (RetiredBackupFormats): never read, only told apart from an unknown format.</summary>
+    /// <summary>Whether a page is of this kind under an earlier name (RetiredBackupFormats): never read, only told
+    /// apart from an unknown format.</summary>
     public static bool IsRetired(JsonElement page) =>
         page.ValueKind == JsonValueKind.Object && OneOfEach(page) && MessageLink.App.Services.Backup.RetiredBackupFormats.IsMessengerHistory(Text(page, "format"));
 
@@ -28,7 +29,8 @@ internal sealed record MessengerHistoryPage(JsonElement Raw, string Account, str
     {
         if (page.ValueKind != JsonValueKind.Object || !OneOfEach(page)) return null;
         if (Text(page, "format") is not Format) return null;
-        // A number of another type (a string "1") is a malformed page, not a failure of the reader: TryGetInt32 throws on anything but a number.
+        // A number of another type (a string "1") is a malformed page, not a failure of the reader: TryGetInt32 throws
+        // on anything but a number.
         if (!page.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var read) || read != Version) return null;
         var account = Text(page, "account");
         var export = Text(page, "export");
@@ -38,8 +40,9 @@ internal sealed record MessengerHistoryPage(JsonElement Raw, string Account, str
         return new(page.Clone(), account, export, sequence, next.Length == 0 ? null : next);
     }
 
-    // The fields a page is read by, each at most once and in exactly this case. The helper's reader (Go's) matches a field's name in any case and takes the last of
-    // two, so a page written any other way could say one thing here and another there: it is refused on both sides (backupEnvelopeExact in backup.go).
+    // The fields a page is read by, each at most once and in exactly this case. The helper's reader (Go's) matches a
+    // field's name in any case and takes the last of two, so a page written any other way could say one thing here and
+    // another there: it is refused on both sides (backupEnvelopeExact in backup.go).
     private static readonly string[] Envelope = ["format", "version", "account", "export", "page", "next"];
 
     private static bool OneOfEach(JsonElement page)

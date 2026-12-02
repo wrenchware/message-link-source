@@ -4,9 +4,10 @@ namespace MessageLink.Protocol;
 
 /// <summary>
 /// One item of a feed: a realtime event with its position, a server state (<see cref="State"/>), an account
-/// <see cref="Signal"/>, a provider's <see cref="CaughtUp"/>, or (all null) a resync, which says that anything may have changed and the reader should read it all
-/// again. A resync's <see cref="Seq"/> is the position after which events continue. A <see cref="Shared"/> item is one commit to the server's shared state.
-/// A <see cref="History"/> item is one change to the server's whole copy of a conversation.
+/// <see cref="Signal"/>, a provider's <see cref="CaughtUp"/>, or (all null) a resync, which says that anything may have
+/// changed and the reader should read it all again. A resync's <see cref="Seq"/> is the position after which events
+/// continue. A <see cref="Shared"/> item is one commit to the server's shared state. A <see cref="History"/> item is
+/// one change to the server's whole copy of a conversation.
 /// </summary>
 public sealed record EventItem(long Seq, RealtimeEvent? Event, ServerState? State = null, AccountSignal? Signal = null, CaughtUpNotice? CaughtUp = null,
     SharedChange? Shared = null, HistoryChange? History = null, HistoryRowChange? Row = null)
@@ -15,23 +16,24 @@ public sealed record EventItem(long Seq, RealtimeEvent? Event, ServerState? Stat
 }
 
 /// <summary>
-/// The server's record of its realtime events. The source feed (the providers' composite) is run once, by
-/// this log, and every event it produces gets the next sequence number and is kept in a ring of the last
-/// <c>capacity</c>. Any number of subscribers then read the same events without splitting them, each from its own bounded
-/// queue, so a slow reader costs the server and the others nothing.
+/// The server's record of its realtime events. The source feed (the providers' composite) is run once, by this log, and
+/// every event it produces gets the next sequence number and is kept in a ring of the last <c>capacity</c>. Any number
+/// of subscribers then read the same events without splitting them, each from its own bounded queue, so a slow reader
+/// costs the server and the others nothing.
 /// </summary>
 /// <remarks>
-/// <para>The <see cref="Epoch"/> is new each time the server starts. A subscriber that remembers the epoch and the last sequence
-/// number it saw resumes exactly where it stopped, if the ring still holds what follows; otherwise (a first subscription,
-/// another epoch, a position that has aged out) it is handed a resync first and live events after it. A subscriber whose queue
-/// overflows loses the queue and is handed a resync, once, the way a provider's backlog does (<c>RealtimeBuffer</c>). So the
-/// events a subscriber receives are in sequence order with no gap that a resync does not announce.</para>
-/// <para>The server's state (<see cref="ServerState"/>) travels in the same sequence, as items of its own kind: <see cref="AppendState"/>
-/// gives one the next sequence number like any event. The log remembers the newest, and every resync it hands a subscriber (the
-/// opening one, or one that replaces an overflowed queue) is followed by that state, so a reader that has just been told
-/// "read everything again" also has the current state to read it against.</para>
-/// <para>Events are carried as they are, ids and flags only. Putting the message itself in the event, so a remote client
-/// does not call back once per id, is a later optimisation that belongs with the batch reads.</para>
+/// <para>The <see cref="Epoch"/> is new each time the server starts. A subscriber that remembers the epoch and the last
+/// sequence number it saw resumes exactly where it stopped, if the ring still holds what follows; otherwise (a first
+/// subscription, another epoch, a position that has aged out) it is handed a resync first and live events after it. A
+/// subscriber whose queue overflows loses the queue and is handed a resync, once, the way a provider's backlog does
+/// (<c>RealtimeBuffer</c>). So the events a subscriber receives are in sequence order with no gap that a resync does
+/// not announce.</para>
+/// <para>The server's state (<see cref="ServerState"/>) travels in the same sequence, as items of its own kind:
+/// <see cref="AppendState"/> gives one the next sequence number like any event. The log remembers the newest, and every
+/// resync it hands a subscriber (the opening one, or one that replaces an overflowed queue) is followed by that state,
+/// so a reader that has just been told "read everything again" also has the current state to read it against.</para>
+/// <para>Events are carried as they are, ids and flags only. Putting the message itself in the event, so a remote
+/// client does not call back once per id, is an optimization that belongs with the batch reads.</para>
 /// </remarks>
 public sealed class EventLog : IDisposable
 {
@@ -68,13 +70,14 @@ public sealed class EventLog : IDisposable
     /// <summary>Names this run of the server. A sequence number means nothing under another epoch.</summary>
     public string Epoch { get; }
 
-    /// <summary>How long the source feed waits after it ends before it is run again, as the composite does for a failed provider.</summary>
+    /// <summary>How long the source feed waits after it ends before it is run again, as the composite does for a failed
+    /// provider.</summary>
     public TimeSpan RetryDelay { get; init; } = TimeSpan.FromSeconds(3);
 
     /// <summary>
-    /// Called with each event from the source feed just before it is recorded, on the thread that delivers it and with no lock held.
-    /// The server's state publisher uses it to record a connection change in the state first, so a reader that is told "connected"
-    /// already holds a state that says so. A hook that throws is ignored.
+    /// Called with each event from the source feed just before it is recorded, on the thread that delivers it and with
+    /// no lock held. The server's state publisher uses it to record a connection change in the state first, so a reader
+    /// that is told "connected" already holds a state that says so. A hook that throws is ignored.
     /// </summary>
     public Action<RealtimeEvent>? BeforeSourceEvent { get; init; }
 
@@ -89,55 +92,60 @@ public sealed class EventLog : IDisposable
 
     public int SubscriberCount { get { lock (gate) return subscribers.Count; } }
 
-    /// <summary>How many times the source feed has been started: one however many subscribers there are, more only after it ended.</summary>
+    /// <summary>How many times the source feed has been started: one however many subscribers there are, more only
+    /// after it ended.</summary>
     public int SourceRuns => Volatile.Read(ref sourceRuns);
 
     /// <summary>How many times a subscriber's queue has overflowed and been replaced by a resync.</summary>
     public int Overflows => Volatile.Read(ref overflows);
 
     /// <summary>
-    /// Records an event and hands it to every subscriber without waiting for any. The source feed's events come here; a server may
-    /// add its own. Returns the sequence number it was given.
+    /// Records an event and hands it to every subscriber without waiting for any. The source feed's events come here; a
+    /// server may add its own. Returns the sequence number it was given.
     /// </summary>
     public long Append(RealtimeEvent change) => Record(position => new EventItem(position, change), null);
 
     /// <summary>
-    /// Records the server's state as an item of its own kind and remembers it as the newest. The caller appends only a state that
-    /// differs from the last (<see cref="StatePublisher"/>); a state is not deduplicated here. Returns its sequence number.
+    /// Records the server's state as an item of its own kind and remembers it as the newest. The caller appends only a
+    /// state that differs from the last (<see cref="StatePublisher"/>); a state is not deduplicated here. Returns its
+    /// sequence number.
     /// </summary>
     public long AppendState(ServerState state) => Record(position => new EventItem(position, null, state), state);
 
     /// <summary>
-    /// Records a fact about an account that no state shows in the sequence, so a reader that resumes is given it
-    /// too. A reader that fell behind and was handed a resync reads everything again, which is what a missed signal needs.
+    /// Records a fact about an account that no state shows in the sequence, so a reader that resumes is given it too. A
+    /// reader that fell behind and was handed a resync reads everything again, which is what a missed signal needs.
     /// </summary>
     public long AppendSignal(AccountSignal signal) => Record(position => new EventItem(position, null, null, signal), null);
 
     /// <summary>
-    /// Records that a provider caught up on messages after connecting, in the sequence, so a reader that resumes is given
-    /// it too. A reader that fell behind and was handed a resync loses it, which costs only a picture prepared ahead.
+    /// Records that a provider caught up on messages after connecting, in the sequence, so a reader that resumes is
+    /// given it too. A reader that fell behind and was handed a resync loses it, which costs only a picture prepared
+    /// ahead.
     /// </summary>
     public long AppendCaughtUp(CaughtUpNotice notice) => Record(position => new EventItem(position, null, null, null, notice), null);
 
     /// <summary>
-    /// Records one commit to the server's shared state in the sequence, so a reader that resumes is given it too. The store appends
-    /// each commit while it still holds its own lock, so the commits are in the sequence in the order of their revs. A reader that fell behind and was
-    /// handed a resync reads what it missed with <c>state.sync</c>.
+    /// Records one commit to the server's shared state in the sequence, so a reader that resumes is given it too. The
+    /// store appends each commit while it still holds its own lock, so the commits are in the sequence in the order of
+    /// their revs. A reader that fell behind and was handed a resync reads what it missed with <c>state.sync</c>.
     /// </summary>
     public long AppendShared(SharedChange change) => Record(position => new EventItem(position, null, Shared: change), null);
 
     /// <summary>
-    /// Records one change to the server's whole copy of a conversation in the sequence, just after the realtime event that caused it, so a
-    /// reader that resumes is given it too. A reader that fell behind and was handed a resync reads what it missed with <c>history.changes</c>.
+    /// Records one change to the server's whole copy of a conversation in the sequence, just after the realtime event
+    /// that caused it, so a reader that resumes is given it too. A reader that fell behind and was handed a resync
+    /// reads what it missed with <c>history.changes</c>.
     /// </summary>
     public long AppendHistory(HistoryChange change) => Record(position => new EventItem(position, null, History: change), null);
 
-    /// <summary>Records a conversation's list row as the server now keeps it, for connections of 25 and later.</summary>
+    /// <summary>Records a conversation's list row as the server now keeps it, for connections of 25 and
+    /// later.</summary>
     public long AppendRow(HistoryRowChange change) => Record(position => new EventItem(position, null, Row: change), null);
 
     /// <summary>
-    /// Starts running the source feed with no reader yet: a server that keeps something of its own from the events (the whole history) needs them whether or not
-    /// a client is connected. Does nothing once the feed runs.
+    /// Starts running the source feed with no reader yet: a server that keeps something of its own from the events (the
+    /// whole history) needs them whether or not a client is connected. Does nothing once the feed runs.
     /// </summary>
     public void Start()
     {
@@ -172,9 +180,10 @@ public sealed class EventLog : IDisposable
     }
 
     /// <summary>
-    /// Starts a feed for one reader. With the <paramref name="epoch"/> and <paramref name="since"/> of the last event it saw, and
-    /// the ring still holding everything after it, the feed begins with exactly those events; otherwise with a resync. Either way
-    /// the current state follows, then live events. Starts the source feed if this is its first reader.
+    /// Starts a feed for one reader. With the <paramref name="epoch"/> and <paramref name="since"/> of the last event
+    /// it saw, and the ring still holding everything after it, the feed begins with exactly those events; otherwise
+    /// with a resync. Either way the current state follows, then live events. Starts the source feed if this is its
+    /// first reader.
     /// </summary>
     public EventSubscription Subscribe(long? since = null, string? epoch = null)
     {
@@ -183,8 +192,9 @@ public sealed class EventLog : IDisposable
             ObjectDisposedException.ThrowIf(disposed, this);
             var resumable = since is { } last && string.Equals(epoch, Epoch, StringComparison.Ordinal) && last >= head - held && last <= head;
             var queue = new EventQueue(subscriberQueue);
-            // Every feed opens up to date with the current state, when there is one: after a resync, and after a resumed reader's replay too, since a reader
-            // that resumes from a cursor it kept across its own restart (the phone) holds no state yet, and the replay has one only if the state changed.
+            // Every feed opens up to date with the current state, when there is one: after a resync, and after a
+            // resumed reader's replay too, since a reader that resumes from a cursor it kept across its own restart
+            // (the phone) holds no state yet, and the replay has one only if the state changed.
             IEnumerable<EventItem> current = latestState is { } state ? [new EventItem(head, null, state)] : [];
             if (resumable)
                 queue.Prefill(Enumerable.Range(1, (int)(head - since!.Value)).Select(offset => ring[(since.Value + offset - 1) % ring.Length]).Concat(current));
@@ -206,9 +216,9 @@ public sealed class EventLog : IDisposable
         lock (gate) subscribers.Remove(subscription);
     }
 
-    // The one consumer of the source. A source that ends (the composite never does) is the provider failure it would be inside
-    // the composite: the readers hear a disconnect, and after a pause the source runs again followed by a resync, since
-    // anything that happened in between was missed.
+    // The one consumer of the source. A source that ends (the composite never does) is the provider failure it would be
+    // inside the composite: the readers hear a disconnect, and after a pause the source runs again followed by a
+    // resync, since anything that happened in between was missed.
     private async Task PumpAsync(CancellationToken token)
     {
         while (!token.IsCancellationRequested)
@@ -254,7 +264,8 @@ public sealed class EventLog : IDisposable
     }
 }
 
-/// <summary>One reader's feed from an <see cref="EventLog"/>. Dispose it to stop; it also ends when the log is disposed.</summary>
+/// <summary>One reader's feed from an <see cref="EventLog"/>. Dispose it to stop; it also ends when the log is
+/// disposed.</summary>
 public sealed class EventSubscription : IDisposable
 {
     private readonly EventLog owner;
@@ -278,7 +289,8 @@ public sealed class EventSubscription : IDisposable
     /// <summary>The feed begins with a resync, not with a replay of what the reader missed.</summary>
     public bool Resync { get; }
 
-    /// <summary>The next item, waiting for one; null once the feed has ended and what was queued has been read.</summary>
+    /// <summary>The next item, waiting for one; null once the feed has ended and what was queued has been
+    /// read.</summary>
     public Task<EventItem?> ReadAsync(CancellationToken cancellationToken = default) => Queue.ReadAsync(cancellationToken);
 
     public void Dispose()
@@ -289,10 +301,10 @@ public sealed class EventSubscription : IDisposable
 }
 
 /// <summary>
-/// A bounded queue of feed items for one reader. When it would overflow it is emptied and replaced by a single resync that
-/// carries the position of the newest item lost, so what follows is still in order and the loss is announced once. The
-/// first items given to <see cref="Prefill"/> (a replay, or the opening resync) do not count against the bound; they are limited by
-/// what the log holds.
+/// A bounded queue of feed items for one reader. When it would overflow it is emptied and replaced by a single resync
+/// that carries the position of the newest item lost, so what follows is still in order and the loss is announced once.
+/// The first items given to <see cref="Prefill"/> (a replay, or the opening resync) do not count against the bound;
+/// they are limited by what the log holds.
 /// </summary>
 internal sealed class EventQueue(int capacity)
 {
@@ -323,8 +335,8 @@ internal sealed class EventQueue(int capacity)
             if (items.Count - exempt >= capacity)
             {
                 dropped = items.Count(queued => !queued.IsResync) + (item.IsResync ? 0 : 1);
-                // The newest state this queue has seen, dropped with the rest, goes back right after the resync that replaces them:
-                // a resync is always followed by the current state.
+                // The newest state this queue has seen, dropped with the rest, goes back right after the resync that
+                // replaces them: a resync is always followed by the current state.
                 var state = item.State ?? items.LastOrDefault(queued => queued.State is not null)?.State;
                 items.Clear();
                 exempt = 0;
@@ -343,7 +355,8 @@ internal sealed class EventQueue(int capacity)
         return dropped;
     }
 
-    /// <summary>Ends the queue: what it holds is still read, then <see cref="ReadAsync"/> returns null, or throws <paramref name="failure"/>.</summary>
+    /// <summary>Ends the queue: what it holds is still read, then <see cref="ReadAsync"/> returns null, or throws
+    /// <paramref name="failure"/>.</summary>
     public void Complete(Exception? failure = null)
     {
         TaskCompletionSource? wake;

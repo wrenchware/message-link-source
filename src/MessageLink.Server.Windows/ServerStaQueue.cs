@@ -5,10 +5,11 @@ using Windows.System;
 namespace MessageLink.Server.Windows;
 
 /// <summary>
-/// The server's STA thread as the Google browser sees it (<see cref="IStaQueue"/>): a Windows.System.DispatcherQueue made on the thread that
-/// pumps the shell's window, with no Windows App SDK (the SDK's own dispatcher is one more package; CoreMessaging makes the same kind of queue without it).
-/// The shell's message loop drains it, so the renewal's WebView2 controllers live on the thread that also answers a quit, Restart Manager and
-/// the end of the session. Proved by a spike before it was built.
+/// The server's STA thread as the Google browser sees it (<see cref="IStaQueue"/>): a Windows.System.DispatcherQueue
+/// made on the thread that pumps the shell's window, with no Windows App SDK (the SDK's own dispatcher is one more
+/// package; CoreMessaging makes the same kind of queue without it). The shell's message loop drains it, so the
+/// renewal's WebView2 controllers live on the thread that also answers a quit, Restart Manager and the end of the
+/// session.
 /// </summary>
 internal sealed class ServerStaQueue : IStaQueue
 {
@@ -24,7 +25,8 @@ internal sealed class ServerStaQueue : IStaQueue
 
     private ServerStaQueue(DispatcherQueueController controller) { this.controller = controller; queue = controller.DispatcherQueue; }
 
-    /// <summary>Makes the queue for the calling thread, which must be an STA thread that will pump messages. Throws if Windows will not make one.</summary>
+    /// <summary>Makes the queue for the calling thread, which must be an STA thread that will pump messages. Throws if
+    /// Windows will not make one.</summary>
     public static ServerStaQueue Create()
     {
         // DQTYPE_THREAD_CURRENT; DQTAT_COM_NONE because .NET has already made this thread an STA.
@@ -37,6 +39,7 @@ internal sealed class ServerStaQueue : IStaQueue
 
     public bool TryEnqueue(Action work) => queue.TryEnqueue(() => work());
 
-    /// <summary>Keeps the controller reachable for as long as the shell is (a collected controller would end the queue).</summary>
+    /// <summary>Keeps the controller reachable for as long as the shell is (a collected controller would end the
+    /// queue).</summary>
     public DispatcherQueueController Controller => controller;
 }

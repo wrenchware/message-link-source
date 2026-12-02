@@ -25,8 +25,8 @@ public sealed record StartupSettle(TimeSpan At, string Reason, int Pending, int 
 /// </remarks>
 public sealed class StartupProgress
 {
-    // Past this, the launch is over whatever is still pending. The owner's two launches on 2026-10-02 had every service
-    // connected by 4.8 s and the first full resync applied by 10.3 s; a service still connecting at thirty is a failure its
+    // Past this, the launch is over whatever is still pending. Measured launches had every service connected by
+    // 4.8 s and the first full resync applied by 10.3 s; a service still connecting at thirty is a failure its
     // own notice reports, not a launch.
     public static readonly TimeSpan Cap = TimeSpan.FromSeconds(30);
     // Shares of the taskbar's fill. Connecting is most of a launch's wait; a catch-up and the full resync follow it.

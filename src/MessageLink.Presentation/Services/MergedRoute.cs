@@ -76,7 +76,7 @@ public sealed record MergedRoute(ChatSummary Chat, MergedRouteBasis Basis, ChatS
         if (pinned is not null && usable.Count == 0) return Answer(pinned, MergedRouteBasis.PinnedOnly, null);
         bool OnUsable(ChatMessage message) => usable.Any(route => route.Id == message.ChatId);
         // The merge's copy says whether a newer incoming text ended the choice (MergedConversations.ObserveIncomingMessagesAsync, by EndsChoice). Ended
-        // here from what is on screen, a fresh choice flipped back at once whenever a service's clock ran ahead of this PC's.
+        // here from what is on screen, a fresh choice would flip back at once whenever a service's clock ran ahead of this PC's.
         if (group?.SendingRoute is { } manual && usable.FirstOrDefault(route => route.Id == manual.ChatId) is { } chosen)
             return Answer(chosen, MergedRouteBasis.Chosen, pinned) with { Choice = manual };
         if (Newest(rows.Where(message => MergedConversations.IsIncoming(message) && OnUsable(message))) is { } answered)
@@ -148,8 +148,8 @@ public sealed record MergedRoute(ChatSummary Chat, MergedRouteBasis Basis, ChatS
 
     /// <summary>
     /// The time a Send using choice made at <paramref name="now"/> carries: now, or the newest of <paramref name="seen"/> that would end it, so nothing
-    /// shown when the choice was made ends it. A service stamps its messages by its own clock, and one running ahead of this device's had a text
-    /// already on screen end a fresh choice the moment the send's own update arrived. Stored with the merge, the one time is what every device reads, and
+    /// shown when the choice was made ends it. A service stamps its messages by its own clock, and one running ahead of this device's would have a
+    /// text already on screen end a fresh choice the moment the send's own update arrives. Stored with the merge, the one time is what every device reads, and
     /// Android stamps by the same rule (MergedRoute.kt).
     /// </summary>
     /// <remarks>One time for every route: while one service runs ahead, a text through another whose clock is right ends the choice only once it is past

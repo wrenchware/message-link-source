@@ -374,11 +374,10 @@ func (a *adapter) login(ctx context.Context, r request) (any, string) {
 // How many times a conversation is asked of the ordinary connection for more of its history.
 //
 // None at all when it is encrypted. That history travels on the encrypted connection and lives in the local archive;
-// the ordinary connection has never answered one of these with a single row, which 0.1.200 established for the
-// refresh behind the page and is just as true of the rounds in front of it. The asking was not free: the first open
-// of each encrypted conversation in a session spent about 1.6 seconds on it and returned exactly the messages it
-// already had — returning=27 known=27, and returning=5 known=5, measured. Every open after that was instant, because
-// the one that paid had marked the conversation asked.
+// the ordinary connection never answers one of these with a single row, for the refresh behind the page or the
+// rounds in front of it. The asking is not free: it costs the first open of each encrypted conversation in a session
+// about 1.6 seconds and returns exactly the messages already held (returning=27 known=27, and returning=5 known=5,
+// measured).
 //
 // A conversation with nothing known needs two rounds: one to be given its most recent messages, one to page back
 // from them. The rounds stop as soon as one brings nothing, and the helper answers one call at a time, so this is

@@ -3,7 +3,8 @@ namespace MessageLink.App.Services.GoogleMessages;
 // Settings > Troubleshooting > Google Messages local data: what the backend itself holds by conversation number.
 internal sealed partial class GoogleMessagesBackend
 {
-    // Every conversation known, live or saved, hidden ones included: what a reset has to find before anything is deleted.
+    // Every conversation known, live or saved, hidden ones included: what a reset has to find before anything is
+    // deleted.
     internal GoogleChat[] KnownChatsSnapshot()
     {
         var known = new Dictionary<string, GoogleChat>(StringComparer.Ordinal);
@@ -20,8 +21,8 @@ internal sealed partial class GoogleMessagesBackend
         await StopHistoryIndexingAsync();
         await archive.ResetAsync(profile);
         await directoryGate.WaitAsync();
-        // The held whole list goes too: answered over the emptied conversations, the next list read after a reset came back
-        // with no Google conversation at all until a later read.
+        // The held whole list goes too: answered over the emptied conversations, the next list read after a reset would
+        // come back with no Google conversation at all until a later read.
         try { chats.Clear(); messages.Clear(); lock (listedChatIds) listedChatIds.Clear(); placeholders.Clear(); ArrivalHold.Clear(); lastListed = null; lastList = null; chatWritten.Clear(); }
         finally { directoryGate.Release(); }
         await ResetIdentitiesAsync(profile);

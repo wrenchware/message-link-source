@@ -6,30 +6,34 @@ namespace MessageLink.App.Services.GoogleMessages;
 
 internal sealed partial class GoogleMessagesBackend
 {
-    // Conversations dropped as placeholders (GoogleDirectory.IsLeftPlaceholder): Google still answers for them, so a client
-    // that asks after the drop is refused rather than bringing one back. A list that carries one again lets it in.
+    // Conversations dropped as placeholders (GoogleDirectory.IsLeftPlaceholder): Google still answers for them, so a
+    // client that asks after the drop is refused rather than bringing one back. A list that carries one again lets it
+    // in.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> placeholders = new(StringComparer.Ordinal);
     private GoogleArrivalHold? arrivalHold;
     private GoogleArrivalHold ArrivalHold => LazyInitializer.EnsureInitialized(ref arrivalHold, () => new(Publish));
 
-    // How long a new conversation's unsettled first message waits for its download to finish or move (GoogleArrivalHold).
+    // How long a new conversation's unsettled first message waits for its download to finish or move
+    // (GoogleArrivalHold).
     internal TimeSpan ArrivalHoldLimit { get; set; } = TimeSpan.FromSeconds(3);
 
     private bool IsPlaceholder(string chatId) => placeholders.ContainsKey(Models.Native(chatId));
 
     private const string GoneFromListWords = "This conversation isn't in your list any more. Open the one you want from the list.";
 
-    // A conversation left the list, and nothing is sent to it from an old notification or a client that has not heard yet. A dropped
-    // placeholder matters most: Google still answers for it, so a reply meant for a group reached the one person who wrote (audit,
-    // 2026-11-01). It is never redirected to the group: the person reviews where a message goes. The hidden row is what outlives a
-    // restart, as the placeholders above do not. New chat, a list or a real message lets a conversation back in.
+    // A conversation left the list, and nothing is sent to it from an old notification or a client that has not heard
+    // yet. A dropped placeholder matters most: Google still answers for it, so a reply meant for a group would reach
+    // the one person who wrote. It is never redirected to the group: the person reviews where a message goes. The
+    // hidden row is what outlives a restart, as the placeholders above do not. New chat, a list or a real message lets
+    // a conversation back in.
     private bool GoneFromList(string chatId)
     {
         var native = Models.Native(chatId);
         return placeholders.ContainsKey(native) || (chats.TryGetValue(native, out var known) ? known : archive.Chat(native)) is { Hidden: true };
     }
 
-    // Asked again just before the one send: the permission's own lookup, or a file's upload, takes time a move can land in.
+    // Asked again just before the one send: the permission's own lookup, or a file's upload, takes time a move can land
+    // in.
     internal void ThrowIfGoneFromList(string chatId)
     {
         if (!GoneFromList(chatId)) return;
@@ -37,8 +41,9 @@ internal sealed partial class GoogleMessagesBackend
         throw new SendException(false, GoneFromListWords);
     }
 
-    // Right after a restart the saved rows may not be here yet, and without them a conversation hidden before the restart looks like any
-    // other the phone still answers for. Their read waits at most this long, and a send without them is refused as not sent.
+    // Right after a restart the saved rows may not be here yet, and without them a conversation hidden before the
+    // restart looks like any other the phone still answers for. Their read waits at most this long, and a send without
+    // them is refused as not sent.
     private static readonly TimeSpan SavedChatsWait = TimeSpan.FromSeconds(5);
     private async Task<bool> SavedChatsReadAsync(CancellationToken cancellationToken)
     {
@@ -48,7 +53,8 @@ internal sealed partial class GoogleMessagesBackend
         catch (TimeoutException) { return false; }
     }
 
-    // A send already queued in the helper behind a slow upload was checked before this and runs after it, so the helper is told as well.
+    // A send already queued in the helper behind a slow upload was checked before this and runs after it, so the helper
+    // is told as well.
     private void HoldHelperSends(string chatId, bool held)
     {
         if (helper is not { } connection) return;
@@ -68,8 +74,9 @@ internal sealed partial class GoogleMessagesBackend
         return true;
     }
 
-    // Only a finished message proves the conversation is real: the person who wrote in a group also texting the owner alone, in the
-    // conversation Google opened for them. One still downloading, or retrying its download, may yet move as the first one did.
+    // Only a finished message proves the conversation is real: the person who wrote in a group also texting the user
+    // alone, in the conversation Google opened for them. One still downloading, or retrying its download, may yet move
+    // as the first one did.
     private static bool IsFinished(GoogleMessage message) => message.Status is
         "INCOMING_COMPLETE" or "INCOMING_DELIVERED" or "INCOMING_DISPLAYED" or "OUTGOING_COMPLETE" or "OUTGOING_DELIVERED" or "OUTGOING_DISPLAYED";
 
@@ -103,8 +110,8 @@ internal sealed partial class GoogleMessagesBackend
         if (events >= 0) GoogleMessagesLog.Write($"arrival released chat={GoogleMessagesLog.Tag(chatId)} reason=whole events={events}");
     }
 
-    // A message an event moved from one conversation to another. The one it left goes when it was only a placeholder: held,
-    // nothing of it was ever published; shown, clients are told it is gone.
+    // A message an event moved from one conversation to another. The one it left goes when it was only a placeholder:
+    // held, nothing of it was ever published; shown, clients are told it is gone.
     private void MessageMoved(string fromChatId, GoogleMessage message)
     {
         bool everListed;

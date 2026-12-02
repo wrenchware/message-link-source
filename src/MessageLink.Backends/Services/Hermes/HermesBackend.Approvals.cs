@@ -5,14 +5,16 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services.Hermes;
 
-// Hermes's approvals. A terminal command Hermes's approvals hold arrives in the run's events as approval.request, and Hermes waits
-// (approvals.timeout, 300 s by default) for POST runs/{run}/approval before it refuses the command itself. It is a message in the thread, answered from any of
-// the owner's devices: Approve runs it once, Deny refuses it. "For this session" and "always" are never offered: they reach past the one command shown (owner,
-// 2026-11-16). The command never enters a log. What answers it is saved with it, so one still pending when the server restarts is answerable again once its
-// run is followed again, and Hermes's own list of what it holds (a run's pending_controls) settles what was missed meanwhile.
+// Hermes's approvals. A terminal command Hermes's approvals hold arrives in the run's events as approval.request, and
+// Hermes waits (approvals.timeout, 300 s by default) for POST runs/{run}/approval before it refuses the command itself.
+// It is a message in the thread, answered from any of the user's devices: Approve runs it once, Deny refuses it. "For
+// this session" and "always" are never offered: they reach past the one command shown. The command never enters a log.
+// What answers it is saved with it, so one still pending when the server restarts is answerable again once its run is
+// followed again, and Hermes's own list of what it holds (a run's pending_controls) settles what was missed meanwhile.
 //
-// A request ends in one place, SettleAsync, from an answer, Hermes's deadline, Hermes no longer holding it, or the turn's end. Only an answer Hermes confirmed
-// says approved or denied; an answer of unknown outcome that Hermes then stops waiting on is closed, never "didn't run".
+// A request ends in one place, SettleAsync, from an answer, Hermes's deadline, Hermes letting it go, or the turn's end.
+// Only an answer Hermes confirmed says approved or denied; an answer of unknown outcome that Hermes then stops waiting
+// on is closed, never "didn't run".
 internal sealed partial class HermesBackend
 {
     internal const string ApprovalText = "Hermes needs your approval to run a command.";
@@ -20,14 +22,16 @@ internal sealed partial class HermesBackend
     internal const string CutRefusal = "This command can't be shown in full here, so it can only be denied. To run it, approve it in Hermes.";
     /// <summary>The longest an answer waits for Hermes before its outcome is unknown.</summary>
     internal TimeSpan AnswerTimeout { get; init; } = TimeSpan.FromSeconds(20);
-    /// <summary>How often the typing line is said again while a request waits: a client drops it after two minutes.</summary>
+    /// <summary>How often the typing line is said again while a request waits: a client drops it after two
+    /// minutes.</summary>
     internal TimeSpan WaitingRefresh { get; init; } = TimeSpan.FromSeconds(60);
 
     // Only while Hermes waits and its run is followed: what it takes to answer, by the request's message id.
     private readonly ConcurrentDictionary<string, Held> held = new(StringComparer.Ordinal);
 
-    // Expires: when Hermes said it stops waiting; null when it didn't say (session authority leaves timeout_s out of an API turn's request, and its
-    // approvals.timeout may be anything), and then only Hermes letting it go or the turn's end closes it.
+    // Expires: when Hermes said it stops waiting; null when it didn't say (session authority leaves timeout_s out of an
+    // API turn's request, and its approvals.timeout may be anything), and then only Hermes letting it go or the turn's
+    // end closes it.
     private sealed class Held(string profile, string chatId, string messageId, HermesApprovalRequest request, DateTimeOffset? expires)
     {
         public string Profile { get; } = profile;
@@ -38,14 +42,14 @@ internal sealed partial class HermesBackend
         public readonly CancellationTokenSource Done = new();
         public int Answering;
         public volatile bool TurnOpen = true;
-        // False once Hermes said it no longer holds it (approval.settled, or its run's pending_controls without it).
+        // False once Hermes said it let it go (approval.settled, or its run's pending_controls without it).
         public volatile bool Waiting = true;
         public bool Past(DateTimeOffset now) => Expires is { } until && now >= until;
     }
 
-    // A request in the run: a message in the thread, told as new so it notifies, and a clock that closes it when Hermes stops waiting. One already in the
-    // thread (its event read again from an earlier cursor, or listed in the run's status after a restart) is held as it is, never shown twice; one already
-    // settled there is not held again (null).
+    // A request in the run: a message in the thread, told as new so it notifies, and a clock that closes it when Hermes
+    // stops waiting. One already in the thread (its event read again from an earlier cursor, or listed in the run's
+    // status after a restart) is held as it is, never shown twice; one already settled there is not held again (null).
     private async Task<Held?> HoldAsync(string profile, string chatId, HermesApprovalRequest request)
     {
         var now = clock.GetUtcNow();
@@ -59,7 +63,8 @@ internal sealed partial class HermesBackend
             message = new HermesStoredMessage(NewMessageId(profile), now, false, ApprovalText, Kind: "approval", State: HermesMessageState.Done,
                 Approval: new(request.Command, request.Description, AgentApprovalStates.Pending, expires, request.Advised, request.Cut),
                 Hold: new(request.RunId, request.RequestId, request.Generation));
-            // Told as new, so it notifies; held only once it is saved, under the same gate, so the request can't be held twice.
+            // Told as new, so it notifies; held only once it is saved, under the same gate, so the request can't be
+            // held twice.
             await book.CommitAsync(thread with { Messages = [.. thread.Messages, message] }, [message.Id]).ConfigureAwait(false);
             return ((Held?)Track(profile, chatId, message), true);
         }).ConfigureAwait(false);
@@ -70,7 +75,8 @@ internal sealed partial class HermesBackend
         return entry;
     }
 
-    // Under the gate: a saved request held again, answerable by what was saved with it, with its clock running from the deadline saved.
+    // Under the gate: a saved request held again, answerable by what was saved with it, with its clock running from the
+    // deadline saved.
     private Held Track(string profile, string chatId, HermesStoredMessage message)
     {
         var approval = message.Approval!;
@@ -82,7 +88,7 @@ internal sealed partial class HermesBackend
         return entry;
     }
 
-    // Hermes no longer holds the request: answered somewhere else, timed out on its side, or its run moved on.
+    // Hermes has let the request go: answered somewhere else, timed out on its side, or its run moved on.
     private async Task LetGoAsync(Held entry)
     {
         entry.Waiting = false;
@@ -101,7 +107,8 @@ internal sealed partial class HermesBackend
                 await Task.Delay(left < WaitingRefresh ? left : WaitingRefresh, clock, both.Token).ConfigureAwait(false);
                 if (entry.TurnOpen && !entry.Past(clock.GetUtcNow()) && Volatile.Read(ref entry.Answering) == 0) Typing(entry.ChatId, WaitingStatus, stopped: false);
             }
-            // Hermes refused it at its own deadline. An answer on its way now settles it, or leaves it to ReconcileAsync once it is back.
+            // Hermes refused it at its own deadline. An answer on its way now settles it, or leaves it to
+            // ReconcileAsync once it is back.
             await ReconcileAsync(entry).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { }
@@ -118,8 +125,8 @@ internal sealed partial class HermesBackend
         }
     }
 
-    // Closes a request Hermes no longer waits on (its deadline passed, Hermes let it go, or its turn ended), unless an answer is on its way: that answer's
-    // own end comes back here, so whichever of the two finishes last settles it.
+    // Closes a request Hermes has stopped waiting on (its deadline passed, Hermes let it go, or its turn ended), unless
+    // an answer is on its way: that answer's own end comes back here, so whichever of the two finishes last settles it.
     private async Task ReconcileAsync(Held entry)
     {
         if (!held.ContainsKey(entry.MessageId) || Volatile.Read(ref entry.Answering) != 0) return;
@@ -145,7 +152,8 @@ internal sealed partial class HermesBackend
         {
             // Its run is being followed again after a restart and holds it again in a moment: left as it stands.
             if (runOpen) return stored.State;
-            // Pending in the thread with nothing to answer it by: Hermes's turn ended without the thread being told. Said as it stands.
+            // Pending in the thread with nothing to answer it by: Hermes's turn ended without the thread being told.
+            // Said as it stands.
             await SettleAsync(new(profile, chatId, messageId, new("", "", null, "", null, null, false), null), AgentApprovalStates.Closed, answered: false).ConfigureAwait(false);
             return AgentApprovalStates.Closed;
         }
@@ -175,14 +183,15 @@ internal sealed partial class HermesBackend
             var state = settled ? approve ? AgentApprovalStates.Approved : AgentApprovalStates.Denied
                 : entry.Past(clock.GetUtcNow()) ? AgentApprovalStates.Expired : AgentApprovalStates.Closed;
             log($"hermes approval answered profile={Tag(profile)} choice={choice} outcome={state} ms={(long)clock.GetElapsedTime(started).TotalMilliseconds}");
-            // Hermes said no to an answer after an earlier one of unknown outcome: whether the earlier one ran isn't known, so SettleAsync closes it.
+            // Hermes said no to an answer after an earlier one of unknown outcome: whether the earlier one ran isn't
+            // known, so SettleAsync closes it.
             await SettleAsync(entry, state, answered: settled).ConfigureAwait(false);
             return await HeldStateAsync(entry).ConfigureAwait(false);
         }
         catch (HermesException failure) when (failure.Failure == HermesFailure.Unknown)
         {
-            // The answer may have reached Hermes. Never sent again by itself; the person may answer again while Hermes still waits, which Hermes refuses if
-            // the first one settled it.
+            // The answer may have reached Hermes. Never sent again by itself; the person may answer again while Hermes
+            // still waits, which Hermes refuses if the first one settled it.
             log($"hermes approval answered profile={Tag(profile)} choice={choice} outcome=unknown code={failure.Code}");
             await SettleAsync(entry, AgentApprovalStates.Unknown, answered: true).ConfigureAwait(false);
             return AgentApprovalStates.Unknown;
@@ -213,8 +222,9 @@ internal sealed partial class HermesBackend
             .ConfigureAwait(false);
     }
 
-    // Writes how the request stands. A state that came from no answer never replaces one that did. One that ends the wait on an answer of unknown outcome
-    // is "closed", never "expired": the answer may have run the command, so nothing may say it didn't. A final state ends the wait.
+    // Writes how the request stands. A state that came from no answer never replaces one that did. One that ends the
+    // wait on an answer of unknown outcome is "closed", never "expired": the answer may have run the command, so
+    // nothing may say it didn't. A final state ends the wait.
     private async Task SettleAsync(Held entry, string state, bool answered)
     {
         var changed = await threads.HoldAsync(async book =>

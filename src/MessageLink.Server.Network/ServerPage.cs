@@ -10,42 +10,54 @@ using MessageLink.Protocol;
 namespace MessageLink.Server.Network;
 
 /// <summary>
-/// The server's own page, for its owner in a browser on the home network: what the server is and holds, its paired devices, its accounts (connected and removed here), a new pairing code with the address and fingerprint a PC needs, and the server's recent log.
+/// The server's own page, for the server's owner in a browser on the home network: what the server is and holds, its
+/// paired devices, its accounts (connected and removed here), a new pairing code with the address and fingerprint a PC
+/// needs, and the server's recent log.
 /// <para>
-/// It is served on the host's one HTTPS port beside <c>/v1/socket</c>, and only when the owner set a password (<c>MESSAGES_ADMIN_PASSWORD</c>, at least
-/// <see cref="MinimumPassword"/> characters); without one every path but the socket stays 404. Signing in sets a cookie good for <see cref="SessionLifetime"/>, made with a key
-/// kept with the server's keys (<see cref="KeyFile"/>) and the password, so it survives the nightly update and is void once the password changes or anyone signs out (which
-/// ends every sign-in: a cookie is not kept to one port, so another HTTPS service on the same address is sent it too, and only the password itself makes a pairing code or
-/// removes a device). Every form carries a token tied to that cookie and must come from this page's own origin; password tries are paced as wrong pairing codes are. It answers
-/// only addresses on the home network or a private network (<see cref="FromHome"/>). Each answer closes its connection, so the page never holds one of the door's few places,
+/// It is served on the host's one HTTPS port beside <c>/v1/socket</c>, and only when the server's owner set a password
+/// (<c>MESSAGES_ADMIN_PASSWORD</c>, at least <see cref="MinimumPassword"/> characters); without one every path but the
+/// socket stays 404. Signing in sets a cookie good for <see cref="SessionLifetime"/>, made with a key kept with the
+/// server's keys (<see cref="KeyFile"/>) and the password, so it survives the nightly update and is void once the
+/// password changes or anyone signs out (which ends every sign-in: a cookie is not kept to one port, so another HTTPS
+/// service on the same address is sent it too, and only the password itself makes a pairing code or removes a device).
+/// Every form carries a token tied to that cookie and must come from this page's own origin; password tries are paced
+/// as wrong pairing codes are. It answers only addresses on the home network or a private network
+/// (<see cref="FromHome"/>). Each answer closes its connection, so the page never holds one of the door's few places,
 /// and nothing from a browser can reach the socket (it refuses any request that names an origin).
 /// </para>
-/// Logged: <c>server page on|off reason=</c> once, <c>server page sign_in outcome=signed_in</c>, <c>server page sign_out</c>, and <c>server page password outcome=wrong|paced</c>
-/// the first time and then one in a hundred; never the password, a cookie, an address or a name.
+/// Logged: <c>server page on|off reason=</c> once, <c>server page sign_in outcome=signed_in</c>,
+/// <c>server page sign_out</c>, and <c>server page password outcome=wrong|paced</c> the first time and then one in a
+/// hundred; never the password, a cookie, an address or a name.
 /// </summary>
 internal sealed partial class ServerPage
 {
-    /// <summary>The shortest password the page accepts; a shorter one leaves the page off, said once in the log.</summary>
+    /// <summary>The shortest password the page accepts; a shorter one leaves the page off, said once in the
+    /// log.</summary>
     public const int MinimumPassword = 12;
 
-    /// <summary>The longest password the page accepts, in UTF-8 bytes: a form with it and the page's token stays within <see cref="MaxBody"/> however it is encoded.</summary>
+    /// <summary>The longest password the page accepts, in UTF-8 bytes: a form with it and the page's token stays within
+    /// <see cref="MaxBody"/> however it is encoded.</summary>
     public const int MaximumPasswordBytes = 128;
 
     /// <summary>
-    /// The cookie a sign-in sets. <c>__Host-</c>: a browser takes it only over HTTPS, for this host alone, path <c>/</c> and no Domain, so a site on a sibling name
-    /// can't plant or replace it. It doesn't keep it from another port of the same host; the tailnet name, which only this server answers, does.
+    /// The cookie a sign-in sets. <c>__Host-</c>: a browser takes it only over HTTPS, for this host alone, path
+    /// <c>/</c> and no Domain, so a site on a sibling name can't plant or replace it. It doesn't keep it from another
+    /// port of the same host; the tailnet name, which only this server answers, does.
     /// </summary>
     public const string CookieName = "__Host-messages-server";
 
     /// <summary>How long a sign-in lasts; signing out, or changing the password, ends every one at once.</summary>
     public static readonly TimeSpan SessionLifetime = TimeSpan.FromDays(7);
 
-    /// <summary>The page's own key, with the server's keys (off the data volume), made on the first start with a password.</summary>
+    /// <summary>The page's own key, with the server's keys (off the data volume), made on the first start with a
+    /// password.</summary>
     public const string KeyFile = "server-page.key";
 
     /// <summary>
-    /// How many times every sign-in has been ended (a sign-out, a new password, the page turned off), with which password it was last on, kept with the keys: the count is part
-    /// of every sign-in's key, so each of those voids every sign-in made before it, across restarts and whatever the clock says, even when an earlier password comes back.
+    /// How many times every sign-in has been ended (a sign-out, a new password, the page turned off), with which
+    /// password it was last on, kept with the keys: the count is part of every sign-in's key, so each of those voids
+    /// every sign-in made before it, across restarts and whatever the clock says, even when an earlier password comes
+    /// back.
     /// </summary>
     public const string SignedOutFile = "server-page.signed-out";
 
@@ -55,13 +67,15 @@ internal sealed partial class ServerPage
     /// <summary>The most the notifications form may send: its two files and the password.</summary>
     public const int MaxUpload = 2 * PushSwitch.MaxFile + 4096;
 
-    /// <summary>The server's pushes as the page shows and sets them up: the switch they go through, which devices have signed up for them, and how they are doing.</summary>
+    /// <summary>The server's pushes as the page shows and sets them up: the switch they go through, which devices have
+    /// signed up for them, and how they are doing.</summary>
     internal sealed record Pushes(PushSwitch Switch, PushRegistry Registry, PushHealth Health, PhoneContactsQueue? Contacts = null);
 
     /// <summary>The most of the server's log the page shows: its end.</summary>
     public const int LogTail = 64 * 1024;
 
-    // What sign-ins are made with: a MAC of the password given in the environment, or of the stored hash (ServerPage.Setup.cs). Changed once, when first run sets it.
+    // What sign-ins are made with: a MAC of the password given in the environment, or of the stored hash
+    // (ServerPage.Setup.cs). Changed once, when first run sets it.
     private volatile byte[] credential;
     private volatile byte[] sessionKey;
     private readonly byte[] secret;
@@ -76,7 +90,8 @@ internal sealed partial class ServerPage
     private readonly TimeProvider time;
     private readonly Action<string> log;
     private readonly object gate = new();
-    // Password tries that keep failing wait as pairing codes do (TryPacing): free for a few, then doubling; every source waits a moment after any try.
+    // Password tries that keep failing wait as pairing codes do (TryPacing): free for a few, then doubling; every
+    // source waits a moment after any try.
     private readonly TryPacing passwordTries;
     // Whether a step asks for the password again, drawn and checked by the same answer (PasswordAgain.cs).
     private readonly PasswordAgain passwordAgain;
@@ -90,7 +105,8 @@ internal sealed partial class ServerPage
     private readonly ServerPageBackups? backups;
     private readonly ServerPageParts parts;
 
-    // credential is the environment's password (MAC), or null with the stored one (stored) or with none yet (first run, setting up).
+    // credential is the environment's password (MAC), or null with the stored one (stored) or with none yet (first run,
+    // setting up).
     private ServerPage(ServerPageParts parts, byte[]? credential, StoredPassword? stored, byte[] secret, long generation, string passwordCheck)
     {
         this.parts = parts;
@@ -114,15 +130,19 @@ internal sealed partial class ServerPage
     }
 
     /// <summary>
-    /// The page, when <see cref="ServerPageParts.Password"/> allows one; null otherwise, said once as <c>server page off reason=</c>: <c>no_password</c>, <c>short_password</c> (under
-    /// <see cref="MinimumPassword"/> characters), <c>long_password</c> (over <see cref="MaximumPasswordBytes"/>), <c>changed_by_unraid</c> (see <see cref="UnraidWouldChange"/>),
-    /// or <c>key</c> (its key cannot be kept). Turned off, or on with another password than last time, it ends every sign-in made before.
-    /// A transition that cannot keep that invalidation refuses startup rather than let an earlier password revive old sign-ins on a later restart.
+    /// The page, when <see cref="ServerPageParts.Password"/> allows one; null otherwise, said once as
+    /// <c>server page off reason=</c>: <c>no_password</c>, <c>short_password</c> (under <see cref="MinimumPassword"/>
+    /// characters), <c>long_password</c> (over <see cref="MaximumPasswordBytes"/>), <c>changed_by_unraid</c> (see
+    /// <see cref="UnraidWouldChange"/>), or <c>key</c> (its key cannot be kept). Turned off, or on with another
+    /// password than last time, it ends every sign-in made before. A transition that cannot keep that invalidation
+    /// refuses startup rather than let an earlier password revive old sign-ins on a later restart.
     /// </summary>
     /// <para>
-    /// With <see cref="ServerPageParts.Setup"/> (the server's first run) and no password in the environment, the page is on all the same: with the password the
-    /// owner chose on it, kept as a slow hash with the keys (<see cref="StoredPassword"/>, <c>server page on password=stored</c>), or, before one is chosen, as a setup screen
-    /// that takes a one-time setup code printed to the container's output (<c>server page setup</c>). A password in the environment always wins.
+    /// With <see cref="ServerPageParts.Setup"/> (the server's first run) and no password in the environment, the page
+    /// is on all the same: with the password the server's owner set on it, kept as a slow hash with the keys
+    /// (<see cref="StoredPassword"/>, <c>server page on password=stored</c>), or, before one is chosen, as a setup
+    /// screen that takes a one-time setup code printed to the container's output (<c>server page setup</c>). A password
+    /// in the environment always wins.
     /// </para>
     public static ServerPage? Create(ServerPageParts parts)
     {
@@ -146,7 +166,8 @@ internal sealed partial class ServerPage
         if (refusal is not null)
         {
             log($"server page off reason={refusal}");
-            // A page that was on, turned off: whatever sign-ins it made end, so turning it on again later (even with the same password) brings none of them back.
+            // A page that was on, turned off: whatever sign-ins it made end, so turning it on again later (even with
+            // the same password) brings none of them back.
             if (File.Exists(Path.Combine(keysFolder, KeyFile)) && ReadState(stateFile) is var (count, last) && last != OffWord)
                 KeepStartupState(stateFile, count < 0 ? RandomNumberGenerator.GetInt32(1, int.MaxValue) : count + 1, OffWord, log);
             return null;
@@ -158,9 +179,10 @@ internal sealed partial class ServerPage
             log($"server page off reason=key type={failure.GetType().Name}");
             return null;
         }
-        // The count kept from before the start (none yet is 0). One that cannot be read is a new random count; another password than the one it was last on, or the page
-        // having been off, the next count: either way every earlier sign-in is void.
-        // Setting up, there is no sign-in to keep: the page counts as off, so whatever sign-ins an earlier password made stay void.
+        // The count kept from before the start (none yet is 0). One that cannot be read is a new random count; another
+        // password than the one it was last on, or the page having been off, the next count: either way every earlier
+        // sign-in is void. Setting up, there is no sign-in to keep: the page counts as off, so whatever sign-ins an
+        // earlier password made stay void.
         var fromEnvironment = !string.IsNullOrEmpty(password);
         var check = fromEnvironment ? Convert.ToHexStringLower(Mac(secret, "check|" + password))[..16] : stored is not null ? StoredCheck(secret, stored) : OffWord;
         var (signOuts, lastCheck) = ReadState(stateFile);
@@ -174,8 +196,9 @@ internal sealed partial class ServerPage
     }
 
     /// <summary>
-    /// Whether Unraid would change the password between the template and the container: its editor collapses runs of white space, decodes <c>&amp;name;</c> and <c>&amp;#n;</c>
-    /// codes and may trim the ends, so such a password stops working after the next update with nothing said. Refused instead, so the log says why the page is off.
+    /// Whether Unraid would change the password between the template and the container: its editor collapses runs of
+    /// white space, decodes <c>&amp;name;</c> and <c>&amp;#n;</c> codes and may trim the ends, so such a password stops
+    /// working after the next update with nothing said. Refused instead, so the log says why the page is off.
     /// </summary>
     public static bool UnraidWouldChange(string password) =>
         password != password.Trim() || password.Any(char.IsControl) || EntityShape().IsMatch(password)
@@ -184,8 +207,8 @@ internal sealed partial class ServerPage
     [System.Text.RegularExpressions.GeneratedRegex("&(#[0-9]+|#[xX][0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]*);")]
     private static partial System.Text.RegularExpressions.Regex EntityShape();
 
-    // The state file: the count, a space, and a short check of the password it was last on (or "off"). Its first form (the count alone) reads as no check. (-1, null) when
-    // it cannot be read, (0, null) when there is none.
+    // The state file: the count, a space, and a short check of the password it was last on (or "off"). Its first form
+    // (the count alone) reads as no check. (-1, null) when it cannot be read, (0, null) when there is none.
     private const string OffWord = "off";
 
     private static (long Count, string? Check) ReadState(string path)
@@ -213,7 +236,8 @@ internal sealed partial class ServerPage
     private static void KeepStartupState(string path, long count, string check, Action<string> log)
     {
         if (TryWriteState(path, count, check)) return;
-        // The prior state is still readable: merely using a fresh in-memory generation would revive its cookies when the old password returns.
+        // The prior state is still readable: merely using a fresh in-memory generation would revive its cookies when
+        // the old password returns.
         log("server page state kept=false action=start_refused");
         throw new InvalidOperationException("server_page_state_not_saved");
     }
@@ -232,7 +256,8 @@ internal sealed partial class ServerPage
         return made;
     }
 
-    // A file written whole under a name of its own first (made new, owner-only from its creation, so nothing planted there is followed) and then moved into place.
+    // A file written whole under a name of its own first (made new, owner-only from its creation, so nothing planted
+    // there is followed) and then moved into place.
     private static void WriteNew(string path, byte[] bytes, bool overwrite)
     {
         var temporary = $"{path}.{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8))}.tmp";
@@ -248,8 +273,9 @@ internal sealed partial class ServerPage
     }
 
     /// <summary>
-    /// Whether a browser at <paramref name="address"/> may have the page: one on the home network or a private network the owner reaches it by (loopback, the private and
-    /// link-local IPv4 ranges, IPv6 unique-local and link-local). The host's gateway is excluded because Docker's IPv6 proxy can hide an outside peer behind it.
+    /// Whether a browser at <paramref name="address"/> may have the page: one on the home network or a private network
+    /// the server's owner reaches it by (loopback, the private and link-local IPv4 ranges, IPv6 unique-local and
+    /// link-local). The host's gateway is excluded because Docker's IPv6 proxy can hide an outside peer behind it.
     /// </summary>
     public static bool FromHome(IPAddress? address)
         => FromHome(address, ProxyGateways.Value);
@@ -260,7 +286,8 @@ internal sealed partial class ServerPage
         System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
             .SelectMany(n => n.GetIPProperties().GatewayAddresses).Select(g => g.Address).ToArray());
 
-    /// <summary>Whether a request carries a reverse proxy's forwarding headers: then its address is the proxy's, not the sender's.</summary>
+    /// <summary>Whether a request carries a reverse proxy's forwarding headers: then its address is the proxy's, not
+    /// the sender's.</summary>
     public static bool Proxied(HttpRequest request) =>
         ProxyHeaders.Any(name => request.Headers.ContainsKey(name));
 
@@ -281,13 +308,15 @@ internal sealed partial class ServerPage
         return address.IsIPv6LinkLocal || address.IsIPv6UniqueLocal;
     }
 
-    /// <summary>The page's logo, shown before signing in too (it is the app's own icon, nothing of the server's).</summary>
+    /// <summary>The page's logo, shown before signing in too (it is the app's own icon, nothing of the
+    /// server's).</summary>
     public const string LogoPath = "/logo.png";
 
     private static readonly Lazy<byte[]> Logo = new(() => Picture("server-page-logo.png"));
 
-    // The page's typeface, Inter (SIL Open Font License, Assets/inter-OFL.txt), its Latin letters only: served here, since the page loads nothing from anywhere else.
-    // Like the logo it needs no sign-in. A browser keeps it a year, so it costs one of the door's two places per address once, not on every page.
+    // The page's typeface, Inter (SIL Open Font License, Assets/inter-OFL.txt), its Latin letters only: served here,
+    // since the page loads nothing from anywhere else. Like the logo it needs no sign-in. A browser keeps it a year, so
+    // it costs one of the door's two places per address once, not on every page.
     internal const string FontPath = "/page-font.woff2";
 
     private static readonly Lazy<byte[]> Font = new(() => Picture("server-page-font.woff2"));
@@ -305,15 +334,18 @@ internal sealed partial class ServerPage
 
     private enum Try { Right, Wrong, Paced }
 
-    // One password try, to sign in or asked again before a code or a removal (`purpose`, for the log). Paced as wrong pairing codes are: a source that keeps getting it
-    // wrong waits longer each time, and every source waits a moment after any try. The moment is claimed under the same lock it is looked at in, so tries sent together are
-    // one try and the rest are told to wait. Wrong and paced tries are logged the first time and then one in a hundred, so guessing cannot fill the server's log.
+    // One password try, to sign in or asked again before a code or a removal (`purpose`, for the log). Paced as wrong
+    // pairing codes are: a source that keeps getting it wrong waits longer each time, and every source waits a moment
+    // after any try. The moment is claimed under the same lock it is looked at in, so tries sent together are one try
+    // and the rest are told to wait. Wrong and paced tries are logged the first time and then one in a hundred, so
+    // guessing cannot fill the server's log.
     private Try CheckPassword(HttpContext context, string presented, string purpose) =>
         CheckPassword(PairingCodes.Key(context.Connection.RemoteIpAddress), presented, purpose);
 
     private Try CheckPassword(string source, string presented, string purpose)
     {
-        // Too soon, or a new source while every place is held by sources still waiting: not looked at, so a guess made then told nothing.
+        // Too soon, or a new source while every place is held by sources still waiting: not looked at, so a guess made
+        // then told nothing.
         if (!passwordTries.TryClaim(source, out var claim))
         {
             lock (gate) Sampled(ref pacedTries, "paced", purpose);
@@ -357,7 +389,8 @@ internal sealed partial class ServerPage
         Redirect(context.Response, SectionPath(section));
     }
 
-    // Whether this request's browser must type the password again for `purpose`: the one answer its form is drawn with and checked by (PasswordAgain.cs).
+    // Whether this request's browser must type the password again for `purpose`: the one answer its form is drawn with
+    // and checked by (PasswordAgain.cs).
     private bool AsksPassword(HttpContext context, string purpose) => passwordAgain.Asks(Session(context.Request), OnThisPc(context), purpose);
 
     // A step's password field, or for a browser that needn't type it (AsksPassword) an empty hidden one in its place.
@@ -370,13 +403,15 @@ internal sealed partial class ServerPage
     // The end of a sentence that says why the step asks: nothing about the password for a browser that isn't asked.
     private string AskedAgain(HttpContext context, string purpose) => AsksPassword(context, purpose) ? ", so the server's password is asked for again." : ".";
 
-    // The password asked again (a code, a removal): true to go on; otherwise the page is answered with `body` saying why.
+    // The password asked again (a code, a removal): true to go on; otherwise the page is answered with `body` saying
+    // why.
     private async Task<bool> PasswordAgainAsync(HttpContext context, IFormCollection form, string purpose, string title, Func<string, string> body)
     {
         var presented = form["password"].ToString();
         var session = Session(context.Request);
         var answer = passwordAgain.Judge(session, OnThisPc(context), purpose, presented);
-        // A form drawn without the field (the password typed a moment ago) and sent once that moment ran out: asked for, not counted as a wrong try.
+        // A form drawn without the field (the password typed a moment ago) and sent once that moment ran out: asked
+        // for, not counted as a wrong try.
         if (answer == PasswordAgain.Answer.Asked)
         {
             await PageAsync(context, StatusCodes.Status401Unauthorized, title, body("Enter the server password.")).ConfigureAwait(false);
@@ -397,8 +432,9 @@ internal sealed partial class ServerPage
         }
     }
 
-    // Signing out ends every sign-in, in this browser or any other (a copied cookie with them): the next number is part of the key from now on, kept with the keys across
-    // restarts. One at a time, so the count, the key and the file always agree. False when it could not be kept: it holds until the server starts again.
+    // Signing out ends every sign-in, in this browser or any other (a copied cookie with them): the next number is part
+    // of the key from now on, kept with the keys across restarts. One at a time, so the count, the key and the file
+    // always agree. False when it could not be kept: it holds until the server starts again.
     private bool SignOutEverywhere()
     {
         lock (signingOut)
@@ -423,7 +459,8 @@ internal sealed partial class ServerPage
     private static CookieOptions Cookie(DateTimeOffset expires) =>
         new() { HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict, Path = "/", Expires = expires, IsEssential = true };
 
-    // A session: when it ends and 16 random bytes, then their MAC under the session key (which the password is part of). Nothing is kept on the server.
+    // A session: when it ends and 16 random bytes, then their MAC under the session key (which the password is part
+    // of). Nothing is kept on the server.
     private string NewSession(DateTimeOffset expires)
     {
         var payload = new byte[24];
@@ -445,11 +482,13 @@ internal sealed partial class ServerPage
         if (bytes.Length != 24 + 32 || !CryptographicOperations.FixedTimeEquals(bytes.AsSpan(24), Mac(sessionKey, bytes[..24]))) return null;
         var expiresAt = DateTimeOffset.FromUnixTimeSeconds(Math.Clamp(System.Buffers.Binary.BinaryPrimitives.ReadInt64BigEndian(bytes), 0, 253402300799));
         var now = time.GetUtcNow();
-        // Past its end, or ending further off than a sign-in lasts (made under a longer lifetime, or with the clock ahead): void.
+        // Past its end, or ending further off than a sign-in lasts (made under a longer lifetime, or with the clock
+        // ahead): void.
         return now < expiresAt && expiresAt <= now + SessionLifetime + TimeSpan.FromMinutes(1) ? cookie : null;
     }
 
-    // The key sign-ins are made and checked with: the page's own key, the password and how many times the owner has signed out.
+    // The key sign-ins are made and checked with: the page's own key, the password and how many times the page has been
+    // signed out of.
     private byte[] SessionKey(long signOuts) => Mac(secret, $"session|{Convert.ToHexStringLower(credential)}|{signOuts}");
 
     private string FormToken(string session) => Base64Url(Mac(sessionKey, "form|" + session)[..16]);
@@ -523,14 +562,16 @@ internal sealed partial class ServerPage
         Redirect(context.Response, kept is null ? "/?done=gone" : "/?done=renamed");
     }
 
-    // What names an account in a link and a form: its service, and for one of several Voice accounts its one-way key. Only ever compared with the list the server gives.
+    // What names an account in a link and a form: its service, and for one of several Voice accounts its one-way key.
+    // Only ever compared with the list the server gives.
     private static string AccountId(ServerAccount account) => account.Key is { Length: > 0 } key ? account.Provider + ":" + key : account.Provider;
 
     // The account as the person knows it, so that one of two Voice accounts is never removed by guess.
     private static string AccountLabel(ServerAccount account) => account.Name is { Length: > 0 } name ? $"{Provider(account.Provider)} ({name})" : Provider(account.Provider);
 
-    // Asked about first (a GET), then done only with the password itself: the server signs out and forgets what it kept, for every device that uses it. Not tied to the browser
-    // staying open once it starts, and never tried twice: a second press finds nothing to remove.
+    // Asked about first (a GET), then done only with the password itself: the server signs out and forgets what it
+    // kept, for every device that uses it. Not tied to the browser staying open once it starts, and never tried twice:
+    // a second press finds nothing to remove.
     private async Task RemoveAccountAsync(HttpContext context, string id, IFormCollection? form, string token)
     {
         IReadOnlyList<ServerAccount>? accounts = null;
@@ -563,7 +604,8 @@ internal sealed partial class ServerPage
         }
         catch (InvalidOperationException refused) when (refused.Message == AccountRemoveWords.NotOffered) { Redirect(context.Response, "/?done=account_unpair"); }
         catch (InvalidOperationException refused) when (refused.Message == AccountRemoveWords.Unknown) { Redirect(context.Response, "/?done=account_gone"); }
-        // A Google pairing being made right now is left to finish (GoogleMessagesBackend.RemoveAsync): asked again, with why.
+        // A Google pairing being made right now is left to finish (GoogleMessagesBackend.RemoveAsync): asked again,
+        // with why.
         catch (MessageLink.Core.Backend.BackendException busy) when (busy.Failure == MessageLink.Core.Backend.BackendFailure.NotReady)
         {
             await PageAsync(context, StatusCodes.Status409Conflict, "Remove an account", Ask(busy.Message)).ConfigureAwait(false);
@@ -575,7 +617,8 @@ internal sealed partial class ServerPage
         }
     }
 
-    // Asked about first (a GET, which shows the code to match), then done only with the password itself: an approved device can read every conversation on the server.
+    // Asked about first (a GET, which shows the code to match), then done only with the password itself: an approved
+    // device can read every conversation on the server.
     private async Task ApproveJoinAsync(HttpContext context, string id, IFormCollection? form, string token)
     {
         var waiting = joins.Waiting().FirstOrDefault(found => found.Id == id);
@@ -606,7 +649,8 @@ internal sealed partial class ServerPage
         // Only what this page offered: the same name, and not connected.
         var replaces = old.Select(device => device.Id).Where(device => form["replace"].Contains(device)).ToArray();
         var approved = await joins.ApproveAsync(id, "page", replaces).ConfigureAwait(false);
-        // The finish code is shown on this answer itself, never put in an address (where history and logs keep it), and only here: the device's person types it.
+        // The finish code is shown on this answer itself, never put in an address (where history and logs keep it), and
+        // only here: the device's person types it.
         if (approved.FinishCode is { } finish)
         {
             var told = new StringBuilder("<section>");
@@ -637,7 +681,8 @@ internal sealed partial class ServerPage
         // Add a PC: the three in one line, which the PC's server dialog takes pasted whole.
         body.Append(Para($"In Message Link on the PC, open Settings → Connections → Message Link Server, and paste this line where it asks for the server's address. The code in it works once, for the next {(int)PairingCodes.Lifetime.TotalMinutes} minutes; making another replaces it."));
         body.Append("<p class=\"copy block line\">").Append(Html(JoinLink.Line(PairAddress(request), fingerprint(), code))).Append("</p>");
-        // The address is this server's Tailscale name: the other PC reaches it through Message Link's own Tailscale, with no Tailscale app of its own.
+        // The address is this server's Tailscale name: the other PC reaches it through Message Link's own Tailscale,
+        // with no Tailscale app of its own.
         if (DesktopTrust) body.Append(Para("Message Link on the other PC signs in to Tailscale itself. Before you paste the line, choose Sign in to Tailscale on the same screen, with the same Tailscale account as this server."));
         body.Append(Para("Or choose to use a pairing code there, and enter these three:"));
         body.Append("<dl>");
@@ -672,7 +717,8 @@ internal sealed partial class ServerPage
 
     private const string UnpairGoogle = "To remove Google Messages, unpair the server on your phone: Google Messages → Device pairing.";
 
-    // A form that asks for the password before it does `button` (for `purpose`): what it does, why it fails (when it did), and the device it is about.
+    // A form that asks for the password before it does `button` (for `purpose`): what it does, why it fails (when it
+    // did), and the device it is about.
     private string AskBody(HttpContext context, string purpose, string action, string token, string intro, string button, string? problem, string? id = null, bool danger = false, string before = "")
     {
         var body = new StringBuilder("<section>");
@@ -718,7 +764,8 @@ internal sealed partial class ServerPage
         return running;
     }
 
-    // Hermes is not here: its thread lives on this server, so there is no service's copy to check it against (ConversationHistory leaves it out).
+    // Hermes is not here: its thread lives on this server, so there is no service's copy to check it against
+    // (ConversationHistory leaves it out).
     private static readonly string[] MirrorOrder = ["google-direct", "messenger", "gvoice", "instagram"];
 
     private static string Service(string service) => service switch
@@ -733,9 +780,10 @@ internal sealed partial class ServerPage
 
     // ---- Words and HTML ----
 
-    // Centred on its own, as a sign-in is: the logo and what to do over one card, the bar above left out (LoginStyle).
-    // The Windows server (OnceSignIn) has no password anyone chose or can read: it is made and sealed, and Message Link signs this PC's browser in with a one-time
-    // link (ServerPage.Desktop.cs). Its page offers no password form, only where to open it from.
+    // Centered on its own, as a sign-in is: the logo and what to do over one card, the bar above left out (LoginStyle).
+    // The Windows server (OnceSignIn) has no password anyone chose or can read: it is made and sealed, and Message Link
+    // signs this PC's browser in with a one-time link (ServerPage.Desktop.cs). Its page offers no password form, only
+    // where to open it from.
     private string SignInBody(HttpContext context, string? problem, string? section = null) => OnceSignIn is not null
         ? "<div class=\"login\"><span class=\"ic logo\" aria-hidden=\"true\"></span><h1>Sign in to " + SiteName + "</h1><p class=\"quiet\">"
             + (OnThisPc(context) ? "Open this page from Message Link on this PC." : "Open this page from Message Link on the PC that runs this server.") + "</p>"
@@ -768,8 +816,9 @@ internal sealed partial class ServerPage
         _ => "",
     };
 
-    // As Message Link asks for it: the name or address and the port. A browser on the tailnet's own address (443, the door's certificate) names no port, and
-    // nothing but the page answers there, so a device or Hermes is given the same name with the door's port.
+    // As Message Link asks for it: the name or address and the port. A browser on the tailnet's own address (443, the
+    // door's certificate) names no port, and nothing but the page answers there, so a device or Hermes is given the
+    // same name with the door's port.
     private string Address(HttpRequest request) =>
         NetworkServer.ThroughPageDoor(request.HttpContext) ? request.Host.Host + ":" + (tailnet?.Port ?? NetworkEndpoint.DefaultPort) : request.Host.Value ?? "";
 
@@ -793,7 +842,8 @@ internal sealed partial class ServerPage
         $"<form method=\"post\" action=\"{action}\"><input type=\"hidden\" name=\"form\" value=\"{Html(token)}\"><button type=\"submit\"{(quiet ? " class=\"quiet\"" : "")}>{Html(button)}</button></form>";
 
     private const string Style =
-        // In the manner of a settings window: every colour is a property set here, the dark set; the light one sets them again (ServerPage.Theme.cs). Black, a side list of places, plain section titles over bordered cards of lines.
+        // In the manner of a settings window: every color is a property set here, the dark set; the light one sets them
+        // again (ServerPage.Theme.cs). Black, a side list of places, plain section titles over bordered cards of lines.
         "html{color-scheme:dark;--bg:#000;--side:#111;--sideline:#232323;--here:#1c1c1c;--fg:#ececec;--soft:#bdbdbd;--muted:#8c8c8c;--faint:#808080;--box:#080808;--rowhover:#0f0f0f;--line:#1e1e1e;--hair:#151515;--field:#111;--fieldhover:#1a1a1a;--fieldline:#2c2c2c;--pop:#151515;--popshadow:rgba(0,0,0,.6);--switchoff:#2e2e2e;--knob:#f2f2f2;--knoboff:#a3a3a3;--acc:#2f62d8;--acchover:#3567df;--link:#7fa6ff;--warn:#f5a524;--warnbg:rgba(245,165,36,.05);--warnline:rgba(245,165,36,.3);--danger:#c9343a;--dangerhover:#d33a40;--danger-ink:#ff7b7b;--on-danger:#fff;--card:var(--box);--quiet:var(--muted);--accent:var(--acc);--on-accent:#fff;--attention:var(--warnbg);--ok:var(--muted);--off:var(--muted);--wait:var(--warn);--inset:rgba(0,0,0,.2)}"
         // The frame: the side list (once signed in), the bar saying where you are, and the page under it.
         + "@font-face{font-family:'Inter Variable';font-style:normal;font-display:swap;font-weight:100 900;src:url(/page-font.woff2) format('woff2-variations');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}"
@@ -834,7 +884,8 @@ internal sealed partial class ServerPage
         + "label{display:block;margin:0 0 6px;font-weight:500}input[type=password],input[type=text],input:not([type]),select{font:inherit;color:var(--fg);background:var(--field);border:1px solid var(--fieldline);border-radius:7px;padding:6px 10px;width:100%;max-width:360px;margin:0 0 14px;display:block}"
         + "input:focus,select:focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}select option{background:var(--field);color:var(--fg)}"
         + "pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,'Cascadia Mono',Consolas,Menlo,monospace;background:var(--box);border:1px solid var(--line);padding:12px 14px;border-radius:12px}"
-        // The tailnet card's steps: a command or a rule to copy, and a link into Tailscale's console, under a step's words.
+        // The tailnet card's steps: a command or a rule to copy, and a link into Tailscale's console, under a step's
+        // words.
         + ".copy.block{display:block;margin:6px 0 0;overflow-wrap:anywhere}.grow>a.button,.grow>.copy.block{align-self:flex-start}.grow>pre{margin:8px 0 6px}a.button.small{font-size:12.5px;padding:3px 10px;margin-top:6px;background:var(--field);color:var(--fg);border-color:var(--fieldline)}"
         // The notifications card's steps and form.
         + "ol.steps{margin:0 0 12px;padding-left:22px}ol.steps li{margin:0 0 6px}input[type=file]{font:inherit;display:block;margin:0 0 12px;max-width:100%}"
@@ -844,7 +895,7 @@ internal sealed partial class ServerPage
         + "details.menu{position:relative;margin:0}details.menu>summary{list-style:none;display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:7px;color:var(--muted);cursor:pointer}details.menu>summary::-webkit-details-marker{display:none}"
         + "details.menu>summary:hover,details.menu[open]>summary{background:var(--fieldhover);color:var(--fg)}.pop{position:absolute;right:0;top:calc(100% + 4px);z-index:5;display:flex;flex-direction:column;min-width:190px;padding:4px;background:var(--pop);border:1px solid var(--fieldline);border-radius:9px;box-shadow:0 10px 28px var(--popshadow)}"
         + "a.item{display:block;padding:7px 10px;border-radius:6px;color:var(--fg);font-size:13px;text-decoration:none;white-space:nowrap}a.item:hover{background:var(--fieldhover)}a.item.danger{color:var(--danger-ink)}.pop p{margin:0;padding:7px 10px;max-width:280px;color:var(--muted);font-size:12.5px}"
-        // A switch: on in the accent colour, its knob to the right.
+        // A switch: on in the accent color, its knob to the right.
         + "button.switch{position:relative;flex:none;width:36px;height:20px;padding:0;border:0;border-radius:999px;background:var(--switchoff)}button.switch span{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--knoboff);transition:left .12s}"
         + "button.switch[aria-checked=true]{background:var(--acc)}button.switch[aria-checked=true] span{left:18px;background:var(--knob)}button.switch:hover{background:var(--fieldline)}button.switch[aria-checked=true]:hover{background:var(--acchover)}button.switch:focus-visible{outline:2px solid var(--acc);outline-offset:2px}"
         + ".g small.copy{margin-top:4px;font-size:12px;color:var(--soft);overflow-wrap:anywhere}"
@@ -854,13 +905,15 @@ internal sealed partial class ServerPage
         + "header.top{position:static;padding:0 16px;min-height:46px}main{padding:20px 14px 40px}.more{padding-left:16px}ul.rows li{flex-wrap:wrap}.row:has(.acts){flex-wrap:wrap}.acts{margin-left:auto}}"
         + WindowStyle;
 
-    // In Message Link's own window on this PC (PageWindowChrome): the page runs to the window's top edge, so what is at the top leaves room on the right for the window's
-    // minimize, maximize and close (--caption-right, which the window says). The bar when the side list is beside it; the side list when narrow puts it at the top.
+    // In Message Link's own window on this PC (PageWindowChrome): the page runs to the window's top edge, so what is at
+    // the top leaves room on the right for the window's minimize, maximize and close (--caption-right, which the window
+    // says). The bar when the side list is beside it; the side list when narrow puts it at the top.
     private const string WindowStyle =
         "html.in-window header.top{padding-right:calc(var(--caption-right,138px) + 12px)}"
         + "@media(max-width:760px){html.in-window body.framed header.top{padding-right:16px}html.in-window .side{padding-right:calc(var(--caption-right,138px) + 8px);min-height:var(--caption-height,48px)}}"
-        // Only what is under the bar scrolls, so its scroll bar starts below the bar: with the whole page scrolling, the bar ran up under the window's close button
-        // . The content keeps its 800 px column, centred by the padding, with the scroll bar at the window's edge.
+        // Only what is under the bar scrolls, so its scroll bar starts below the bar: with the whole page scrolling,
+        // the bar runs up under the window's close button. The content keeps its 800 px column, centered by the
+        // padding, with the scroll bar at the window's edge.
         + "html.in-window body.framed{height:100vh;overflow:hidden}html.in-window body.framed>.pane{height:100vh;display:flex;flex-direction:column}html.in-window body.framed>.pane>header.top{flex:none}"
         + "html.in-window body.framed>.pane>main{flex:1;min-height:0;overflow-y:auto;max-width:none;margin:0;padding-left:max(24px,calc((100% - 752px) / 2));padding-right:max(24px,calc((100% - 752px) / 2))}"
         + "html.in-window body.framed>.pane>main:has(pre.log){padding-left:24px;padding-right:24px}"
@@ -868,16 +921,18 @@ internal sealed partial class ServerPage
 
     private const string SiteName = "Message Link Server";
 
-    // The page around a body: once signed in, the side list of places (Nav) beside it; above it, the bar saying where it is. `refresh` reloads it every so many seconds
-    // (the home page, so a request to join shows up without a click). It reloads the plain home page, so a notice (removed, joined) is said once.
+    // The page around a body: once signed in, the side list of places (Nav) beside it; above it, the bar saying where
+    // it is. `refresh` reloads it every so many seconds (the home page, so a request to join shows up without a click).
+    // It reloads the plain home page, so a notice (removed, joined) is said once.
     private static Task PageAsync(HttpContext context, int status, string title, string body, int? refresh = null, string refreshTo = "/")
     {
         var response = context.Response;
         response.StatusCode = status;
         response.ContentType = "text/html; charset=utf-8";
         var nav = context.Items[NavItem] as string;
-        // Signed in, the side list names the site and leads back, so the bar says only the page (the front page is the list's Overview). Signed out, the bar is all there is,
-        // so the site's name comes first and is the way back. The window's title always starts with it.
+        // Signed in, the side list names the site and leads back, so the bar says only the page (the front page is the
+        // list's Overview). Signed out, the bar is all there is, so the site's name comes first and is the way back.
+        // The window's title always starts with it.
         var inner = title != SiteName;
         var whole = inner ? SiteName + " › " + title : SiteName;
         var page = inner ? Html(title) : "Overview";
@@ -895,8 +950,9 @@ internal sealed partial class ServerPage
         return response.WriteAsync(html, Encoding.UTF8, context.RequestAborted);
     }
 
-    // Where a page's back arrow leads, as Windows' Settings has beside a page's name: the place in the side list it belongs to (Hermes for its own steps). None on
-    // a place in the list itself, and none in the walkthrough, whose steps have their own Back.
+    // Where a page's back arrow leads, as Windows' Settings has beside a page's name: the place in the side list it
+    // belongs to (Hermes for its own steps). None on a place in the list itself, and none in the walkthrough, whose
+    // steps have their own Back.
     private static (string Href, string Name)? BackOf(HttpContext context)
     {
         var request = context.Request;
@@ -925,7 +981,8 @@ internal sealed partial class ServerPage
     private static Task PlainAsync(HttpContext context, int status, string text) =>
         PageAsync(context, status, status >= 500 ? "Something went wrong" : "That didn't work", Para(text) + "<p><a href=\"/\">Back to the server's page</a></p>");
 
-    // The places on the page a link may name (`/?section=storage`). Only these exact words are taken, so a link can neither redirect elsewhere nor put anything into a page.
+    // The places on the page a link may name (`/?section=storage`). Only these exact words are taken, so a link can
+    // neither redirect elsewhere nor put anything into a page.
     private static readonly string[] Sections = ["accounts", "storage", "backups", JoinSection, ServerAccountProviders.GoogleMessages, ServerAccountProviders.Messenger, ServerAccountProviders.GoogleVoice, ServerAccountProviders.Instagram, HermesSection];
 
     internal static string? Section(string? name) => Sections.FirstOrDefault(known => known == name);
@@ -949,8 +1006,9 @@ internal sealed partial class ServerPage
         response.ContentLength = 0;
     }
 
-    // What every answer carries: nothing cached or framed, no script but the notifications card's own few lines (allowed by their hash alone, so nothing put into a
-    // page could run; the sign-in view and the log page each swap in their own), forms only to this page, and the connection closed after it.
+    // What every answer carries: nothing cached or framed, no script but the notifications card's own few lines
+    // (allowed by their hash alone, so nothing put into a page could run; the sign-in view and the log page each swap
+    // in their own), forms only to this page, and the connection closed after it.
     private static void Secure(HttpResponse response)
     {
         var headers = response.Headers;
@@ -958,8 +1016,8 @@ internal sealed partial class ServerPage
         headers.ContentSecurityPolicy = $"default-src 'none'; img-src 'self'; font-src 'self'; style-src 'unsafe-inline'; script-src '{PushScriptHash}' '{PageScriptHash}' '{JoinScriptHash}' '{SetupScriptHash}' '{FilesScriptHash}'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
         headers.XFrameOptions = "DENY";
         headers.XContentTypeOptions = "nosniff";
-        // same-origin, not no-referrer: under no-referrer a browser sends a form post with Origin: null, which the origin check above refuses (checked in Chromium,
-        // 2026-10-13). Other sites still get no referrer.
+        // same-origin, not no-referrer: under no-referrer a browser sends a form post with Origin: null, which the
+        // origin check above refuses (checked in Chromium). Other sites still get no referrer.
         headers["Referrer-Policy"] = "same-origin";
         headers.Connection = "close";
     }
@@ -967,7 +1025,8 @@ internal sealed partial class ServerPage
     private static byte[] Mac(byte[] key, string text) => HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(text));
     private static byte[] Mac(byte[] key, byte[] data) => HMACSHA256.HashData(key, data);
 
-    /// <summary>Forgets every grant the page holds (NetworkServer.StopAsync, once no request can come), each with what it held.</summary>
+    /// <summary>Forgets every grant the page holds (NetworkServer.StopAsync, once no request can come), each with what
+    /// it held.</summary>
     internal void Dispose()
     {
         signInGrants.Dispose();

@@ -2,12 +2,14 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services.Hermes;
 
-// Reports set up in one command (docs/research/hermes-reports-plan.md, "Setup in one command"): the page shows a command carrying a setup code; where Hermes
-// runs, the installer makes the profile's report token itself and sends only its hash with the setup code, which then stops working. The server keeps a pending
-// code's hash in memory only (a restart loses it, and the owner makes another), and a used one's hash on the token row, so a setup whose answer was lost can
-// finish with the same token's hash even after a restart, and another token's hash is told the code was already used. An add code (add an assistant in one
-// command, ServerPage.HermesAdd.cs) names a profile not set up yet: its use also carries the profile's API key, and the profile is added once Hermes takes the
-// key, before its token is saved as any other code's.
+// Reports set up in one command (docs/research/hermes-reports-plan.md, "Setup in one command"): the page shows a
+// command carrying a setup code; where Hermes runs, the installer makes the profile's report token itself and sends
+// only its hash with the setup code, which then stops working. The server keeps a pending code's hash in memory only (a
+// restart loses it, and the server's owner makes another), and a used one's hash on the token row, so a setup whose
+// answer was lost can finish with the same token's hash even after a restart, and another token's hash is told the code
+// was already used. An add code (add an assistant in one command, ServerPage.HermesAdd.cs) names a profile not set up
+// yet: its use also carries the profile's API key, and the profile is added once Hermes takes the key, before its token
+// is saved as any other code's.
 internal sealed partial class HermesBackend
 {
     /// <summary>How long the server waits for Hermes at each address an add code's command names.</summary>
@@ -34,7 +36,8 @@ internal sealed partial class HermesBackend
     {
         if (loaded is not { IsCompletedSuccessfully: true } || stop.IsCancellationRequested) return new(AgentSetupOutcome.Unavailable);
         if (codeHash.Length != 32 || tokenHash.Length != 32) return new(AgentSetupOutcome.Unknown);
-        // An add code adds its profile first, outside the gate: asking Hermes takes seconds, and every thread waits on the gate.
+        // An add code adds its profile first, outside the gate: asking Hermes takes seconds, and every thread waits on
+        // the gate.
         if (access.BeforeRedeem(codeHash, add is not null, out var adding) is { } refused) return refused;
         if (adding is not null
             && await access.AddAsync(adding, add!.Key, key => AddCoreAsync(adding, add, key, peer, cancellationToken)).ConfigureAwait(false) is { } failed)
@@ -42,9 +45,11 @@ internal sealed partial class HermesBackend
         return await threads.HoldAsync(_ => access.RedeemAsync(codeHash, tokenHash, address, peer, place), cancellationToken).ConfigureAwait(false);
     }
 
-    // Adds an add code's profile. Its key is tried at the saved address first and, only when nothing answers there and no assistant depends on it, at each address the command named and at the
-    // address the request came from. Hermes answering on the saved address settles it: one Hermes serves every profile here, and another one answering
-    // elsewhere would move every assistant to it. Null once the profile is saved; otherwise why not, with nothing changed and the code still waiting.
+    // Adds an add code's profile. Its key is tried at the saved address first and, only when nothing answers there and
+    // no assistant depends on it, at each address the command named and at the address the request came from. Hermes
+    // answering on the saved address settles it: one Hermes serves every profile here, and another one answering
+    // elsewhere would move every assistant to it. Null once the profile is saved; otherwise why not, with nothing
+    // changed and the code still waiting.
     private async Task<AgentSetupResult?> AddCoreAsync(HermesReportAccess.Code pending, AgentAddRequest add, string key, string? peer, CancellationToken cancellationToken)
     {
         var id = pending.Id;
@@ -62,8 +67,9 @@ internal sealed partial class HermesBackend
         var tried = new List<string>();
         string? problem = null;
         Uri? found = null;
-        // Only while no other assistant depends on the saved address may another be tried: a Hermes slow to answer there must not move every assistant, and
-        // their keys, to whatever answers elsewhere. Moving Hermes is Change assistants' job.
+        // Only while no other assistant depends on the saved address may another be tried: a Hermes slow to answer
+        // there must not move every assistant, and their keys, to whatever answers elsewhere. Moving Hermes is Change
+        // assistants' job.
         var settled = saved is not null && settings.Profiles.Count > 0;
         foreach (var url in saved is null ? named : settled ? [saved] : [saved, .. named])
         {
@@ -78,7 +84,8 @@ internal sealed partial class HermesBackend
             }
             catch (HermesException failure) when (failure.Failure is not (HermesFailure.Unreachable or HermesFailure.Unknown))
             {
-                // Any answer at the saved address settles it, an error too: moving on could move every assistant elsewhere.
+                // Any answer at the saved address settles it, an error too: moving on could move every assistant
+                // elsewhere.
                 problem = failure.Failure switch { HermesFailure.KeyRejected => "key_rejected", HermesFailure.NoProfile => "no_profile", _ => problem ?? "error" };
                 if (url == saved) break;
             }
@@ -98,9 +105,10 @@ internal sealed partial class HermesBackend
             log($"hermes setup outcome=hermes_refused profile={Tag(pending.Profile)} id={id} problem={problem} tried={tried.Count}");
             return new(AgentSetupOutcome.HermesRefused, Tag: id, Problem: problem, Tried: tried);
         }
-        // Saved under the settings' gate, built on the settings as they are then (another assistant may have been added meanwhile), and only while this code is
-        // still the profile's (not replaced, run out or added by hand while Hermes was asked). Added is set as the settings change, in the same step, so the
-        // code is never seen with its profile there and not yet its own (code review, 2026-11-16: a page's look in between dropped the code).
+        // Saved under the settings' gate, built on the settings as they are then (another assistant may have been added
+        // meanwhile), and only while this code is still the profile's (not replaced, run out or added by hand while
+        // Hermes was asked). Added is set as the settings change, in the same step, so the code is never seen with its
+        // profile there and not yet its own (a page's look in between would drop the code).
         bool committed, moved = false;
         try
         {
@@ -125,7 +133,8 @@ internal sealed partial class HermesBackend
         return null;
     }
 
-    // A host and port as the command sends them: letters, digits, dots, hyphens, underscores, an IPv6 address in brackets, then the port.
+    // A host and port as the command sends them: letters, digits, dots, hyphens, underscores, an IPv6 address in
+    // brackets, then the port.
     private static bool SafeHostAndPort(string? value) =>
         value is { Length: > 2 and <= 255 } && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' or ':' or '[' or ']')
         && value.LastIndexOf(':') is var colon and > 0 && int.TryParse(value.AsSpan(colon + 1), System.Globalization.NumberStyles.None, null, out var port) && port is > 0 and <= 65535;

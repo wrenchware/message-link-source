@@ -9,13 +9,11 @@ import (
 // Why a saved session did not connect, as the code the app reads. Upstream's connector (pkg/connector/client.go Connect)
 // reads the same two errors from Connect: "requested entity was not found" means the pairing is gone (it clears the
 // pairing), "invalid credentials" means only the Google-account sign-in is (it clears the cookies and keeps the pairing).
-// Until now a gone pairing came back here as remote_unavailable (HTTP 404), and a refused sign-in as a bare
-// authentication_required the app did not treat as the expired sign-in it is: on 2026-09-24 a launch after six hours
-// closed was refused that way, and the app asked the user to pair again instead of renewing the sign-in as it does when
-// the same refusal comes mid-session. A refused sign-in is now also said as the signed_out state a refused poll reports,
-// naming the step Google refused it at, so the app renews the sign-in from its browser profile as it does then, and its
-// log says which request Google turned down. The helper's own refusal is left unset: this helper holds no client any
-// more, and nothing waits on it.
+// A launch after hours closed can be refused this way. Read as a bare authentication_required, that would ask the user to
+// pair again; instead a refused sign-in is also said as the signed_out state a refused poll reports, naming the step
+// Google refused it at, so the app renews the sign-in from its browser profile as it does mid-session, and its log says
+// which request Google turned down. The helper's own refusal is left unset: this helper holds no client any more, and
+// nothing waits on it.
 func (a *adapter) connectFailed(step string, err error) string {
 	if step == "refresh" {
 		if code := refreshFailureCode(err); code == pairingLost {

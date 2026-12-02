@@ -10,19 +10,23 @@ using MessageLink.Protocol;
 namespace MessageLink.Server.Network;
 
 /// <summary>
-/// What a push says once opened (the phone's push/Push.kt reads the same): a new message to show, or a conversation read elsewhere whose notification goes.
-/// Written in the protocol's JSON. Short enough, cut where it must be, to fit the one padded size every push has. <paramref name="Whole"/>: the text is the
-/// message's own words, uncut, and it carries nothing else, so a phone may put it in its cached copy of the conversation before it reads the message itself
-/// (a photo's "Photo", or words cut short, would otherwise be drawn as the message until then).
+/// What a push says once opened (the phone's push/Push.kt reads the same): a new message to show, or a conversation
+/// read elsewhere whose notification goes. Written in the protocol's JSON. Short enough, cut where it must be, to fit
+/// the one padded size every push has. <paramref name="Whole"/>: the text is the message's own words, uncut, and it
+/// carries nothing else, so a phone may put it in its cached copy of the conversation before it reads the message
+/// itself (a photo's "Photo", or words cut short, would otherwise be drawn as the message until then).
 /// </summary>
-/// <para><c>Quiet</c>: someone is at a PC where Messages shows them the message itself, so the phone shows it without a sound (left out otherwise).</para>
-/// <para><c>CallKind</c>: "missed" or "voicemail" for a call record, so the phone files it under its own notification category; left out for a message.</para>
+/// <para><c>Quiet</c>: someone is at a PC where Message Link shows them the message itself, so the phone shows it
+/// without a sound (left out otherwise).</para>
+/// <para><c>CallKind</c>: "missed" or "voicemail" for a call record, so the phone files it under its own notification
+/// category; left out for a message.</para>
 public sealed record PushMessage(int V, string Kind, string ChatId, string? MessageId = null, string? Title = null, bool Group = false, string? Sender = null,
     string? Text = null, DateTimeOffset? At = null, bool Whole = false, bool? Quiet = null, string? CallKind = null);
 
 /// <summary>
-/// Which of a device's connections said it is in front (client.state's presence): a phone in the background keeps its connection for a minute, and a
-/// message in that minute must still reach it as a push. A connection that has said nothing yet counts as in front, so a phone opening is not sent what it shows.
+/// Which of a device's connections said it is in front (client.state's presence): a phone in the background keeps its
+/// connection for a minute, and a message in that minute must still reach it as a push. A connection that has said
+/// nothing yet counts as in front, so a phone opening is not sent what it shows.
 /// </summary>
 internal sealed class DevicePresence
 {
@@ -41,8 +45,9 @@ internal sealed class DevicePresence
     public bool Connected(string deviceId) => connections.Values.Any(c => c.Device == deviceId);
 
     /// <summary>
-    /// Whether someone is at another device than <paramref name="deviceId"/> where Messages shows them a new message itself (client.state's active, which only a
-    /// PC states): a phone's notification then arrives without a sound, as decided 2026-10-16.
+    /// Whether someone is at another device than <paramref name="deviceId"/> where Message Link shows them a new
+    /// message itself (client.state's active, which only a PC states): a phone's notification then arrives without a
+    /// sound.
     /// </summary>
     public bool AtAnotherDevice(string deviceId) => connections.Values.Any(c => c.Device != deviceId && c.Active);
 
@@ -63,10 +68,12 @@ internal sealed class DevicePresence
 }
 
 /// <summary>
-/// A connection's push service: what the server offers, and the registration of the device that connection belongs to. The setup is read at each call, so pushes
-/// turned on from the server's page are offered to a connection opened before.
+/// A connection's push service: what the server offers, and the registration of the device that connection belongs to.
+/// The setup is read at each call, so pushes turned on from the server's page are offered to a connection opened
+/// before.
 /// </summary>
-/// <param name="health">How pushes are doing, which the offer, a test's answer and the status read and feed; none on a server without the page's card.</param>
+/// <param name="health">How pushes are doing, which the offer, a test's answer and the status read and feed; none on a
+/// server without the page's card.</param>
 /// <param name="devices">The paired devices by name, for the status.</param>
 internal sealed class DevicePush(Func<PushSetup?> setupNow, PushRegistry registry, string deviceId, PushHealth? health = null, Func<IReadOnlyList<PairedDevice>>? devices = null,
     TimeProvider? time = null) : IPushService
@@ -84,8 +91,9 @@ internal sealed class DevicePush(Func<PushSetup?> setupNow, PushRegistry registr
     public async Task RegisterAsync(PushRegisterParams registration, CancellationToken cancellationToken = default)
     {
         if (setupNow() is not { } setup) throw new NotSupportedException();
-        // A phone saying the project has no app for its package: a report kept beside the device for the page, never an address to send to, and never in
-        // place of a registration it has. Only for one of Messages' own packages, and one the project really lacks.
+        // A phone saying the project has no app for its package: a report kept beside the device for the page, never an
+        // address to send to, and never in place of a registration it has. Only for one of Message Link's own packages,
+        // and one the project really lacks.
         if (string.IsNullOrEmpty(registration.Token))
         {
             if (!FirebaseTransport.Packages.Contains(registration.Package) || setup.Offer.Apps?.Any(app => app.Package == registration.Package) == true) throw Invalid();
@@ -96,7 +104,8 @@ internal sealed class DevicePush(Func<PushSetup?> setupNow, PushRegistry registr
         byte[] key, auth;
         try { key = Convert.FromBase64String(registration.PublicKey); auth = Convert.FromBase64String(registration.Auth); }
         catch (FormatException) { throw Invalid(); }
-        // A key of the right length that is not on the curve would fail every push sealed to it: refused here, where the phone hears of it.
+        // A key of the right length that is not on the curve would fail every push sealed to it: refused here, where
+        // the phone hears of it.
         if (!WebPushEncryption.Accepts(key) || auth is not { Length: 16 } || string.IsNullOrWhiteSpace(registration.Token) || registration.Token.Length > 4096 ||
             setup.Offer.Apps?.Any(app => app.Package == registration.Package) != true) throw Invalid();
         // Refused for a device removed while it was registering: its connection is being closed.
@@ -122,19 +131,23 @@ internal sealed class DevicePush(Func<PushSetup?> setupNow, PushRegistry registr
 }
 
 /// <summary>
-/// The server's notifications to phones: each new incoming message, judged as the PC's NotificationObserver judges one, goes to every
-/// registered device paired now and not in front as a push sealed to that device's key, padded to one size; and a conversation read elsewhere that a phone
-/// was told of is withdrawn there by a quiet push. Logged by counts and outcomes only.
+/// The server's notifications to phones: each new incoming message, judged as the PC's NotificationObserver judges one,
+/// goes to every registered device paired now and not in front as a push sealed to that device's key, padded to one
+/// size; and a conversation read elsewhere that a phone was told of is withdrawn there by a quiet push. Logged by
+/// counts and outcomes only.
 /// </summary>
 /// <remarks>
-/// <para><b>Judged as the PC judges.</b> Through the PC's own readers over the rows its clients share: LocalPreferenceChatReader (a mute set in Messages, or
-/// at the service as Messenger reports one unless it was set aside in Messages; a snooze; an Instagram archive kept in Messages, which an arrival lifts) and
-/// MergedConversations (a merge's mute, archive and snooze over its members'). A conversation archived at its service, or a merge, is judged as the inbox
-/// will show it once the arrival returns it there (the server's incoming unarchive, or the client that holds the merge), as the PC judges one its server is
-/// returning. Not for an outgoing, hidden, deleted, edited or system message, a Hermes repeat's prompt ("scheduled"), spam, a merged row, or one older than a few minutes. A row that cannot be read
-/// leaves the push to go.</para>
-/// <para><b>Off the log's reading.</b> Pushes wait in one bounded queue for Firebase, each send up to its timeout, so the log is read at its own pace;
-/// one that does not fit is dropped and counted. A resync after the feed opened (this reader fell behind) is logged.</para>
+/// <para><b>Judged as the PC judges.</b> Through the PC's own readers over the rows its clients share:
+/// LocalPreferenceChatReader (a mute set in Message Link, or at the service as Messenger reports one unless it was set
+/// aside in Message Link; a snooze; an Instagram archive kept in Message Link, which an arrival lifts) and
+/// MergedConversations (a merge's mute, archive and snooze over its members'). A conversation archived at its service,
+/// or a merge, is judged as the inbox will show it once the arrival returns it there (the server's incoming unarchive,
+/// or the client that holds the merge), as the PC judges one its server is returning. Not for an outgoing, hidden,
+/// deleted, edited or system message, a Hermes repeat's prompt ("scheduled"), spam, a merged row, or one older than a
+/// few minutes. A row that cannot be read leaves the push to go.</para>
+/// <para><b>Off the log's reading.</b> Pushes wait in one bounded queue for Firebase, each send up to its timeout, so
+/// the log is read at its own pace; one that does not fit is dropped and counted. A resync after the feed opened (this
+/// reader fell behind) is logged.</para>
 /// </remarks>
 internal sealed class PushNotifier : IAsyncDisposable
 {
@@ -143,7 +156,8 @@ internal sealed class PushNotifier : IAsyncDisposable
     private const int TextLimit = 600, NameLimit = 100;
     // Pushes waiting for Firebase. Past this a new one is dropped rather than the reading of the log held up.
     private const int QueueLimit = 256;
-    // Conversations remembered as told, per device; past it the memory starts again, which costs at most a withdrawal not sent.
+    // Conversations remembered as told, per device; past it the memory starts again, which costs at most a withdrawal
+    // not sent.
     private const int ToldLimit = 1000;
     private static readonly TimeSpan Fresh = TimeSpan.FromMinutes(10);
 
@@ -161,23 +175,28 @@ internal sealed class PushNotifier : IAsyncDisposable
     private readonly PushHealth? health;
     private readonly Action<string> log;
     private readonly CancellationTokenSource stopping = new();
-    // Two writers: the log's reader, and a burst's wake once the owner has stopped sending (BurstAsync).
+    // Two writers: the log's reader, and a burst's wake once the user has stopped sending (BurstAsync).
     private readonly Channel<Outgoing> outgoing = Channel.CreateBounded<Outgoing>(new BoundedChannelOptions(QueueLimit) { SingleReader = true });
-    // A burst of the owner's own sends, per device: when the last came, in which conversation, when the last urgent wake went, and whether one is waiting.
+    // A burst of the user's own sends, per device: when the last came, in which conversation, when the last urgent wake
+    // went, and whether one is waiting.
     private sealed class Burst { public DateTimeOffset LastSend, LastWake = DateTimeOffset.MinValue; public string Chat = ""; public bool Waiting; }
     private readonly Dictionary<string, Burst> bursts = new(StringComparer.Ordinal);
     private readonly Task reading, sending, beating;
     // Conversations a phone was told of and not yet told were read, by device. Only the log's reader touches it.
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> told = new(StringComparer.Ordinal);
-    // Outgoing echoes can be announced again as their send settles. A receipt must not become a new phone wake for every status transition.
+    // Outgoing echoes can be announced again as their send settles. A receipt must not become a new phone wake for
+    // every status transition.
     private readonly HashSet<(string Chat, string Message)> synced = [];
     private int sent, failed, dropped, resyncs;
     private long through, queued, finished;
 
-    /// <param name="localKey">The key the clients file their shared rows under (the server's state's identity), read when a conversation is judged.</param>
-    /// <param name="quietFor">Whether a device's message pushes go quiet now (<see cref="DevicePresence.AtAnotherDevice"/>); none are without it.</param>
+    /// <param name="localKey">The key the clients file their shared rows under (the server's state's identity), read
+    /// when a conversation is judged.</param>
+    /// <param name="quietFor">Whether a device's message pushes go quiet now
+    /// (<see cref="DevicePresence.AtAnotherDevice"/>); none are without it.</param>
     /// <param name="health">Where each push's outcome is told, for the page's card.</param>
-    /// <param name="heartbeat">How often a phone that asks for it is told the server is up (hourly, the phone's deadline three hours); the harness shortens it.</param>
+    /// <param name="heartbeat">How often a phone that asks for it is told the server is up (hourly, the phone's
+    /// deadline three hours); the harness shortens it.</param>
     public PushNotifier(EventLog events, IChatReader chats, IMessageSender messages, PushRegistry registry, IPushTransport transport, Func<string, bool> inFront, Action<string> log,
         ISharedState? shared = null, Func<string?>? localKey = null, Func<string, bool>? quietFor = null, PushHealth? health = null,
         TimeSpan? heartbeat = null)
@@ -193,15 +212,18 @@ internal sealed class PushNotifier : IAsyncDisposable
     }
 
     /// <summary>
-    /// How long the owner must have stopped sending before a burst's one urgent wake: normal-priority syncs are held by Android on the
-    /// owner's Galaxy, so a run of sends from the PC otherwise reaches the phone only when it is opened. The harness shortens it.
+    /// How long the user must have stopped sending before a burst's one urgent wake: on the Samsung Galaxy measured,
+    /// Android held normal-priority syncs, so a run of sends from the PC otherwise reaches the phone only when it is opened.
+    /// The harness shortens it.
     /// </summary>
     internal TimeSpan BurstQuiet { get; set; } = TimeSpan.FromSeconds(30);
 
-    /// <summary>The least time between two urgent wakes for a device's own sends: Firebase demotes an app whose urgent pushes show nothing.</summary>
+    /// <summary>The least time between two urgent wakes for a device's own sends: Firebase demotes an app whose urgent
+    /// pushes show nothing.</summary>
     internal TimeSpan BurstSpacing { get; set; } = TimeSpan.FromMinutes(10);
 
-    /// <summary>The sequence number of the last item of the log this has finished with (judged, and its pushes queued); the harness waits on it.</summary>
+    /// <summary>The sequence number of the last item of the log this has finished with (judged, and its pushes queued);
+    /// the harness waits on it.</summary>
     internal long Through => Volatile.Read(ref through);
 
     /// <summary>Whether every push queued so far has been sent, or has failed; the harness waits on it.</summary>
@@ -224,7 +246,8 @@ internal sealed class PushNotifier : IAsyncDisposable
             if (item is null) return;
             if (item.IsResync)
             {
-                // Every feed opens with one. A later one is events this fell behind on and never read: a push, or a withdrawal, may be missing.
+                // Every feed opens with one. A later one is events this fell behind on and never read: a push, or a
+                // withdrawal, may be missing.
                 if (opened) log($"push events resync count={Interlocked.Increment(ref resyncs)}");
                 opened = true;
             }
@@ -235,13 +258,15 @@ internal sealed class PushNotifier : IAsyncDisposable
                     if (change.ChatId is { } chatId && change.Kind == RealtimeKind.MessageChanged && !change.ReceiptOnly &&
                         (change.IsNewMessage == true || registry.All().Any(r => r.BackgroundSync)))
                     {
-                        // A change to messages already there can also be their reading, which withdraws the phone's notification even when judging them failed.
+                        // A change to messages already there can also be their reading, which withdraws the phone's
+                        // notification even when judging them failed.
                         try { await NewMessagesAsync(chatId, change.Ids ?? [], change.IsNewMessage == true, token).ConfigureAwait(false); }
                         finally { if (change.IsNewMessage != true && !token.IsCancellationRequested) await MaybeReadAsync(chatId, token).ConfigureAwait(false); }
                     }
                     else if (change.Kind == RealtimeKind.MessageChanged && change.ChatId is { } changed) await MaybeReadAsync(changed, token).ConfigureAwait(false);
-                    // A conversation's own change names it in ChatId (Google Messages) or in Ids (Hermes, Messenger, Google Voice, Instagram): Hermes's
-                    // read named it in Ids alone, so a reply read at the PC left the phone's quiet notification up.
+                    // A conversation's own change names it in ChatId (Google Messages) or in Ids (Hermes, Messenger,
+                    // Google Voice, Instagram): Hermes's read names it in Ids alone, so without Ids a reply read at the
+                    // PC would leave the phone's quiet notification up.
                     else if (change.Kind == RealtimeKind.ChatChanged)
                         foreach (var id in ChatsOf(change)) await MaybeReadAsync(id, token).ConfigureAwait(false);
                     else if (change.Kind == RealtimeKind.ChatDeleted)
@@ -281,7 +306,8 @@ internal sealed class PushNotifier : IAsyncDisposable
                 message.Timestamp < now - Fresh || message.Timestamp > now.AddMinutes(1)) continue;
             if (message.IsOutgoing)
             {
-                // The PC's own sends are not incoming alerts. Still sync muted or snoozed chats: those choices govern interruptions, not history.
+                // The PC's own sends are not incoming alerts. Still sync muted or snoozed chats: those choices govern
+                // interruptions, not history.
                 var targets = devices.Where(d => d.BackgroundSync).ToArray();
                 if (targets.Length == 0 || synced.Contains((chatId, message.Id))) continue;
                 var queuedSync = false;
@@ -303,9 +329,10 @@ internal sealed class PushNotifier : IAsyncDisposable
                 CallKind: message.CallKind is "missed" or "voicemail" ? message.CallKind : null);
             foreach (var device in devices)
             {
-                // Judged as it is queued: the owner at the PC now is what decides, not when Firebase gets to it.
+                // Judged as it is queued: the user at the PC now is what decides, not when Firebase gets to it.
                 if (!Enqueue(new(device.DeviceId, quietFor?.Invoke(device.DeviceId) == true ? push with { Quiet = true } : push, Urgent: true))) continue;
-                // Told as it is queued, so a read that comes before the push has gone is withdrawn after it, in the same queue.
+                // Told as it is queued, so a read that comes before the push has gone is withdrawn after it, in the
+                // same queue.
                 var waiting = told.GetOrAdd(device.DeviceId, _ => new(StringComparer.Ordinal));
                 if (waiting.Count >= ToldLimit) waiting.Clear();
                 waiting[chatId] = 0;
@@ -313,13 +340,15 @@ internal sealed class PushNotifier : IAsyncDisposable
         }
     }
 
-    // The conversation as the PC's NotificationObserver judges an arrival in it (see the remarks above), or null when it stays quiet.
+    // The conversation as the PC's NotificationObserver judges an arrival in it (see the remarks above), or null when
+    // it stays quiet.
     private async Task<ChatSummary?> JudgedAsync(string chatId, CancellationToken token)
     {
         var chat = await judged.GetChatAsync(chatId, token).ConfigureAwait(false);
         var now = DateTimeOffset.UtcNow;
         if (await MergeOfAsync(chat).ConfigureAwait(false) is { } group)
-            // A timed mute that has run out notifies again; the merge's archive goes for this arrival as a member's does (the client holding it returns it).
+            // A timed mute that has run out notifies again; the merge's archive goes for this arrival as a member's
+            // does (the client holding it returns it).
             chat = chat with { IsMuted = merges.IsMuted(group.Id, now), IsArchived = false, Title = group.Title, SnoozedUntil = group.SnoozedUntil };
         return chat.IsMuted || chat.IsArchived || chat.IsSpam || chat.MemberChatIds.Count != 0 || chat.SnoozedUntil > now ? null : chat;
     }
@@ -332,20 +361,23 @@ internal sealed class PushNotifier : IAsyncDisposable
             await merges.ReloadAsync().ConfigureAwait(false);
             merges.Observe([chat]);
             var group = merges.Find(merges.DisplayId(chat.Id));
-            // Kept only for the asking: the merges are read again for each arrival, and every conversation seen would otherwise stay.
+            // Kept only for the asking: the merges are read again for each arrival, and every conversation seen would
+            // otherwise stay.
             merges.Forget(chat.Id);
             return group;
         }
         catch (Exception failure) when (failure is not OperationCanceledException) { return null; }
     }
 
-    // A conversation a phone was told of, read elsewhere since (the service says nothing is unread): its notification goes, quietly.
+    // A conversation a phone was told of, read elsewhere since (the service says nothing is unread): its notification
+    // goes, quietly.
     private async Task MaybeReadAsync(string chatId, CancellationToken token)
     {
         var waiting = told.Where(pair => pair.Value.ContainsKey(chatId)).Select(pair => pair.Key).ToArray();
         if (waiting.Length == 0) return;
         var chat = await chats.GetChatAsync(chatId, token).ConfigureAwait(false);
-        // Filed as spam after its arrival was told (Google's filter takes seconds): nothing about it notifies, so that one goes too.
+        // Filed as spam after its arrival was told (Google's filter takes seconds): nothing about it notifies, so that
+        // one goes too.
         if (chat.IsSpam) { Withdraw(chatId); return; }
         if (chat.UnreadCount > 0) return;
         foreach (var device in registry.All().Where(r => waiting.Contains(r.DeviceId)))
@@ -382,8 +414,9 @@ internal sealed class PushNotifier : IAsyncDisposable
         _ = Task.Run(() => BurstAsync(deviceId, stopping.Token));
     }
 
-    // One urgent sync once the owner has stopped sending, so the phone catches the whole burst up while Android would hold the normal ones; none if this
-    // device had one less than BurstSpacing ago (its normal syncs still went), or is in front now and reads the change live.
+    // One urgent sync once the user has stopped sending, so the phone catches the whole burst up while Android would
+    // hold the normal ones; none if this device had one less than BurstSpacing ago (its normal syncs still went), or is
+    // in front now and reads the change live.
     private async Task BurstAsync(string deviceId, CancellationToken token)
     {
         try
@@ -411,9 +444,10 @@ internal sealed class PushNotifier : IAsyncDisposable
     }
 
     /// <summary>
-    /// Tells every phone signed up for notifications that the server has made no good backup for two days: kind <c>backup</c>, with no conversation, at normal
-    /// priority. A phone built before it opens the push and shows nothing (it acts only on the kinds it knows), so it is sent as a quiet wake would be, never urgent.
-    /// Returns how many were queued.
+    /// Tells every phone signed up for notifications that the server has made no good backup for two days: kind
+    /// <c>backup</c>, with no conversation, at normal priority. A phone built before it opens the push and shows
+    /// nothing (it acts only on the kinds it knows), so it is sent as a quiet wake would be, never urgent. Returns how
+    /// many were queued.
     /// </summary>
     public int BackupStale()
     {
@@ -423,15 +457,17 @@ internal sealed class PushNotifier : IAsyncDisposable
     }
 
     /// <summary>
-    /// Tells every paired phone that asked for it (<see cref="PushRegisterParams.Heartbeat"/>) that the server is up: kind <c>heartbeat</c>, naming nothing, at normal
-    /// priority, replacing any one Firebase still holds. Sent to a phone in front too: its connection may be frozen, and the phone moves its own deadline on either.
-    /// Returns how many were queued.
+    /// Tells every paired phone that asked for it (<see cref="PushRegisterParams.Heartbeat"/>) that the server is up:
+    /// kind <c>heartbeat</c>, naming nothing, at normal priority, replacing any one Firebase still holds. Sent to a
+    /// phone in front too: its connection may be frozen, and the phone moves its own deadline on either. Returns how
+    /// many were queued.
     /// </summary>
     internal int Heartbeat() =>
         registry.All().Where(device => device.Heartbeat && registry.Paired(device.DeviceId))
             .Count(device => Enqueue(new(device.DeviceId, new PushMessage(1, "heartbeat", ""), Urgent: false)));
 
-    // One as the pushes start, so a phone that said the server went quiet hears it is back without waiting the hour, then one each period.
+    // One as the pushes start, so a phone that said the server went quiet hears it is back without waiting the hour,
+    // then one each period.
     private async Task HeartbeatAsync(TimeSpan every, CancellationToken token)
     {
         while (!token.IsCancellationRequested)
@@ -450,8 +486,10 @@ internal sealed class PushNotifier : IAsyncDisposable
     };
 
     /// <summary>
-    /// A scheduled message held as not sent (audit, 2026-11-01: it waited in its conversation, and nobody found out until the moment had gone): kind <c>scheduled</c>, naming only the
-    /// conversation, so the phone words it and finds the name it keeps. A phone built before it shows nothing, as for <see cref="BackupStale"/>. Quiet for one whose owner is at a PC.
+    /// A scheduled message held as not sent (otherwise it waits in its conversation, and nobody finds out until the
+    /// moment has gone): kind <c>scheduled</c>, naming only the conversation, so the phone words it and finds the name
+    /// it keeps. A phone built before it shows nothing, as for <see cref="BackupStale"/>. Quiet while the user is at a
+    /// PC.
     /// </summary>
     public int ScheduledHeld(string chatId)
     {
@@ -468,7 +506,8 @@ internal sealed class PushNotifier : IAsyncDisposable
         if (!outgoing.Writer.TryWrite(next))
         {
             Interlocked.Decrement(ref queued);
-            // Firebase slower than the messages (each send can take up to its timeout): this push goes rather than the log falling behind.
+            // Firebase slower than the messages (each send can take up to its timeout): this push goes rather than the
+            // log falling behind.
             if (Interlocked.Increment(ref dropped) == 1) log("push queue full");
             return false;
         }
@@ -486,7 +525,8 @@ internal sealed class PushNotifier : IAsyncDisposable
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
                 catch (Exception failure)
                 {
-                    // One device's key that cannot be sealed to, or a transport or store that throws, costs that device this push and no other device theirs.
+                    // One device's key that cannot be sealed to, or a transport or store that throws, costs that device
+                    // this push and no other device theirs.
                     log($"push send failed kind={next.Push.Kind} type={failure.GetType().Name} failed={Interlocked.Increment(ref failed)}");
                 }
                 finally { Interlocked.Increment(ref finished); }
@@ -497,7 +537,8 @@ internal sealed class PushNotifier : IAsyncDisposable
 
     private async Task SendOneAsync(Outgoing next, CancellationToken token)
     {
-        // As it is registered now: one removed since this push was queued gets nothing, and one registered again gets it at its new address.
+        // As it is registered now: one removed since this push was queued gets nothing, and one registered again gets
+        // it at its new address.
         if (registry.Get(next.DeviceId) is not { } device) return;
         // A heartbeat queued before the phone registered again without asking for it.
         if (next.Push.Kind == "heartbeat" && !device.Heartbeat) return;
@@ -518,9 +559,10 @@ internal sealed class PushNotifier : IAsyncDisposable
     }
 
     /// <summary>
-    /// One push to one registered phone, the way every sender does it (the notifier, the test push, the contacts wake): sealed to its key, sent, its answer
-    /// reported to <paramref name="health"/>, and the phone forgotten when Google says its token is gone (it signs up again when it connects). Null when the
-    /// push does not fit even cut down, and nothing went. Each caller writes its own log line from the result.
+    /// One push to one registered phone, the way every sender does it (the notifier, the test push, the contacts wake):
+    /// sealed to its key, sent, its answer reported to <paramref name="health"/>, and the phone forgotten when Google
+    /// says its token is gone (it signs up again when it connects). Null when the push does not fit even cut down, and
+    /// nothing went. Each caller writes its own log line from the result.
     /// </summary>
     internal static async Task<PushResult?> DeliverAsync(PushMessage push, PushRegistry.Registration device, IPushTransport transport, PushRegistry registry,
         PushHealth? health, bool urgent, PushCollapse collapse, CancellationToken cancellationToken = default)
@@ -533,14 +575,15 @@ internal sealed class PushNotifier : IAsyncDisposable
     }
 
     /// <summary>
-    /// A push as sealed for one phone: its JSON, cut further if it must be, padded to <see cref="PaddedSize"/>. Null when even its ids do not fit, never an
-    /// exception for its length.
+    /// A push as sealed for one phone: its JSON, cut further if it must be, padded to <see cref="PaddedSize"/>. Null
+    /// when even its ids do not fit, never an exception for its length.
     /// </summary>
     internal static byte[]? Seal(PushMessage push, byte[] publicKey, byte[] auth)
     {
         var bytes = Json(push);
-        // Words that fit by count can still run long: an emoji is written as two escaped halves, twelve bytes. The text is shortened first, a hundred
-        // characters at a time down to a hundred, then the names, then the text goes, then the names.
+        // Words that fit by count can still run long: an emoji is written as two escaped halves, twelve bytes. The text
+        // is shortened first, a hundred characters at a time down to a hundred, then the names, then the text goes,
+        // then the names.
         if (push.Text is { } text)
             for (var limit = Math.Min(text.Length, TextLimit); bytes.Length >= PaddedSize && limit > 100;)
             {
@@ -591,9 +634,10 @@ internal sealed class PushNotifier : IAsyncDisposable
         stopping.Dispose();
     }
 
-    // An arrival returns a conversation archived at its service to the inbox, a moment after this reads it: the server's incoming unarchive
-    // (ServerIncomingUnarchive), or a client's. Judged as the inbox will show it, as the PC's NotificationObserver judges an arrival its server is returning
-    // (UnarchiveOutcome.LeftToServer): should that fail, it was still shown, the safer mistake.
+    // An arrival returns a conversation archived at its service to the inbox, a moment after this reads it: the
+    // server's incoming unarchive (ServerIncomingUnarchive), or a client's. Judged as the inbox will show it, as the
+    // PC's NotificationObserver judges an arrival its server is returning (UnarchiveOutcome.LeftToServer): should that
+    // fail, it was still shown, the safer mistake.
     private sealed class Arriving(IChatReader inner) : IChatReader
     {
         public async Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) =>

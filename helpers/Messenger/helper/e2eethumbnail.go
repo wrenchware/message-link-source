@@ -16,7 +16,7 @@ import (
 
 // The pinned library decodes this field as ImageTransport. Meta's published subprotocols.json instead names
 // WAMediaTransport for ConsumerApplication.ExtendedTextMessage.thumbnail. Accept those two documented encodings,
-// normalizing the latter to the image shape used by our media mapper. See docs/research/MESSENGER_SHARED_LINKS.md.
+// normalizing the latter to the image shape used by this helper's media mapper. See docs/research/MESSENGER_SHARED_LINKS.md.
 // Protobuf decoding alone is insufficient: the wrong nesting can unmarshal successfully into unrelated fields.
 func decodeLinkThumbnail(msg *waConsumerApplication.ConsumerApplication_ExtendedTextMessage) (*waMediaTransport.ImageTransport, error) {
 	sub := msg.GetThumbnail()

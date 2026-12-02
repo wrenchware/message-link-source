@@ -9,7 +9,7 @@ namespace MessageLink.Presentation.Services;
 /// history is only what the service sends) has nothing to read around a moment, so its messages from then are not in the
 /// window; they are there again once the reader is back in the conversation's own history. Voice calls come from their
 /// previews, as the merged reader takes them. A result from a member that cannot be windowed is not in the window, and
-/// the caller pages back to it as before. Anything else goes straight to the source.
+/// the caller pages back to it. Anything else goes straight to the source.
 /// </summary>
 public sealed class MergedHistoryWindows(IHistoryWindowReader source, MergedConversations merges, Action<string>? log = null) : IHistoryWindowReader
 {

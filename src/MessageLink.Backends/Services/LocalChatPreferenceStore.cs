@@ -13,12 +13,13 @@ public sealed class LocalChatPreferenceStore : ILocalChatPreferences
     public LocalChatPreferenceStore() : this(DefaultDirectory) { }
     public LocalChatPreferenceStore(string directory) => this.directory = directory;
     private string PathFor(string profile, string id, ChatSetting setting) => Path.Combine(directory, NotificationIdentity.Hash(profile + "\n" + id) + "." + setting + ".json");
-    // Still version 1: At and Until are added fields, so an older file reads as before and an older build reads a newer
-    // file by ignoring them. A timed mute then reads there as a mute until turned off, which is the safe direction.
-    // Public, with Writing, Local, Read, Decode and Combine: a client of a server keeps the same entries as rows of its replica
-    // (ReplicaChatPreferences, in MessageLink.Client, which sees no internals here), which must read and write exactly what a file holds.
+    // Still version 1: At and Until are added fields, so a file without them reads unchanged and an older build reads a
+    // newer file by ignoring them. A timed mute then reads there as a mute until turned off, which is the safe
+    // direction. Public, with Writing, Local, Read, Decode and Combine: a client of a server keeps the same entries as
+    // rows of its replica (ReplicaChatPreferences, in MessageLink.Client, which sees no internals here), which must
+    // read and write exactly what a file holds.
     public sealed record Entry(int Version, bool Value, long? At = null, long? Until = null);
-    // A permanent setting's file stays exactly {"Version":1,"Value":true}, as before.
+    // A permanent setting's file stays exactly {"Version":1,"Value":true}.
     public static readonly JsonSerializerOptions Writing = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
     public static readonly IReadOnlyList<ChatSetting> Local = [ChatSetting.Pinned, ChatSetting.Muted, ChatSetting.MarkedUnread, ChatSetting.Archived];
     public async Task<LocalChatPreferences> GetAsync(string profile, string chatId, CancellationToken cancellationToken = default)
@@ -36,8 +37,8 @@ public sealed class LocalChatPreferenceStore : ILocalChatPreferences
             ServiceMuteSetAside: muted.On ? null : muted.SetAside);
     public readonly record struct Read(bool On, DateTimeOffset? At = null, DateTimeOffset? Until = null, DateTimeOffset? Written = null,
         long? SetAside = null);
-    // A file that cannot be read counts as the setting being off, as an unreadable snooze or name already does. It threw,
-    // and one pin left full of zeros by a power cut failed every load of the conversation list and every notification
+    // A file that cannot be read counts as the setting being off, as an unreadable snooze or name does. Thrown, one pin
+    // left full of zeros by a power cut would fail every load of the conversation list and every notification
     // for that conversation, with no way to find the file behind a digest name. Off is the safe reading: a conversation
     // that notifies when it should have been muted is noticed and fixed; one silently muted is not. The first one a run
     // meets is logged; a list load reads every file again, so each one is not.
@@ -58,8 +59,8 @@ public sealed class LocalChatPreferenceStore : ILocalChatPreferences
             return default;
         }
     }
-    // One entry as read; `written` is when it was written, for an archive saved without its moment (a file's own time; a row has none). Throws for an
-    // entry this version cannot read, which the caller reads as off.
+    // One entry as read; `written` is when it was written, for an archive saved without its moment (a file's own time;
+    // a row has none). Throws for an entry this version cannot read, which the caller reads as off.
     public static Read Decode(Entry? entry, DateTimeOffset? written)
     {
         if (entry?.Version != 1) throw new InvalidDataException("Unsupported chat preference version.");
@@ -75,9 +76,9 @@ public sealed class LocalChatPreferenceStore : ILocalChatPreferences
         < -62135596800000 or > 253402300799999 => throw new InvalidDataException("Invalid chat preference moment."),
         { } value => DateTimeOffset.FromUnixTimeMilliseconds(value),
     };
-    // Removes the pin, mute, marked-unread and archive files of these conversations and returns how many there were. The
-    // folder is listed once and the names compared, so a long sweep of ids that were never set touches the disk only for
-    // real files. A timed mute is the same file as any other mute, so it goes too.
+    // Removes the pin, mute, marked-unread and archive files of these conversations and returns how many there were.
+    // The folder is listed once and the names compared, so a long sweep of ids that were never set touches the disk
+    // only for real files. A timed mute is the same file as any other mute, so it goes too.
     public int Forget(string profile, IEnumerable<string> chatIds)
     {
         if (!Directory.Exists(directory)) return 0;

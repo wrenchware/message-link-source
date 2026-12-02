@@ -7,7 +7,8 @@ namespace MessageLink.Server.Linux;
 /// <summary>Turns a display's pixels into a picture the client can show.</summary>
 internal interface IFrameEncoder
 {
-    /// <summary>A JPEG of <paramref name="bgra"/> (tightly packed B, G, R, unused), as base64, or null when it cannot be made.</summary>
+    /// <summary>A JPEG of <paramref name="bgra"/> (tightly packed B, G, R, unused), as base64, or null when it cannot
+    /// be made.</summary>
     string? Encode(byte[] bgra, int width, int height, int quality);
 }
 
@@ -31,9 +32,11 @@ internal sealed class SkiaFrameEncoder : IFrameEncoder
 }
 
 /// <summary>
-/// What the person sees while they sign in to Google on the server's Chrome: the whole display, captured from the X server, as a JPEG, about ten times a second but only when it
-/// changed (and once every few seconds regardless, so a client that missed one is not left with an old picture). The pictures go to the output as they are made and are never decoded again, written,
-/// logged or kept; the output keeps only the newest. What a picture shows (an address, a code, a password field) is the person's business, so nothing here counts or names it.
+/// What the person sees while they sign in to Google on the server's Chrome: the whole display, captured from the X
+/// server, as a JPEG, about ten times a second but only when it changed (and once every few seconds regardless, so a
+/// client that missed one is not left with an old picture). The pictures go to the output as they are made and are
+/// never decoded again, written, logged or kept; the output keeps only the newest. What a picture shows (an address, a
+/// code, a password field) is the person's business, so nothing here counts or names it.
 /// </summary>
 internal sealed class ChromeScreenStream(IXDisplay display, IFrameEncoder encoder, IRemoteSignInOutput output)
 {
@@ -61,7 +64,8 @@ internal sealed class ChromeScreenStream(IXDisplay display, IFrameEncoder encode
             byte[]? pixels;
             try { pixels = display.Capture(); }
             catch (IOException) { return; }
-            // A display that answers nothing for this many looks in a row is gone, as one that raises an error is: the stream ends, and the sign-in with it.
+            // A display that answers nothing for this many looks in a row is gone, as one that raises an error is: the
+            // stream ends, and the sign-in with it.
             if (pixels is null) { if (++misses >= MaxMisses) return; continue; }
             misses = 0;
             var hash = Hash(pixels);

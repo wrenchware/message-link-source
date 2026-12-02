@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace MessageLink.Presentation.Services;
 
-// "Pause notifications" for a while: one shared state that the tray, Settings and later the console and the palette all
+// "Pause notifications" for a while: one shared state that the tray and Settings both
 // change. A pause suppresses nothing. It rides the same path as being away from the PC (NotificationPreferences.
 // AwayReason), so every notification still lands in Notification Center, only without a banner, and unread repeats stay
 // quiet while it lasts. Whether it is paused is worked out from the clock whenever it is asked, so a pause that has run

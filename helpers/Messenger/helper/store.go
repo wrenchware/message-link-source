@@ -32,7 +32,7 @@ type thread struct {
 	// watermark per contact on the ordinary connection, and as named messages on the encrypted one; both land here.
 	readBy map[int64]int64
 	// The oldest message Facebook has named for this conversation. Asking for history needs a real message to page
-	// back from, and for a conversation no message has arrived for, this is the only one we are given.
+	// back from, and for a conversation no message has arrived for, this is the only one given.
 	anchorAt int64
 	anchorID string
 	// Deletion removes history, not identity. The cutoff also rejects delayed/replayed pre-deletion messages.
@@ -559,8 +559,8 @@ func (s *store) apply(tbl *table.LSTable) *changes {
 			current.readAt = readAt
 		} else if readAt > 0 && readAt < current.readAt && lastActivity >= current.lastActivity && readAt != current.lowerNoted {
 			// Facebook says less has been read than this copy does, in a row as new as any it holds: marked unread on
-			// another device, or a read it took and then lost. Only counted for now (owner, 2026-10-22: measure before
-			// following it), since an older row can look the same.
+			// another device, or a read it took and then lost. Only counted, measured before it is
+			// followed, since an older row can look the same.
 			current.lowerNoted = readAt
 			logf("read drift chat=%s facebook lower ms=%d", tag(key), current.readAt-readAt)
 		}
@@ -1379,7 +1379,7 @@ func (s *store) viewMarked(key int64, current *message, readMark []string) viewM
 }
 
 // Where Messenger's "View buyer profile" leads, for a Marketplace chat's "<buyer> started this chat." line. Facebook sends
-// no button with that line (2026-11-12: no CTA id, title or type on any Marketplace notice); Messenger draws it itself,
+// no button with that line (no CTA id, title or type on any Marketplace notice); Messenger draws it itself,
 // so the address is built from the buyer's id. Empty for every other message. Call with the lock held.
 func (s *store) buyerProfileLocked(key int64, current *message) string {
 	if !current.notice || current.sender == 0 || current.sender == s.self || !strings.HasSuffix(strings.TrimSpace(current.text), " started this chat.") {
@@ -1674,7 +1674,7 @@ func (s *store) view(current *thread) viewChat {
 		PreviewName:     previewName,
 		PreviewOutgoing: previewOutgoing,
 		At:              time.UnixMilli(current.lastActivity).UTC(),
-		// A watermark of zero means Messenger has not told us; treat that as read rather than inventing unread chats.
+		// A watermark of zero means Messenger has not said; treat that as read rather than inventing unread chats.
 		Unread: current.readAt > 0 && current.lastActivity > current.readAt && !previewOutgoing,
 		ReadAt: current.readAt,
 		Group:  !current.kind.IsOneToOne(),
@@ -2254,7 +2254,7 @@ func (s *store) secureFor(id string) (*secureMedia, bool) {
 }
 
 // The conversation an encrypted message belongs to. Facebook numbers those conversations differently on the encrypted
-// connection and tells us the pairing; without it a message would start a conversation of its own beside the real one.
+// connection and names the pairing; without it a message would start a conversation of its own beside the real one.
 func (s *store) threadForJID(jid int64) (int64, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -2312,7 +2312,7 @@ func (s *store) encryptedThread(key int64) (bool, bool) {
 		current.kind == table.ENCRYPTED_OVER_WA_GROUP
 }
 
-// Set once the encrypted connection is up, so those conversations stop being described as ones we cannot carry.
+// Set once the encrypted connection is up, so those conversations stop being described as ones this helper cannot carry.
 func (s *store) setSecure(ready bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

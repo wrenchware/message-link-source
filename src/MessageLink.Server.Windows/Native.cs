@@ -2,7 +2,8 @@ using System.Runtime.InteropServices;
 
 namespace MessageLink.Server.Windows;
 
-// The few user32 calls the hidden window needs. Plain signatures: no strings cross except the class and title, which are Unicode.
+// The few user32 calls the hidden window needs. Plain signatures: no strings cross except the class and title, which
+// are Unicode.
 internal static class Native
 {
     public const uint WM_DESTROY = 0x0002, WM_CLOSE = 0x0010, WM_QUERYENDSESSION = 0x0011, WM_ENDSESSION = 0x0016, WM_QUIT = 0x0012, WM_APP = 0x8000;
@@ -83,7 +84,8 @@ internal static class Native
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool PostMessageW(nint window, uint message, nint wParam, nint lParam);
 
-    // Sent, not posted, for the quit command: the window procedure's answer says whether the server took it (ServerShell.QuitTaken / QuitRefused).
+    // Sent, not posted, for the quit command: the window procedure's answer says whether the server took it
+    // (ServerShell.QuitTaken / QuitRefused).
     public const uint SMTO_ABORTIFHUNG = 0x0002;
 
     [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]

@@ -9,8 +9,8 @@ internal sealed partial class MessengerBackend
     // Set while a recovery after a helper stop is waiting or connecting, so a restart does not start a second one.
     private volatile bool recovering;
     // Set from just before the old helper is closed off until the new one is ready or the restart has failed. A send in
-    // that window is refused as not sent: the closed-off helper would refuse it unwritten, and the transport failure that
-    // reaches the send path cannot tell that from one whose outcome is unknown.
+    // that window is refused as not sent: the closed-off helper would refuse it unwritten, and the transport failure
+    // that reaches the send path cannot tell that from one whose outcome is unknown.
     private volatile bool restarting;
     private void ThrowIfRestarting()
     {
@@ -20,7 +20,8 @@ internal sealed partial class MessengerBackend
     /// <summary>How this backend starts and greets its helper; a stand-in in the harness.</summary>
     internal MessageLink.App.Services.HelperSupervisor Helpers { get; init; } = new("messenger-helper", 4, () => new InvalidOperationException("unsupported_protocol"));
 
-    /// <summary>Connection health's Restart for this account. A sign-in the caller says it is running refuses it as the backend's own state does.</summary>
+    /// <summary>Connection health's Restart for this account. A sign-in the caller says it is running refuses it as the
+    /// backend's own state does.</summary>
     internal MessageLink.App.Services.IHelperRestartTarget RestartTarget(bool signingIn) =>
         MessageLink.App.Services.HelperSupervisor.Target("messenger", () => helper, () => signingIn ? "signing_in" : RestartRefusal(), RestartAsync);
 
@@ -66,7 +67,8 @@ internal sealed partial class MessengerBackend
                 ready = false;
             }
             MessengerLog.Write(expected is null ? $"helper restart by=user forced={force}" : "helper restart reason=history_stalled forced=false");
-            // Closes the old helper first, which is not a stop to recover from; adoptLegacy as every saved-session connect.
+            // Closes the old helper first, which is not a stop to recover from; adoptLegacy as every saved-session
+            // connect.
             await ConnectLockedAsync(cookies, adoptLegacy: true);
             MessengerLog.Write($"helper restarted; {chats.Length} conversations");
         }

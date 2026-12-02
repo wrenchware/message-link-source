@@ -3,9 +3,9 @@ using MessageLink.App.Services;
 namespace MessageLink.App;
 
 /// <summary>
-/// The one-time result of a completed Google browser sign-in, for Voice or Messages. Disposing an untransferred result clears its cookies
-/// and removes its persistent WebView2 profile. Call <see cref="TransferProfileOwnership"/> only after the account layer
-/// has successfully accepted <see cref="Cookies"/>.
+/// The one-time result of a completed Google browser sign-in, for Voice or Messages. Disposing an untransferred result
+/// clears its cookies and removes its persistent WebView2 profile. Call <see cref="TransferProfileOwnership"/> only
+/// after the account layer has successfully accepted <see cref="Cookies"/>.
 /// </summary>
 internal sealed class GoogleSignInResult : IAsyncDisposable
 {
@@ -21,7 +21,8 @@ internal sealed class GoogleSignInResult : IAsyncDisposable
 
     public Dictionary<string, string> Cookies { get; }
 
-    // Every other Google cookie the sign-in browser held, collected only when the sign-in is for a server (GoogleSignInWindow); null otherwise, always.
+    // Every other Google cookie the sign-in browser held, collected only when the sign-in is for a server
+    // (GoogleSignInWindow); null otherwise, always.
     public IReadOnlyList<MessageLink.Core.Services.GoogleProfileCookie>? ProfileCookies { get; internal set; }
 
     // This is an opaque attempt identifier, not a filesystem path or an account identifier.
@@ -42,10 +43,10 @@ internal sealed class GoogleSignInResult : IAsyncDisposable
     }
 }
 
-// Persistent profiles are strictly contained under one service's data (Google Voice's, or since 0.1.290 Google Messages',
-// whose sign-in was a throwaway InPrivate window until Google began ending its copied sessions after about two hours).
-// Profile ids are opaque GUIDs and are validated again before cleanup so a malformed id can never make deletion escape
-// this directory.
+// Persistent profiles are strictly contained under one service's data (Google Voice's or Google Messages'). Google
+// Messages' sign-in keeps a profile because Google ends a session copied from a throwaway InPrivate window after about
+// two hours. Profile ids are opaque GUIDs and are validated again before cleanup so a malformed id can never make
+// deletion escape this directory.
 internal sealed class GoogleSignInProfile
 {
     public const string VoiceService = "GoogleVoice", MessagesService = "GoogleMessages";
@@ -84,8 +85,8 @@ internal sealed class GoogleSignInProfile
         }
     }
 
-    // Off Windows a profile is its owner's alone whatever the process's mask (a browser profile holds the account's cookies); on Windows the
-    // folder inherits the data folder's access, as it always has.
+    // Off Windows a profile is its owner's alone whatever the process's mask (a browser profile holds the account's
+    // cookies); on Windows the folder inherits the data folder's access.
     private static void Private(string folder)
     {
         if (OperatingSystem.IsWindows()) Directory.CreateDirectory(folder);
@@ -108,8 +109,8 @@ internal sealed class GoogleSignInProfile
         return true;
     }
 
-    // The names of everything in one service's profiles folder, for a server that removes the profiles nothing names any more. Names only; nothing
-    // here opens or follows them.
+    // The names of everything in one service's profiles folder, for a server that removes the profiles nothing names
+    // any more. Names only; nothing here opens or follows them.
     internal static IReadOnlyList<string> Names(string service)
     {
         var root = Root(service);
@@ -125,7 +126,8 @@ internal sealed class GoogleSignInProfile
     // Between tries; a check sets it rather than sitting through ten of them.
     internal static TimeSpan DeleteRetryDelay { get; set; } = TimeSpan.FromMilliseconds(200);
 
-    // attempts: a server's start sweeps with one, so a profile something still holds waits for the next start rather than holding the start up.
+    // attempts: a server's start sweeps with one, so a profile something still holds waits for the next start rather
+    // than holding the start up.
     public async Task DeleteAsync(int attempts = 10)
     {
         if (!TryGetPath(Id, service, out var profilePath) || !string.Equals(profilePath, path, StringComparison.OrdinalIgnoreCase)) return;
@@ -143,14 +145,14 @@ internal sealed class GoogleSignInProfile
             catch (UnauthorizedAccessException) { }
             if (attempt + 1 < attempts) await Task.Delay(DeleteRetryDelay);
         }
-        // Still there after every try (a browser that has not let go of it, a file another program holds): a folder that holds
-        // a whole Google sign-in is not left without a word. Fixed words only, never its path or id.
+        // Still there after every try (a browser that has not let go of it, a file another program holds): a folder
+        // that holds a whole Google sign-in is not left without a word. Fixed words only, never its path or id.
         AppLog.Write($"google profile delete outcome=left service={(service == MessagesService ? "messages" : "voice")}");
     }
 
-    // Where a server keeps the profiles instead of beside the data, chosen once before anything opens one. The Linux server keeps them with its
-    // keys: a profile is a working Google sign-in, unsealed, so it belongs on the volume that holds the secrets, not on the
-    // data folder whose contents are useless without them.
+    // Where a server keeps the profiles instead of beside the data, chosen once before anything opens one. The Linux
+    // server keeps them with its keys: a profile is a working Google sign-in, unsealed, so it belongs on the volume
+    // that holds the secrets, not on the data folder whose contents are useless without them.
     private static string? profilesRoot;
 
     public static void UseRoot(string folder)
@@ -160,7 +162,8 @@ internal sealed class GoogleSignInProfile
             throw new InvalidOperationException("The profiles folder was already chosen.");
     }
 
-    // Whether the service's profiles folder is itself a link (a junction into another data root's): its profiles are then not this root's to sweep.
+    // Whether the service's profiles folder is itself a link (a junction into another data root's): its profiles are
+    // then not this root's to sweep.
     internal static bool RootIsLink(string service)
     {
         try { var root = Root(service); return Directory.Exists(root) && (File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0; }
@@ -173,8 +176,8 @@ internal sealed class GoogleSignInProfile
             .TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar)
         : throw new InvalidOperationException("unknown_profile_service");
 
-    // Whether a folder is one of the service's profiles: the Linux server closes its one Chrome before a Messages profile goes only when Chrome runs on one of them,
-    // never under a Google Voice sign-in or renewal that holds it.
+    // Whether a folder is one of the service's profiles: the Linux server closes its one Chrome before a Messages
+    // profile goes only when Chrome runs on one of them, never under a Google Voice sign-in or renewal that holds it.
     internal static bool IsUnder(string folder, string service)
     {
         var root = Root(service) + System.IO.Path.DirectorySeparatorChar;

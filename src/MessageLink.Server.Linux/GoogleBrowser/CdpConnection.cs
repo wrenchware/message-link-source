@@ -5,36 +5,42 @@ using System.Threading.Channels;
 
 namespace MessageLink.Server.Linux;
 
-/// <summary>A DevTools event as it arrived: its method, the page session it belongs to (null for the browser's own), and its parameters.</summary>
+/// <summary>A DevTools event as it arrived: its method, the page session it belongs to (null for the browser's own),
+/// and its parameters.</summary>
 internal sealed record CdpEvent(string Method, string? SessionId, JsonElement Params);
 
-/// <summary>A DevTools command the browser answered with an error. Only its numeric code is kept: the browser's text can name the page.</summary>
+/// <summary>A DevTools command the browser answered with an error. Only its numeric code is kept: the browser's text
+/// can name the page.</summary>
 internal sealed class CdpException(int code) : Exception("cdp_error")
 {
     public int Code { get; } = code;
 }
 
 /// <summary>
-/// The DevTools protocol over Chromium's <c>--remote-debugging-pipe</c>: two plain streams, each message one JSON object ended by a NUL byte. Nothing
-/// listens on a port, so no other process, container or machine can reach the browser; only the process that started it holds the two ends
-/// (the server foundation's broker published DevTools on an unauthenticated TCP port, which this replaces).
+/// The DevTools protocol over Chromium's <c>--remote-debugging-pipe</c>: two plain streams, each message one JSON
+/// object ended by a NUL byte. Nothing listens on a port, so no other process, container or machine can reach the
+/// browser; only the process that started it holds the two ends.
 /// <para>
-/// One reader takes every message in order: answers complete their command, events go to <see cref="Events"/>, which the caller drains on its own, so a
-/// handler that sends a command never waits on the reader that would deliver its answer. Nothing read here is logged.
+/// One reader takes every message in order: answers complete their command, events go to <see cref="Events"/>, which
+/// the caller drains on its own, so a handler that sends a command never waits on the reader that would deliver its
+/// answer. Nothing read here is logged.
 /// </para>
 /// </summary>
 internal sealed class CdpConnection : IAsyncDisposable
 {
-    /// <summary>Larger than any answer this browser is asked for (a page's cookies, its frame tree); anything bigger ends the connection.</summary>
+    /// <summary>Larger than any answer this browser is asked for (a page's cookies, its frame tree); anything bigger
+    /// ends the connection.</summary>
     public const int MaxMessage = 8 * 1024 * 1024;
 
-    // How messages come and go: NUL-ended on the pipe's two streams, or one message each on a WebSocket (the sign-in's loopback port, OverWebSocket).
+    // How messages come and go: NUL-ended on the pipe's two streams, or one message each on a WebSocket (the sign-in's
+    // loopback port, OverWebSocket).
     private readonly Func<Func<ReadOnlyMemory<byte>, Task>, Task> pump;
     private readonly Func<ReadOnlyMemory<byte>, CancellationToken, Task> write;
     private readonly Func<ValueTask> release;
     private readonly ConcurrentDictionary<int, TaskCompletionSource<JsonElement>> pending = new();
-    // Unbounded: a reader that waited for room would hold up the answers too, and the close at the end of a run is a command whose answer must
-    // still come. A run lasts seconds and hears only page and document events, so what can queue is small.
+    // Unbounded: a reader that waited for room would hold up the answers too, and the close at the end of a run is a
+    // command whose answer must still come. A run lasts seconds and hears only page and document events, so what can
+    // queue is small.
     private readonly Channel<CdpEvent> events = Channel.CreateUnbounded<CdpEvent>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
     private readonly SemaphoreSlim writing = new(1, 1);
     private readonly TaskCompletionSource closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -58,8 +64,9 @@ internal sealed class CdpConnection : IAsyncDisposable
     }
 
     /// <summary>
-    /// DevTools over the WebSocket of a browser started with a loopback debugging port (the sign-in, <see cref="ChromiumLauncher.LaunchSignIn"/>): the same commands and events, one message
-    /// to a WebSocket message. Closing it drops the socket; the caller ends the browser.
+    /// DevTools over the WebSocket of a browser started with a loopback debugging port (the sign-in,
+    /// <see cref="ChromiumLauncher.LaunchSignIn"/>): the same commands and events, one message to a WebSocket message.
+    /// Closing it drops the socket; the caller ends the browser.
     /// </summary>
     public static CdpConnection OverWebSocket(WebSocket socket) => new(onMessage => PumpWebSocketAsync(socket, onMessage), (message, cancellationToken) => socket.SendAsync(message, WebSocketMessageType.Text, true, cancellationToken).AsTask(),
         () =>
@@ -72,12 +79,14 @@ internal sealed class CdpConnection : IAsyncDisposable
     /// <summary>Events in arrival order; completed when the browser's end closes.</summary>
     public ChannelReader<CdpEvent> Events => events.Reader;
 
-    /// <summary>Completes when the browser's end has closed (it exited, crashed, or the connection was disposed).</summary>
+    /// <summary>Completes when the browser's end has closed (it exited, crashed, or the connection was
+    /// disposed).</summary>
     public Task Closed => closed.Task;
 
     public void Start() => reader = Task.Run(ReadAsync);
 
-    /// <summary>Sends one command and returns its <c>result</c>. A closed connection is an <see cref="IOException"/>; an error answer a <see cref="CdpException"/>.</summary>
+    /// <summary>Sends one command and returns its <c>result</c>. A closed connection is an <see cref="IOException"/>;
+    /// an error answer a <see cref="CdpException"/>.</summary>
     public async Task<JsonElement> SendAsync(string method, object? parameters = null, string? sessionId = null, CancellationToken cancellationToken = default)
     {
         if (closed.Task.IsCompleted) throw new IOException("cdp_closed");
@@ -132,7 +141,8 @@ internal sealed class CdpConnection : IAsyncDisposable
         }
     }
 
-    // One WebSocket message is one DevTools message, however the browser fragmented it; one over the cap ends the connection, as on the pipe.
+    // One WebSocket message is one DevTools message, however the browser fragmented it; one over the cap ends the
+    // connection, as on the pipe.
     private static async Task PumpWebSocketAsync(WebSocket socket, Func<ReadOnlyMemory<byte>, Task> onMessage)
     {
         var buffer = new byte[64 * 1024];
@@ -158,7 +168,8 @@ internal sealed class CdpConnection : IAsyncDisposable
     private async Task ReadAsync()
     {
         try { await pump(DispatchAsync).ConfigureAwait(false); }
-        // However the browser's end went away (it exited, or this connection was disposed), everything waiting is told the same.
+        // However the browser's end went away (it exited, or this connection was disposed), everything waiting is told
+        // the same.
         catch (Exception failure) when (failure is IOException or ObjectDisposedException or JsonException or OperationCanceledException or InvalidOperationException or WebSocketException) { }
         finally
         {

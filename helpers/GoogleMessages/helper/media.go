@@ -116,7 +116,7 @@ func (a *adapter) mediaRead(ctx context.Context, r request) (any, string) {
 		return nil, "invalid_input"
 	}
 	// A card this helper made for a link is fetched from the website that published it, not from Google. It is the
-	// one picture here that never travelled through the phone, so it takes the anonymous fetcher rather than libgm.
+	// one picture here that never traveled through the phone, so it takes the anonymous fetcher rather than libgm.
 	if source, ok := a.previewSource(p.ID); ok {
 		return a.previewRead(ctx, p.ID, source, p.Offset)
 	}
@@ -200,9 +200,8 @@ func (a *adapter) downloadReadKind(id string, offset int, preview bool, fetch fu
 }
 
 // What finished downloads may hold together: two of the largest items received. A download whose chunks are still
-// being read is never evicted to make room; a new one answers pending instead. Evicting one mid-transfer made its next
-// chunk fetch the whole file again, which evicted the other, until the app's 135 s deadline ran out (code review,
-// round 2).
+// being read is never evicted to make room; a new one answers pending instead. Evicting one mid-transfer would make its
+// next chunk fetch the whole file again, which evicts the other, until the app's 135 s deadline runs out.
 const mediaJobBudget = 2 * downloadLimit
 
 // How long a finished download stays held for a reader that has not taken its last chunk. The app polls every 500 ms
@@ -273,9 +272,9 @@ func (a *adapter) committedMediaJobs(now time.Time, skip *mediaDownload) int {
 
 // declared is the size the message gives for the item, 0 when it gives none. It is reserved before the download
 // starts, so that downloads being read and downloads still running stay within mediaJobBudget together. A size that
-// is not given reserves downloadLimit, the most a download may be: reserving nothing let four originals of unknown
-// size each reach 100 MiB and all be held for their readers, 400 MiB against the 200 MiB budget (code review,
-// round 3). So at most two of those run at once; more answer pending.
+// is not given reserves downloadLimit, the most a download may be: reserving nothing would let four originals of
+// unknown size each reach 100 MiB and all be held for their readers, 400 MiB against the 200 MiB budget. So at most two
+// of those run at once; more answer pending.
 func (a *adapter) downloadReadJob(id string, offset int, preview bool, declared int64, fetch func() ([]byte, error)) (any, string) {
 	return a.downloadReadWait(context.Background(), 0, id, offset, preview, declared, fetch)
 }

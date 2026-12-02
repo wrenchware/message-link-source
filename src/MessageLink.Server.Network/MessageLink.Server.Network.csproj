@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The host's door on the network (the first Unraid test): Kestrel on one TCP port, HTTPS only, one WebSocket
+  <!-- The host's door on the network: Kestrel on one TCP port, HTTPS only, one WebSocket
        endpoint carrying the protocol's text frames to a dispatcher per connection, a self-signed certificate the client pins, and per-device
        tokens given out by pairing. Only this project and the Linux server reference ASP.NET Core; the Windows app never does (a harness check
        holds it to that), and its client end of this transport is NetworkEndpoint, in Protocol, on ClientWebSocket alone. -->

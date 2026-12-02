@@ -10,9 +10,8 @@ import (
 )
 
 // A photo or video is readable only through the reference its message carried when this helper handed it out, and
-// those references live in memory (mediaRefs). On 2026-10-12 a video sent days before the Messages Server existed could
-// not be opened from it: nothing in this run had handed its message out, so the read answered media_unavailable. The
-// host keeps which message each attachment came from in its search archive and, when a read misses, asks here to
+// those references live in memory (mediaRefs). A video sent before this helper started cannot be opened from it until
+// something hands its message out; the read answers media_unavailable. The host keeps which message each attachment came from in its search archive and, when a read misses, asks here to
 // re-learn it: one ordinary page of that conversation's messages, the same read a history page makes, read only.
 //
 // Bounds, because a gallery of old tiles must not become a burst of reads from the phone: each attachment is re-learned
@@ -161,7 +160,7 @@ func (a *adapter) mediaRelearn(ctx context.Context, r request) (any, string) {
 	if found {
 		return answer("found")
 	}
-	// 2026-10-12: an anchor at the message itself is a guess (which part of a cursor the phone pages by
+	// An anchor at the message itself is a guess (which part of a cursor the phone pages by
 	// is not known); a page without that message says nothing about the attachment.
 	if p.Anchor == "self" && p.MessageID != "" && !held {
 		missed = true

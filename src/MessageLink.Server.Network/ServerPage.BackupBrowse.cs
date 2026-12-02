@@ -5,10 +5,12 @@ using MessageLink.Server.Backup;
 
 namespace MessageLink.Server.Network;
 
-// Choosing where backups go (owner's design): the Backups card's Location line opens the Backup location screen, which shows what is in use and
-// offers a folder on this server or a network share, each picked from lists in one browser look (the path as links, the folders, a bar naming the exact folder
-// with Use this folder). Each place is its own address, so it works with no script and Back works as a person expects.
-// A file server's sign-in is typed once on Connect, or taken from the share in use, and then held for the browser that typed it (HeldShareSignIns). Nothing is logged but outcomes: the folders' names and the sign-in are the person's own.
+// Choosing where backups go: the Backups card's Location line opens the Backup location screen, which shows what is in
+// use and offers a folder on this server or a network share, each picked from lists in one browser look (the path as
+// links, the folders, a bar naming the exact folder with Use this folder). Each place is its own address, so it works
+// with no script and Back works as a person expects. A file server's sign-in is typed once on Connect, or taken from
+// the share in use, and then held for the browser that typed it (HeldShareSignIns). Nothing is logged but outcomes: the
+// folders' names and the sign-in are the person's own.
 internal sealed partial class ServerPage
 {
     // The sign-ins typed on Connect, for the lists that follow (HeldShareSignIns).
@@ -44,7 +46,8 @@ internal sealed partial class ServerPage
         + "button.row:hover{background:var(--rowhover);border:0}form.rowform+.sh,.box+form{margin-top:22px}"
         + "section>.box+p:not(.hint){margin-top:12px}.notice.good svg{color:var(--good)}.notice.bad{background:var(--warnbg);border-color:var(--warnline)}.notice.bad svg{color:var(--warn)}"
         + "@media(max-width:640px){.choice{grid-template-columns:1fr}.usebar{flex-direction:column;align-items:stretch;gap:10px}.usebar form,.usebar .use{justify-content:flex-end}.browse .sh .r{margin-left:0;width:100%}.row.inuse{flex-wrap:wrap;row-gap:8px}.row.inuse .g{flex-basis:calc(100% - 38px)}.row.inuse .v{margin-left:38px;flex:1}}"
-        // A line that stops backups until it is dealt with; a running backup's bar; a field a form refused, and one the browser finds missing on Submit.
+        // A line that stops backups until it is dealt with; a running backup's bar; a field a form refused, and one the
+        // browser finds missing on Submit.
         + ".row.need{background:rgba(245,165,36,.11)}.row.run .g{flex:1;min-width:0}"
         + "progress.bar{display:block;-webkit-appearance:none;appearance:none;width:100%;height:4px;margin:10px 0 2px;border:0;border-radius:2px;background:var(--switchoff);overflow:hidden}"
         + "progress.bar::-webkit-progress-bar{background:var(--switchoff)}progress.bar::-webkit-progress-value{background:var(--acc);transition:width .4s}progress.bar::-moz-progress-bar{background:var(--acc)}"
@@ -111,7 +114,8 @@ internal sealed partial class ServerPage
             : (bytes / (1024d * 1024)).ToString("0", invariant) + " MB";
     }
 
-    // "3 Message Link backups are in this folder, the newest from Nov 21": what Restore would find here, in the server's time.
+    // "3 Message Link backups are in this folder, the newest from Nov 21": what Restore would find here, in the
+    // server's time.
     private string FoundLine(BackupsFound? found)
     {
         if (found is not { Count: > 0 }) return "";
@@ -122,13 +126,15 @@ internal sealed partial class ServerPage
         return "<p class=\"found\">" + Glyph(CheckGlyph) + "<span>" + Html(words) + "</span></p>";
     }
 
-    // New folder, at the top of a list: its button beside the path, its line opening in place. Cancel is this list's own address, which closes it.
+    // New folder, at the top of a list: its button beside the path, its line opening in place. Cancel is this list's
+    // own address, which closes it.
     private static string MakeLine(string action, string token, bool fromSteps, string fields, string cancel) =>
         "<details class=\"mkd\"><summary>" + Glyph(FolderPlusGlyph, 15) + "New folder</summary>" + FormStart(action, token, fromSteps, "mk") + fields + Gl(FolderGlyph)
         + "<input name=\"name\" required maxlength=\"255\" spellcheck=\"false\" autocomplete=\"off\" aria-label=\"New folder name\"><button type=\"submit\">Make</button>"
         + "<a class=\"button quiet\" href=\"" + Html(cancel) + "\">Cancel</a></form></details>";
 
-    // The bar under a list: the exact folder Use this folder would choose, or, where nothing can be chosen yet, what to do.
+    // The bar under a list: the exact folder Use this folder would choose, or, where nothing can be chosen yet, what to
+    // do.
     private static string UseBar(string token, bool fromSteps, string? path, string fields, string hint) =>
         path is null
             ? "<div class=\"usebar\"><div class=\"to\"><small>" + Html(hint) + "</small></div><div class=\"use\"><button type=\"button\" disabled>Use this folder</button><a class=\"cancel\" href=\""
@@ -143,7 +149,8 @@ internal sealed partial class ServerPage
         else body.Append("<a href=\"").Append(Html(href)).Append("\">").Append(Html(name)).Append("</a>");
     }
 
-    // A place in a list: the whole line opens it. One that can't be opened now (a mapped drive whose server is off) says so and isn't a link.
+    // A place in a list: the whole line opens it. One that can't be opened now (a mapped drive whose server is off)
+    // says so and isn't a link.
     private static string PlaceLine(string name, string? under, string? value, string? href, string glyph) =>
         href is null
             ? "<div class=\"row tight off\">" + Gl(glyph) + "<div class=\"g\">" + Html(name) + "</div><span class=\"v\">Not available</span><span class=\"act\"></span></div>"
@@ -203,7 +210,8 @@ internal sealed partial class ServerPage
     private static string TestNotice(bool ok, string words) =>
         "<p class=\"notice " + (ok ? "good" : "bad") + "\" role=\"status\">" + Glyph(ok ? CheckGlyph : InfoGlyph) + "<span>" + Html(words) + "</span></p>";
 
-    // The server's folder as a typed path: the server runs as the person (or the container's user), so whatever it can open it can write to.
+    // The server's folder as a typed path: the server runs as the person (or the container's user), so whatever it can
+    // open it can write to.
     private static string FolderForm(string token, string? current, bool fromSteps) =>
         new StringBuilder(FormStart("/backups", token, fromSteps))
             .Append("<label for=\"folder\">Folder</label><div class=\"pick\"><input id=\"folder\" name=\"folder\" type=\"text\" required maxlength=\"1024\" spellcheck=\"false\" placeholder=\"")
@@ -243,7 +251,8 @@ internal sealed partial class ServerPage
         "wait" => "Wait 30 seconds, then try again.",
         "unavailable" => "The file server didn't answer. Check its connection.",
         "path" => "That folder can't be opened on a share. Go up and choose another.",
-        // Read-only to the server (a Linux service's protected system folders, a share it can only read): trying again won't help.
+        // Read-only to the server (a Linux service's protected system folders, a share it can only read): trying again
+        // won't help.
         "file" => "A file already has that name here. Choose another name.",
         "denied" or "unsaved" or "share" or "space" => "The server can't make a folder here. Choose another place.",
         _ => null,
@@ -289,7 +298,8 @@ internal sealed partial class ServerPage
         body.Append("</nav></div><div class=\"box\">");
         if (usable) body.Append(MakeLine("/backups/browse", token, fromSteps, Hidden("path", listing.Place!), BrowseAt(listing.Place, fromSteps)));
         body.Append(FoundLine(listing.Backups));
-        // In a container the whole tree is its own disk, lost when it is replaced: only what is mapped in is offered at the start.
+        // In a container the whole tree is its own disk, lost when it is replaced: only what is mapped in is offered at
+        // the start.
         var folders = listing.Folders.Where(folder => !(listing.Place is null && InContainer && folder.Path == "/")).ToArray();
         foreach (var folder in folders)
         {
@@ -332,7 +342,8 @@ internal sealed partial class ServerPage
         _ => "The file server didn't answer. Check its connection.",
     };
 
-    // Connect: a file server's sign-in, or the share in use's. Both are held and the list opens by its own address, so Back and Reload never send the password again.
+    // Connect: a file server's sign-in, or the share in use's. Both are held and the list opens by its own address, so
+    // Back and Reload never send the password again.
     private async Task ConnectAsync(Call call)
     {
         var service = backups!.Service;
@@ -415,7 +426,8 @@ internal sealed partial class ServerPage
         var id = call.Field("id");
         if (HeldShares.Use(id, call.Session) is not { } signIn)
         {
-            // A refused sign-in fills in Connect again; one gone (ten minutes unused, another browser's) is typed afresh.
+            // A refused sign-in fills in Connect again; one gone (ten minutes unused, another browser's) is typed
+            // afresh.
             Redirect(call.Response, ConnectAt(fromSteps, "expired", HeldShares.Prefill(id, call.Session) is null ? null : id));
             return;
         }
@@ -424,10 +436,12 @@ internal sealed partial class ServerPage
             await MakeShareFolderAsync(call, id, signIn, fromSteps).ConfigureAwait(false);
             return;
         }
-        // Enter a path instead: the share and the folders in it typed as one path ("backups\Message Link", or with \\server in front), opened by its own address.
+        // Enter a path instead: the share and the folders in it typed as one path ("backups\Message Link", or with
+        // \\server in front), opened by its own address.
         if (call.Field("place") is { Length: > 0 } typed)
         {
-            // Only the whole path is trimmed: a folder's name may start with a space, and trimming each part would open another folder.
+            // Only the whole path is trimmed: a folder's name may start with a space, and trimming each part would open
+            // another folder.
             var parts = typed.Trim().Replace('/', '\\').Split('\\', StringSplitOptions.RemoveEmptyEntries);
             if (typed.TrimStart().StartsWith(@"\\", StringComparison.Ordinal) || typed.TrimStart().StartsWith("//", StringComparison.Ordinal))
                 parts = parts.Length > 0 && string.Equals(parts[0], signIn.Server, StringComparison.OrdinalIgnoreCase) ? parts[1..] : ["\\"];
@@ -442,8 +456,9 @@ internal sealed partial class ServerPage
         }
         var listing = await backups!.Service.BrowseSmbAsync(place, call.Context.RequestAborted).ConfigureAwait(false);
         log($"server page backup browse share outcome={listing.Outcome}");
-        // A refused sign-in, or a server that couldn't be reached, is fixed on Connect: it goes back there with the server and username kept. One held back by the
-        // 30-second wait was never tried, so it stays held and this list says to try again.
+        // A refused sign-in, or a server that couldn't be reached, is fixed on Connect: it goes back there with the
+        // server and username kept. One held back by the 30-second wait was never tried, so it stays held and this list
+        // says to try again.
         if (listing.Outcome == "auth" || place.Share!.Length == 0 && listing.Outcome == "unavailable")
         {
             HeldShares.Refuse(id);
@@ -502,13 +517,15 @@ internal sealed partial class ServerPage
         foreach (var name in listing.Names)
             body.Append(PlaceLine(name, null, null, share.Length == 0 ? ShareLink(id, name, null, fromSteps) : ShareLink(id, share, sub.Length == 0 ? name : sub + "\\" + name, fromSteps),
                 share.Length == 0 ? ShareGlyph : FolderGlyph));
-        // Nothing listed because the list wasn't read (the 30-second wait, a refusal): the way to read it again, rather than saying it's empty.
+        // Nothing listed because the list wasn't read (the 30-second wait, a refusal): the way to read it again, rather
+        // than saying it's empty.
         if (listing.Names.Count == 0)
             body.Append("<p>").Append(usable ? share.Length == 0 ? "No shares were found." : "No folders here." : "<a href=\"" + Html(ShareLink(id, share, sub, fromSteps)) + "\">Try again</a>").Append("</p>");
         body.Append("</div>");
         if (listing.More) body.Append("<p class=\"hint\">Only the first ").Append(BackupFolderBrowser.Most).Append(listing.Names.Count > 0 && share.Length == 0 ? " shares" : " folders")
             .Append(" by name are shown. Enter the path instead to open another.</p>");
-        // A share the list leaves out (a hidden one ending in $), a file server that won't list its shares, or a folder past the list's first ones: opened by its path.
+        // A share the list leaves out (a hidden one ending in $), a file server that won't list its shares, or a folder
+        // past the list's first ones: opened by its path.
         var current = share.Length == 0 ? "" : sub.Length == 0 ? share : share + "\\" + sub;
         body.Append("<details class=\"fold\"").Append(listing.More || share.Length == 0 && listing.Names.Count == 0 && listing.Outcome != "wait" ? " open" : "")
             .Append("><summary>Enter a path instead</summary><form method=\"get\" action=\"/backups/share\">").Append(Hidden("id", id)).Append(fromSteps ? Hidden("from", "steps") : "")
@@ -520,8 +537,8 @@ internal sealed partial class ServerPage
         return body.Append("</div>").ToString();
     }
 
-    // Use this folder, from the share's list: the sign-in held under the id, checked (write, read back, remove) and kept. Back to Backups when it took; else the
-    // list again, saying why.
+    // Use this folder, from the share's list: the sign-in held under the id, checked (write, read back, remove) and
+    // kept. Back to Backups when it took; else the list again, saying why.
     private async Task ChooseHeldShareAsync(HttpContext context, IFormCollection form, string? session)
     {
         var fromSteps = form["from"].ToString() == "steps";

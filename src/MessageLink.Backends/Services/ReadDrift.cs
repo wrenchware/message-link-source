@@ -6,19 +6,23 @@ using MessageLink.Core.Messaging;
 namespace MessageLink.App.Services;
 
 /// <summary>
-/// Watches for a read a service took and then did not keep, and tells it once more. Every read reaches a service through the
-/// router, and every conversation the clients are shown passes back through it, so both halves are seen here without asking any
-/// service anything new: a read accepted for a conversation's newest message, then that conversation reported unread again with
-/// nothing newer, is drift. Messenger did exactly this for one conversation after the server's nightly restart.
+/// Watches for a read a service took and then did not keep, and tells it once more. Every read reaches a service
+/// through the router, and every conversation the clients are shown passes back through it, so both halves are seen
+/// here without asking any service anything new: a read accepted for a conversation's newest message, then that
+/// conversation reported unread again with nothing newer, is drift. Messenger did exactly this for one conversation
+/// after the server's nightly restart.
 /// </summary>
 /// <remarks>
 /// <para><b>Bounded.</b> A drifted read is sent again once per conversation per message per run (every service,
-/// Instagram included under its own backend's rules), through the router so private reading still refuses it. A second drift on the
-/// same message is only counted. Nothing else is ever sent, and nothing is read that was not already marked read for that message.</para>
-/// <para><b>Grace.</b> A service's own unread can trail a read it took (Voice lists again at most every 10 s), so unread seen within
-/// <see cref="Grace"/> of the read waits for the grace to end: the conversation is then asked again where asking is a memory read,
-/// and Instagram's is judged on what it last said, since asking Instagram is a request to Instagram.</para>
-/// <para><b>Logs.</b> Counts, the service's word and a one-way tag of the conversation; never a name, a message or an id.</para>
+/// Instagram included under its own backend's rules), through the router so private reading still refuses it. A second
+/// drift on the same message is only counted. Nothing else is ever sent, and nothing is read that was not already
+/// marked read for that message.</para>
+/// <para><b>Grace.</b> A service's own unread can trail a read it took (Voice lists again at most every 10 s), so
+/// unread seen within <see cref="Grace"/> of the read waits for the grace to end: the conversation is then asked again
+/// where asking is a memory read, and Instagram's is judged on what it last said, since asking Instagram is a request
+/// to Instagram.</para>
+/// <para><b>Logs.</b> Counts, the service's word and a one-way tag of the conversation; never a name, a message or an
+/// id.</para>
 /// </remarks>
 internal sealed class ReadDrift(Func<string, string, CancellationToken, Task<bool>> resend, Func<string, CancellationToken, Task<ChatSummary>>? reread,
     Action<string> log, TimeProvider? clock = null)
@@ -34,7 +38,8 @@ internal sealed class ReadDrift(Func<string, string, CancellationToken, Task<boo
         public ChatSummary? Last;
         public int Verifying;
         public int Reported;
-        // Its grace has been waited out: a timer can end a moment before the clock agrees, and the answer asked for then must not count as within it.
+        // Its grace has been waited out: a timer can end a moment before the clock agrees, and the answer asked for
+        // then must not count as within it.
         public volatile bool GraceOver;
     }
 
@@ -83,7 +88,8 @@ internal sealed class ReadDrift(Func<string, string, CancellationToken, Task<boo
             await Task.Delay(wait).ConfigureAwait(false);
             if (!marks.TryGetValue(chatId, out var current) || !ReferenceEquals(current, mark)) return;
             mark.GraceOver = true;
-            // Asked again where that is a memory read: its answer passes through Observe like any other, now past the grace.
+            // Asked again where that is a memory read: its answer passes through Observe like any other, now past the
+            // grace.
             if (reread is not null && !Instagram(chatId)) { await reread(chatId, CancellationToken.None).ConfigureAwait(false); return; }
             if (mark.Last is { UnreadCount: > 0, IsSpam: false } last && !Newer(last, mark)) await RevertedAsync(chatId, mark).ConfigureAwait(false);
         }
@@ -131,8 +137,8 @@ internal sealed class ReadDrift(Func<string, string, CancellationToken, Task<boo
         _ => "other",
     };
 
-    // The same tag each service's own log gives the conversation, so a line can be followed into it; Voice's log tags accounts, so
-    // its conversations get one of their own.
+    // The same tag each service's own log gives the conversation, so a line can be followed into it; Voice's log tags
+    // accounts, so its conversations get one of their own.
     internal static string Tag(string chatId) => Service(chatId) switch
     {
         "instagram" => MessageLink.App.Services.Instagram.InstagramLog.Tag(chatId),

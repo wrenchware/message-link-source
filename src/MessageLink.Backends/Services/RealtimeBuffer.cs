@@ -4,9 +4,9 @@ using MessageLink.Core.Services;
 namespace MessageLink.App.Services;
 
 // What a provider has changed that nobody has read yet, for its realtime feed. Bounded and dropping the oldest, so a
-// backlog nobody is reading never holds up the helper's own event pump. A dropped event is a change the list never hears
-// of, so the next event the reader gets is a ResyncRequired, once however many were dropped: the app then re-reads, as it
-// does for Google Messages when its queue overflows. The newest events follow it, in order.
+// backlog nobody is reading never holds up the helper's own event pump. A dropped event is a change the list never
+// hears of, so the next event the reader gets is a ResyncRequired, once however many were dropped: the app then
+// re-reads, as it does for Google Messages when its queue overflows. The newest events follow it, in order.
 internal sealed class RealtimeBuffer
 {
     private readonly Channel<RealtimeEvent> channel;
@@ -25,8 +25,8 @@ internal sealed class RealtimeBuffer
 
     public bool TryWrite(RealtimeEvent change) => channel.Writer.TryWrite(change);
 
-    // Delivers events in order until cancelled or the buffer is completed. The overflow is looked for after each read, so the
-    // resync comes ahead of the first event the drop left behind.
+    // Delivers events in order until cancelled or the buffer is completed. The overflow is looked for after each read,
+    // so the resync comes ahead of the first event the drop left behind.
     public async Task DrainAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken cancellationToken)
     {
         while (await channel.Reader.WaitToReadAsync(cancellationToken))

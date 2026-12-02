@@ -169,7 +169,7 @@ func TestHelloAndUnknownMethod(t *testing.T) {
 	if _, code := a.callContext(context.Background(), request{Method: "ui.chats"}); code != "login_required" {
 		t.Fatalf("reading before login must be refused, got %q", code)
 	}
-	// ui.deleteChat was the example until it was built (delete.go); Voice has no reactions, so this one stays unbuilt.
+	// Voice has no reactions, so this method stays unbuilt.
 	if _, code := a.callContext(context.Background(), request{Method: "ui.react"}); code != "unknown_method" {
 		t.Fatalf("an unbuilt method must be refused by name, got %q", code)
 	}

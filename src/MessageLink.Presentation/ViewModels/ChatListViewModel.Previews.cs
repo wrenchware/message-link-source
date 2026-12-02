@@ -50,9 +50,9 @@ public sealed partial class ChatListViewModel
         if (chatLoadingShown.Remove(chatId)) Chats.FirstOrDefault(item => item.Chat.Id == chatId)?.SetLoading(false);
     }
     // A provider that sends no snippet for a conversation whose last message was a photo or an audio clip leaves its row
-    // without a second line until a history read fills one in (below). Each launch replaced the saved copy's filled line
-    // with the provider's empty one and read the history again, so the row sat a line short and then grew "You: Photo"
-    // after everything else had settled. Nothing has happened in a conversation whose activity is unchanged, so the line
+    // without a second line until a history read fills one in (below). Replacing the saved copy's filled line with the
+    // provider's empty one at each launch would read the history again, and the row would sit a line short and then grow
+    // "You: Photo" after everything else had settled. Nothing has happened in a conversation whose activity is unchanged, so the line
     // already known for that activity is kept.
     private static ChatSummary KeepKnownPreview(ChatSummary fresh, ChatSummary? known) =>
         fresh.Preview is null or { IsHidden: true } && known is { Preview: { IsHidden: false } preview } && known.LastActivity == fresh.LastActivity
@@ -92,9 +92,9 @@ public sealed partial class ChatListViewModel
             catch { if (version == generation) previewAttempts.Remove(target.Id); }
             finally { if (entered) previewGate.Release(); EndChatLoading(target.Id); }
         }
-        // Three fills run at once and each one finished by rebuilding the whole list. They share one now, drawn at most
-        // once per RedrawFlush while they run and once more as they end. Nothing else waits for them: these reads have
-        // no time limit, and holding the list's redraw across them held every other change to the list as well.
+        // Three fills run at once and share one rebuild, drawn at most once per RedrawFlush while they run and once more
+        // as they end. Nothing else waits for them: these reads have no time limit, and holding the list's redraw across
+        // them would hold every other change to the list as well.
         Begin(previewBatches);
         try { await Task.WhenAll(targets.Select(FillAsync)); }
         catch { /* A missing preview must not interrupt chat synchronization. */ }
@@ -188,8 +188,8 @@ public sealed partial class ChatListViewModel
     /// <summary>
     /// How long a read the service took is shown read here whatever the service says next. Long enough for a service's own
     /// unread to catch up with a read it took (Voice lists again at most every 10 s); after it, the service's answer is shown
-    /// again: a read the service took and then lost showed read here for the rest of the run while
-    /// Messenger's web and Instagram's app kept it unread. Settable for the offline checks.
+    /// again, or a read the service took and then lost would show read here for the rest of the run while
+    /// Messenger's web and Instagram's app keep it unread. Settable for the offline checks.
     /// </summary>
     public static TimeSpan ReadTrustGrace { get; set; } = TimeSpan.FromSeconds(30);
 
@@ -224,9 +224,9 @@ public sealed partial class ChatListViewModel
 
     /// <summary>
     /// Reads conversations this list does not hold back from their services into it, as a change event naming them would.
-    /// A merged conversation's member that has dropped off its service's recent listing is told it was read, and its
-    /// service's copy already said so: it announced no change, and the merged row went on showing the member as it was
-    /// . Returns how many were read back and how many could not be.
+    /// A merged conversation's member that has dropped off its service's recent listing announces no change when it is
+    /// read, so without this the merged row would go on showing the member as it was. Returns how many were read back and
+    /// how many could not be.
     /// </summary>
     public async Task<(int Read, int Failed)> ReadBackAsync(IReadOnlyList<string> chatIds)
     {

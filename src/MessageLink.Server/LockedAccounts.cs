@@ -4,10 +4,12 @@ using MessageLink.Protocol;
 namespace MessageLink.Server;
 
 /// <summary>
-/// The Messenger account port as the host serves it, behind the provider's lifecycle lock (<see cref="ProtocolServerOptions.AccountLocks"/>): a sign-in, a restore, a
-/// connect, encryption and a sign-out wait for one another, and for what else takes the lock (the start's restore, a removal on the server's page). Without it a
-/// sign-in finishing in another tab could replace the session a removal had just read, or reopen the device between its sign-out and setting its files aside.
-/// Reads and the state pass through. Code that already holds the lock uses the backend's own port, never this one: the lock is not reentrant.
+/// The Messenger account port as the host serves it, behind the provider's lifecycle lock
+/// (<see cref="ProtocolServerOptions.AccountLocks"/>): a sign-in, a restore, a connect, encryption and a sign-out wait
+/// for one another, and for what else takes the lock (the start's restore, a removal on the server's page). Without it
+/// a sign-in finishing in another tab could replace the session a removal had just read, or reopen the device between
+/// its sign-out and setting its files aside. Reads and the state pass through. Code that already holds the lock uses
+/// the backend's own port, never this one: the lock is not reentrant.
 /// </summary>
 internal sealed class LockedMessengerAccount(IMessengerAccount inner, Func<SemaphoreSlim> lifecycle) : IMessengerAccount
 {
@@ -28,7 +30,8 @@ internal sealed class LockedMessengerAccount(IMessengerAccount inner, Func<Semap
     public Task SignOutAsync() => AccountLock.Under(lifecycle, async () => { await inner.SignOutAsync().ConfigureAwait(false); return true; });
 }
 
-/// <summary>The same for Instagram (<see cref="LockedMessengerAccount"/>): a resume, a sign-in, a restore and a sign-out wait for one another and for a removal.</summary>
+/// <summary>The same for Instagram (<see cref="LockedMessengerAccount"/>): a resume, a sign-in, a restore and a
+/// sign-out wait for one another and for a removal.</summary>
 internal sealed class LockedInstagramAccount(IInstagramAccount inner, Func<SemaphoreSlim> lifecycle) : IInstagramAccount
 {
     /// <summary>The port behind the lock.</summary>
@@ -45,7 +48,8 @@ internal sealed class LockedInstagramAccount(IInstagramAccount inner, Func<Semap
     public bool AnswersFromMemory(string chatId, string messageId) => inner.AnswersFromMemory(chatId, messageId);
 }
 
-/// <summary>A helper restart reconnects from the saved session, so Messenger's and Instagram's take their provider's lock too; every other scope is the inner restarter's own.</summary>
+/// <summary>A helper restart reconnects from the saved session, so Messenger's and Instagram's take their provider's
+/// lock too; every other scope is the inner restarter's own.</summary>
 internal sealed class LockedHelperRestarter(IHelperRestarter inner, Func<string, SemaphoreSlim> locks) : IHelperRestarter
 {
     public Task<HelperRestartResult> RestartAsync(string scope, bool signingIn, bool force, string? token = null, bool settle = false)

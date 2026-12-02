@@ -47,9 +47,9 @@ public sealed class ChatItemViewModel(ChatSummary chat) : ObservableObject
         if (first != FirstPill) OnPropertyChanged(nameof(FirstPill));
         if (second != SecondPill) OnPropertyChanged(nameof(SecondPill));
     }
-    // Reading the old values off this instance before the summary is replaced, rather than building a throwaway view
-    // model to hold them. A list rebuild calls this for every row, and it used to allocate one of these per row on a
-    // thread where every collection is a full blocking one.
+    // Reads the old values off this instance before the summary is replaced, rather than building a throwaway view
+    // model to hold them: a list rebuild calls this for every row, on a thread where every collection is a full
+    // blocking one.
     public void Update(ChatSummary value)
     {
         if (Chat == value) return;
@@ -175,7 +175,7 @@ public sealed class ChatItemViewModel(ChatSummary chat) : ObservableObject
     public string Time => shownTime ??= RelativeTime(Chat.LastActivity, DateTimeOffset.Now);
     // The list refreshes every row once a minute, but almost every row shows something that cannot have changed: only
     // the first day's worth counts minutes and hours, and everything older is a fixed date. Recomputing and comparing
-    // costs one string; raising the change cost a binding update and a layout pass on every realized row, for all of
+    // costs one string; raising the change costs a binding update and a layout pass on every realized row, for all of
     // them, once a minute.
     public void RefreshTime(DateTimeOffset now)
     {

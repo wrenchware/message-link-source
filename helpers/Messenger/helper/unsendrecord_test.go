@@ -14,8 +14,8 @@ import (
 )
 
 // An encrypted take-back Facebook accepted stays accepted when its deletion record cannot be written at once, and the
-// record is written once it can: the revoke is never sent again. The failed record used to be dropped, and the stored
-// copy put the message back at the next start.
+// record is written once it can: the revoke is never sent again. A dropped record would let the stored copy put the
+// message back at the next start.
 func TestAcceptedEncryptedUnsendWritesItsRecordLater(t *testing.T) {
 	previous := forgetRetryDelay
 	forgetRetryDelay = 20 * time.Millisecond

@@ -15,7 +15,7 @@ import (
 // list), so the app is told the phone's SIMs once, keyed by that id, and looks each conversation up itself. That keeps a
 // conversation listed before the phone's settings arrive from showing nothing until it is listed again.
 //
-// Only the SIM's place among the phone's SIMs, its carrier name and its colour leave the helper: never its phone number,
+// Only the SIM's place among the phone's SIMs, its carrier name and its color leave the helper: never its phone number,
 // which SIMData also carries. A phone with one SIM is told an empty list, and the app shows nothing.
 type simChoice struct {
 	ID      string `json:"id"`
@@ -88,7 +88,7 @@ func carrierLabel(name string) string {
 	return label
 }
 
-// The SIM's colour as #RRGGBB, or nothing for anything else.
+// The SIM's color as #RRGGBB, or nothing for anything else.
 func simColor(hex string) string {
 	hex = strings.TrimPrefix(strings.TrimSpace(hex), "#")
 	if len(hex) != 6 {

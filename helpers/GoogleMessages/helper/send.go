@@ -149,15 +149,14 @@ func (a *adapter) holdSends(r request) (any, string) {
 	return true, ""
 }
 
-// Every SendMessage error used to be reported as pending, so a send Google's relay answered in 58 ms with an error, never
-// passed to the phone, waited on a clock in the app for good (2026-10-20: no echo, absent from Messages for Web). Upstream
-// (connector/handlematrix.go) keeps a send pending only when the phone did not answer, and fails it on any other error.
+// A SendMessage error is not reported as pending: a send Google's relay answers in milliseconds with an error is never
+// passed to the phone, and as pending it would wait on a clock in the app for good. Upstream (connector/handlematrix.go) keeps a send pending only when the phone did not answer, and fails it on any other error.
 // Here a refusal by the relay (4xx) never reached the phone, so it is a code like the checks before the call; any other
 // error (5xx, network, a closed connection, an odd answer) may have been passed on, so it is reported as unknown, never
 // as sent or not sent. The code names the class for the app's send log.
 func submitText(ctx context.Context, req *gmproto.SendMessageRequest, send func(context.Context, *gmproto.SendMessageRequest) (*gmproto.SendMessageResponse, error)) (map[string]any, string) {
 	// A budget already spent (a slow upload, a reply's lookup, a wait behind the mutation before it) fails the call
-	// before anything is posted, and that error read as pending: the app took a message nobody sent as handed on.
+	// before anything is posted; read as pending, that error would have the app take a message nobody sent as handed on.
 	if ctx.Err() != nil {
 		return map[string]any{"outcome": "rejected", "reason": sendLateReason}, ""
 	}

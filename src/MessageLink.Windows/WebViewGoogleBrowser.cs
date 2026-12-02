@@ -5,8 +5,7 @@ using MessageLink.WindowsPlatform;
 namespace MessageLink.App;
 
 // IGoogleBrowser on WebView2 (GoogleBrowserRecovery). WebView2 runs only on the host's interface thread (the window's, or the server's STA
-// thread: IStaQueue), so a call from anywhere else is moved there; one already on it runs as it is, as Google Messages' renewals in
-// MainWindow always did.
+// thread: IStaQueue), so a call from anywhere else is moved there; one already on it runs as it is.
 internal sealed class WebViewGoogleBrowser(IStaQueue queue) : IGoogleBrowser
 {
     public Task<GoogleRefreshResult> RefreshAsync(string service, string profileId, CancellationToken cancellationToken)

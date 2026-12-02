@@ -9,10 +9,9 @@ namespace MessageLink.Presentation.ViewModels;
 /// </para>
 /// <para>
 /// The default is deliberately the other way round — anything set without saying it is advisory is shown. A new
-/// message that nobody classified is then merely noisy, rather than a warning that disappears silently. This replaced
-/// a list of English prefixes in the view, which every new message had to be remembered and added to; one was not,
-/// which is how "Change accepted. Waiting for the conversation to update." came to sit in the conversation after the
-/// change had already landed.
+/// message that nobody classified is then merely noisy, rather than a warning that disappears silently. A list of
+/// English prefixes in the view would need every new message remembered and added to it, and one left out would sit
+/// in the conversation after the change it reports had already landed.
 /// </para>
 /// </summary>
 public interface INoticeSource

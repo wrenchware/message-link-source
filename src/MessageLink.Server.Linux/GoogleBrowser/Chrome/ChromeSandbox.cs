@@ -4,22 +4,29 @@ using System.Globalization;
 namespace MessageLink.Server.Linux;
 
 /// <summary>
-/// Chrome's own sandbox in the container (an external security review). Chrome runs as the server's account, which can read the keys volume, so a page's code that broke out of a
-/// renderer is the whole server's secrets unless the renderer is sandboxed. The sandbox needs unprivileged user namespaces, which Docker's default seccomp profile refuses a container with no
-/// capability (<c>docker/messages-server/chrome-seccomp.json</c> allows them, and install-unraid.sh uses it by default; the Community Applications template uses
-/// <c>seccomp=unconfined</c>, as a template cannot place that file on the Docker host). Two things are done here, neither of which can be a guess:
+/// Chrome's own sandbox in the container. Chrome runs as the server's account, which can read the keys volume, so a
+/// page's code that broke out of a renderer is the whole server's secrets unless the renderer is sandboxed. The sandbox
+/// needs unprivileged user namespaces, which Docker's default seccomp profile refuses a container with no capability
+/// (<c>docker/messages-server/chrome-seccomp.json</c> allows them, and install-unraid.sh uses it by default; the
+/// Community Applications template uses <c>seccomp=unconfined</c>, as a template cannot place that file on the Docker
+/// host). Two things are done here, neither of which can be a guess:
 /// <list type="bullet">
-/// <item>Before Chrome is started with its sandbox on, the container is asked whether it can make a user namespace at all (<see cref="Preflight"/>). If it cannot, Chrome is not started
-/// (<c>server google refused reason=sandbox_unavailable</c>) rather than being started to fail, or started without a sandbox behind the owner's back.</item>
-/// <item>After Chrome is up, what it did is read from <c>/proc</c> (<see cref="InspectAsync"/>): its renderers carry a seccomp filter (<c>Seccomp: 2</c>) only when the sandbox is on, since
-/// <c>--no-sandbox</c> leaves them with none. The result is one line of fixed words and counts, <c>google chrome sandbox=active|inactive|unknown</c>. Nothing of Chrome is attached to.</item>
+/// <item>Before Chrome is started with its sandbox on, the container is asked whether it can make a user namespace at
+/// all (<see cref="Preflight"/>). If it cannot, Chrome is not started
+/// (<c>server google refused reason=sandbox_unavailable</c>) rather than being started to fail, or started without a
+/// sandbox behind the server's owner's back.</item>
+/// <item>After Chrome is up, what it did is read from <c>/proc</c> (<see cref="InspectAsync"/>): its renderers carry a
+/// seccomp filter (<c>Seccomp: 2</c>) only when the sandbox is on, since <c>--no-sandbox</c> leaves them with none. The
+/// result is one line of fixed words and counts, <c>google chrome sandbox=active|inactive|unknown</c>. Nothing of
+/// Chrome is attached to.</item>
 /// </list>
 /// </summary>
 internal static class ChromeSandbox
 {
     /// <summary>
-    /// Why a sandboxed Chrome could not start here, as one fixed word, or null when a user namespace can be made. <paramref name="read"/> answers a file's first line (or null),
-    /// and <paramref name="unshareWorks"/> whether a process can really create a user namespace (what the kernel's switches and the seccomp profile together decide).
+    /// Why a sandboxed Chrome could not start here, as one fixed word, or null when a user namespace can be made.
+    /// <paramref name="read"/> answers a file's first line (or null), and <paramref name="unshareWorks"/> whether a
+    /// process can really create a user namespace (what the kernel's switches and the seccomp profile together decide).
     /// </summary>
     public static string? Preflight(Func<string, string?> read, Func<bool> unshareWorks)
     {
@@ -39,7 +46,8 @@ internal static class ChromeSandbox
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    /// <summary>Whether a child process can create a user namespace in this container: <c>unshare --user true</c>, which is what Chrome's sandbox does first. A missing program or a timeout is "no".</summary>
+    /// <summary>Whether a child process can create a user namespace in this container: <c>unshare --user true</c>,
+    /// which is what Chrome's sandbox does first. A missing program or a timeout is "no".</summary>
     public static bool UnshareWorks()
     {
         try
@@ -59,7 +67,8 @@ internal static class ChromeSandbox
         catch (Exception failure) when (failure is System.ComponentModel.Win32Exception or InvalidOperationException or IOException) { return false; }
     }
 
-    /// <summary>The process group a <c>/proc/&lt;pid&gt;/stat</c> line names (its fifth field; the second, the command, may hold spaces and parentheses), or null.</summary>
+    /// <summary>The process group a <c>/proc/&lt;pid&gt;/stat</c> line names (its fifth field; the second, the command,
+    /// may hold spaces and parentheses), or null.</summary>
     public static int? GroupOf(string stat)
     {
         var close = stat.LastIndexOf(')');
@@ -80,7 +89,8 @@ internal static class ChromeSandbox
     /// <summary>One process of Chrome's group: its command line (NUL-separated) and its status text.</summary>
     internal sealed record Sample(string CommandLine, string Status);
 
-    /// <summary>The <c>Seccomp_filters:</c> count in a <c>/proc/&lt;pid&gt;/status</c> text, or null where the kernel does not say it.</summary>
+    /// <summary>The <c>Seccomp_filters:</c> count in a <c>/proc/&lt;pid&gt;/status</c> text, or null where the kernel
+    /// does not say it.</summary>
     public static int? FiltersOf(string status)
     {
         foreach (var line in status.Split('\n'))
@@ -88,15 +98,17 @@ internal static class ChromeSandbox
         return null;
     }
 
-    // Chrome rewrites its children's command lines into one space-separated title, so the arguments are split on spaces as well as on NULs: split on
-    // NULs alone, the server found 16 processes and no --type= among them.
+    // Chrome rewrites its children's command lines into one space-separated title, so the arguments are split on spaces
+    // as well as on NULs: split on NULs alone, the server found 16 processes and no --type= among them.
     private static string? TypeOf(Sample sample) =>
         sample.CommandLine.Split(['\0', ' '], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(argument => argument.StartsWith("--type=", StringComparison.Ordinal))?["--type=".Length..];
 
     /// <summary>
-    /// The line for what the processes show: <c>active</c> when every renderer is filtered beyond the browser itself, <c>inactive</c> when some is not, <c>unknown</c>
-    /// when there is no renderer yet. In a container every process carries the runtime's own seccomp filter (the server's 16 processes all read <c>Seccomp: 2</c>,
-    /// 2026-10-12), so a renderer counts as sandboxed when it has more filters than the browser process; where the kernel gives no count, a filter at all. Counts only.
+    /// The line for what the processes show: <c>active</c> when every renderer is filtered beyond the browser itself,
+    /// <c>inactive</c> when some is not, <c>unknown</c> when there is no renderer yet. In a container every process
+    /// carries the runtime's own seccomp filter (the server's 16 processes all read <c>Seccomp: 2</c>), so a renderer
+    /// counts as sandboxed when it has more filters than the browser process; where the kernel gives no count, a filter
+    /// at all. Counts only.
     /// </summary>
     public static string Describe(IEnumerable<Sample> samples)
     {
@@ -114,8 +126,8 @@ internal static class ChromeSandbox
     }
 
     /// <summary>
-    /// How many of the processes found are of each kind (Chrome's <c>--type=</c>; none is the browser itself or the launch shell), how many have a seccomp filter, and the
-    /// range of their filter counts. Fixed words and counts.
+    /// How many of the processes found are of each kind (Chrome's <c>--type=</c>; none is the browser itself or the
+    /// launch shell), how many have a seccomp filter, and the range of their filter counts. Fixed words and counts.
     /// </summary>
     public static string Census(IEnumerable<Sample> samples)
     {
@@ -145,8 +157,10 @@ internal static class ChromeSandbox
     }
 
     /// <summary>
-    /// Chrome's processes, read from /proc: the process group's, and every process descended from one of them. The sandbox's zygote starts a session of its own, so its renderers are
-    /// in another group, and reading the group alone found none (the server said <c>sandbox=unknown renderers=0</c> for a sandboxed Chrome). Whatever cannot be read is left out.
+    /// Chrome's processes, read from /proc: the process group's, and every process descended from one of them. The
+    /// sandbox's zygote starts a session of its own, so its renderers are in another group, and reading the group alone
+    /// found none (the server said <c>sandbox=unknown renderers=0</c> for a sandboxed Chrome). Whatever cannot be read
+    /// is left out.
     /// </summary>
     public static IReadOnlyList<Sample> SampleGroup(int group, string proc = "/proc")
     {
@@ -183,8 +197,9 @@ internal static class ChromeSandbox
     }
 
     /// <summary>
-    /// After a Chrome started with its sandbox on has had time to show a page, says once whether its renderers are filtered; looks again later if it had none yet. A Chrome with no
-    /// process group to read (the harness's) says nothing.
+    /// After a Chrome started with its sandbox on has had time to show a page, says once whether its renderers are
+    /// filtered; looks again later if it had none yet. A Chrome with no process group to read (the harness's) says
+    /// nothing.
     /// </summary>
     public static async Task InspectAsync(IChromeRunning running, Action<string> log, CancellationToken stop, TimeSpan? first = null, TimeSpan? again = null, Func<int, IReadOnlyList<Sample>>? sample = null)
     {
@@ -202,7 +217,8 @@ internal static class ChromeSandbox
                 if (!line.Contains("sandbox=unknown", StringComparison.Ordinal)) break;
             }
             log(line);
-            // Still no renderer found for a Chrome that was showing pages (after following descendants too): what was found, by kind, says where they went.
+            // Still no renderer found for a Chrome that was showing pages (after following descendants too): what was
+            // found, by kind, says where they went.
             if (line.Contains("sandbox=unknown", StringComparison.Ordinal)) log(Census(samples));
         }
         catch (OperationCanceledException) { }
@@ -210,8 +226,9 @@ internal static class ChromeSandbox
 }
 
 /// <summary>
-/// The server's latest reading of its Chrome's sandbox, for its owner's <c>host.status</c>: <c>off</c> for a Chrome started without one, <c>unknown</c> until
-/// <see cref="ChromeSandbox.InspectAsync"/> has said, then the word of its <c>google chrome sandbox=</c> line. Taken from that line as it is logged, so the two never disagree.
+/// The server's latest reading of its Chrome's sandbox, for <c>host.status</c>: <c>off</c> for a Chrome started without
+/// one, <c>unknown</c> until <see cref="ChromeSandbox.InspectAsync"/> has said, then the word of its
+/// <c>google chrome sandbox=</c> line. Taken from that line as it is logged, so the two never disagree.
 /// </summary>
 internal sealed partial class ChromeSandboxReading(string initial)
 {

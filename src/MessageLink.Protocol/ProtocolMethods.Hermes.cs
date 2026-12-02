@@ -13,7 +13,7 @@ namespace MessageLink.Protocol;
 //   accounts.hermes.answerApproval  (protocol 32) approves once or denies a command Hermes holds for approval, named by its message in the thread. Never
 //                                   retried: the server reports how the request stands, and a person answers again only while it still waits.
 //
-// The owner's privacy line: nothing here carries another conversation's content to Hermes, and nothing lets Hermes send anywhere.
+// The privacy line: nothing here carries another conversation's content to Hermes, and nothing lets Hermes send anywhere.
 public static partial class ProtocolMethods
 {
     public const string AccountsHermesConfigure = "accounts.hermes.configure";
@@ -34,16 +34,20 @@ public static partial class ProtocolMethods
 
 public sealed record HermesConfigureParams(string ClientOpId, string? Address, IReadOnlyList<HermesProfileInput> Profiles) : MutationParams(ClientOpId);
 public sealed record HermesChatParams(string ClientOpId, string ChatId) : MutationParams(ClientOpId);
-/// <summary>An answer to the approval request <paramref name="MessageId"/> in a Hermes thread: approve runs the command once; false denies it.</summary>
+/// <summary>An answer to the approval request <paramref name="MessageId"/> in a Hermes thread: approve runs the command
+/// once; false denies it.</summary>
 public sealed record HermesApprovalParams(string ClientOpId, string ChatId, string MessageId, bool Approve) : MutationParams(ClientOpId);
-/// <summary>How the request stands after the answer: one of <see cref="MessageLink.Core.Messaging.AgentApprovalStates"/>.</summary>
+/// <summary>How the request stands after the answer: one of
+/// <see cref="MessageLink.Core.Messaging.AgentApprovalStates"/>.</summary>
 public sealed record HermesApprovalAnswer(string State);
 
-/// <summary>A new repeat: the prompt, the weekdays (bit 0 Sunday) and the minute after local midnight, in the server's own time zone.</summary>
+/// <summary>A new repeat: the prompt, the weekdays (bit 0 Sunday) and the minute after local midnight, in the server's
+/// own time zone.</summary>
 public sealed record RepeatCreateParams(string ClientOpId, string ChatId, string Text, int Days, int Minute) : MutationParams(ClientOpId);
 public sealed record RepeatCancelParams(string ClientOpId, string Id) : MutationParams(ClientOpId);
 
-/// <summary>Status: <c>done</c>, or <c>refused</c> with a sentence for a person (not a Hermes thread, too many, an empty prompt).</summary>
+/// <summary>Status: <c>done</c>, or <c>refused</c> with a sentence for a person (not a Hermes thread, too many, an
+/// empty prompt).</summary>
 public sealed record RepeatAnswer(string Status, string? Id = null, string? Message = null, DateTimeOffset? NextDue = null);
 
 public static class RepeatStatuses
@@ -68,7 +72,8 @@ public sealed class RepeatsProxy(ProtocolClient client) : IRepeatCommands
         client.MutateAsync<RepeatCancelParams, RepeatAnswer>(ProtocolMethods.RepeatsCancel, request, cancellationToken);
 }
 
-/// <summary>Hermes's account over the wire: the state from the server's pushed state, New conversation and (on a server that takes it) the settings.</summary>
+/// <summary>Hermes's account over the wire: the state from the server's pushed state, New conversation and (on a server
+/// that takes it) the settings.</summary>
 public sealed class HermesAccountProxy(ProtocolClient client, ServerStateCache cache) : IHermesAccount
 {
     public HermesAccountState State => cache.Hermes;

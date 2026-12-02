@@ -260,7 +260,7 @@ func TestChoose(t *testing.T) {
 			t.Errorf("%q: got %v", c.target, got)
 		}
 	}
-	// Among devices that only asked for the name, the owner's comes before a stranger's shared in, every time.
+	// Among devices that only asked for the name, the phone's own user's comes before a stranger's shared in, every time.
 	delete(peers, "a")
 	for i := 0; i < 20; i++ {
 		if got := choose(peers, "messages-server", 1); got != current {

@@ -59,7 +59,7 @@ public sealed class SharedRowRules<T> where T : class
 
 /// <summary>
 /// One row of the protected store under the signed-in profile, held in memory and changed there, with its writes behind it. Over a client's replica of a
-/// Messages Server (<see cref="ISharedRows"/>) it is a row the server's other clients write too, and this is its follower: each change is kept, as the
+/// Message Link server (<see cref="ISharedRows"/>) it is a row the server's other clients write too, and this is its follower: each change is kept, as the
 /// transform it was, until the server has taken a write holding it; when the server's row comes instead (another device's write, or this device's that lost
 /// to one) every change still kept is made again over it, and one that no longer holds there (it throws <see cref="InvalidOperationException"/>) is left out
 /// and said to be. Over the in-process app's and the loopback's <c>state.db</c> the same code runs: nothing is shared, so nothing is made again.

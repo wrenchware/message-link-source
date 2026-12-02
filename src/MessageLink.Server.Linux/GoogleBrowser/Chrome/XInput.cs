@@ -6,7 +6,8 @@ namespace MessageLink.Server.Linux;
 internal enum XActionKind { Move, Button, Key, Text }
 
 /// <summary>
-/// One thing to do on the X display. <see cref="Text"/> may be a password: the type prints only its name, and nothing outside <see cref="XInputRunner"/> reads it.
+/// One thing to do on the X display. <see cref="Text"/> may be a password: the type prints only its name, and nothing
+/// outside <see cref="XInputRunner"/> reads it.
 /// </summary>
 internal readonly record struct XAction(XActionKind Kind, int A = 0, int B = 0, string? Text = null)
 {
@@ -14,15 +15,19 @@ internal readonly record struct XAction(XActionKind Kind, int A = 0, int B = 0, 
 }
 
 /// <summary>
-/// What the person did on the server's page, as real input on the server's display (Chrome on the server). The person may be typing a Google password, so this is the one
-/// place their input is read, and it is read to be handed on and forgotten: nothing here is logged, stored or put in an exception, a bad event is dropped without saying which, and nothing
-/// outside this table reaches the display. A pointer is held inside the display, a wheel turn and a text event are bounded, a key is one of a short list of control keys (characters arrive as
-/// text, so a layout or an input method never matters), and Ctrl+A is the one chord.
+/// What the person did on the server's page, as real input on the server's display (Chrome on the server). The person
+/// may be typing a Google password, so this is the one place their input is read, and it is read to be handed on and
+/// forgotten: nothing here is logged, stored or put in an exception, a bad event is dropped without saying which, and
+/// nothing outside this table reaches the display. A pointer is held inside the display, a wheel turn and a text event
+/// are bounded, a key is one of a short list of control keys (characters arrive as text, so a layout or an input method
+/// never matters), and Ctrl+A is the one chord.
 /// <para>
-/// The picture the client shows is the whole display, so a pointer position is already a pixel of it (<c>ViewWidth</c> by <c>ViewHeight</c> of the frame is the display's size): no browser viewport,
-/// toolbar or device scale lies between what the person sees and where the click lands. A press and a release first move the pointer to their own position, so a click lands where it was made
-/// even if the moves before it were dropped or coalesced. A click count is not sent: X has none, and the browser counts double and triple clicks from the timing of the presses, as it does for
-/// a real mouse.
+/// The picture the client shows is the whole display, so a pointer position is already a pixel of it (<c>ViewWidth</c>
+/// by <c>ViewHeight</c> of the frame is the display's size): no browser viewport, toolbar or device scale lies between
+/// what the person sees and where the click lands. A press and a release first move the pointer to their own position,
+/// so a click lands where it was made even if the moves before it were dropped or coalesced. A click count is not sent:
+/// X has none, and the browser counts double and triple clicks from the timing of the presses, as it does for a real
+/// mouse.
 /// </para>
 /// </summary>
 internal static class XInputTranslator
@@ -44,7 +49,8 @@ internal static class XInputTranslator
     private const int Ctrl = 2, Shift = 8;
     private const int MaxWheelClicks = 10;
 
-    /// <summary>The actions for one event on a display <paramref name="width"/> by <paramref name="height"/>; empty for an event that is not one of the above or is out of range.</summary>
+    /// <summary>The actions for one event on a display <paramref name="width"/> by <paramref name="height"/>; empty for
+    /// an event that is not one of the above or is out of range.</summary>
     public static IReadOnlyList<XAction> Translate(RemoteSignInInput input, int width, int height)
     {
         switch (input.Kind)
@@ -53,7 +59,8 @@ internal static class XInputTranslator
             case RemoteSignIn.Key: return KeyEvent(input);
             case RemoteSignIn.Text:
                 if (input.Text is not { Length: > 0 and <= RemoteSignIn.MaxTextCharacters } text) return [];
-                // Control characters (a pasted tab or line break among them) are not text for a one-line field; they are dropped, never turned into a key.
+                // Control characters (a pasted tab or line break among them) are not text for a one-line field; they
+                // are dropped, never turned into a key.
                 var clean = new string(text.Where(character => character >= ' ' && character != '\u007f' && !(character is >= '\u0080' and <= '\u009f')).ToArray());
                 return clean.Length == 0 ? [] : [new XAction(XActionKind.Text, Text: clean)];
             default: return [];
@@ -63,7 +70,8 @@ internal static class XInputTranslator
     /// <summary>The display pixel a pointer position falls in.</summary>
     public static (int X, int Y) Pixel(double x, double y, int width, int height) => (ToPixel(x, width), ToPixel(y, height));
 
-    // Positions are the left or top edge of a pixel, so 0.9 and 0.0 are pixel 0, and the far edge (size) is the last pixel.
+    // Positions are the left or top edge of a pixel, so 0.9 and 0.0 are pixel 0, and the far edge (size) is the last
+    // pixel.
     private static int ToPixel(double position, int size) => size <= 0 ? 0 : (int)Math.Clamp(Math.Floor(position), 0, size - 1);
 
     private static IReadOnlyList<XAction> Mouse(RemoteSignInInput input, int width, int height)
@@ -79,7 +87,8 @@ internal static class XInputTranslator
                 var button = input.Button switch { "left" => 1, "middle" => 2, "right" => 3, _ => 0 };
                 return button == 0 ? [] : [move, new XAction(XActionKind.Button, button, input.Type == "mousePressed" ? 1 : 0)];
             default:
-                // The client sends a turn down as a positive deltaY (the page scrolls down for it), as a browser's own wheel event does. One notch is 120.
+                // The client sends a turn down as a positive deltaY (the page scrolls down for it), as a browser's own
+                // wheel event does. One notch is 120.
                 var actions = new List<XAction> { move };
                 AddWheel(actions, input.DeltaY, up: 4, down: 5);
                 AddWheel(actions, input.DeltaX, up: 6, down: 7);
@@ -118,28 +127,33 @@ internal static class XInputTranslator
         return down ? [modifier_, key_] : [key_, modifier_];
     }
 
-    /// <summary>The keysym for a character: Latin-1 keysyms are the code points; everything else is the Unicode keysym range.</summary>
+    /// <summary>The keysym for a character: Latin-1 keysyms are the code points; everything else is the Unicode keysym
+    /// range.</summary>
     public static long KeysymFor(int codePoint) => codePoint is >= 0x20 and <= 0x7e or >= 0xa0 and <= 0xff ? codePoint : 0x01000000L + codePoint;
 }
 
 /// <summary>
-/// Carries <see cref="XAction"/>s out on a display. Typed text is pressed key by key: a character with a key of its own is that key (with Shift where it is the shifted symbol); a character with
-/// none (an accent, an emoji) borrows a spare keycode, as xdotool does, which is given the character's keysym, pressed, and emptied again. Nothing typed ever reaches a command line, a log or
-/// an exception: it goes from the event to the X server and nowhere else.
+/// Carries <see cref="XAction"/>s out on a display. Typed text is pressed key by key: a character with a key of its own
+/// is that key (with Shift where it is the shifted symbol); a character with none (an accent, an emoji) borrows a spare
+/// keycode, as xdotool does, which is given the character's keysym, pressed, and emptied again. Nothing typed ever
+/// reaches a command line, a log or an exception: it goes from the event to the X server and nowhere else.
 /// </summary>
 internal sealed class XInputRunner(IXDisplay display)
 {
-    /// <summary>The pause after a key's press and release, and after a borrowed keycode is given its symbol (the browser must hear of the new mapping before the key).</summary>
+    /// <summary>The pause after a key's press and release, and after a borrowed keycode is given its symbol (the
+    /// browser must hear of the new mapping before the key).</summary>
     public TimeSpan KeyGap { get; init; } = TimeSpan.FromMilliseconds(4);
     public TimeSpan RemapGap { get; init; } = TimeSpan.FromMilliseconds(25);
 
-    // What this runner has done to the display that it must undo before the connection goes: a borrowed keycode that still holds a character, and keys and buttons it pressed and did not release.
+    // What this runner has done to the display that it must undo before the connection goes: a borrowed keycode that
+    // still holds a character, and keys and buttons it pressed and did not release.
     private int borrowed;
     private readonly HashSet<int> keysDown = [], buttonsDown = [];
 
     /// <summary>
-    /// Undoes what the runner left on the display (a borrowed keycode still holding a character, a key or button still down), so that a connection that is closed leaves the keyboard as it found it. Best
-    /// effort: a display that is already gone has nothing to restore. Call it with no input running (the sign-in holds its input lock).
+    /// Undoes what the runner left on the display (a borrowed keycode still holding a character, a key or button still
+    /// down), so that a connection that is closed leaves the keyboard as it found it. Best effort: a display that is
+    /// already gone has nothing to restore. Call it with no input running (the sign-in holds its input lock).
     /// </summary>
     public void Release()
     {

@@ -6,15 +6,17 @@ using System.Threading.Channels;
 namespace MessageLink.Protocol;
 
 /// <summary>
-/// An <see cref="IFrameChannel"/> over a <see cref="WebSocket"/>: one text message per frame. The socket may come from a pipe
-/// (<see cref="PipeEndpoint"/>) or, later, from HTTPS; nothing here knows which. A loss of the connection (an abort, a broken pipe, a
-/// peer that vanished) ends <see cref="Incoming"/> and fails later sends with <see cref="ChannelClosedException"/>, exactly as a
-/// <see cref="LoopbackChannel"/> that was closed does, so <see cref="ProtocolClient"/> treats it the same way.
+/// An <see cref="IFrameChannel"/> over a <see cref="WebSocket"/>: one text message per frame. The socket may come from
+/// a pipe (<see cref="PipeEndpoint"/>) or, later, from HTTPS; nothing here knows which. A loss of the connection (an
+/// abort, a broken pipe, a peer that vanished) ends <see cref="Incoming"/> and fails later sends with
+/// <see cref="ChannelClosedException"/>, exactly as a <see cref="LoopbackChannel"/> that was closed does, so
+/// <see cref="ProtocolClient"/> treats it the same way.
 /// </summary>
 /// <remarks>
-/// A message is reassembled however the peer fragmented it, up to <see cref="MaxMessageBytes"/>. A bigger one, a binary message or text that
-/// is not UTF-8 is a protocol error: the connection is closed (1009, 1003 or 1007) without reading further. A 1 MiB media chunk is about
-/// 1.4 MB as base64, so the cap leaves room for the largest frame the protocol makes.
+/// A message is reassembled however the peer fragmented it, up to <see cref="MaxMessageBytes"/>. A bigger one, a binary
+/// message or text that is not UTF-8 is a protocol error: the connection is closed (1009, 1003 or 1007) without reading
+/// further. A 1 MiB media chunk is about 1.4 MB as base64, so the cap leaves room for the largest frame the protocol
+/// makes.
 /// </remarks>
 public sealed class WebSocketFrameChannel : IFrameChannel
 {
@@ -22,8 +24,9 @@ public sealed class WebSocketFrameChannel : IFrameChannel
     public const int MaxMessageBytes = 4 * 1024 * 1024;
 
     private const int SmallMessage = 16 * 1024;
-    // The most the receive buffer keeps between messages: a media chunk's frame (1 MiB of bytes, about 1.4 MB as text) fits, so a read of a saved video does not
-    // grow the buffer to 4 MB and throw it away at every chunk. Past it a buffer grows for the one message and is let go after it.
+    // The most the receive buffer keeps between messages: a media chunk's frame (1 MiB of bytes, about 1.4 MB as text)
+    // fits, so a read of a saved video does not grow the buffer to 4 MB and throw it away at every chunk. Past it a
+    // buffer grows for the one message and is let go after it.
     private const int KeptMessage = 2 * 1024 * 1024;
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
@@ -37,10 +40,12 @@ public sealed class WebSocketFrameChannel : IFrameChannel
     private int closed;
 
     /// <summary>
-    /// How many whole messages wait to be read before the socket itself stops being read. The reader of <see cref="Incoming"/> takes them as fast as
-    /// it can parse them, so a queue this deep means it has fallen behind; the socket is then left unread (TCP's own window slows the peer, nothing is
-    /// dropped) until it catches up, rather than the queue growing without limit for a peer that sends faster than the server can serve. A stalled socket
-    /// also stops answering the WebSocket's pings, so one that never lets the queue drain is ended by the keep-alive timeout.
+    /// How many whole messages wait to be read before the socket itself stops being read. The reader of
+    /// <see cref="Incoming"/> takes them as fast as it can parse them, so a queue this deep means it has fallen behind;
+    /// the socket is then left unread (TCP's own window slows the peer, nothing is dropped) until it catches up, rather
+    /// than the queue growing without limit for a peer that sends faster than the server can serve. A stalled socket
+    /// also stops answering the WebSocket's pings, so one that never lets the queue drain is ended by the keep-alive
+    /// timeout.
     /// </summary>
     public const int IncomingCapacity = 64;
 
@@ -58,21 +63,23 @@ public sealed class WebSocketFrameChannel : IFrameChannel
     public ChannelReader<string> Incoming => incoming.Reader;
 
     /// <summary>
-    /// The route that carried this connection when a <see cref="ServerDialer"/> opened it (<c>home</c> or <c>tailnet</c>), so a client can say how it is
-    /// connected; null for any other socket.
+    /// The route that carried this connection when a <see cref="ServerDialer"/> opened it (<c>home</c> or
+    /// <c>tailnet</c>), so a client can say how it is connected; null for any other socket.
     /// </summary>
     public string? Route { get; init; }
 
     /// <summary>
-    /// Completes once nothing more will be read from the socket: the peer closed it or answered a close, or the connection was lost or dropped. A server whose
-    /// connection ends when its request handler returns (Kestrel) waits for this after <see cref="Close"/>, so the close handshake is not cut short.
+    /// Completes once nothing more will be read from the socket: the peer closed it or answered a close, or the
+    /// connection was lost or dropped. A server whose connection ends when its request handler returns (Kestrel) waits
+    /// for this after <see cref="Close"/>, so the close handshake is not cut short.
     /// </summary>
     public Task Completion => receiving;
 
     public async ValueTask SendAsync(string frame, CancellationToken cancellationToken = default)
     {
         if (Volatile.Read(ref closed) != 0) throw new ChannelClosedException();
-        // Encoded into a rented buffer: a media chunk's answer is over a megabyte, and a new array for each went to the large object heap.
+        // Encoded into a rented buffer: a media chunk's answer is over a megabyte, and a new array for each went to the
+        // large object heap.
         var count = Encoding.UTF8.GetByteCount(frame);
         var bytes = ArrayPool<byte>.Shared.Rent(count);
         try
@@ -105,10 +112,12 @@ public sealed class WebSocketFrameChannel : IFrameChannel
         finally { sending.Release(); }
     }
 
-    /// <summary>Ends the connection with a close handshake after what was sent. Frames already sent are still read by the other end.</summary>
+    /// <summary>Ends the connection with a close handshake after what was sent. Frames already sent are still read by
+    /// the other end.</summary>
     public void Close() => Begin(WebSocketCloseStatus.NormalClosure);
 
-    /// <summary>Drops the connection at once with no handshake, as a crash would. The other end sees it as lost.</summary>
+    /// <summary>Drops the connection at once with no handshake, as a crash would. The other end sees it as
+    /// lost.</summary>
     public void Abort()
     {
         Volatile.Write(ref closed, 1);
@@ -138,7 +147,8 @@ public sealed class WebSocketFrameChannel : IFrameChannel
                     await socket.CloseOutputAsync(status, null, limit.Token).ConfigureAwait(false);
             }
             finally { sending.Release(); }
-            // The reader consumes the peer's close (the handshake needs it); if the peer never answers, the connection is dropped.
+            // The reader consumes the peer's close (the handshake needs it); if the peer never answers, the connection
+            // is dropped.
             await receiving.WaitAsync(limit.Token).ConfigureAwait(false);
         }
         catch (Exception) { /* the handshake is a courtesy; the connection ends either way */ }
@@ -175,9 +185,10 @@ public sealed class WebSocketFrameChannel : IFrameChannel
                 string text;
                 try { text = StrictUtf8.GetString(message.AsSpan(0, length)); }
                 catch (DecoderFallbackException) { Refuse(WebSocketCloseStatus.InvalidPayloadData, "encoding"); return; }
-                // After a local close nobody reads any more; the loop goes on only to take the peer's close.
-                // Waits while the queue is full: the socket is not read meanwhile. A close from this end completes the writer, which ends the wait
-                // (ChannelClosedException, below); a message arriving after a local close is not delivered, as before.
+                // After a local close nobody reads any more; the loop goes on only to take the peer's close. Waits
+                // while the queue is full: the socket is not read meanwhile. A close from this end completes the
+                // writer, which ends the wait (ChannelClosedException, below); a message arriving after a local close
+                // is not delivered, as before.
                 try { await incoming.Writer.WriteAsync(text, stop.Token).ConfigureAwait(false); }
                 catch (ChannelClosedException) { }
                 if (message.Length > KeptMessage) message = new byte[SmallMessage];

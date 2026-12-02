@@ -6,12 +6,12 @@ namespace MessageLink.Presentation.Services;
 public sealed class NotificationActionRouter(INotificationStore store, IAccessTokenStore tokens,
     IMessageSender sender, IReadStateWriter reads, INotificationPresenter presenter, IChatSnoozes snoozes, MergedConversations? merges = null,
     ILocalChatPreferences? localPreferences = null, INotificationAccountScope? accountScopes = null,
-    // Hands a snooze made here to Windows when Messages is closed (NotificationSnoozeService.HandOffAsync). Appended.
+    // Hands a snooze made here to Windows when Message Link is closed (NotificationSnoozeService.HandOffAsync). Appended.
     NotificationSnoozeService? snoozeReminders = null)
 {
     /// <summary>
-    /// Puts the words of a reply certainly not sent in their conversation's draft, answering whether they are there: typing them again was the only way back. Set by a
-    /// window. A process with none, started only for this action, says what it always has. Never for an uncertain outcome: words in a draft read as unsent, and could go twice.
+    /// Puts the words of a reply certainly not sent in their conversation's draft, answering whether they are there: otherwise typing them again is the only way back. Set
+    /// by a window; null in a process started only for this action. Never for an uncertain outcome: words in a draft read as unsent, and could go twice.
     /// </summary>
     public Func<string, string, Task<bool>>? KeepNotSentWords { get; set; }
 
@@ -21,8 +21,8 @@ public sealed class NotificationActionRouter(INotificationStore store, IAccessTo
         var record = await store.UpdateAsync(id, item => (item, item));
         if (record is null || record.Version != 1) return null;
         if (!await AccountCurrentAsync(record)) return null;
-        // Older builds retained failed reply text for manual recovery. Notification actions still keep their persisted
-        // state to prevent duplicate submission, but the text itself is no longer stored.
+        // A record saved by an older build may still hold failed reply text, which is cleared here. Notification actions keep
+        // their persisted state to prevent duplicate submission, but never the text itself.
         if (record.ReplyText is not null)
             record = await store.UpdateAsync(id, prior =>
             {
@@ -87,8 +87,8 @@ public sealed class NotificationActionRouter(INotificationStore store, IAccessTo
             await snoozes.SetAsync(record.Profile, target, until);
             if (MergedConversations.IsMerged(target)) await merges!.SetAsync(target, g => g with { SnoozedUntil = until });
             Snoozed?.Invoke(this, new(record.Profile, target, until));
-            // With Messages closed nothing else would hand its reminder to Windows before this process ends. The snooze is
-            // made whatever happens here; a reminder Windows could not take comes when Messages next runs.
+            // With Message Link closed nothing else would hand its reminder to Windows before this process ends. The snooze is
+            // made whatever happens here; a reminder Windows could not take comes when Message Link next runs.
             if (snoozeReminders is not null)
             {
                 try { await snoozeReminders.HandOffAsync(record, new(record.Profile, target, until)); }
@@ -153,7 +153,7 @@ public sealed class NotificationActionRouter(INotificationStore store, IAccessTo
             return (updated, updated);
         });
         // Success needs no second notification: an accepted reply shows its delivery in the conversation, and a
-        // "delivery pending" toast arrived even after the message had been delivered. Tests and problems still report.
+        // "delivery pending" toast could arrive even after the message had been delivered. Tests and problems still report.
         if (!record.IsTest && stateAfter is NotificationActionState.Accepted or NotificationActionState.Complete)
         { await presenter.RemoveAsync(record.Id); return; }
         await presenter.ShowResultAsync(record, result);

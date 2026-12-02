@@ -4,7 +4,7 @@ namespace MessageLink.App.Services.GoogleMessages;
 
 /// <summary>
 /// Whether Google Messages is the paired phone's default SMS app, as the phone last said. A phone where it is not
-/// refuses every send, and until this was kept the refusal read as a connection problem.
+/// refuses every send, and without this the refusal reads as a connection problem.
 /// </summary>
 /// <remarks>
 /// Only what arrives is used. The phone's settings event carries the answer (the helper's settings.go, read as upstream
@@ -18,11 +18,12 @@ internal sealed class GoogleDefaultSmsApp
     private readonly object sync = new();
     private bool? isDefault;
 
-    /// <summary>What the composer says on a Google Messages conversation while the phone says it is not the default.</summary>
+    /// <summary>What the composer says on a Google Messages conversation while the phone says it is not the
+    /// default.</summary>
     /// <remarks>
-    /// Upstream's wording (connector/bridgestate.go) has SMS and RCS both stop, and that is how Android behaves: only the
-    /// default SMS app may send, and Google Messages turns its RCS chats off when it is not the default. So this does not
-    /// say RCS may still work.
+    /// Upstream's wording (connector/bridgestate.go) has SMS and RCS both stop, and that is how Android behaves: only
+    /// the default SMS app may send, and Google Messages turns its RCS chats off when it is not the default. So this
+    /// does not say RCS may still work.
     /// </remarks>
     public const string ComposerNotice =
         "Google Messages isn't the default SMS app on your phone, so SMS, MMS and RCS can't send. Make it the default SMS app on your phone.";

@@ -125,8 +125,8 @@ func TestHelperStorageFollowsThePrivateRoot(t *testing.T) {
 	}
 }
 
-// A copy started with only the data root must keep its log inside that root. It used to rotate the installed app's
-// helper.log to .previous, destroying the real run's record, because only the databases honoured the root.
+// A copy started with only the data root must keep its log inside that root, never rotating the installed
+// app's helper.log to .previous and destroying the real run's record.
 func TestHelperLogFollowsTheDataRoot(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("MESSAGELINK_MESSENGER_LOG", "")
@@ -157,8 +157,8 @@ func TestFallbackFolderIsTheProductsOwnName(t *testing.T) {
 	}
 }
 
-// Every message kept last session has an empty card_text, which carries no protected prefix. It used to be taken for
-// legacy plaintext, sealed, and followed by a full VACUUM on nearly every start. An empty cell holds nothing to seal;
+// Every message kept last session has an empty card_text, which carries no protected prefix. Taking it for legacy
+// plaintext would seal it and run a full VACUUM on nearly every start. An empty cell holds nothing to seal;
 // real legacy plaintext is still sealed and still vacuumed away.
 func TestProtectExistingLeavesEmptyCellsAndStillSealsPlaintext(t *testing.T) {
 	ctx := context.Background()

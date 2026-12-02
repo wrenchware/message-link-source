@@ -91,8 +91,8 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
     {
         var textHandled = false;
         // Words sent as their own message after the photos (no caption here): out of the box as the first photo is drawn
-        // and drawn under the photos, then submitted once they are accepted. Left in the box through the upload, they were
-        // typed onto, and a box that no longer matched kept a second copy of words already sent.
+        // and drawn under the photos, then submitted once they are accepted. Left in the box through the upload, they would be
+        // typed onto, and a box that no longer matched would keep a second copy of words already sent.
         var separate = false; var separateTaken = false; var separateSent = false; TaskCompletionSource<bool>? separateReady = null; string? separateId = null;
         // allAccepted is set only where the send reached its end without a failure.
         var allAccepted = false; Task<bool>? separateAccepted = null;
@@ -108,7 +108,7 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
             }
             // The composer sends no reply with attachments. A question the service can't answer here fails the send (the catch below).
             // An album changes nothing of where the words go, so words that can't go are refused before the service is asked for one:
-            // asked first, an album question that failed hid the reason to edit them.
+            // asked first, an album question that failed would hide the reason to edit them.
             var caption = SendPlan.AsksCaption(files.Length, text, false) ? await backend.GetCaptionSupportAsync(target, files[0]) : null;
             var plan = SendPlan.Make(files, text, replies: false, caption, album: false);
             separate = plan.WordsApart;
@@ -156,8 +156,8 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
                 // The words are drawn under the photos now and sent once every photo has been accepted, so the other
                 // person still gets them last. Sending them first would put them first: each is its own message there.
                 // Held in the same separate-words state as the other paths, so the finally gives them back on any way out
-                // that didn't let them go, a throw included: a failed account read after the photos once left them gated
-                // forever, neither sent nor in the box.
+                // that didn't let them go, a throw included: a failed account read after the photos would otherwise leave
+                // them gated forever, neither sent nor in the box.
                 if (!sending.IsFaulted)
                 {
                     DrawSeparateText();
@@ -254,7 +254,7 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
         finally
         {
             // Queued words go only behind a whole upload that was accepted, and behind its separate words too (which an
-            // accepted upload has always let go, on every path) once those have their own receipt. Anything less and they
+            // accepted upload lets go, on every path) once those have their own receipt. Anything less and they
             // are withheld and given back (ConversationView.QueueAfterUploadAsync).
             _ = SettleUploadAsync(uploadAccepted, allAccepted, separateAccepted);
             // Separate words taken out and not let go (a photo not sent, a changed connection, an exception): withdrawn
@@ -270,7 +270,7 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
         return textHandled;
 
         // Words the outbox no longer holds were dealt with elsewhere: taken back to their draft for quitting (HeldSends), or removed
-        // from the conversation. Given back again they were in the draft twice, and counted as sent the view cleared them from it.
+        // from the conversation. Given back again they would be in the draft twice, and counted as sent the view would clear them from it.
         bool WordsHeld() => separateId is null || outbox.Find(separateId) is not null;
         void TakeSeparateText()
         {

@@ -189,7 +189,7 @@ public sealed class FeedBatcher : IDisposable
     {
         session?.Cancel();
         // Replaced, not just completed, as Resync and ConnectionChanged do: the launch stops the batcher before its first Start, and a later loop that
-        // found this wake already complete returned from every wait at once, about one core and 1.3 GB a second for the whole session (0.1.500).
+        // found this wake already complete would return from every wait at once, about one core and 1.3 GB a second for the whole session.
         Interlocked.Exchange(ref wake, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
         if (running is not { } run) return;
         if (bound is not { } most) { await run; return; }
@@ -209,7 +209,7 @@ public sealed class FeedBatcher : IDisposable
         var online = false;
         var needsResync = resyncAtStart;
         // Why the next pass is a full one. A full pass re-reads every conversation from every provider, which is where a synchronization's whole
-        // allocation turned out to live, so the reason is the next thing worth knowing.
+        // allocation lives, so the reason is the next thing worth knowing.
         var reason = resyncAtStart ? "start" : "none";
         // The resync is kept, and the last pass found nothing connected: the next pass waits for an event or a change of connection.
         var awaitingConnection = false;
@@ -242,7 +242,7 @@ public sealed class FeedBatcher : IDisposable
                     }
                     awaitingConnection = false;
                 }
-                // The start's resync waits only for a burst to gather: mlink's console opens after this first pass, and the full resync delay held every
+                // The start's resync waits only for a burst to gather: mlink's console opens after this first pass, and the full resync delay would hold every
                 // launch for a second. A reconnection or a failure still waits the delay, and a failure doubles it.
                 var ordinary = conversations?.BatchWindow(BatchWindow) ?? BatchWindow;
                 await Task.Delay(needsResync ? reason == "start" ? BatchWindow : retry
@@ -312,7 +312,7 @@ public sealed class FeedBatcher : IDisposable
                 });
                 if (deferred)
                 {
-                    // More than a pass can carry is cheaper read again whole, which is what the old behaviour always did.
+                    // More than a pass can carry is cheaper read again whole.
                     if (batch.Count >= MostPerPass) { needsResync = true; reason = "overflow"; }
                     else carried = batch;
                     continue;

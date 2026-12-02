@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-// Which columns are sealed, and which of them seal an empty cell, as every build since #130 has kept them. Written out
+// Which columns are sealed, and which of them seal an empty cell, as stored data holds them. Written out
 // here rather than read from keptschema.go, so a change to the table that would change stored data fails this test.
 var (
 	sealedColumnsToday = []string{

@@ -5,8 +5,8 @@ using MessageLink.Core.Services;
 namespace MessageLink.App.Services.Messenger;
 
 // Typing from every network into the one indicator, and this account's typing out to whichever network owns the
-// conversation (ConversationOwners). An id nobody owns goes nowhere: an Instagram conversation used to fall through to
-// Google Messages, whose id parsing threw on every typing burst.
+// conversation (ConversationOwners). An id nobody owns goes nowhere, rather than falling through to
+// Google Messages, whose id parsing would throw on every typing burst.
 internal sealed class TypingRouter(ConversationOwners owners,
     MessageLink.Presentation.Services.ComposerActivity typing, MessageLink.Presentation.Services.PrivateReading? reading = null) : ITypingService, IComposerActivitySink
 {

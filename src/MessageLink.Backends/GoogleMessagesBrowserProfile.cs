@@ -4,14 +4,14 @@ using MessageLink.App.Services.GoogleMessages;
 namespace MessageLink.App;
 
 // The browser profile of the last Google Messages sign-in the app accepted, kept so a sign-in Google refuses can be
-// refreshed without asking (MainWindow.GoogleRecovery). Only the profile's opaque id is written here; the profile itself
-// is under GoogleMessages\WebViewProfiles, and the one it replaces is deleted.
+// refreshed without asking (MainWindow.GoogleRecovery). Only the profile's opaque id is written here; the profile
+// itself is under GoogleMessages\WebViewProfiles, and the one it replaces is deleted.
 internal sealed class GoogleAccountBrowserProfile(string dataRoot)
 {
     private string FilePath => Path.Combine(dataRoot, "GoogleMessages", "browser-profile");
 
-    // Where the pointer is, for a server that must tell "no pointer" from "a pointer it could not read" (LinuxGoogle's start-time sweep): Id answers
-    // null for both.
+    // Where the pointer is, for a server that must tell "no pointer" from "a pointer it could not read" (LinuxGoogle's
+    // start-time sweep): Id answers null for both.
     internal string PointerPath => FilePath;
 
     public string? Id
@@ -28,10 +28,11 @@ internal sealed class GoogleAccountBrowserProfile(string dataRoot)
         }
     }
 
-    // The pairing the profile renewed has been replaced by one with no Google-account sign-in: the pointer goes, and the profile (a full Google sign-in) with it.
-    // Nothing is left to refer to a profile that is gone, and a failure to delete leaves it for the server's start-time sweep, which removes what no pointer names.
-    // A host that runs a browser on the kept profile (the Linux server's Chrome) sets this to close it: awaited before the pointer changes or the profile is deleted, so a browser is
-    // never left running on a folder that is about to go.
+    // The pairing the profile renewed has been replaced by one with no Google-account sign-in: the pointer goes, and
+    // the profile (a full Google sign-in) with it. Nothing is left to refer to a profile that is gone, and a failure to
+    // delete leaves it for the server's start-time sweep, which removes what no pointer names. A host that runs a
+    // browser on the kept profile (the Linux server's Chrome) sets this to close it: awaited before the pointer changes
+    // or the profile is deleted, so a browser is never left running on a folder that is about to go.
     internal Func<Task>? BeforeChange { get; set; }
 
     private Task StopBrowserAsync() => BeforeChange?.Invoke() ?? Task.CompletedTask;
@@ -58,8 +59,8 @@ internal sealed class GoogleAccountBrowserProfile(string dataRoot)
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            // Flushed before it replaces the old pointer: across a restart this profile is the only thing that can renew the
-            // sign-in without asking, and the old profile is deleted next.
+            // Flushed before it replaces the old pointer: across a restart this profile is the only thing that can
+            // renew the sign-in without asking, and the old profile is deleted next.
             await MessageLink.Storage.DurableFile.WriteAsync(FilePath + ".tmp", System.Text.Encoding.UTF8.GetBytes(signIn.ProfileId));
             File.Move(FilePath + ".tmp", FilePath, true);
             signIn.TransferProfileOwnership();

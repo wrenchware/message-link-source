@@ -3,7 +3,7 @@ using System.Collections.Concurrent;
 namespace MessageLink.Terminal;
 
 /// <summary>
-/// The one thread mlink's console session lives on, as the window's interface thread was for the console window. The session captures
+/// The one thread mlink's console session lives on, its interface thread. The session captures
 /// <see cref="SynchronizationContext.Current"/> when it is made and brings every event back here, so the session, the feed pump and the terminal's
 /// drawing all run on this thread and never race. Keys are read on a thread of their own and posted here.
 /// </summary>

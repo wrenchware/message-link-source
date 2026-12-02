@@ -19,9 +19,9 @@ internal static class InstagramSignInRules
         host.Equals("instagram.com", StringComparison.OrdinalIgnoreCase) ||
         host.EndsWith(".instagram.com", StringComparison.OrdinalIgnoreCase);
 
-    // Instagram's "Log in with Facebook" leaves for Facebook, which this window never follows: the allowlist above stays
-    // exactly as it is. This only recognises where a refused navigation was going, so the window can say why nothing
-    // happened instead of cancelling it silently.
+    // Instagram's "Log in with Facebook" leaves for Facebook, which this window never follows: the allowlist above
+    // stays exactly as it is. This only recognises where a refused navigation was going, so the window can say why
+    // nothing happened instead of cancelling it silently.
     public static bool IsFacebook(string? value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" && (
             uri.Host.Equals("facebook.com", StringComparison.OrdinalIgnoreCase) ||

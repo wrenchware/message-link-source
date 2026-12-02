@@ -7,20 +7,24 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Server.Network;
 
-// Reports set up in one command (HermesReportSetup.cs): what the command downloads, and the two calls its installer makes from where Hermes runs. The probe
-// and the redemption follow the reports' own rules (the home network, or a tailnet device through the door, which the token it sets up is then tied to; no Origin, no query, every failure of where a request
-// came from or what it presented a 404 with no body), so an address that works for them works for reports. The installer files are public source whose SHA-256
-// the command names, so they are served to anyone the door answers: from the Docker host itself the server can see a request arrive from Docker's own address,
-// which the home rule refuses, and the very first step must not depend on that.
+// Reports set up in one command (HermesReportSetup.cs): what the command downloads, and the two calls its installer
+// makes from where Hermes runs. The probe and the redemption follow the reports' own rules (the home network, or a
+// tailnet device through the door, which the token it sets up is then tied to; no Origin, no query, every failure of
+// where a request came from or what it presented a 404 with no body), so an address that works for them works for
+// reports. The installer files are public source whose SHA-256 the command names, so they are served to anyone the door
+// answers: from the Docker host itself the server can see a request arrive from Docker's own address, which the home
+// rule refuses, and the very first step must not depend on that.
 internal sealed partial class NetworkServer
 {
     internal const string SetupPrefix = AgentReportCode.Path + "/setup/";
     internal const string SetupShellPath = SetupPrefix + ReportInstaller.ShellName, SetupPythonPath = SetupPrefix + ReportInstaller.PythonName;
     internal const string SetupProbePath = SetupPrefix + "probe", SetupRedeemPath = SetupPrefix + "redeem";
-    // A report token's hash and an address; an add code's command also sends the API key (512 characters at most) and up to four addresses.
+    // A report token's hash and an address; an add code's command also sends the API key (512 characters at most) and
+    // up to four addresses.
     private const int MaxRedeemBody = 4096;
 
-    // The setup command's own paths on the door (the page's first-run and walkthrough screens are its routes, ServerPage.Setup.cs).
+    // The setup command's own paths on the door (the page's first-run and walkthrough screens are its routes,
+    // ServerPage.Setup.cs).
     internal static bool IsReportSetupPath(string? path) => path is SetupShellPath or SetupPythonPath or SetupProbePath or SetupRedeemPath;
 
     private async Task ReportSetupAsync(HttpContext context)
@@ -63,7 +67,8 @@ internal sealed partial class NetworkServer
         var hash = AgentReportRules.Hash(code!);
         var id = AgentReportRules.SetupTag(hash);
         var peer = context.Connection.RemoteIpAddress;
-        // The home network, or a tailnet device through the door: the token it sets up is then tied to that device (AgentReportPlace).
+        // The home network, or a tailnet device through the door: the token it sets up is then tied to that device
+        // (AgentReportPlace).
         if (ReportPlace(context) is not { } place)
         {
             await ReportAnswerAsync(context, StatusCodes.Status404NotFound, "refused", "setup_address", id).ConfigureAwait(false);
@@ -108,7 +113,8 @@ internal sealed partial class NetworkServer
                 {
                     tokenHex = root.TryGetProperty("token_sha256", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
                     address = root.TryGetProperty("address", out var a) && a.ValueKind == JsonValueKind.String ? a.GetString() : null;
-                    // An add code's: the profile's API key, where the server might reach Hermes, and the port Hermes answers on at the address this request came from.
+                    // An add code's: the profile's API key, where the server might reach Hermes, and the port Hermes
+                    // answers on at the address this request came from.
                     if (root.TryGetProperty("api_key", out var k)) { key = k.ValueKind == JsonValueKind.String ? k.GetString() : null; shaped &= key is not null; }
                     if (root.TryGetProperty("hermes", out var h))
                     {
@@ -159,7 +165,8 @@ internal sealed partial class NetworkServer
                 await ReportJsonAsync(context, StatusCodes.Status200OK, new { status = "on", hermes = outcome.Hermes }).ConfigureAwait(false);
                 break;
             case AgentSetupOutcome.HermesRefused:
-                // Nothing changed and the code still waits: the command says what to change, with the addresses tried (names and ports the command itself sent, or saved here).
+                // Nothing changed and the code still waits: the command says what to change, with the addresses tried
+                // (names and ports the command itself sent, or saved here).
                 ReportLog("hermes_" + outcome.Problem, outcome.Tag);
                 await ReportJsonAsync(context, StatusCodes.Status422UnprocessableEntity, new { error = "hermes_" + outcome.Problem, tried = outcome.Tried ?? [] }).ConfigureAwait(false);
                 break;

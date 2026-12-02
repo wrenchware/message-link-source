@@ -34,7 +34,7 @@ func TestSIMChoicesNumberTwoOrMoreSIMsAndNeverCarryTheirNumbers(t *testing.T) {
 	}
 	got := simChoices([]*gmproto.SIMCard{
 		syntheticSIM("p9", 7, "Second Carrier", "1a2b3c", "+1 555-010-0002"),
-		syntheticSIM("p4", 3, "", "not a colour", "+1 555-010-0001"),
+		syntheticSIM("p4", 3, "", "not a color", "+1 555-010-0001"),
 	})
 	want := []simChoice{{ID: "p4", Slot: 1}, {ID: "p9", Slot: 2, Carrier: "Second Carrier", Color: "#1A2B3C"}}
 	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {

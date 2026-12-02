@@ -3,7 +3,7 @@ namespace MessageLink.Presentation.Services;
 // Whether the window should be asking for frames right now because someone is typing into it.
 //
 // A keystroke changes the composer's text and the interface thread handles it in well under a millisecond, but what a
-// person sees is the frame carrying that change, and the frame was not always coming. The characters then arrive at
+// person sees is the frame carrying that change, and that frame does not always come. The characters then arrive at
 // whatever rate frames happen to be produced instead of the rate they were typed, which reads as latency and, when a
 // key repeats, as text moving in visible steps rather than one character at a time. Nothing about it is visible from
 // inside the thread's own work: it is never blocked, it allocates nothing extra, and every counter reads zero.

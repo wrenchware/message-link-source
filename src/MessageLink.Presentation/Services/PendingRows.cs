@@ -13,7 +13,7 @@ public sealed class PendingRows
 {
     /// <summary>
     /// A copy with no receipt is a send's when it has the same words, is the account's own, and is timed from this long before
-    /// the send to <see cref="EchoAfter"/> after it (owner 2026-11-26: Android's rule, in both apps).
+    /// the send to <see cref="EchoAfter"/> after it: the same rule as Android's.
     /// </summary>
     public static readonly TimeSpan EchoBefore = TimeSpan.FromSeconds(5), EchoAfter = TimeSpan.FromMinutes(2);
 
@@ -101,12 +101,12 @@ public sealed class PendingRows
         var rows = history.ToDictionary(MessageIdentity.Key);
         foreach (var message in confirmations) rows[MessageIdentity.Key(message)] = message;
         // The network's copy of a sent message can arrive before the send call has returned its id, and for that moment
-        // nothing links the two: both were drawn, then one vanished and the list jumped. A still-unlinked pending message
+        // nothing links the two: drawn as two, one would vanish and the list jump. A still-unlinked pending message
         // is also matched to an outgoing message with the same text sent around the same time — each such message
         // matching at most one pending copy, oldest first, so two identical sends in a row still show as two.
         var pendingItems = items.OrderBy(item => item.CreatedAt).ToArray();
         var claimed = pendingItems.SelectMany(item => new[] { item.PendingId, item.ConfirmedId }.OfType<string>().Select(id => MessageIdentity.Key(item.ChatId, id))).ToHashSet();
-        // Our own copies that carry the id their receipt named them by (Google's transaction id), by that id.
+        // The account's own copies that carry the id their receipt named them by (Google's transaction id), by that id.
         Dictionary<string, string>? byReceipt = null;
         if (pendingItems.Any(item => item.ConfirmedId is null && (item.PendingId is not null || item.PendingMessageIds is not null)))
             foreach (var (key, row) in rows)
@@ -130,13 +130,13 @@ public sealed class PendingRows
                     HideCopy(item.ChatId, id);
             }
             else if ((item.PendingId is not null && rows.ContainsKey(MessageIdentity.Key(item.ChatId, item.PendingId))) || (item.ConfirmedId is not null && rows.ContainsKey(MessageIdentity.Key(item.ChatId, item.ConfirmedId)))) continue;
-            // A copy that arrives before its send is confirmed was drawn beside the pending message and then replaced it:
-            // for a photo, a new tile that downloaded our own picture again, an empty box and a spinner where the photo had
+            // A copy that arrives before its send is confirmed would be drawn beside the pending message and then replace it:
+            // for a photo, a new tile that downloads the PC's own picture again, an empty box and a spinner where the photo had
             // been. Known exactly by its receipt, the copy waits behind the pending message instead, and the confirmation
             // hands the message its identity in place (OutboxResolved).
             else if (item is { ConfirmedId: null, PendingId: { } single }) copyHidden = HideCopy(item.ChatId, single);
             // Linked only by a pending id the network's copy does not carry (Google's transaction id) counts as unlinked too:
-            // that gap, between the send call returning and the copy being confirmed, drew a second copy for half a second.
+            // that gap, between the send call returning and the copy being confirmed, would draw a second copy for half a second.
             if (!copyHidden && item.Attachments is not { Count: > 0 } && item.ConfirmedId is null && item.State is OutgoingState.Sending or OutgoingState.Pending &&
                 EchoOf(item, history, claimed) is { } echo)
             {
@@ -148,7 +148,7 @@ public sealed class PendingRows
         }
         // A send still on its way is drawn after everything sent before it. Its time is this PC's moment of sending, and a
         // message sent just before it takes the service's time when confirmed, which can be later: photos sent one at a
-        // time were confirmed one by one with times after the words written with them, and the words jumped above them.
+        // time are confirmed one by one with times after the words written with them, and the words would jump above them.
         // What was sent after it does not count, though it may be confirmed first; each keeps its order among the others.
         var sent = drawn.Count == 0 ? [] : rows.Values.Where(m => m.IsOutgoing)
             .Select(m => (m.Timestamp, From: sentAt.TryGetValue(MessageIdentity.Key(m), out var made) ? made : (DateTimeOffset?)null)).ToArray();
@@ -185,7 +185,7 @@ public sealed class PendingRows
 
     // A send's row. A captioned photo is drawn as it will be confirmed: the services that take captions (Messenger, Google
     // Voice) return the caption as the message's text, so it sits in a bubble above the photo. Drawn under the photo until
-    // then, the caption jumped above it and the row grew the moment the send was confirmed.
+    // then, the caption would jump above it and the row grow the moment the send was confirmed.
     private static ChatMessage Row(OutgoingMessage item, DateTimeOffset at, string? bubbleFamily, bool canRetry) =>
         new(item.LocalId, item.ChatId, "local:self", "You", at, item.LocalId,
             item.Attachments is [{ Caption: { Length: > 0 } caption }] ? caption : item.Attachments is { Count: > 0 } ? null : item.Text,
@@ -195,8 +195,8 @@ public sealed class PendingRows
             bubbleFamily);
 
     // The order each map's keys came in, oldest first, for its cap. A Dictionary's own order is not that once anything has
-    // been removed: it fills freed slots last in, first out, so Keys.First() was most often the entry just added, and a full
-    // map kept its oldest entries and let every new one go.
+    // been removed: it fills freed slots last in, first out, so Keys.First() is most often the entry just added, and a full
+    // map would keep its oldest entries and let every new one go.
     internal static void Keep<TValue>(Dictionary<string, TValue> map, Queue<string> order, string key, int cap)
     {
         order.Enqueue(key);

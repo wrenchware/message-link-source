@@ -4,10 +4,10 @@ namespace MessageLink.Presentation.Services;
 // while they are.
 //
 // Every composer shares one process and one interface thread, whatever provider its conversation belongs to. Google
-// Messages has had its own version of this since its background history indexing was found competing with the
-// composer, but that one is consulted only inside the Google backend — so Messenger and Google Voice event bursts
-// reached the interface thread whether or not anybody was typing. This is the shared one, noted by every composer
-// edit and asked at the single point all providers converge: the synchronization apply.
+// Messages has its own version of this, because its background history indexing competes with the composer, but that
+// one is consulted only inside the Google backend, so Messenger and Google Voice event bursts would reach the interface
+// thread whether or not anybody was typing. This is the shared one, noted by every composer edit and asked at the
+// single point all providers converge: the synchronization apply.
 //
 // It is deliberately a clock and a timestamp and nothing else. Typing is the most latency-sensitive thing the app
 // does, so noting it must cost a single interlocked write and never a lock, an allocation or a dispatch.

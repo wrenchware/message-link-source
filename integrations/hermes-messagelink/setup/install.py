@@ -1052,7 +1052,7 @@ WSL_MIRRORED = "In WSL, turn on mirrored networking: in WSL Settings, under Netw
 
 def wsl_nat():
     """Whether this runs directly in WSL with its default (NAT) networking, where nothing outside WSL reaches a server
-    in it (owner, 2026-12-01: mirrored networking is the supported fix). Without wslinfo the mode is unknown, and NAT
+    in it (mirrored networking is the supported fix). Without wslinfo the mode is unknown, and NAT
     is the default. A custom WSL kernel may not name Microsoft, but WSL still sets WSL_INTEROP (sudo drops it)."""
     try:
         with open(OSRELEASE, "r", encoding="ascii", errors="replace") as file:
@@ -1124,7 +1124,7 @@ def run(argv):
         raise Stop("The setup code is missing. Run the command the Message Link server's page shows.", 2)
     folder = profile_folder(profile)
     if not os.path.isdir(folder):
-        # Owner, 2026-11-16: a profile is made in Hermes, never by this setup.
+        # A profile is made in Hermes, never by this setup.
         raise Stop("Hermes has no profile named %s here (no folder %s).%s Make it in Hermes first (hermes profile create "
                    "%s), then run the command again." % (profile, folder, known_profiles(), profile), 2)
     owner_check(folder)

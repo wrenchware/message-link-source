@@ -8,14 +8,17 @@ using MessageLink.Protocol;
 namespace MessageLink.Server.Network;
 
 /// <summary>
-/// What the server's first run on its page needs: where the setup code is printed (the container's own output, never the log file on the data
-/// volume; null prints it to the log), and Tailscale's API for "Fix it for me", when the server offers it.
+/// What the server's first run on its page needs: where the setup code is printed (the container's own output, never
+/// the log file on the data volume; null prints it to the log), and Tailscale's API for "Fix it for me", when the
+/// server offers it.
 /// </summary>
 internal sealed record ServerPageSetup(Action<string>? Show, TailscaleAdmin? Tailscale = null);
 
 /// <summary>
-/// The page's password as the owner chose it on the first run: a salted PBKDF2-SHA256 hash kept with the server's keys (<see cref="FileName"/>), never the password.
-/// The file is one line, <c>pbkdf2-sha256 &lt;rounds&gt; &lt;salt&gt; &lt;hash&gt;</c>, base64. A password in <c>MESSAGES_ADMIN_PASSWORD</c> always wins over it.
+/// The page's password as the server's owner set it on the first run: a salted PBKDF2-SHA256 hash kept with the
+/// server's keys (<see cref="FileName"/>), never the password. The file is one line,
+/// <c>pbkdf2-sha256 &lt;rounds&gt; &lt;salt&gt; &lt;hash&gt;</c>, base64. A password in <c>MESSAGES_ADMIN_PASSWORD</c>
+/// always wins over it.
 /// </summary>
 internal sealed class StoredPassword
 {
@@ -28,7 +31,8 @@ internal sealed class StoredPassword
     private readonly int rounds;
     private readonly byte[] salt, hash;
 
-    /// <summary>The file's line, which the page's sign-ins are keyed by: a new password ends every sign-in made with the old.</summary>
+    /// <summary>The file's line, which the page's sign-ins are keyed by: a new password ends every sign-in made with
+    /// the old.</summary>
     public string Line { get; }
 
     private StoredPassword(int rounds, byte[] salt, byte[] hash)
@@ -47,7 +51,8 @@ internal sealed class StoredPassword
     public bool Verify(string presented) =>
         CryptographicOperations.FixedTimeEquals(Rfc2898DeriveBytes.Pbkdf2(presented, salt, rounds, HashAlgorithmName.SHA256, hash.Length), hash);
 
-    /// <summary>The kept password, or null when there is none. Throws <see cref="InvalidDataException"/> for a file that is not one.</summary>
+    /// <summary>The kept password, or null when there is none. Throws <see cref="InvalidDataException"/> for a file
+    /// that is not one.</summary>
     public static StoredPassword? Read(string path)
     {
         if (!File.Exists(path)) return null;
@@ -63,12 +68,15 @@ internal sealed class StoredPassword
     }
 }
 
-// The server's first run on its page and the walkthrough after it. With no password set where the server was installed, the server prints a
-// one-time setup code to its container's output (PairingCodes, as a pairing code is) and the page shows only the setup screen, to the home network and the tailnet
-// alone (NetworkServer): the code, then the password, which is kept as a hash with the keys. The code is taken by the first right try, as a pairing code is, and its tries
-// are paced the same way; the password must then be chosen in the same browser within half an hour (a cookie only that browser holds, tied to this screen's form).
-// Then one screen each, every one skippable: Tailscale, your accounts, notifications, a phone, a PC, backups. A phone comes after notifications because it needs them. A checklist on the front page keeps what is left, each
-// line reopening its screen, until everything is done or the owner hides it.
+// The server's first run on its page and the walkthrough after it. With no password set where the server was installed,
+// the server prints a one-time setup code to its container's output (PairingCodes, as a pairing code is) and the page
+// shows only the setup screen, to the home network and the tailnet alone (NetworkServer): the code, then the password,
+// which is kept as a hash with the keys. The code is taken by the first right try, as a pairing code is, and its tries
+// are paced the same way; the password must then be chosen in the same browser within half an hour (a cookie only that
+// browser holds, tied to this screen's form). Then one screen each, every one skippable: Tailscale, your accounts,
+// notifications, a phone, a PC, backups. A phone comes after notifications because it needs them. A checklist on the
+// front page keeps what is left, each line reopening its screen, until everything is done or the server's owner hides
+// it.
 internal sealed partial class ServerPage
 {
     private volatile StoredPassword? stored;
@@ -76,24 +84,30 @@ internal sealed partial class ServerPage
     private readonly ServerPageSetup? setup;
     private readonly TailscaleAdmin? tailscale;
     private PairingCodes? setupCodes;
-    // The setup code taken, held for the browser that gave it (its cookie is the token) while it chooses the password; one at a time, so a later right code replaces it.
+    // The setup code taken, held for the browser that gave it (its cookie is the token) while it chooses the password;
+    // one at a time, so a later right code replaces it.
     private readonly PageGrants<bool> setupGrants;
     // The phone page's New code, given after the password, good only for the session that typed it; one at a time.
     private readonly PageGrants<bool> phoneGrants;
 
-    /// <summary>The cookie that holds the half-finished setup between the code and the password: only the browser that gave the code may choose the password.</summary>
+    /// <summary>The cookie that holds the half-finished setup between the code and the password: only the browser that
+    /// gave the code may choose the password.</summary>
     public const string SetupCookie = "messages-server-setup";
 
-    /// <summary>How long a right setup code holds for choosing the password, and a phone's code page for making new codes without the password again.</summary>
+    /// <summary>How long a right setup code holds for choosing the password, and a phone's code page for making new
+    /// codes without the password again.</summary>
     public static readonly TimeSpan SetupWindow = TimeSpan.FromMinutes(30);
 
-    /// <summary>The front page's checklist, hidden for good once its owner chose so, kept with the keys.</summary>
+    /// <summary>The front page's checklist, hidden for good once the server's owner hides it, kept with the
+    /// keys.</summary>
     public const string ChecklistFile = "server-page.checklist";
 
-    /// <summary>"I don't use a phone", said on the notifications step, kept with the keys: the phone's steps leave the walkthrough and the checklist until notifications are on.</summary>
+    /// <summary>"I don't use a phone", said on the notifications step, kept with the keys: the phone's steps leave the
+    /// walkthrough and the checklist until notifications are on.</summary>
     public const string NoPhoneFile = "server-page.no-phone";
 
-    // How far setting up has come, read from the server's parts as they are now: accounts only where the caller read them (they take a call to the server).
+    // How far setting up has come, read from the server's parts as they are now: accounts only where the caller read
+    // them (they take a call to the server).
     private SetupProgress Progress(int? accounts = null)
     {
         var view = tailnet?.Latest;
@@ -115,7 +129,8 @@ internal sealed partial class ServerPage
             PhonesNotified = pushes is null ? 0
                 : (pushes.Health.Status(true, pushes.Registry, devices.List(null)).Phones ?? []).Count(phone => phone.State is PushPhoneStates.On or PushPhoneStates.Failing),
             BackupsOffered = backups is not null,
-            // From what the service holds, not its Status(), which lists the backup folder on disk: this runs for every walkthrough screen and pairing page.
+            // From what the service holds, not its Status(), which lists the backup folder on disk: this runs for every
+            // walkthrough screen and pairing page.
             BackupsFolder = backups?.Service.Folder is not null,
             BackupGood = backups?.Service is { Folder: not null, Settings.LastSuccess: not null },
         });
@@ -124,14 +139,16 @@ internal sealed partial class ServerPage
     /// <summary>Whether the page still waits for its first password (the harness's view).</summary>
     internal bool SettingUp => settingUp;
 
-    /// <summary>The setup code's issuer while the page waits for its password (the harness reads the printed line instead; this is for its pacing checks).</summary>
+    /// <summary>The setup code's issuer while the page waits for its password (the harness reads the printed line
+    /// instead; this is for its pacing checks).</summary>
     internal PairingCodes? SetupCodes => setupCodes;
 
     private static byte[] StoredCredential(byte[] secret, StoredPassword stored) => Mac(secret, "stored|" + stored.Line);
 
     private static string StoredCheck(byte[] secret, StoredPassword stored) => Convert.ToHexStringLower(Mac(secret, "check|stored|" + stored.Line))[..16];
 
-    // The first run's screens (answered by FirstRunAsync while the page waits for its password, turned away once it has one), and the walkthrough's.
+    // The first run's screens (answered by FirstRunAsync while the page waits for its password, turned away once it has
+    // one), and the walkthrough's.
     private static IEnumerable<Route> SetupRoutes =>
     [
         new("/setup", Verbs.Both, (page, call) => Gone(call)) { Stage = Stage.Open },
@@ -146,7 +163,8 @@ internal sealed partial class ServerPage
         return Task.CompletedTask;
     }
 
-    // The walkthrough's screen last opened, so the front page's Continue setup goes back to it (step 1 included). In memory: after a restart it goes to the first left.
+    // The walkthrough's screen last opened, so the front page's Continue setup goes back to it (step 1 included). In
+    // memory: after a restart it goes to the first left.
     private volatile string? lastStep;
 
     // Opens the setup code at the start, when the page waits for its password.
@@ -204,7 +222,8 @@ internal sealed partial class ServerPage
                 await PageAsync(context, StatusCodes.Status429TooManyRequests, title, SetupCodeBody("Too many tries. Wait a minute, then try again.")).ConfigureAwait(false);
                 return;
             }
-            // Taken by another browser a moment ago, or run out: a new code, so the owner is never left without one.
+            // Taken by another browser a moment ago, or run out: a new code, so the server's owner is never left
+            // without one.
             var renewed = !codes.Open;
             if (renewed) codes.Issue();
             await PageAsync(context, StatusCodes.Status401Unauthorized, title, SetupCodeBody(renewed
@@ -273,7 +292,8 @@ internal sealed partial class ServerPage
                 passwordCheck = StoredCheck(secret, made);
                 generation++;
                 sessionKey = SessionKey(generation);
-                // Not kept: the next start counts on from the page having been off, so sign-ins made now end there, and nothing earlier comes back.
+                // Not kept: the next start counts on from the page having been off, so sign-ins made now end there, and
+                // nothing earlier comes back.
                 if (!TryWriteState(Path.Combine(keysFolder, SignedOutFile), generation, passwordCheck)) log("server page state kept=false");
                 settingUp = false;
             }
@@ -319,7 +339,8 @@ internal sealed partial class ServerPage
                 Redirect(context.Response, Progress().After("notifications") is { } on ? "/welcome?step=" + on : "/");
                 return;
             case "/welcome":
-                // A screen opened by its address while it isn't part of the walkthrough (an old link) still shows, unnumbered, and leads on to the next one that is.
+                // A screen opened by its address while it isn't part of the walkthrough (an old link) still shows,
+                // unnumbered, and leads on to the next one that is.
                 var step = context.Request.Query["step"].ToString();
                 if (Array.IndexOf(SetupProgress.Steps, step) < 0) step = SetupProgress.Steps[0];
                 lastStep = step;
@@ -343,7 +364,8 @@ internal sealed partial class ServerPage
         _ => "Backups",
     };
 
-    // One screen of the walkthrough, and whether it waits on something that happens elsewhere (Tailscale's sign-in), so it looks again by itself.
+    // One screen of the walkthrough, and whether it waits on something that happens elsewhere (Tailscale's sign-in), so
+    // it looks again by itself.
     private async Task<(string Body, bool Waiting)> StepBodyAsync(string step, string token, HttpRequest request, CancellationToken cancellationToken)
     {
         // The accounts' screen reads them first, so its Next goes by the accounts it lists.
@@ -359,7 +381,8 @@ internal sealed partial class ServerPage
         switch (step)
         {
             case "start":
-                // The owner's review of setup (docs/onboarding-review.md): what the server is, why Tailscale and Firebase are the person's own, what it takes, who can do what.
+                // Setup's introduction (docs/onboarding-review.md): what the server is, why Tailscale and Firebase are
+                // the person's own, what it takes, who can do what.
                 body.Append("<section><h2>Before you start</h2>")
                     .Append(Para("This server connects to your messaging accounts and keeps your history in one place. Message Link on your phone and PCs connects to it, so every device shows the same conversations."))
                     .Append("<p><strong>Why you set up Tailscale and Firebase yourself</strong></p>")
@@ -384,7 +407,8 @@ internal sealed partial class ServerPage
                 else body.Append(Para("This server has no Tailscale door, so phones and laptops reach it at home only."));
                 break;
             case "accounts":
-                // Each connected account sits under its own service, by name (ConnectList), rather than in a list of its own above.
+                // Each connected account sits under its own service, by name (ConnectList), rather than in a list of
+                // its own above.
                 body.Append("<section id=\"connect\">").Append(Para("Connect the accounts you use. The server keeps every conversation from them."));
                 ConnectList(body, accounts, walkthrough: true, request.HttpContext, token);
                 body.Append("</section>");
@@ -402,7 +426,8 @@ internal sealed partial class ServerPage
                 body.Append("</section>");
                 break;
             case "notifications":
-                // A phone can't join until notifications are on (PhoneWaitsForNotifications), so this says so rather than calling them optional.
+                // A phone can't join until notifications are on (PhoneWaitsForNotifications), so this says so rather
+                // than calling them optional.
                 body.Append("<section><h2>Phone notifications</h2>");
                 if (pushes is null) body.Append(Para("This server doesn't send notifications."));
                 else if (!progress.NotificationsOn)
@@ -421,7 +446,8 @@ internal sealed partial class ServerPage
                 if (backups is not null)
                 {
                     await BackupsCardAsync(body, token, request, cancellationToken).ConfigureAwait(false);
-                    // Read again after the card, which waits on the server: a backup that finished meanwhile shows on the card, so its way on says so too.
+                    // Read again after the card, which waits on the server: a backup that finished meanwhile shows on
+                    // the card, so its way on says so too.
                     progress = Progress(accounts?.Count);
                     done = progress.DoneInWalkthrough(step);
                 }
@@ -432,7 +458,8 @@ internal sealed partial class ServerPage
         body.Append("<nav class=\"steps\">");
         if (progress.Before(step) is { } back) body.Append("<a href=\"/welcome?step=").Append(back).Append("\">Back</a>");
         var after = progress.After(step);
-        // Skipping notifications is saying there is no phone: kept, so the phone's step is passed too, and Back and the checklist pass them both.
+        // Skipping notifications is saying there is no phone: kept, so the phone's step is passed too, and Back and the
+        // checklist pass them both.
         if (step == "notifications" && !done && pushes is not null)
             body.Append("<form class=\"plain\" method=\"post\" action=\"/welcome/no-phone\"><input type=\"hidden\" name=\"form\" value=\"").Append(Html(token))
                 .Append("\"><button type=\"submit\" class=\"quiet\">I don't use a phone</button></form>");
@@ -443,7 +470,8 @@ internal sealed partial class ServerPage
         return (body.ToString(), waiting && (!done || step == "tailscale"));
     }
 
-    // A server that can send notifications but has none set up yet shows no phone's code (SetupProgress.PhoneWaitsForNotifications), and says why.
+    // A server that can send notifications but has none set up yet shows no phone's code
+    // (SetupProgress.PhoneWaitsForNotifications), and says why.
     private const string PhoneNeedsNotifications = "Set up notifications first. Without them, the phone only gets new messages while the app is open.";
 
     // The Windows server listens on loopback only. A code containing that address sends another device to itself.
@@ -453,7 +481,8 @@ internal sealed partial class ServerPage
     private string PairAddress(HttpRequest request) => DesktopTrust && tailnet?.Latest is { Running: true } view
         ? $"{(view.DnsName ?? view.Name)!.TrimEnd('.')}:{tailnet.Port}" : Address(request);
 
-    // What is left of setting up, on the front page, each line reopening its screen; nothing once everything is done or the owner hid it.
+    // What is left of setting up, on the front page, each line reopening its screen; nothing once everything is done or
+    // the server's owner hid it.
     private void Checklist(StringBuilder body, SetupProgress progress, string token)
     {
         if (File.Exists(Path.Combine(keysFolder, ChecklistFile))) return;
@@ -466,13 +495,15 @@ internal sealed partial class ServerPage
             body.Append(Go(item.Title, item.Detail, null, "/welcome?step=" + item.Step, item.Title));
         body.Append("</div></section>");
     }
-    // A page the walkthrough opens (a phone's code, a PC's line, the Firebase files) says so, in its address or its form, so it leads back into setup rather than to the
-    // Overview when it's done (owner, 2026-11-10: turning notifications on left setup).
+    // A page the walkthrough opens (a phone's code, a PC's line, the Firebase files) says so, in its address or its
+    // form, so it leads back into setup rather than to the Overview when it's done: turning notifications on must not
+    // leave setup.
     private const string FromSetupField = "<input type=\"hidden\" name=\"from\" value=\"welcome\">";
 
     private static bool FromSetup(HttpRequest request, IFormCollection? form) => (form is not null ? form["from"].ToString() : request.Query["from"].ToString()) == "welcome";
 
-    // A phone's code: the password first (a GET shows the form), then the code as a QR, with a button for a new one that needs no password again for half an hour.
+    // A phone's code: the password first (a GET shows the form), then the code as a QR, with a button for a new one
+    // that needs no password again for half an hour.
     private async Task PhoneAsync(HttpContext context, IFormCollection? form, string token)
     {
         const string title = "Add a phone";
@@ -496,7 +527,8 @@ internal sealed partial class ServerPage
         }
         var grant = form["grant"].ToString();
         var session = Session(context.Request);
-        // Only for the browser that typed the password: another session holding the grant (a copied page, a shared screen) is asked for it.
+        // Only for the browser that typed the password: another session holding the grant (a copied page, a shared
+        // screen) is asked for it.
         if (session is null || !phoneGrants.TryUse(grant, session, out _))
         {
             if (!await PasswordAgainAsync(context, form, PasswordAgain.Phone, title, Ask).ConfigureAwait(false)) return;
@@ -504,7 +536,8 @@ internal sealed partial class ServerPage
         }
         var code = pairing.Issue();
         var view = tailnet?.Latest is { Running: true, Tagged: false } running ? running : null;
-        // The home network's address only when the browser came that way: through the tailnet the page's address is the server's tailnet name, already in the code.
+        // The home network's address only when the browser came that way: through the tailnet the page's address is the
+        // server's tailnet name, already in the code.
         var remote = context.Connection.RemoteIpAddress;
         var address = DesktopTrust || remote is not null && MessageLink.Core.Services.TailnetAddresses.Contains(remote.IsIPv4MappedToIPv6 ? remote.MapToIPv4() : remote) ? null : Address(context.Request);
         var link = JoinLink.Build(view?.Name ?? tailnet?.Latest?.Name, address, fingerprint(), code, view?.Owner, tailnet?.Port ?? NetworkEndpoint.DefaultPort);
@@ -521,7 +554,8 @@ internal sealed partial class ServerPage
             body.Append(Notice("This server has no Tailscale, so the phone can only reach it on your home network."));
         else if (view is not null && view.Owner is { Length: > 0 } owner)
             body.Append("<p class=\"quiet\">The phone signs in to Tailscale as ").Append(Html(owner)).Append(", the account this server uses.</p>");
-        // Each phone on Tailscale gets the server's key-expiry step too, so "Fix it for me" is offered where it saves one per device.
+        // Each phone on Tailscale gets the server's key-expiry step too, so "Fix it for me" is offered where it saves
+        // one per device.
         if (view is not null && tailscale is not null && !tailscale.Has)
             body.Append("<p><a href=\"/tailnet/oauth\">Let the server keep your devices signed in</a></p>");
         body.Append(fromSetup

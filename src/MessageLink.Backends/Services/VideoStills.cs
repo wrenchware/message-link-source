@@ -4,16 +4,17 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services;
 
-// The still behind a video's play button for a network that sent none (Google Messages often sends no thumbnail for a video,
-// an iPhone's over RCS especially; Google Voice never does). The video is read whole the way playing it reads it, so
-// pressing play afterwards finds it in the provider's own cache and downloads nothing, a frame is made from those bytes in
-// memory (IVideoFrameExtractor), and that frame is kept in the protected media cache under its own key, so it is made once.
+// The still behind a video's play button for a network that sent none (Google Messages often sends no thumbnail for a
+// video, an iPhone's over RCS especially; Google Voice never does). The video is read whole the way playing it reads
+// it, so pressing play afterwards finds it in the provider's own cache and downloads nothing, a frame is made from
+// those bytes in memory (IVideoFrameExtractor), and that frame is kept in the protected media cache under its own key,
+// so it is made once.
 //
 // Asked only by a tile that is on screen, and by nothing that sweeps ahead (MediaRouter.PrepareImageAsync does not come
 // here). Concurrent asks for one video share one download and one extraction.
 //
-// Whom a frame is kept for is the caller's to say. In process it is the Google profile, as for every entry of the media cache. A
-// client of a Messages Server makes its own frames (ClientVideoStills) and keeps them in a cache of its own under the
+// Whom a frame is kept for is the caller's to say. In process it is the Google profile, as for every entry of the media
+// cache. A client of a server makes its own frames (ClientVideoStills) and keeps them in a cache of its own under the
 // server's id: its profile follows the server's Google pairing, and a server with Google unpaired would keep nothing.
 internal sealed class VideoStills(IVideoFrameExtractor extractor, MessageLink.Storage.MediaDiskCache disk, Func<CancellationToken, Task<string?>> profileOf,
     Action<string>? log = null)
@@ -24,8 +25,8 @@ internal sealed class VideoStills(IVideoFrameExtractor extractor, MessageLink.St
     // The longest side of a kept frame, and its JPEG quality: the conversation draws a still no larger than 840 by 640.
     internal const int LongEdge = 960;
     private static readonly TimeSpan Kept = TimeSpan.FromDays(30);
-    // How long a video that gave no frame is left alone before it is tried again. It was downloaded and tried once; trying
-    // it again each time its tile scrolls into view would decode a clip the platform cannot play, over and over.
+    // How long a video that gave no frame is left alone before it is tried again. It was downloaded and tried once;
+    // trying it again each time its tile scrolls into view would decode a clip the platform cannot play, over and over.
     private static readonly TimeSpan GaveUpFor = TimeSpan.FromMinutes(10);
     private readonly Action<string> write = log ?? MessageLink.App.Services.AppLog.Write;
     private readonly SemaphoreSlim extraction = new(1);
@@ -41,7 +42,8 @@ internal sealed class VideoStills(IVideoFrameExtractor extractor, MessageLink.St
         public int Users;
     }
 
-    /// <summary>The key a video's kept frame has in the media cache: apart from the video's own bytes and from a provider's thumbnail.</summary>
+    /// <summary>The key a video's kept frame has in the media cache: apart from the video's own bytes and from a
+    /// provider's thumbnail.</summary>
     internal static string FrameKey(MessageAttachment video) => video.Id + ":frame";
 
     /// <summary>
@@ -52,8 +54,9 @@ internal sealed class VideoStills(IVideoFrameExtractor extractor, MessageLink.St
 
     /// <summary>
     /// A JPEG of the video's still, from the kept frame when there is one, otherwise made from the video that
-    /// <paramref name="readVideo"/> returns. Throws as an unavailable picture does (<c>media_unavailable</c>) when no frame
-    /// can be made, and passes on a transient failure of the read (not connected, a network error) unchanged and unremembered.
+    /// <paramref name="readVideo"/> returns. Throws as an unavailable picture does (<c>media_unavailable</c>) when no
+    /// frame can be made, and passes on a transient failure of the read (not connected, a network error) unchanged and
+    /// unremembered.
     /// </summary>
     internal async Task<byte[]> ReadAsync(MessageAttachment video, Func<CancellationToken, Task<byte[]>> readVideo, CancellationToken cancellationToken)
     {

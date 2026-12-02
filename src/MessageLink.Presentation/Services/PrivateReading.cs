@@ -7,7 +7,7 @@ public enum ReadService { GoogleMessages, Messenger, Instagram, GoogleVoice }
 
 /// <summary>
 /// Private reading (Settings → Private reading): for each service, whether reading a conversation here tells that service.
-/// Off by default, which is exactly how reading worked before. With a service on, opening and reading its conversations
+/// Off by default, so reading tells the service. With a service on, opening and reading its conversations
 /// sends no read marker and the composer sends no typing; the conversation is read on this PC only
 /// (<see cref="ReadHereMarks"/>), so the phone and the other person still see it unread. What the user asks for by name —
 /// a notification's Mark read, the conversation menu's Send read receipt, the console's /read — still tells the service.
@@ -88,7 +88,7 @@ public sealed class PrivateReading
     }
 
     /// <summary>
-    /// Whether something else holds the choice (<see cref="Follow"/>): a client of a Messages Server whose choice is shared with its other devices. The saved
+    /// Whether something else holds the choice (<see cref="Follow"/>): a client of a Message Link server whose choice is shared with its other devices. The saved
     /// choice of this app (app-preferences.json) then neither receives a change made here nor sets what runs.
     /// </summary>
     public bool Followed => followed;
@@ -149,7 +149,7 @@ public sealed class PrivateReading
     /// <summary>
     /// This run's counts, for the end of the activity summary line: which services are on, how many read markers and
     /// typing starts were kept from a service, how many reads were sent because the user asked, and how many ungated calls
-    /// were refused. Empty while nothing is on and nothing was ever counted, so the line reads as it always did.
+    /// were refused. Empty while nothing is on and nothing was ever counted, so the line says nothing of it.
     /// </summary>
     public string Summary()
     {

@@ -1,5 +1,4 @@
-// Command messages-tailnet is Messages Server's own door on the owner's tailnet (chosen
-// 2026-10-15). It is a Tailscale node of its own inside the server's container (tsnet: userspace, no capability, no
+// Command messages-tailnet is Message Link's server's own door on the owner's tailnet. It is a Tailscale node of its own inside the server's container (tsnet: userspace, no capability, no
 // tun device), so the server is on the tailnet without Unraid publishing its port anywhere but the home network, and
 // whatever Unraid's own Tailscale does to its firewall. It ends TLS nowhere: each connection a device makes to it is
 // passed byte for byte to the server's relay socket, after one PROXY protocol line naming the device's tailnet address,

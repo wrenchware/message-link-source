@@ -37,22 +37,28 @@ public static partial class ProtocolMethods
     ];
 }
 
-/// <summary>The calling phone saves contacts from PCs (<paramref name="On"/>) into the Google account <paramref name="Account"/>, or no longer does.</summary>
+/// <summary>The calling phone saves contacts from PCs (<paramref name="On"/>) into the Google account
+/// <paramref name="Account"/>, or stops doing so.</summary>
 public sealed record PhoneContactsOfferParams(bool On, string? Account = null);
 
 /// <summary>The phones that save contacts now, the one requests go to first (the last turned on).</summary>
 public sealed record PhoneContactsStatus(IReadOnlyList<ContactsPhone> Phones);
 
-/// <summary>A phone that saves contacts: the name the server lists it by, the Google account it saves into, and whether it is connected now.</summary>
+/// <summary>A phone that saves contacts: the name the server lists it by, the Google account it saves into, and whether
+/// it is connected now.</summary>
 public sealed record ContactsPhone(string Name, string Account, bool Connected);
 
 /// <summary>
-/// One request from a PC, by its <paramref name="Id"/> (made by the PC, one per action the person took). <paramref name="Kind"/> is one of <see cref="PhoneContactKinds"/>:
+/// One request from a PC, by its <paramref name="Id"/> (made by the PC, one per action the person took).
+/// <paramref name="Kind"/> is one of <see cref="PhoneContactKinds"/>:
 /// <list type="bullet">
-/// <item><c>new</c>: a contact named <paramref name="GivenName"/> <paramref name="FamilyName"/> with <paramref name="Phone"/> of <paramref name="PhoneType"/>
-/// (<see cref="PhoneContactKinds.PhoneTypes"/>) at <paramref name="Company"/>.</item>
-/// <item><c>addNumber</c>: <paramref name="Phone"/> of <paramref name="PhoneType"/> added to the phone's contact <paramref name="Contact"/> (a search's match).</item>
-/// <item><c>photo</c>: the contact with <paramref name="Phone"/> given <paramref name="Photo"/> (a PNG or JPEG, base64), or its photo removed when there is none.</item>
+/// <item><c>new</c>: a contact named <paramref name="GivenName"/> <paramref name="FamilyName"/> with
+/// <paramref name="Phone"/> of <paramref name="PhoneType"/> (<see cref="PhoneContactKinds.PhoneTypes"/>) at
+/// <paramref name="Company"/>.</item>
+/// <item><c>addNumber</c>: <paramref name="Phone"/> of <paramref name="PhoneType"/> added to the phone's contact
+/// <paramref name="Contact"/> (a search's match).</item>
+/// <item><c>photo</c>: the contact with <paramref name="Phone"/> given <paramref name="Photo"/> (a PNG or JPEG,
+/// base64), or its photo removed when there is none.</item>
 /// <item><c>search</c> (the phone's take only): the contacts whose name has <paramref name="Query"/>.</item>
 /// </list>
 /// </summary>
@@ -60,8 +66,8 @@ public sealed record PhoneContactRequest(string Id, string Kind, string? GivenNa
     string? Company = null, string? Contact = null, string? Photo = null, string? Query = null);
 
 /// <summary>
-/// Where a request stands: <paramref name="State"/> is one of <see cref="PhoneContactStates"/>, <paramref name="Name"/> the contact's name where the phone gave one
-/// (the contact a number was already in, or was added to).
+/// Where a request stands: <paramref name="State"/> is one of <see cref="PhoneContactStates"/>, <paramref name="Name"/>
+/// the contact's name where the phone gave one (the contact a number was already in, or was added to).
 /// </summary>
 public sealed record PhoneContactState(string Id, string State, string? Name = null);
 
@@ -71,17 +77,20 @@ public sealed record PhoneContactResults(IReadOnlyList<PhoneContactState> Result
 
 public sealed record PhoneContactSearchParams(string Query);
 
-/// <summary>A search's answer: <paramref name="State"/> one of <see cref="PhoneContactSearchStates"/>; the matches when the phone answered.</summary>
+/// <summary>A search's answer: <paramref name="State"/> one of <see cref="PhoneContactSearchStates"/>; the matches when
+/// the phone answered.</summary>
 public sealed record PhoneContactSearch(string State, IReadOnlyList<PhoneContactMatch>? Matches = null);
 
-/// <summary>A contact the phone found by name: its key on the phone (for <c>addNumber</c>), its name, and how many numbers it has.</summary>
+/// <summary>A contact the phone found by name: its key on the phone (for <c>addNumber</c>), its name, and how many
+/// numbers it has.</summary>
 public sealed record PhoneContactMatch(string Contact, string Name, int Numbers);
 
 public sealed record PhoneContactTake(IReadOnlyList<PhoneContactRequest> Requests);
 
 /// <summary>
-/// The phone's answer to request <paramref name="Id"/>: <paramref name="Outcome"/> is one of <see cref="PhoneContactStates"/> other than <c>waiting</c> (a search
-/// answers <c>saved</c> with its <paramref name="Matches"/>, or <c>refused</c>), and <paramref name="Name"/> the contact's name where there is one.
+/// The phone's answer to request <paramref name="Id"/>: <paramref name="Outcome"/> is one of
+/// <see cref="PhoneContactStates"/> other than <c>waiting</c> (a search answers <c>saved</c> with its
+/// <paramref name="Matches"/>, or <c>refused</c>), and <paramref name="Name"/> the contact's name where there is one.
 /// </summary>
 public sealed record PhoneContactDoneParams(string Id, string Outcome, string? Name = null, IReadOnlyList<PhoneContactMatch>? Matches = null);
 
@@ -104,23 +113,28 @@ public static class PhoneContactStates
     public const string Waiting = "waiting";
     /// <summary>Saved: the contact made, the number added, the photo set or removed.</summary>
     public const string Saved = "saved";
-    /// <summary>Nothing changed: the number is already a contact's (its name in <see cref="PhoneContactState.Name"/>).</summary>
+    /// <summary>Nothing changed: the number is already a contact's (its name in
+    /// <see cref="PhoneContactState.Name"/>).</summary>
     public const string Already = "already";
-    /// <summary>A photo for a number no contact in the account has, or a number for a contact gone from the phone.</summary>
+    /// <summary>A photo for a number no contact in the account has, or a number for a contact gone from the
+    /// phone.</summary>
     public const string NotFound = "notFound";
     /// <summary>A photo for a number several contacts have.</summary>
     public const string Several = "several";
-    /// <summary>The phone may not write contacts now (the setting off, the permission withdrawn, the account gone).</summary>
+    /// <summary>The phone may not write contacts now (the setting off, the permission withdrawn, the account
+    /// gone).</summary>
     public const string Refused = "refused";
     /// <summary>The phone tried and could not.</summary>
     public const string Failed = "failed";
-    /// <summary>The server forgot it, unanswered, after <see cref="PhoneContactLimits.KeptDays"/> days, or never had it.</summary>
+    /// <summary>The server forgot it, unanswered, after <see cref="PhoneContactLimits.KeptDays"/> days, or never had
+    /// it.</summary>
     public const string Unknown = "unknown";
     /// <summary>Not kept: <see cref="PhoneContactLimits.Waiting"/> requests already wait for the phone.</summary>
     public const string Full = "full";
     public static IReadOnlyList<string> All { get; } = [Waiting, Saved, Already, NotFound, Several, Refused, Failed, Unknown, Full];
     /// <summary>What a phone may answer with.</summary>
-    /// <para><c>unknown</c> from a phone: it may have written it before it stopped (a photo), so it is not written again; the person checks.</para>
+    /// <para><c>unknown</c> from a phone: it may have written it before it stopped (a photo), so it is not written
+    /// again; the person checks.</para>
     public static IReadOnlyList<string> Answers { get; } = [Saved, Already, NotFound, Several, Refused, Failed, Unknown];
 }
 
@@ -155,7 +169,8 @@ public static class PhoneContactLimits
     public const int KeptDays = 14;
 }
 
-/// <summary>Contacts saved through the phone (protocol 29), for the connection that asks: a network connection's carries its device.</summary>
+/// <summary>Contacts saved through the phone (protocol 29), for the connection that asks: a network connection's
+/// carries its device.</summary>
 public interface IPhoneContacts
 {
     Task OfferAsync(PhoneContactsOfferParams offer, CancellationToken cancellationToken = default);
@@ -170,7 +185,8 @@ public interface IPhoneContacts
 /// <summary>What a PC asks of a server's phone contacts (protocol 29). Nothing is kept here.</summary>
 public sealed class PhoneContactsProxy(ProtocolClient client)
 {
-    /// <summary>Whether the connection speaks protocol 29: below, a server answers every call as not supported.</summary>
+    /// <summary>Whether the connection speaks protocol 29: below, a server answers every call as not
+    /// supported.</summary>
     public bool Spoken => client.Version >= ProtocolVersion.PhoneContacts;
 
     public Task<PhoneContactsStatus> StatusAsync(CancellationToken cancellationToken = default) =>

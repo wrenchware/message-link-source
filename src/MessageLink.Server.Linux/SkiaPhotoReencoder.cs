@@ -4,14 +4,16 @@ using SkiaSharp;
 namespace MessageLink.Server.Linux;
 
 /// <summary>
-/// The Linux server's <see cref="IPhotoReencoder"/>, with the guarantees of the Windows one (WindowsPhotoReencoder): the photo upright,
-/// in sRGB, measured from its header before any pixel is decoded, and written out as a JPEG that carries none of the original's metadata (no EXIF, GPS,
-/// XMP, comment or ICC profile), never scaled up. Skia reads JPEG, PNG, GIF (its first frame, as Windows does), BMP, WebP, ICO and WBMP; it cannot read
-/// TIFF or HEIC, which then fail to prepare rather than send.
+/// The Linux server's <see cref="IPhotoReencoder"/>, with the guarantees of the Windows one (WindowsPhotoReencoder):
+/// the photo upright, in sRGB, measured from its header before any pixel is decoded, and written out as a JPEG that
+/// carries none of the original's metadata (no EXIF, GPS, XMP, comment or ICC profile), never scaled up. Skia reads
+/// JPEG, PNG, GIF (its first frame, as Windows does), BMP, WebP, ICO and WBMP; it cannot read TIFF or HEIC, which then
+/// fail to prepare rather than send.
 /// </summary>
 /// <remarks>
-/// Failures are <see cref="InvalidDataException"/>, never <see cref="InvalidOperationException"/>: GoogleVoicePhotos shows an
-/// InvalidOperationException's message to the person as the refusal, and these messages are not written for them.
+/// Failures are <see cref="InvalidDataException"/>, never <see cref="InvalidOperationException"/>: GoogleVoicePhotos
+/// shows an InvalidOperationException's message to the person as the refusal, and these messages are not written for
+/// them.
 /// </remarks>
 internal sealed class SkiaPhotoReencoder : IPhotoReencoder
 {
@@ -26,26 +28,29 @@ internal sealed class SkiaPhotoReencoder : IPhotoReencoder
         if (info.Width <= 0 || info.Height <= 0 || (ulong)info.Width * (ulong)info.Height > maxPixels) return null;
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Decoded straight into sRGB (Skia converts by the embedded ICC profile, as ColorManageToSRgb does); premultiplied when it has alpha, so it
-        // can be drawn onto white below.
+        // Decoded straight into sRGB (Skia converts by the embedded ICC profile, as ColorManageToSRgb does);
+        // premultiplied when it has alpha, so it can be drawn onto white below.
         var opaque = info.AlphaType == SKAlphaType.Opaque;
         var decodedInfo = new SKImageInfo(info.Width, info.Height, SKColorType.Rgba8888, opaque ? SKAlphaType.Opaque : SKAlphaType.Premul, SKColorSpace.CreateSrgb());
         SKBitmap? decoded = new(decodedInfo);
         try
         {
-            // A file that ends early (IncompleteInput) is kept with its missing part filled, as Windows' decoder keeps it (measured 2026-10-09: a
-            // JPEG cut in half or to its first 700 bytes, one without its end marker, a PNG cut in half). Skia's JPEG reader reports even a missing
-            // end marker alone as incomplete, so refusing these would refuse photos the Windows app sends.
+            // A file that ends early (IncompleteInput) is kept with its missing part filled, as Windows' decoder keeps
+            // it (measured: a JPEG cut in half or to its first 700 bytes, one without its end marker, a PNG cut in
+            // half). Skia's JPEG reader reports even a missing end marker alone as incomplete, so refusing these would
+            // refuse photos the Windows app sends.
             if (codec.GetPixels(decodedInfo, decoded.GetPixels()) is not (SKCodecResult.Success or SKCodecResult.IncompleteInput))
                 throw new InvalidDataException("The image could not be decoded.");
             cancellationToken.ThrowIfCancellationRequested();
 
-            // Most photos are opaque and stored upright: they are kept as decoded, so a large one is held once rather than twice.
+            // Most photos are opaque and stored upright: they are kept as decoded, so a large one is held once rather
+            // than twice.
             var origin = codec.EncodedOrigin;
             if (opaque && origin == SKEncodedOrigin.TopLeft) { var kept = decoded; decoded = null; return new Decoded(kept); }
 
             var turned = origin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
-            // Opaque on white: a JPEG has no alpha, and dropping alpha instead would show whatever colour an editor left under erased (transparent) pixels.
+            // Opaque on white: a JPEG has no alpha, and dropping alpha instead would show whatever colour an editor
+            // left under erased (transparent) pixels.
             var upright = new SKBitmap(new SKImageInfo(turned ? info.Height : info.Width, turned ? info.Width : info.Height, SKColorType.Rgba8888, SKAlphaType.Opaque,
                 SKColorSpace.CreateSrgb()));
             try
@@ -91,12 +96,13 @@ internal sealed class SkiaPhotoReencoder : IPhotoReencoder
                 {
                     var scale = (double)longEdge / current;
                     var info = bitmap.Info.WithSize((int)Math.Max(1, Math.Round(bitmap.Width * scale)), (int)Math.Max(1, Math.Round(bitmap.Height * scale)));
-                    // Trilinear (mipmapped) so a large reduction averages its pixels, as Windows' Fant does, rather than skipping them.
+                    // Trilinear (mipmapped) so a large reduction averages its pixels, as Windows' Fant does, rather
+                    // than skipping them.
                     scaled = bitmap.Resize(info, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear))
                         ?? throw new InvalidDataException("The image could not be scaled.");
                 }
-                // Encoded through a view that names no colour space: the pixels are already sRGB, and an image that named one would have the
-                // encoder embed an ICC profile, which the Windows encoder does not write.
+                // Encoded through a view that names no colour space: the pixels are already sRGB, and an image that
+                // named one would have the encoder embed an ICC profile, which the Windows encoder does not write.
                 var source = scaled ?? bitmap;
                 using var image = SKImage.FromPixels(new SKImageInfo(source.Width, source.Height, source.ColorType, source.AlphaType), source.GetPixels(), source.RowBytes)
                     ?? throw new InvalidDataException("The image could not be encoded.");

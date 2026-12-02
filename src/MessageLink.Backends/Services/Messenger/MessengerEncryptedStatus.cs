@@ -7,8 +7,8 @@ namespace MessageLink.App.Services.Messenger;
 /// </summary>
 /// <remarks>
 /// Most of a Messenger account's conversations are end-to-end encrypted and travel on a second connection of their own.
-/// Settings used to say "Connected" and show encrypted conversations as On whenever the ordinary connection was up, so
-/// a PC whose encrypted connection had dropped looked healthy while nothing arrived in most conversations. The helper
+/// Saying "Connected" and showing encrypted conversations as On whenever the ordinary connection is up would make
+/// a PC whose encrypted connection has dropped look healthy while nothing arrives in most conversations. The helper
 /// reports that connection's state in "counts" as one word; this turns it into what the card shows, in fixed words.
 /// </remarks>
 internal static class MessengerEncryptedStatus
@@ -46,7 +46,8 @@ internal static class MessengerEncryptedStatus
         _ => null,
     };
 
-    /// <summary>The encrypted pill's word, and whether it is the healthy colour. Unknown keeps the plain "On".</summary>
+    /// <summary>The encrypted pill's word, and whether it is the healthy colour. Unknown keeps the plain
+    /// "On".</summary>
     public static (string Label, bool Healthy) Pill(MessengerEncryption state) => state switch
     {
         MessengerEncryption.Ready or MessengerEncryption.Unknown => ("On", true),
@@ -59,8 +60,9 @@ internal static class MessengerEncryptedStatus
     public const string SignedOut = "Off while Messenger is signed out. Signing in again on this PC uses the same encrypted-device keys, so no new device is added.";
 
     /// <summary>
-    /// The card's pill and line. A sign-out keeps the device keys and the switch (signing in again reuses the device), so with no sign-in the switch alone said a green
-    /// On (seen 2026-10-12); signed out it is a plain Off. <c>Healthy</c> is null for that neutral case.
+    /// The card's pill and line. A sign-out keeps the device keys and the switch (signing in again reuses the device),
+    /// so with no sign-in the switch alone would say a green On; signed out it is a plain Off. <c>Healthy</c> is null
+    /// for that neutral case.
     /// </summary>
     public static (string Label, bool? Healthy, string Description) Card(MessengerEncryption state, bool signedIn)
     {

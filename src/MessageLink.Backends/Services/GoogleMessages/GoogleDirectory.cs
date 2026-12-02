@@ -11,12 +11,14 @@ internal sealed record GoogleContact(string Id, string Name, string Phone);
 internal static class GoogleDirectory
 {
     public const int MaximumConversationCount = 2000;
-    // Google's Spam & blocked folder, newest first: one read a whole list, enough to catch a mistake, and never a page of its own.
+    // Google's Spam & blocked folder, newest first: one read a whole list, enough to catch a mistake, and never a page
+    // of its own.
     public const int SpamConversationCount = 100;
 
     // The helper's whole-list answer: the contacts, and each request it made for them as counts, logged so the log says
-    // which way of asking the phone honours (contacts_list.go). "1/350/50:50+50" is the request's three numbers, the rows
-    // that came back and how many were new; "x" a refused request; "?3:24" a response field the schema does not name.
+    // which way of asking the phone honours (contacts_list.go). "1/350/50:50+50" is the request's three numbers, the
+    // rows that came back and how many were new; "x" a refused request; "?3:24" a response field the schema does not
+    // name.
     public static (GoogleContact[] Contacts, string Tries) ReadContacts(System.Text.Json.JsonElement result, System.Text.Json.JsonSerializerOptions json)
     {
         if (result.ValueKind == System.Text.Json.JsonValueKind.Array) return (result.Deserialize<GoogleContact[]>(json) ?? [], "");
@@ -48,39 +50,40 @@ internal static class GoogleDirectory
     // authoritative in that case; keeping the earlier inbox copy would put the conversation back in the main list
     // on the next app start. Hidden state wins over either folder so deleted/spam rows cannot leak into the inbox.
     // A whole list read moments ago on the same connection, for the same range, answers again. A resync any service's
-    // connection starts reads every service, and launch read Google's two folders three times in six seconds (2026-10-04:
-    // about 2.3 s of phone round trips each). The phone is asked again after ListReuse, on a new connection, or for more.
+    // connection starts reads every service, and launch read Google's two folders three times in six seconds (about
+    // 2.3 s of phone round trips each). The phone is asked again after ListReuse, on a new connection, or for more.
     public static readonly TimeSpan ListReuse = TimeSpan.FromSeconds(15);
     public static bool CanReuseList(bool olderPage, int listedConnection, int connection, int listedCount, int count, TimeSpan sinceListed) =>
         !olderPage && listedConnection == connection && listedCount == count && sinceListed >= TimeSpan.Zero && sinceListed < ListReuse;
 
-    // Past ListReuse and within ListHeldAnswer the held list still answers at once, kept current by the connection's events, while the phone is read
-    // again behind it (GoogleMessagesBackend.RefreshListBehind). Longer than that, or on another connection, the phone is read first as before.
+    // Past ListReuse and within ListHeldAnswer the held list still answers at once, kept current by the connection's
+    // events, while the phone is read again behind it (GoogleMessagesBackend.RefreshListBehind). Longer than that, or
+    // on another connection, the phone is read first.
     public static readonly TimeSpan ListHeldAnswer = TimeSpan.FromMinutes(30);
     public static bool CanAnswerHeld(bool olderPage, int listedConnection, int connection, int listedCount, int count, TimeSpan sinceListed) =>
         !olderPage && listedConnection == connection && listedCount == count && sinceListed >= TimeSpan.Zero && sinceListed < ListHeldAnswer;
 
-    // That list as the realtime events since have left it: each conversation's current copy (events replace it, and remove
-    // one deleted), and any conversation an event brought in meanwhile.
+    // That list as the realtime events since have left it: each conversation's current copy (events replace it, and
+    // remove one deleted), and any conversation an event brought in meanwhile.
     public static GoogleChat[] HeldList(IReadOnlyCollection<string> listed, IReadOnlyDictionary<string, GoogleChat> current, ISet<string> knownBefore) =>
         [.. listed.Select(id => current.TryGetValue(id, out var chat) ? chat : null).OfType<GoogleChat>()
             .Concat(current.Values.Where(chat => !knownBefore.Contains(chat.Id)))
             .Where(chat => !chat.Hidden).DistinctBy(chat => chat.Id)];
 
-    // 2026-10-26: Google's list leaves out a new group until the owner sends in it (an RCS group for 3 minutes and two
-    // incoming messages, an MMS group for 14), though its events came, so it appeared and then left at the next refresh.
-    // A conversation held here that no list has carried, no older than the list's oldest row, stays in it; one deleted,
-    // spammed or blocked leaves by its own event.
-    // 2026-10-26: someone's first message in an SMS group arrived in a conversation of its own while it downloaded (with a
-    // "one-on-one SMS conversation created" marker) and moved to the group a second later, leaving that conversation empty;
-    // shown as a thread with only the sender, and kept by KeepUnlisted. One no list has carried, with only markers left in
-    // it, is that placeholder.
+    // Google's list leaves out a new group until the user sends in it (an RCS group for 3 minutes and two incoming
+    // messages, an MMS group for 14), though its events came, so it appeared and then left at the next refresh. A
+    // conversation held here that no list has carried, no older than the list's oldest row, stays in it; one deleted,
+    // spammed or blocked leaves by its own event. Someone's first message in an SMS group arrives in a conversation of
+    // its own while it downloads (with a "one-on-one SMS conversation created" marker) and moves to the group a second
+    // later, leaving that conversation empty; shown as a thread with only the sender, and kept by KeepUnlisted. One no
+    // list has carried, with only markers left in it, is that placeholder.
     public static bool IsLeftPlaceholder(string chatId, bool everListed, IEnumerable<GoogleMessage> held) =>
         !everListed && !held.Any(message => message.ChatId == chatId && !message.Status.Contains("TOMBSTONE", StringComparison.Ordinal));
 
-    // What joined and left the phone's own list between two whole lists, as one-way tags and nothing said in them: for each
-    // that joined, its place from the newest (0), whether it is a group, how many people, and what this server holds of it
-    // (none, markers only, or a count of messages). At most five each way; the rest as a count. Empty when nothing changed.
+    // What joined and left the phone's own list between two whole lists, as one-way tags and nothing said in them: for
+    // each that joined, its place from the newest (0), whether it is a group, how many people, and what this server
+    // holds of it (none, markers only, or a count of messages). At most five each way; the rest as a count. Empty when
+    // nothing changed.
     public static string ListChanges(IReadOnlyCollection<string> before, GoogleChat[] after, IEnumerable<GoogleMessage> held)
     {
         const int Shown = 5;
@@ -110,10 +113,11 @@ internal static class GoogleDirectory
         return kept.Length == 0 ? list : [.. kept.OrderByDescending(chat => chat.At), .. list];
     }
 
-    // A conversation written on its own after a whole list was asked for (its read, an event, an archive, a delete) keeps that copy, or stays gone:
-    // the list's is older for it. 2026-10-26: a list read behind a phone's opening, asked 1 s before that phone read a conversation and answered
-    // 4 s after, put the unread copy back over the read one, and announced nothing, as it compared itself with a copy older still. 30 s later the
-    // phone and the server's drift check both found it unread, the phone showed it bold, and the read went to Google a second time.
+    // A conversation written on its own after a whole list was asked for (its read, an event, an archive, a delete)
+    // keeps that copy, or stays gone: the list's is older for it. Observed: a list read behind a phone's opening, asked
+    // 1 s before that phone read a conversation and answered 4 s after, put the unread copy back over the read one, and
+    // announced nothing, as it compared itself with a copy older still. 30 s later the phone and the server's drift
+    // check both found it unread, the phone showed it bold, and the read went to Google a second time.
     public static GoogleChat[] KeepNewer(GoogleChat[] list, long asked, IReadOnlyDictionary<string, long> written, IReadOnlyDictionary<string, GoogleChat> current) =>
         [.. list.Select(chat => !written.TryGetValue(chat.Id, out var at) || at <= asked ? chat : current.GetValueOrDefault(chat.Id)).OfType<GoogleChat>()];
 
@@ -176,7 +180,8 @@ internal static class GoogleDirectory
         return result;
     }
 
-    /// <summary>The most people New chat offers as Frequent. The helper asks the phone for eight, as upstream does.</summary>
+    /// <summary>The most people New chat offers as Frequent. The helper asks the phone for eight, as upstream
+    /// does.</summary>
     public const int FrequentCount = 8;
 
     // The phone's own ranking of who this account writes to most (the helper's ui.topContacts), as people New chat can

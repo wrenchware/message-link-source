@@ -8,11 +8,11 @@ namespace MessageLink.Presentation.Services;
 public sealed class ConversationCache(PrivateState? state = null, Func<string, ServerHistoryCopy?>? serverCopy = null)
 {
     public Func<string, ServerHistoryCopy?>? ServerCopy { get; } = serverCopy;
-    // KeptAfter appended: a copy saved before it existed reads as one with every row from a read.
+    // KeptAfter is optional: a copy saved without it reads as one with every row from a read.
     internal sealed record Saved(ChatSummary Chat, ChatMessage[] Messages, string? Cursor, bool HasMore, string[] Seen, bool AtLimit, bool Stalled,
         DateTimeOffset? KeptAfter = null);
     // On the thread pool: the store's read resumes on the caller's thread, and an opening's caller is the window's, which
-    // then parsed the whole copy while the conversation waited to be drawn.
+    // would then parse the whole copy while the conversation waited to be drawn.
     public Task<HistorySnapshot?> ReadSavedAsync(string chatId) => state is null ? Task.FromResult<HistorySnapshot?>(null) : Task.Run(() => ReadSavedCoreAsync(chatId));
     private async Task<HistorySnapshot?> ReadSavedCoreAsync(string chatId)
     {
@@ -29,10 +29,10 @@ public sealed class ConversationCache(PrivateState? state = null, Func<string, S
     }
     // keepPlace: a closed conversation kept up to date, which keeps its place among the saved copies, as Peek and Replace
     // keep its place here: only opening one counts as using it.
-    // Serialized off the caller's thread, the interface thread for an open conversation: up to MaxMessages messages were
-    // serialized there after every change. Each save takes a ticket as it is asked for, and a save whose
+    // Serialized off the caller's thread, the interface thread for an open conversation, which would otherwise serialize
+    // up to MaxMessages messages after every change. Each save takes a ticket as it is asked for, and a save whose
     // conversation already has a later one written is dropped, so a long copy that finishes serializing after a shorter,
-    // later one never lands over it, as the store's gate kept them in order when they were serialized in turn.
+    // later one never lands over it.
     private long saveTickets;
     private readonly Dictionary<string, long> savedTickets = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim savedTurn = new(1, 1);
@@ -65,7 +65,7 @@ public sealed class ConversationCache(PrivateState? state = null, Func<string, S
     private readonly LinkedList<string> recency = [];
     public const int MaxMessages = 1000;
     // Conversations held in memory, drawn at once on opening; one past these reads its saved copy and waits on the saved
-    // copy's grace before it shows. Eight held: 31-38 MB managed in the memory line; a copy is about a
+    // copy's grace before it shows. With eight held the memory line reads 31-38 MB managed; a copy is about a
     // hundred rows, so 24 more cost a few MB.
     public const int Held = 32;
     public int SnapshotCount => snapshots.Count;
@@ -92,8 +92,8 @@ public sealed class ConversationCache(PrivateState? state = null, Func<string, S
         return true;
     }
     // Every copy kept, each to be read when it next opens. A resync or a reconnect says something may have moved anywhere,
-    // not what: dropping them all (as every provider's connection did, four times at launch and again after each wake) sent
-    // each reopening back to an older saved copy, and the messages since slid in after its read. Kept, each is
+    // not what: dropping them all (every provider's connection says it, four times at launch and again after each wake)
+    // would send each reopening back to an older saved copy, and the messages since would slide in after its read. Kept, each is
     // drawn at once as it was and then read, as a merge kept from its members' events already is.
     public int MarkAllNeedRead()
     {
@@ -106,8 +106,8 @@ public sealed class ConversationCache(PrivateState? state = null, Func<string, S
 
     // One keeper at a time per conversation. Keeping a closed conversation current reads its copy, waits on lookups, and
     // writes the copy back; two at once (a sync batch's members and Instagram's catch-up, at launch) each read the same
-    // saved copy and the later write dropped the other's rows — the reel the catch-up had just put in, which then slid in
-    // again on opening. Turns, rather than a compare-and-swap, because a saved copy is not held in memory to compare.
+    // saved copy and the later write would drop the other's rows (a reel the catch-up had just put in would slide in again
+    // on opening). Turns, rather than a compare-and-swap, because a saved copy is not held in memory to compare.
     private readonly Dictionary<string, (SemaphoreSlim Gate, int Users)> keeping = new(StringComparer.Ordinal);
     public async Task<IDisposable> KeepingAsync(string chatId, CancellationToken token = default)
     {

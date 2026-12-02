@@ -14,7 +14,7 @@ public sealed class ScheduledStoreException(string message) : IOException(messag
 /// </summary>
 /// <remarks>
 /// <para>It sends only while it is running. A message whose time passed more than <see cref="SendWindow"/> ago —
-/// Messages was closed, the PC asleep, the service unreachable the whole time — is not sent by itself: it stays in its
+/// Message Link was closed, the PC asleep, the service unreachable the whole time — is not sent by itself: it stays in its
 /// conversation as not sent, with Send now, Edit and Cancel. Within the window it goes as soon as its service can take it.</para>
 /// <para>It is marked as sending, and that is saved, before the outlet is called. A run that ends after that point cannot
 /// know whether the service has it, so the next load records it as an interrupted send and never sends it again.
@@ -75,7 +75,7 @@ public sealed class ScheduledSendEngine : IDisposable
 
     /// <summary>
     /// Counts hand-overs (<see cref="ScheduledSend.Attempt"/>): each one is written, with the row marked sending, as one more than the last, so a server can send
-    /// under the fixed id <c>sched:&lt;id&gt;:&lt;n&gt;</c>. The in-process app leaves it off and its rows are as they always were.
+    /// under the fixed id <c>sched:&lt;id&gt;:&lt;n&gt;</c>. The in-process app leaves it off and its rows carry none.
     /// </summary>
     public bool NumbersAttempts { get; init; }
 
@@ -132,7 +132,7 @@ public sealed class ScheduledSendEngine : IDisposable
     /// <summary>
     /// Reads this profile's scheduled messages, once per run (again if the profile changes). A message found sending was
     /// left that way by a run that ended mid-send: it becomes an interrupted send. One whose time passed more than the
-    /// window ago was due while Messages was closed: it is held as not sent. Then the schedule starts.
+    /// window ago was due while Message Link was closed: it is held as not sent. Then the schedule starts.
     /// </summary>
     public async Task LoadAsync()
     {
@@ -543,7 +543,7 @@ public sealed class ScheduledSendEngine : IDisposable
     // is as the store holds it, except an outlet's answer (fact), which stays as answered, owed to the store.
     private Task<bool> ApplyAsync(IReadOnlyList<ScheduledRowChange> changes, bool fact = false) => Begin(changes, fact)();
 
-    // ApplyAsync in two steps: the changes are drawn now, and kept by the function returned, so what is told of them (a log line, Changed) can come between, as it did.
+    // ApplyAsync in two steps: the changes are drawn now, and kept by the function returned, so what is told of them (a log line, Changed) can come between.
     private Func<Task<bool>> Begin(IReadOnlyList<ScheduledRowChange> changes, bool fact = false)
     {
         var (at, made) = (profile, generation);
@@ -614,7 +614,7 @@ public sealed class ScheduledSendEngine : IDisposable
             if (Find(id) is not { State: ScheduledSendState.Waiting } item || Ready(item) > now || inFlight.ContainsKey(id)) continue;
             if (IsLate(item))
             {
-                // Its time went by without Messages being able to send it: never sent by itself this late.
+                // Its time went by without Message Link being able to send it: never sent by itself this late.
                 await HoldAsync(item, LateReason(item));
                 continue;
             }
@@ -687,7 +687,7 @@ public sealed class ScheduledSendEngine : IDisposable
     {
         // Scheduled from one account, it never goes from another: held for the user instead. Not listed yet (the service
         // still loading) is waited for like a connection.
-        // A message of a service whose account must be known, kept with none (before this was refused), is held for the user rather than sent from whichever account is there.
+        // A message of a service whose account must be known, kept with none (an older row), is held for the user rather than sent from whichever account is there.
         if (item.Scope is null && conditions.TracksAccounts && conditions.ExpectsAccount(item.ChatId)) return Readiness.OtherAccount;
         if (item.Scope is { } expected && conditions.TracksAccounts)
         {
@@ -716,7 +716,7 @@ public sealed class ScheduledSendEngine : IDisposable
         waited.Remove(item.Id);
         heldAfterFailure.Remove(item.Id);
         var held = item with { State = ScheduledSendState.NotSent, Reason = reason };
-        // Not kept, it is as the store holds it and the next pass looks at it again; the store's failure ends this pass, as it did.
+        // Not kept, it is as the store holds it and the next pass looks at it again; the store's failure ends this pass.
         try { if (!await ApplyAsync([ScheduledRowChange.Put(held)], fact: sending)) return; }
         catch (Exception) when (sending && Find(item.Id) == held) { /* Owed: written again at the next pass. */ }
         Log("overdue_held", item, "reason=" + reason.ToString().ToLowerInvariant());
@@ -792,7 +792,7 @@ public sealed class ScheduledSendEngine : IDisposable
     }
 
     // Once the outlet has an answer for a scheduled message it is the outlet's, like any other send: accepted, refused
-    // (Restore puts it back in the composer) or uncertain (an interrupted send if Messages closes). Its schedule ends.
+    // (Restore puts it back in the composer) or uncertain (an interrupted send if Message Link closes). Its schedule ends.
     private async void OutletChanged(object? source, string localId)
     {
         // Counted before the handler returns, so Idle awaited after the event includes it.

@@ -5,12 +5,12 @@ namespace MessageLink.App.Services.Instagram;
 
 // The app's Instagram diagnostic log, beside the other services' own: how the saved session was restored, what the
 // realtime connection said, what the poll asked of Instagram, and how each helper ended and was resumed. Counts, fixed
-// words and the helper's fixed codes only: no names, usernames, message text, cookies or raw identifiers. A conversation
-// appears as a short one-way tag, enough to follow it down the file and nothing else. Instagram's helper writes no log
-// of its own, so this is the whole account of it.
+// words and the helper's fixed codes only: no names, usernames, message text, cookies or raw identifiers. A
+// conversation appears as a short one-way tag, enough to follow it down the file and nothing else. Instagram's helper
+// writes no log of its own, so this is the whole account of it.
 //
-// These lines used to go to the application's own log among the interface's, where a day of responsiveness samples
-// pushed the one line that explained a disconnect off the end, and where they could only be found by prefix.
+// A file of its own: among the interface's lines in the application's log, a day of responsiveness samples pushes the
+// one line that explains a disconnect off the end, and the lines can only be found by prefix.
 internal static class InstagramLog
 {
     private const long Limit = 1 << 20;
@@ -52,8 +52,8 @@ internal static class InstagramLog
     ];
     internal static bool Reserved(string line) => ReservedPrefixes.Any(prefix => line.StartsWith(prefix, StringComparison.Ordinal));
 
-    // Queued here and written on a background thread, as the other logs are since each was found appending a file on
-    // the interface thread: the Settings connection lines are written there, and the poll and realtime lines on threads
+    // Queued here and written on a background thread, as the other logs are, so no file is appended on the interface
+    // thread: the Settings connection lines are written there, and the poll and realtime lines on threads
     // the interface may be waiting behind the same lock with.
     public static void Write(string line)
     {
@@ -122,8 +122,8 @@ internal static class InstagramLog
 
     public static string Connection(string phase, string code) => $"instagram connection phase={Word(phase)} code={Word(code)}";
 
-    // The conversation's tag goes last, so each line still begins as it did in the application log and a search written
-    // for it then still finds it.
+    // The conversation's tag goes last, so each line begins with its fixed words and a search for them by prefix finds
+    // it.
     public static string MarkReadSkipped(string chatId, string? folder) => $"instagram markread skipped folder={Folder(folder)} chat={Tag(chatId)}";
 
     public static string MarkRead(string chatId, bool validated, bool answered, string source, long? shortMs = null) =>
@@ -137,8 +137,8 @@ internal static class InstagramLog
 
     public static string ArrivalResolved(string chatId, string from) => $"instagram arrival resolved from={Word(from)} chat={Tag(chatId)}";
 
-    // A text or reply about to be sent: its length, and how long before it this account last sent typing there (TypingPings),
-    // the measurement for whether a typing ping delays a send. Counts and a duration; never the words.
+    // A text or reply about to be sent: its length, and how long before it this account last sent typing there
+    // (TypingPings), the measurement for whether a typing ping delays a send. Counts and a duration; never the words.
     public static string Send(string chatId, int length, bool reply, long? sinceTypingMs) =>
         $"instagram send length={length} reply={reply} since_typing_ms={sinceTypingMs?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"} chat={Tag(chatId)}";
 
@@ -147,8 +147,8 @@ internal static class InstagramLog
         $"instagram helper stopped after {(int)uptime.TotalSeconds}s ready={reached} {InstagramHelperExit.Describe(lastError)} " +
         $"recover={(declined is null ? "yes" : Word(declined))}";
 
-    // Every word passed to these is already one of the app's own, one of the helper's fixed codes or an exception's type
-    // name; this is the backstop for a future caller that passes something else.
+    // Every word passed to these is already one of the app's own, one of the helper's fixed codes or an exception's
+    // type name; this is the backstop for a future caller that passes something else.
     private static string Word(string? value) =>
         value is { Length: > 0 and <= 48 } text && text.All(c => char.IsAsciiLetterOrDigit(c) || c == '_') ? text : "other";
 }

@@ -7,10 +7,12 @@ using MessageLink.Protocol;
 namespace MessageLink.Server;
 
 /// <summary>
-/// The clients' own rows of a server's shared state, read with <c>state.get</c> for the clients' own readers (LocalPreferenceChatReader, MergedConversations),
-/// so the server judges a conversation as a client would (the push notifier): each chat preference as LocalChatPreferenceStore decodes
-/// it, each snooze, and any row a <see cref="Presentation.Services.PrivateState"/> reads (the merges). Nothing is written through them. A row, or a read, that
-/// fails counts as none, as a client reads a file it cannot: a notification that comes when it should not is noticed, one that never comes is not.
+/// The clients' own rows of a server's shared state, read with <c>state.get</c> for the clients' own readers
+/// (LocalPreferenceChatReader, MergedConversations), so the server judges a conversation as a client would (the push
+/// notifier): each chat preference as LocalChatPreferenceStore decodes it, each snooze, and any row a
+/// <see cref="Presentation.Services.PrivateState"/> reads (the merges). Nothing is written through them. A row, or a
+/// read, that fails counts as none, as a client reads a file it cannot: a notification that comes when it should not is
+/// noticed, one that never comes is not.
 /// </summary>
 internal static class SharedRowReads
 {
@@ -49,8 +51,9 @@ internal static class SharedRowReads
             catch (Exception failure) when (failure is JsonException or InvalidDataException or NotSupportedException) { return default; }
         }
 
-        // Never written: the one write a read makes, lifting an Instagram archive kept here for an arrival (LocalPreferenceChatReader.ArchivedHere), is each
-        // client's own when it reads that arrival. The server only judges it lifted.
+        // Never written: the one write a read makes, lifting an Instagram archive kept here for an arrival
+        // (LocalPreferenceChatReader.ArchivedHere), is each client's own when it reads that arrival. The server only
+        // judges it lifted.
         public Task SetAsync(string profile, string chatId, ChatSetting setting, bool value, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 

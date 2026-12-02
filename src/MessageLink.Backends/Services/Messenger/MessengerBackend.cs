@@ -32,13 +32,15 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     private readonly RealtimeBuffer realtime = new(512, MessengerLog.Write);
 
     internal string SessionFile => Slot.PathFor("Messenger", "session.protected");
-    // The last known conversations, so the list keeps them at launch instead of dropping them until Messenger reconnects.
+    // The last known conversations, so the list keeps them at launch instead of dropping them until Messenger
+    // reconnects.
     private string ChatsPath => Path.Combine(Path.GetDirectoryName(SessionFile)!, "chats.protected");
     internal Func<string?, CancellationToken, Task>? ValidateAccount { get; set; }
     internal static string? CookieIdentity(IReadOnlyDictionary<string,string> cookies) => cookies.TryGetValue("c_user", out var id) && id is { Length: > 0 } && id.All(char.IsAsciiDigit) ? ProviderAccounts.Identity("messenger", id) : null;
-    // Whose the saved session is, for a sign-in into this slot (ProviderAccounts.BindAsync); null when nothing is saved or it can't be told. One that can't say
-    // (unreadable, or with no account cookie) is told by the saved conversation list instead, which the slot's last connect wrote and its sign-out deletes
-    // with the session. Not by the helper's account stores: they outlive a sign-out, so one can name an account removed from this slot long ago.
+    // Whose the saved session is, for a sign-in into this slot (ProviderAccounts.BindAsync); null when nothing is saved
+    // or it can't be told. One that can't say (unreadable, or with no account cookie) is told by the saved conversation
+    // list instead, which the slot's last connect wrote and its sign-out deletes with the session. Not by the helper's
+    // account stores: they outlive a sign-out, so one can name an account removed from this slot long ago.
     internal async Task<string?> SavedIdentityAsync()
     {
         var saved = await ReadSavedSessionAsync();
@@ -97,7 +99,8 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(plain); }
     }
 
-    // The wait before the second read of a session file another program holds; the third waits twice as long. A property so the harness need not sit through it.
+    // The wait before the second read of a session file another program holds; the third waits twice as long. A
+    // property so the harness need not sit through it.
     internal TimeSpan SessionReadRetry { get; set; } = TimeSpan.FromMilliseconds(500);
 
     internal async Task<MessengerSavedSession> ReadSavedSessionAsync()
@@ -109,8 +112,9 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             try { sealedSession = await File.ReadAllBytesAsync(SessionFile); }
             // Signed out between the look and the read: nothing saved, as if the look had seen it.
             catch (Exception missing) when (missing is FileNotFoundException or DirectoryNotFoundException) { return MessengerSavedSession.Nothing; }
-            // Held by another program (a scanner, a copy): a moment may free it, so it is read twice more. One still held after that is unusable, a sign-in
-            // stop, rather than a failure the launch's restore retries and then drops with no word to the person.
+            // Held by another program (a scanner, a copy): a moment may free it, so it is read twice more. One still
+            // held after that is unusable, a sign-in stop, rather than a failure the launch's restore retries and then
+            // drops with no word to the person.
             catch (IOException) when (attempt < 3) { await Task.Delay(SessionReadRetry * attempt); continue; }
             catch (IOException) { return new MessengerSavedSession.Unusable("held"); }
             catch (UnauthorizedAccessException) { return new MessengerSavedSession.Unusable("denied"); }
@@ -138,8 +142,9 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         ConnectCoreAsync(cookies, cancellationToken, adoptLegacy, automatic: false);
 
     /// <summary>
-    /// Whether the server lets this account sign in at all (an added account the server still lists, ProviderAccounts). Null lets it. Asked under the connect lock, after any
-    /// shutdown that was waiting for it, so a removal that closes the helper cannot be undone by a connect that had already passed the ports' check.
+    /// Whether the server lets this account sign in at all (an added account the server still lists, ProviderAccounts).
+    /// Null lets it. Asked under the connect lock, after any shutdown that was waiting for it, so a removal that closes
+    /// the helper cannot be undone by a connect that had already passed the ports' check.
     /// </summary>
     internal Func<bool>? MayConnect { get; set; }
 
@@ -149,10 +154,11 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         try
         {
             if (MayConnect?.Invoke() == false) throw new InvalidOperationException("account_moved_away");
-            // An automatic reconnect (the recovery after a helper stopped) never reopens a close it did not make: a shutdown that came while it waited stands.
+            // An automatic reconnect (the recovery after a helper stopped) never reopens a close it did not make: a
+            // shutdown that came while it waited stands.
             if (automatic && closing) return -1;
-            // Nor replaces a helper started since the one it recovers stopped (a Connect from Settings, another recovery): its close took
-            // the healthy connection down, and a send in flight lost its answer.
+            // Nor replaces a helper started since the one it recovers stopped (a Connect from Settings, another
+            // recovery): its close took the healthy connection down, and a send in flight lost its answer.
             if (automatic && Volatile.Read(ref helperGeneration) != stoppedGeneration)
             {
                 MessengerLog.Write("helper recovery skipped; connected meanwhile");
@@ -171,10 +177,12 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     // replace the checked helper before the restart got the gate, and the restart would stop that new connection.
     private async Task ConnectLockedAsync(Dictionary<string, string> cookies, CancellationToken cancellationToken = default, bool adoptLegacy = false)
     {
-        // A saved session's cookies (adoptLegacy) are read again under this lock, whatever the caller read before taking it: a sign-out that held it meanwhile (a server's removal,
-        // Settings' Sign out) has deleted the session, or a new sign-in has replaced it, and the caller's cookies would sign the old account back in behind either. Read
-        // ahead of the refusal below: a session gone from here is no refusal of Facebook's.
-        // A session still there that can't be read (cut short, sealed elsewhere) is no sign-out: only signing in again replaces it.
+        // A saved session's cookies (adoptLegacy) are read again under this lock, whatever the caller read before
+        // taking it: a sign-out that held it meanwhile (a server's removal, Settings' Sign out) has deleted the
+        // session, or a new sign-in has replaced it, and the caller's cookies would sign the old account back in behind
+        // either. Read ahead of the refusal below: a session gone from here is no refusal of Facebook's. A session
+        // still there that can't be read (cut short, sealed elsewhere) is no sign-out: only signing in again replaces
+        // it.
         if (adoptLegacy)
         {
             switch (await ReadSavedSessionAsync())
@@ -188,8 +196,9 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             }
         }
         try { await ConnectHelperLockedAsync(cookies, cancellationToken, adoptLegacy); }
-        // Facebook refused the saved session (at launch, in a recovery or a history restart): Messenger stops until the person signs in again, which the feed
-        // says as every service says it, so the server's state counts it as waiting on a sign-in. Said once per refusal; nothing is tried again for it.
+        // Facebook refused the saved session (at launch, in a recovery or a history restart): Messenger stops until the
+        // person signs in again, which the feed says as every service says it, so the server's state counts it as
+        // waiting on a sign-in. Said once per refusal; nothing is tried again for it.
         catch (InvalidOperationException failure) when (adoptLegacy && MessengerFailure.IsLoginRefusal(failure.Message))
         {
             realtime.Writer.TryWrite(new(RealtimeKind.AuthenticationRequired));
@@ -211,17 +220,18 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             {
                 if (closing || !ReferenceEquals(helper, started)) throw new OperationCanceledException("Messenger is closing.");
             }
-            // Shutdown deliberately bypasses the gate, so it can close a connect still waiting on Facebook. A hold that came while the helper started recorded itself first and then shut
-            // down: asked again here, now that there is a helper to put down, so nothing is said to Facebook for an account the server has held.
+            // Shutdown deliberately bypasses the gate, so it can close a connect still waiting on Facebook. A hold that
+            // came while the helper started recorded itself first and then shut down: asked again here, now that there
+            // is a helper to put down, so nothing is said to Facebook for an account the server has held.
             if (MayConnect?.Invoke() == false) throw new InvalidOperationException("account_moved_away");
             StillOpen();
-            // A new helper session has handed nothing out yet: what the last one named no longer says a picture is gone.
+            // A new helper session has handed nothing out yet: what the last one named does not say a picture is gone.
             MessageLink.Presentation.Services.MediaNews.Forget(Models.Qualify(""));
             (catchUpUntil, catchUpLeft) = (DateTimeOffset.UtcNow + CatchUpWindow, CatchUpMessages);
             _ = NoteCatchUpAsync(started);
             // Nothing is readable in Messenger until this whole sequence finishes: an unconnected backend answers a
             // conversation with NotReady, which is what puts "Updating conversation…" up and keeps it there. On a cold
-            // start that has been most of a minute, so each step says how long it took. Counts and durations only.
+            // start that takes most of a minute, so each step says how long it took. Counts and durations only.
             var step = System.Diagnostics.Stopwatch.StartNew();
             void Took(string what)
             {
@@ -279,9 +289,9 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
 
     // Most Messenger conversations are end-to-end encrypted, and their messages travel on a separate connection that
     // only a registered device may open. Turning this on registers this PC as one of the account's Messenger devices,
-    // the same as opening Messenger on a new computer; it stays until the account removes it. A new sign-in turns it on by
-    // itself, once (MessengerEncryptedAuto); a saved session never does, and otherwise it is the Settings button. The flag
-    // is what makes it happen again on the next launch.
+    // the same as opening Messenger on a new computer; it stays until the account removes it. A new sign-in turns it on
+    // by itself, once (MessengerEncryptedAuto); a saved session never does, and otherwise it is the Settings button.
+    // The flag is what makes it happen again on the next launch.
     private string EncryptedPath => Path.Combine(Path.GetDirectoryName(SessionFile)!, "encrypted.on");
     internal bool EncryptionEnabled => File.Exists(EncryptedPath);
 
@@ -353,21 +363,24 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     private async Task RestoreEncryptedAsync(HelperConnection started, CancellationToken cancellationToken)
     {
         if (!EncryptionEnabled) return;
-        // restore: true is the helper's promise never to register a device here. This is a reconnect of a device registered earlier; if its keys are not there
-        // (the database was lost, or a copy of the data came without it), registering a fresh one would add a device to the account without anyone asking. Only the
-        // Settings button and a new sign-in may do that (TurnOnEncryptedAsync).
+        // restore: true is the helper's promise never to register a device here. This is a reconnect of a device
+        // registered earlier; if its keys are not there (the database was lost, or a copy of the data came without it),
+        // registering a fresh one would add a device to the account without anyone asking. Only the Settings button and
+        // a new sign-in may do that (TurnOnEncryptedAsync).
         var outcome = await MessengerEncryptedRestore.RunAsync(parameters => started.CallAsync("ui.encrypted", parameters, cancellationToken), MessengerLog.Write);
         if (outcome == MessengerEncryptedRestore.Outcome.Restored) deviceMissing = false;
         else if (outcome == MessengerEncryptedRestore.Outcome.DeviceMissing)
         {
-            // The flag goes, so the next launch does not try again and Settings offers the button that registers a device on purpose.
+            // The flag goes, so the next launch does not try again and Settings offers the button that registers a
+            // device on purpose.
             try { File.Delete(EncryptedPath); } catch (Exception) { }
             deviceMissing = true;
             SetEncryptedState(MessengerEncryption.DeviceMissing);
         }
     }
 
-    // Set when a restore found no device keys. The helper reports its encrypted connection as off then, which would hide the reason, so this keeps the sentence until a device is registered.
+    // Set when a restore found no device keys. The helper reports its encrypted connection as off then, which would
+    // hide the reason, so this keeps the sentence until a device is registered.
     private volatile bool deviceMissing;
 
     // What Messenger is doing right now, for the status line in Settings. Counts and a state word only.
@@ -380,7 +393,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         // Archived conversations are not in the inbox view, which is most of why the two counts differ.
         var archived = chats.Count(chat => chat.Archived);
         var counted = archived > 0 ? $"{threads} conversations, {archived} of them archived" : $"{threads} conversations";
-        // Facebook no longer has this PC on the account, or the encrypted connection is down: either way the encrypted
+        // Facebook has removed this PC from the account, or the encrypted connection is down: either way the encrypted
         // conversations — most of them — are carrying nothing at all. That matters more than how far the list has
         // loaded, so it is said first (MessengerEncryptedStatus).
         var encrypted = NoteEncryptedState(result);
@@ -412,8 +425,8 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
 
     // Every change of the state tells the account's listeners, whichever way it was learned: the helper announces each
     // change as an "encrypted" event, and "counts" (Settings' refresh) can find one too. A server publishing its state
-    // to a client hears it only from this, so a change that stayed silent stayed unseen there until something else
-    // happened to republish (2026-10-09: Connecting shown for a connection that had been ready for seconds).
+    // to a client hears it only from this, so a silent change stays unseen there until something else
+    // happens to republish (observed: Connecting shown for a connection that had been ready for seconds).
     private MessengerEncryption SetEncryptedState(MessengerEncryption parsed)
     {
         if (deviceMissing && parsed is MessengerEncryption.Off or MessengerEncryption.Unknown or MessengerEncryption.Down) parsed = MessengerEncryption.DeviceMissing;
@@ -484,9 +497,9 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     // The helper process ending is not something the app can paper over: every call after it fails, and without this
     // the backend would keep handing out a dead pipe until the app restarts.
     private int restarts;
-    // When the current helper finished connecting, in UTC ticks; 0 while it has not. A helper that dies before it was ever
-    // ready has earned nothing back: measured from the last connect instead (never set on a process's first), every stop
-    // during a connect reset the budget, and recovery signed in to Facebook afresh every few seconds without end.
+    // When the current helper finished connecting, in UTC ticks; 0 while it has not. A helper that dies before it was
+    // ever ready has earned nothing back: measured from the last connect instead, every stop during a connect would
+    // reset the budget, and recovery would sign in to Facebook afresh every few seconds without end.
     private long readyAtTicks;
     // Set when the app is putting the backend down on purpose, so a deliberate close does not look like a helper that
     // fell over and start reconnecting behind it.
@@ -501,7 +514,8 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     internal Action? StopTaken { get; set; }
 
     // Puts a started helper in place (the gate held). Its stop carries the generation it was given here: read when the
-    // stop arrived, a replacement put in place meanwhile lent the recovery its own, and the recovery closed it.
+    // stop arrived, a replacement put in place meanwhile would lend the recovery its own, and the recovery would close
+    // it.
     internal void Adopt(HelperConnection started)
     {
         var generation = Interlocked.Increment(ref helperGeneration);
@@ -519,7 +533,8 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
 
     private void HelperStopped(HelperConnection stopped, int generation)
     {
-        // Checked and cleared in one step: a replacement put in place between the two was cleared as the stopped one.
+        // Checked and cleared in one step: a replacement put in place between the two would be cleared as the stopped
+        // one.
         if (!ReferenceEquals(Interlocked.CompareExchange(ref helper, null, stopped), stopped)) return;
         StopTaken?.Invoke();
         ready = false;
@@ -531,15 +546,16 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         MessengerLog.Write(MessengerFailure.StoppedLine(now - stopped.StartedAt, stopped.LastError));
         // A helper that ran properly for a while and then stopped is an accident worth recovering from, and its own
         // budget of attempts. One that dies soon after every connection is a loop, and the budget has to hold across
-        // those attempts — resetting it on each successful connect meant a helper dying repeatedly signed in forever.
+        // those attempts — resetting it on each successful connect would let a helper that dies repeatedly sign in
+        // forever.
         if (MessengerFailure.EarnsRecoveryBack(Interlocked.Read(ref readyAtTicks), now)) Interlocked.Exchange(ref restarts, 0);
         if (closing) return;
         Recovery = RecoverAsync(generation);
     }
 
     // messagix has left its connection loop for good (Facebook closed the socket as unauthorised) and will not come
-    // back by itself. The process stays up, so without this nothing ever noticed: Settings said Connected, nothing
-    // arrived, and every send waited out its twenty seconds before failing. Stopping the helper hands it to the same
+    // back by itself. The process stays up, so without this nothing notices: Settings says Connected, nothing
+    // arrives, and every send waits out its twenty seconds before failing. Stopping the helper hands it to the same
     // bounded recovery a crash gets. That also drops the encrypted socket, which may still be healthy; what it misses
     // is queued by Facebook for the device, and the kept history comes back with the next login.
     private void SocketFailed(HelperConnection started)
@@ -563,7 +579,8 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         {
             await Task.Delay(RecoveryStep * attempt);
             if (closing) return;
-            // The saved session is read under the connect's lock, which says why none could be used (session_gone, session_unusable) in the failure below.
+            // The saved session is read under the connect's lock, which says why none could be used (session_gone,
+            // session_unusable) in the failure below.
             if (await ConnectCoreAsync([], CancellationToken.None, adoptLegacy: true, automatic: true, stoppedGeneration) < 0) return;
             // A new helper knows none of the media the old one had registered. ConnectAsync already says every
             // conversation changed once it is ready, so the app reads them again and picks up ids this helper has.
@@ -571,8 +588,8 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         }
         catch (Exception failure)
         {
-            // Settings still offers Connect, and the next stop tries again. A refusal is said by its fixed code: after a
-            // socket that failed permanently, session_expired here is how a dead session shows itself.
+            // Settings still offers Connect, and the next stop tries again. A refusal is said by its fixed code: after
+            // a socket that failed permanently, session_expired here is how a dead session shows itself.
             MessengerLog.Write($"helper recovery failed: {MessengerFailure.Code(failure)}");
         }
         finally { recovering = false; }
@@ -605,10 +622,10 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
                 ForgetChat(id, received);
     }
 
-    // What Facebook delivers as a connection starts is what came while the app was closed. It is older than an arrival, so
-    // the photos prepared ahead passed it by, and a reel shared then loaded only once its conversation was open. Named
-    // before its event goes out, for a few minutes after connecting and a bounded number per connection; a new message
-    // in that time is named too, which only prepares what would have been prepared anyway.
+    // What Facebook delivers as a connection starts is what came while the app was closed. It is older than an arrival,
+    // so the photos prepared ahead pass it by, and a reel shared then would load only once its conversation is open.
+    // Named before its event goes out, for a few minutes after connecting and a bounded number per connection; a new
+    // message in that time is named too, which only prepares what would have been prepared anyway.
     private static readonly TimeSpan CatchUpWindow = TimeSpan.FromMinutes(3);
     private const int CatchUpMessages = 60;
     private DateTimeOffset catchUpUntil;
@@ -643,8 +660,9 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         realtime.Writer.TryWrite(new(RealtimeKind.ChatDeleted, Models.Qualify(native), null, null, received));
     }
 
-    // Deletes the conversation on Facebook and everything kept for it on this PC. Facebook starts a deleted conversation
-    // fresh if that person writes again. The helper keeps hidden identity separately from the deleted history.
+    // Deletes the conversation on Facebook and everything kept for it on this PC. Facebook starts a deleted
+    // conversation fresh if that person writes again. The helper keeps hidden identity separately from the deleted
+    // history.
     public async Task DeleteChatAsync(string chatId, CancellationToken cancellationToken = default)
     {
         if (helper is not { } started) throw new SendException(false, "Connect Messenger in Settings to delete conversations.");
@@ -658,8 +676,8 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         catch (InvalidOperationException failure)
         {
             MessengerLog.Write($"delete chat refused: {MessengerFailure.Code(failure)}");
-            // The flag used to be the other way round: an errored request read as a known outcome, and a plain refusal
-            // as an uncertain one. Nothing consulted it yet, but anything that did would have repeated a deletion.
+            // An errored request is an uncertain outcome and a plain refusal a known one; the other way round, anything
+            // that consulted the flag would repeat a deletion.
             throw new SendException(MessengerFailure.IsDeleteUnknown(failure.Message), MessengerFailure.ExplainDelete(failure.Message));
         }
     }
@@ -721,7 +739,8 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     public async Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default)
     {
         var native = Models.Native(chatId);
-        // The connected helper said it holds no such conversation (ui.chat's unknown_chat), as against failing to answer.
+        // The connected helper said it holds no such conversation (ui.chat's unknown_chat), as against failing to
+        // answer.
         var refused = false;
         if (IsConnected && helper is { } started)
         {
@@ -741,10 +760,10 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
                 }
             }
             catch (OperationCanceledException) { throw; }
-            // A refusal is never taken as a deletion on its own: the helper's deleted flag also marks a stand-in a pairing
-            // replaced, and forgetting one at once could erase the server's history of a conversation that was only renumbered
-            // (4d4dcb04, taken back 2026-11-28 after review). It is only told apart from an outage, for the server's ledger,
-            // which forgets a conversation refused this way across two weeks.
+            // A refusal is never taken as a deletion on its own: the helper's deleted flag also marks a stand-in a
+            // pairing replaced, and forgetting one at once could erase the server's history of a conversation that was
+            // only renumbered. It is only told apart from an outage, for the server's ledger, which forgets a
+            // conversation refused this way across two weeks.
             catch (InvalidOperationException unknown) when (unknown.Message == "unknown_chat") { refused = true; }
             catch (Exception) { /* Fall back to the conversation already known. */ }
         }
@@ -811,8 +830,9 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         return new(messages.Select(Models.Map).ToArray(), window.MoreOlder, window.MoreNewer);
     }
 
-    // Messenger's times are whole milliseconds, and a window splits at "before" and "from" a moment that can be finer (just past a message, or a merged
-    // Google message's time): rounded up, every message lands on the side it did with the finer moment.
+    // Messenger's times are whole milliseconds, and a window splits at "before" and "from" a moment that can be finer
+    // (just past a message, or a merged Google message's time): rounded up, every message lands on the side it did with
+    // the finer moment.
     internal static string WindowMoment(DateTimeOffset at) =>
         at.AddTicks(TimeSpan.TicksPerMillisecond - 1).ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
 
@@ -830,7 +850,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     {
         // A video always shows its still rather than the clip. A photo shows its smaller copy only while it is drawn
         // in the conversation: opening it is a request for the photograph, and answering that with the copy Facebook
-        // sends for a thumbnail is what made opened pictures look soft.
+        // sends for a thumbnail is what makes opened pictures look soft.
         using var memory = new MemoryStream();
         await CopyToAsync(ImageSource(attachment, inline), memory, cancellationToken);
         return memory.ToArray();
@@ -840,11 +860,11 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         (inline || attachment.Type == "video") && attachment.SourceUrl is { Length: > 0 } smaller ? attachment with { Id = smaller } : attachment;
 
     // Where a photo's bytes may be kept on disk: the exact helper media id read, which names the same picture in every
-    // helper session (an encrypted photo is its message id; an ordinary one is Facebook's attachment id). Profile pictures
-    // have their own cache. A link card's picture the helper made itself is kept too: its id is a digest of the
-    // conversation, the message and the link (linkpreview.go, attachLinkPreview), so it names the same picture in every
-    // session. Left out, every card in a conversation opened after a launch was blank until Messenger had connected,
-    // three to nine seconds, and then fetched from the website again.
+    // helper session (an encrypted photo is its message id; an ordinary one is Facebook's attachment id). Profile
+    // pictures have their own cache. A link card's picture the helper made itself is kept too: its id is a digest of
+    // the conversation, the message and the link (linkpreview.go, attachLinkPreview), so it names the same picture in
+    // every session. Left out, every card in a conversation opened after a launch would be blank until Messenger had
+    // connected, three to nine seconds, and then fetched from the website again.
     internal static string? ImageCacheKey(MessageAttachment attachment, bool inline)
     {
         if (attachment.Id is null) return null;
@@ -926,7 +946,8 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     }
 
     // Replies and reactions. Messenger keeps one reaction per person, so adding one replaces whatever this account had
-    // on that message; the six offered are the ones Messenger's own picker shows first, and its full picker takes any other emoji.
+    // on that message; the six offered are the ones Messenger's own picker shows first, and its full picker takes any
+    // other emoji.
     private static readonly string[] Reactions = ["👍", "❤️", "😆", "😮", "😢", "😡"];
 
     public async Task<MessageActionOptions> GetOptionsAsync(string chatId, string messageId, CancellationToken cancellationToken = default)
@@ -954,12 +975,12 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         catch (Exception) { return new(false, [], []); }
     }
 
-    // The helper's editLimit (mutate.go), in UTF-8 bytes as it counts: an edit offered more was refused there.
+    // The helper's editLimit (mutate.go), in UTF-8 bytes as it counts: an edit offered more is refused there.
     internal const int EditLimit = 20000;
 
     // Read markers. Only a conversation this account can reply to is marked read, or an encrypted one whatever its
     // connection: with the encrypted connection away the helper still writes the thread watermark on the ordinary one,
-    // which is what clears it on Facebook's web and phone (it sent nothing at all before). Failure is quiet —
+    // which is what clears it on Facebook's web and phone. Failure is quiet —
     // a missed read marker is not worth interrupting anyone over.
     public Task<bool> CanMarkReadAsync(string chatId, CancellationToken cancellationToken = default)
     {
@@ -1090,9 +1111,9 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
 
     // The same "ui.message", which the helper answers from its own store and never from Facebook, for a display-only
     // caller: skipped rather than queued when the pipe is busy, bounded at two seconds, and silent. A miss, a busy pipe
-    // and a timeout are all null. No log line: one per arrival would drown the rest.
-    // One at a time: the activity stream asks for several at once, and a skippable call finds the write gate still held
-    // while the frame before it is flushed, so parallel peeks skipped one another rather than the rest of the app's traffic.
+    // and a timeout are all null. No log line: one per arrival would drown the rest. One at a time: the activity stream
+    // asks for several at once, and a skippable call finds the write gate still held while the frame before it is
+    // flushed, so parallel peeks would skip one another rather than the rest of the app's traffic.
     internal async ValueTask<ChatMessage?> PeekMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default)
     {
         if (helper is not { } started) return null;
@@ -1105,7 +1126,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             entered = true;
             var result = await started.CallAsync("ui.message",
                 new { chatId = Models.Native(chatId), id = Models.Native(messageId) }, linked.Token, skipIfBusy: true);
-            // A skipped call now comes back as {"skipped":true} rather than throwing, and is a miss, not an empty message.
+            // A skipped call comes back as {"skipped":true} rather than throwing, and is a miss, not an empty message.
             if (MessageLink.GoogleMessages.Spike.HelperRequests.IsSkipped(result)) return null;
             return result.ValueKind == JsonValueKind.Object && result.Deserialize<MessengerMessage>(Json) is { } message ? Models.Map(message) : null;
         }
@@ -1116,7 +1137,8 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
 
     public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default)
     {
-        // A restart in progress (Connection health): the composer waits for the new helper rather than sending to the old.
+        // A restart in progress (Connection health): the composer waits for the new helper rather than sending to the
+        // old.
         if (restarting) return Task.FromResult(new SendPermission(false, "Messenger is reconnecting…", Pending: true));
         if (helper is null)
             return Task.FromResult(NotConnected("").Failure == MessageLink.Core.Backend.BackendFailure.NotReady
@@ -1289,7 +1311,8 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
                 mime = file.MimeType,
                 text = caption ?? "",
                 voice = file.IsVoiceNote,
-                // A recording's length, which an encrypted conversation carries with the message; zero for any other file.
+                // A recording's length, which an encrypted conversation carries with the message; zero for any other
+                // file.
                 seconds = file.IsVoiceNote ? file.DurationSeconds ?? 0 : 0,
             }, cancellationToken);
             var outcome = result.TryGetProperty("outcome", out var state) ? state.GetString() : null;

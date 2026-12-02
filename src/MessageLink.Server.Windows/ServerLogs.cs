@@ -3,7 +3,8 @@ using MessageLink.Protocol;
 
 namespace MessageLink.Server.Windows;
 
-/// <summary>The Windows server's logs by name (protocol 18), for its page: its own and its providers', in the data root where it writes them (Diagnostics.ProviderLogFile).</summary>
+/// <summary>The Windows server's logs by name (protocol 18), for its page: its own and its providers', in the data root
+/// where it writes them (Diagnostics.ProviderLogFile).</summary>
 internal static class ServerLogs
 {
     public const string File = "server.log";
@@ -26,10 +27,11 @@ internal static class ServerLogs
 }
 
 /// <summary>
-/// The PC backup handed over to the server's (owner, 2026-10-30: the PC backup retires once the PC runs its own server). The first time the server starts on a
-/// root whose PC backup had a folder, that folder becomes the server's, and the PC backup's password (sealed to this Windows user, as the server seals its own) becomes
-/// the server's backup password, so the person's backups go on where they were, under the password they know. Nothing is taken when the server has its own already,
-/// and the PC backup's own files are left as they are. Logged as fixed words.
+/// The PC backup handed over to the server's (the PC backup retires once the PC runs its own server). The first time
+/// the server starts on a root whose PC backup had a folder, that folder becomes the server's, and the PC backup's
+/// password (sealed to this Windows user, as the server seals its own) becomes the server's backup password, so the
+/// person's backups go on where they were, under the password they know. Nothing is taken when the server has its own
+/// already, and the PC backup's own files are left as they are. Logged as fixed words.
 /// </summary>
 internal static class PcBackupHandover
 {

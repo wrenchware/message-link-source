@@ -24,9 +24,9 @@ func permittedAvatarURL(value string) bool {
 const avatarCallTimeout = 5 * time.Second
 
 // Every avatar answer carries "probe": how the picture was looked for and what shape each answer had, in a fixed
-// vocabulary of counts, lengths and undeclared field numbers, never an identifier or a picture. On 2026-09-23, after the
-// phone's Messages data was rebuilt, the phone and Messages for web both showed contact photos while this helper found
-// none: directPartner and personAvatar record the two reasons the probe gave.
+// vocabulary of counts, lengths and undeclared field numbers, never an identifier or a picture. After a phone's Messages
+// data is rebuilt, the phone and Messages for web can show contact photos this helper does not find; directPartner and
+// personAvatar handle the two reasons the probe gave for that.
 func (a *adapter) avatarCall(ctx context.Context, r request) (any, string) {
 	if a.client == nil {
 		return nil, "pairing_required"
@@ -100,8 +100,8 @@ func (a *adapter) avatarConversation(ctx context.Context, chatID string) (*gmpro
 }
 
 // The one other person in a direct conversation, by the same rule the conversation's header uses (counterparts): an RCS
-// conversation lists the same person a second time under another identity, so "not me" alone found two people in ten of
-// the user's conversations and no picture was asked for. Where that rule still leaves two, the one linked to a phone
+// conversation lists the same person a second time under another identity, so "not me" alone can find two people, and
+// then no picture is asked for. Where that rule still leaves two, the one linked to a phone
 // contact is the one whose photo the phone keeps.
 func directPartner(c *gmproto.Conversation) (*gmproto.Participant, int, int) {
 	counterpart := counterparts(c)
@@ -159,8 +159,8 @@ func (k *participantContacts) of(participantID string) (string, bool) {
 	return contact, ok
 }
 
-// A person's picture. Since 2026-09-23 the phone answers the participant thumbnail, which is what Google's own bridge asks
-// for, with no entry at all, and the linked contact's thumbnail with the photo; so the contact is asked first and the
+// A person's picture. A current phone answers the participant thumbnail, which is what Google's own bridge asks for,
+// with no entry at all, and the linked contact's thumbnail with the photo; so the contact is asked first and the
 // participant after it, for a phone that still answers the older way. A failure with no picture found is returned as a
 // failure, never as "no photo", so the app asks again rather than remembering an absence for days.
 func (a *adapter) personAvatar(ctx context.Context, c *gmproto.Conversation, chatID, participantID string) ([]byte, string, string) {
@@ -222,8 +222,8 @@ func prefixed(prefix, shape string) string {
 	return prefix + strings.ReplaceAll(shape, " ", " "+prefix)
 }
 
-// Whether a picture letterTile takes for Google's letter tile is dropped. It was off in 0.1.284 while real tiles and
-// photos were measured; every picture is still scored in the probe.
+// Whether a picture letterTile takes for Google's letter tile is dropped. Every picture is still scored in the probe, so
+// the rule can be checked against real tiles and photos.
 const hideLetterTiles = true
 
 // The picture answered for the identifier asked about, and the answer's shape for the log. An entry named for someone

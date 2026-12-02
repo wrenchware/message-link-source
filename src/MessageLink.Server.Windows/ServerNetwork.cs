@@ -11,9 +11,10 @@ using MessageLink.Server.Linux;
 namespace MessageLink.Server.Windows;
 
 /// <summary>
-/// What the Windows server listens on besides its pipe (the Windows half of the tailnet door), read from <c>&lt;root&gt;\Server\network.json</c> at each start:
-/// the port of its page and door on 127.0.0.1, and whether its own door on the owner's tailnet runs (off until turned on: a node on Tailscale is the owner's choice),
-/// and under what name. A file that is not there or cannot be read is the defaults; nothing here is secret.
+/// What the Windows server listens on besides its pipe (the Windows half of the tailnet door), read from
+/// <c>&lt;root&gt;\Server\network.json</c> at each start: the port of its page and door on 127.0.0.1, and whether its
+/// own door on its owner's tailnet runs (off until turned on: a node on Tailscale is the server's owner's choice), and
+/// under what name. A file that is not there or cannot be read is the defaults; nothing here is secret.
 /// </summary>
 internal sealed record ServerNetworkSettings(int Port, bool Tailnet, string TailnetName)
 {
@@ -21,8 +22,9 @@ internal sealed record ServerNetworkSettings(int Port, bool Tailnet, string Tail
     private sealed record Stored(int? Port, bool? Tailnet, string? TailnetName);
 
     /// <summary>
-    /// The settings of <paramref name="root"/>. A development copy (<paramref name="isolated"/>) listens on any free port unless told otherwise, so it never takes the
-    /// installed server's. The tailnet's name is <c>messages-</c> and this PC's name, as the phone finds it.
+    /// The settings of <paramref name="root"/>. A development copy (<paramref name="isolated"/>) listens on any free
+    /// port unless told otherwise, so it never takes the installed server's. The tailnet's name is <c>messages-</c> and
+    /// this PC's name, as the phone finds it.
     /// </summary>
     public static ServerNetworkSettings Load(string root, bool isolated, string machine)
     {
@@ -38,7 +40,8 @@ internal sealed record ServerNetworkSettings(int Port, bool Tailnet, string Tail
         return new(port, stored?.Tailnet == true, stored?.TailnetName is { } name && TailnetNames.IsLabel(name) ? name : TailnetNames.ForMachine(machine, oldNode));
     }
 
-    /// <summary>Keeps <paramref name="settings"/> for the next start, written whole. A development copy's port 0 is kept as 0 (any free port).</summary>
+    /// <summary>Keeps <paramref name="settings"/> for the next start, written whole. A development copy's port 0 is
+    /// kept as 0 (any free port).</summary>
     public static void Save(string root, ServerNetworkSettings settings)
     {
         var path = Path.Combine(root, "Server", FileName);
@@ -55,7 +58,8 @@ internal static class TailnetNames
     public static bool IsLabel(string name) =>
         name.Length is > 0 and <= 63 && name.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-') && name[0] != '-' && name[^1] != '-';
 
-    /// <summary><c>messages-</c> and the machine's name as a label (<c>messages-server</c> when nothing of it is left).</summary>
+    /// <summary><c>messages-</c> and the machine's name as a label (<c>messages-server</c> when nothing of it is
+    /// left).</summary>
     public static string ForMachine(string machine, bool legacy = false)
     {
         var label = new StringBuilder();
@@ -72,11 +76,13 @@ internal static class TailnetNames
 }
 
 /// <summary>
-/// The Windows server's door on the network: the same <see cref="NetworkServer"/> as Linux's, on 127.0.0.1 only, with its page (opened from Messages
-/// with a one-time code, <see cref="LocalPageLink"/>), pairing and asking to join for phones, pushes, the server's backup to a folder of the person's, and the tailnet
-/// door (<c>messages-tailnet.exe</c>, Tailscale in userspace) when it is turned on. What is secret is kept in <c>&lt;root&gt;\Server\Keys</c>: the certificate and its
-/// key, the page's key, the push project; the page's password and the door's node state sealed to the user with DPAPI. A port that is taken leaves the pipe serving and
-/// says so; the network is never why the server does not start.
+/// The Windows server's door on the network: the same <see cref="NetworkServer"/> as Linux's, on 127.0.0.1 only, with
+/// its page (opened from Message Link with a one-time code, <see cref="LocalPageLink"/>), pairing and asking to join
+/// for phones, pushes, the server's backup to a folder of the person's, and the tailnet door
+/// (<c>messages-tailnet.exe</c>, Tailscale in userspace) when it is turned on. What is secret is kept in
+/// <c>&lt;root&gt;\Server\Keys</c>: the certificate and its key, the page's key, the push project; the page's password
+/// and the door's node state sealed to the user with DPAPI. A port that is taken leaves the pipe serving and says so;
+/// the network is never why the server does not start.
 /// </summary>
 internal sealed class ServerNetwork : IAsyncDisposable
 {
@@ -94,8 +100,8 @@ internal sealed class ServerNetwork : IAsyncDisposable
     public static string KeysFolder(string root) => MessageLink.Server.Backup.PcServerRestore.KeysFolder(root);
 
     /// <summary>
-    /// The relay socket the door hands tailnet devices to: in the user's own temporary folder (another account cannot reach it), one for each data root, short enough
-    /// for a Unix socket's path.
+    /// The relay socket the door hands tailnet devices to: in the user's own temporary folder (another account cannot
+    /// reach it), one for each data root, short enough for a Unix socket's path.
     /// </summary>
     public static string RelaySocket(string instanceSuffix)
     {
@@ -104,8 +110,10 @@ internal sealed class ServerNetwork : IAsyncDisposable
     }
 
     /// <summary>
-    /// Asks Messages, beside this program, to open a service's sign-in (<c>MessageLink.exe --sign-in=&lt;service&gt;</c>): a running Messages takes it through its own
-    /// activation, and one that is not running starts and opens it. With this process's environment, so a development copy's data folder is the same one.
+    /// Asks Message Link, beside this program, to open a service's sign-in
+    /// (<c>MessageLink.exe --sign-in=&lt;service&gt;</c>): a running Message Link takes it through its own activation,
+    /// and one that is not running starts and opens it. With this process's environment, so a development copy's data
+    /// folder is the same one.
     /// </summary>
     private static bool OpenAuthentication(string id, string root)
     {
@@ -135,7 +143,8 @@ internal sealed class ServerNetwork : IAsyncDisposable
         }
     }
 
-    /// <summary>The page's password: made once, 24 random characters, sealed to the user; Messages signs the page in with a one-time code, so nobody types it.</summary>
+    /// <summary>The page's password: made once, 24 random characters, sealed to the user; Message Link signs the page
+    /// in with a one-time code, so nobody types it.</summary>
     public static async Task<string> PagePasswordAsync(string keys, IStateProtector protector)
     {
         var path = Path.Combine(keys, PagePasswordFile);
@@ -160,8 +169,8 @@ internal sealed class ServerNetwork : IAsyncDisposable
         var settings = ServerNetworkSettings.Load(root, AppPaths.IsIsolated, Environment.MachineName);
         var keys = KeysFolder(root);
         var push = Path.Combine(keys, "push");
-        // Always listened on, so the page's switch can start the door without starting the server again: a socket in the user's own temporary folder, which only the
-        // door beside the server reaches.
+        // Always listened on, so the page's switch can start the door without starting the server again: a socket in
+        // the user's own temporary folder, which only the door beside the server reaches.
         var relay = RelaySocket(AppPaths.InstanceSuffix);
         var tailnet = new TailnetBoard(settings.Tailnet, settings.Port);
         var backups = serverBackup is { } backup && protocolServer.Services.Admin is { } admin
@@ -180,8 +189,8 @@ internal sealed class ServerNetwork : IAsyncDisposable
                 }
                 return (signedOut, left, false);
             },
-            // A restore or a reset is applied by the next start, before anything opens the root (PcServerRestore): this server stops, and the window, or with no
-            // window open the server itself, starts again.
+            // A restore or a reset is applied by the next start, before anything opens the root (PcServerRestore): this
+            // server stops, and the window, or with no window open the server itself, starts again.
             restart ?? (_ => false))
             : null;
         NetworkServer network;
@@ -196,9 +205,11 @@ internal sealed class ServerNetwork : IAsyncDisposable
                 ShowCode = _ => { },
                 PagePassword = await PagePasswordAsync(keys, protector).ConfigureAwait(false),
                 OnceSignIn = code => LocalPageLink.TryRedeem(root, code, DateTimeOffset.UtcNow), DesktopTrust = true, ResetLeavesTailnet = true,
-                // The certificate's key sealed to the user, like the server's other secrets here (the backup reads it as ServerLayout.Windows says).
+                // The certificate's key sealed to the user, like the server's other secrets here (the backup reads it
+                // as ServerLayout.Windows says).
                 SealTlsKey = true,
-                // Connect on the page opens the native sign-in on this desktop, through Messages (the server draws nothing).
+                // Connect on the page opens the native sign-in on this desktop, through Message Link (the server draws
+                // nothing).
                 DesktopSignIn = _ => false,
                 DesktopAccountSignIn = (service, slot, authorized) => protocolServer.NativeAuthentication is { } select
                     ? authentication.StartAsync(ct => select(service, slot, ct), authorized) : Task.FromResult(NativeAuthenticationStart.Refused),
@@ -219,12 +230,14 @@ internal sealed class ServerNetwork : IAsyncDisposable
             log($"server network failed type={failure.GetType().Name} port={settings.Port.ToString(CultureInfo.InvariantCulture)}");
             return null;
         }
-        // Owned from here, before anything else can fail: a door already listening that the run held no ServerNetwork for was never drained or stopped. What follows
-        // is the door's extras, and a failure of one is logged and leaves the door serving.
+        // Owned from here, before anything else can fail: a door already listening that the run held no ServerNetwork
+        // for was never drained or stopped. What follows is the door's extras, and a failure of one is logged and
+        // leaves the door serving.
         var opened = new ServerNetwork(network, new DoorSwitch(root, settings, keys, relay, tailnet, log, protocolServer.Tailnet), relay);
         try { LocalPageLink.WritePort(root, network.Port, network.Fingerprint); }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { log($"server network port_file failed type={failure.GetType().Name}"); }
-        // Inside the pipe's own bound at the stop (ServerRun.StopNetworkAsync): the door has two seconds to close its node before it is ended.
+        // Inside the pipe's own bound at the stop (ServerRun.StopNetworkAsync): the door has two seconds to close its
+        // node before it is ended.
         TailnetDoor.StopWait = TimeSpan.FromSeconds(2);
         log($"server listening transport=network port={network.Port.ToString(CultureInfo.InvariantCulture)} tailnet={(settings.Tailnet ? "on" : "off")}");
         // The page's Tailscale card is this switch on Windows: kept in Server\network.json and applied at once.
@@ -236,8 +249,9 @@ internal sealed class ServerNetwork : IAsyncDisposable
     }
 
     /// <summary>
-    /// The tailnet door, on or off as the page's switch says: the choice written to <c>Server\network.json</c> first, so a failed start is still the
-    /// person's choice at the next start, then the door started or stopped. One change at a time.
+    /// The tailnet door, on or off as the page's switch says: the choice written to <c>Server\network.json</c> first,
+    /// so a failed start is still the person's choice at the next start, then the door started or stopped. One change
+    /// at a time.
     /// </summary>
     internal sealed class DoorSwitch(string root, ServerNetworkSettings settings, string keys, string relay, TailnetBoard board, Action<string> log,
         MessageLink.Server.TailnetOutbound? outbound = null)
@@ -261,7 +275,8 @@ internal sealed class ServerNetwork : IAsyncDisposable
                 {
                     running = TailnetDoor.Start(Path.Combine(AppContext.BaseDirectory, TailnetDoor.Executable + ".exe"), Path.Combine(keys, TailnetDoor.StateFolder), relay,
                         current.TailnetName, current.Port == 0 ? MessageLink.Protocol.NetworkEndpoint.DefaultPort : current.Port, log,
-                        // The sign-in link and the Tailnet Lock key: the page shows them (its Tailscale card reads the board); a Windows server has no console to print them to.
+                        // The sign-in link and the Tailnet Lock key: the page shows them (its Tailscale card reads the
+                        // board); a Windows server has no console to print them to.
                         _ => { }, board: board, outbound: outbound);
                     if (running is null) return false;
                 }
@@ -282,7 +297,8 @@ internal sealed class ServerNetwork : IAsyncDisposable
         }
     }
 
-    /// <summary>The stop, after the pipe's: the door's clients get the same drain, then the tailnet door closes its node.</summary>
+    /// <summary>The stop, after the pipe's: the door's clients get the same drain, then the tailnet door closes its
+    /// node.</summary>
     public async Task StopAsync(TimeSpan drain)
     {
         try
@@ -296,8 +312,9 @@ internal sealed class ServerNetwork : IAsyncDisposable
         finally { RemoveRelayFolder(relay); }
     }
 
-    // The relay socket's folder has to be in the temporary folder (a Unix socket's path is short), which a Store uninstall never clears: it goes when the server stops
-    // , once the page and the door have let go of the socket, and the next start makes it again. Only that folder, named for this data root.
+    // The relay socket's folder has to be in the temporary folder (a Unix socket's path is short), which a Store
+    // uninstall never clears: it goes when the server stops , once the page and the door have let go of the socket, and
+    // the next start makes it again. Only that folder, named for this data root.
     internal static void RemoveRelayFolder(string relaySocket)
     {
         try

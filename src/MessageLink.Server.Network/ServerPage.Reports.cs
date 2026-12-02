@@ -6,20 +6,24 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Server.Network;
 
-// Reports on the server's page (IAgentReports): each Hermes profile's line says whether Hermes may post to its conversation, sets it up, makes a new code or
-// turns it off. Set up and New code ask for the password again and show one command to run where Hermes runs (setup in one command, ServerPage.ReportSetup.cs),
-// whose installer makes the profile's code there; the page then shows the result as it comes. Setting up by hand shows a connection code once, on the answer to
-// its form and no later page. The server keeps only hashes. The scripts Hermes uses to post, and the Hermes plugin, are offered from here too, each as one download.
+// Reports on the server's page (IAgentReports): each Hermes profile's line says whether Hermes may post to its
+// conversation, sets it up, makes a new code or turns it off. Set up and New code ask for the password again and show
+// one command to run where Hermes runs (setup in one command, ServerPage.ReportSetup.cs), whose installer makes the
+// profile's code there; the page then shows the result as it comes. Setting up by hand shows a connection code once, on
+// the answer to its form and no later page. The server keeps only hashes. The scripts Hermes uses to post, and the
+// Hermes plugin, are offered from here too, each as one download.
 internal sealed partial class ServerPage
 {
-    /// <summary>The report tokens this page turns on and off (<see cref="NetworkServerOptions.Reports"/>); null shows no Reports line.</summary>
+    /// <summary>The report tokens this page turns on and off (<see cref="NetworkServerOptions.Reports"/>); null shows
+    /// no Reports line.</summary>
     internal IAgentReports? Reports => parts.Reports;
 
     internal const string ReportScriptPath = "/hermes/ml-report.zip";
     internal const string PluginPath = "/hermes/plugin.zip";
     internal const string ReportCodePath = "/hermes/reports/code";
 
-    /// <summary>The port the server's door listens on, once it does (the Windows server's report code names it).</summary>
+    /// <summary>The port the server's door listens on, once it does (the Windows server's report code names
+    /// it).</summary>
     internal Func<int>? ListenPort => parts.ListenPort;
 
     private static IEnumerable<Route> ReportRoutes =>
@@ -29,18 +33,21 @@ internal sealed partial class ServerPage
         }.Select(route => new Route(route.Path, route.Verbs, (page, call) => page.ReportsAsync(call.Context, call.Path, call.Form, call.Token))
             { Body = MaxHermesForm, Present = HasHermesReports, Place = AssistantsPlace })];
 
-    // The files of integrations/hermes-messagelink, embedded under "hermes-messagelink/" (MessageLink.Server.Network.csproj), in the ml-report download.
+    // The files of integrations/hermes-messagelink, embedded under "hermes-messagelink/"
+    // (MessageLink.Server.Network.csproj), in the ml-report download.
     internal static readonly string[] ReportScriptFiles = ["ml-report", "mlreport_client.py", "SKILL.md", "README.md", "LICENSE"];
 
-    // The Hermes plugin's files from the same folder. Hermes loads a plugin from a folder of its own under the profile's plugins folder, named as the plugin
-    // (plugins/messagelink/plugin.yaml, imported as a package through __init__.py), so the zip holds them in messagelink/ and unzips in place there.
+    // The Hermes plugin's files from the same folder. Hermes loads a plugin from a folder of its own under the
+    // profile's plugins folder, named as the plugin (plugins/messagelink/plugin.yaml, imported as a package through
+    // __init__.py), so the zip holds them in messagelink/ and unzips in place there.
     internal static readonly string[] PluginFiles = ["plugin.yaml", "__init__.py", "adapter.py", "mlreport_client.py", "README.md", "LICENSE"];
     internal const string PluginFolder = "messagelink/";
 
     private const string ReportsIntro = "Hermes uses this code to send messages to this conversation. Anyone with it can do the same, so keep it in Hermes only.";
 
-    // The assistant's "can message you first" line (reports), set in under its own line in its box (HermesCard): Set up again and Turn off behind its menu,
-    // as a device's are. Where a setup came from stays on the line until the first message: the one-time code can be raced, and this is where that shows.
+    // The assistant's "can message you first" line (reports), set in under its own line in its box (HermesCard): Set up
+    // again and Turn off behind its menu, as a device's are. Where a setup came from stays on the line until the first
+    // message: the one-time code can be raced, and this is where that shows.
     private void ReportsRow(StringBuilder body, HermesAgentState agent, string token)
     {
         if (Reports?.ReportsState.FirstOrDefault(r => r.Profile == agent.Name) is not { } state) return;
@@ -52,7 +59,8 @@ internal sealed partial class ServerPage
                 "<a class=\"button quiet small\" href=\"" + Html(ask) + "\" aria-label=\"" + Html("Allow " + name + " to message you first") + "\">Allow…</a>", kind: "sub"));
             return;
         }
-        // A code set up through the door is taken only from the tailnet device it ran on, named as the door names it (its address until then).
+        // A code set up through the door is taken only from the tailnet device it ran on, named as the door names it
+        // (its address until then).
         var device = state.Place is AgentReportPlace.TailnetDevice { Addresses: [var first, ..] } tied
             ? (tied.Addresses.Select(a => tailnet?.Latest?.DeviceName(a.ToString())).FirstOrDefault(n => n is not null) ?? first.ToString()) + " through Tailscale" : null;
         var refused = state.LastRefusalAt is { } at ? "A message was refused " + Ago(at) + "." : "A message was refused.";
@@ -110,10 +118,12 @@ internal sealed partial class ServerPage
             return;
         }
         var title = "Set up manually";
-        // The Windows server listens on this PC only (ServerNetwork) and reports never come through Tailscale, so its code always names 127.0.0.1 and the
-        // listener's own port, whatever address the page was opened by (a tailnet name would make a code every report to is refused). Elsewhere a new code
-        // starts from the address the current one names: the page's own address is how a browser reaches the server, which for Hermes in a container beside it
-        // is the published port, refused as Docker's gateway (live test, 2026-11-16: a new code made that way was refused until the address was typed again).
+        // The Windows server listens on this PC only (ServerNetwork) and reports never come through Tailscale, so its
+        // code always names 127.0.0.1 and the listener's own port, whatever address the page was opened by (a tailnet
+        // name would make a code every report to is refused). Elsewhere a new code starts from the address the current
+        // one names: the page's own address is how a browser reaches the server, which for Hermes in a container beside
+        // it is the published port, refused as Docker's gateway (a new code made that way is refused until the address
+        // is typed again).
         var typed = form is not null ? form["address"].ToString().Trim()
             : DesktopTrust && ListenPort?.Invoke() is { } port and > 0 ? "127.0.0.1:" + port
             : state.Address is { Length: > 0 } kept ? kept : Address(context.Request);
@@ -153,15 +163,16 @@ internal sealed partial class ServerPage
         await PageAsync(context, StatusCodes.Status200OK, "Turned on", ReportsCodeBody(code)).ConfigureAwait(false);
     }
 
-    // The code, once, with what to do with it in Hermes. Copy is data-copy-code, which the script on every signed-in page handles (JoinScript); data-copy is
-    // handled only by the push page's own script.
+    // The code, once, with what to do with it in Hermes. Copy is data-copy-code, which the script on every signed-in
+    // page handles (JoinScript); data-copy is handled only by the push page's own script.
     private static string ReportsCodeBody(string code) => new StringBuilder("<section>")
         .Append(Para(ReportsIntro + " This page shows it once."))
         .Append("<p class=\"copy block line\">").Append(Html(code)).Append("</p>")
         .Append("<p><button type=\"button\" class=\"quiet small\" data-copy-code=\"").Append(Html(code)).Append("\">Copy</button></p>")
         .Append("<h3>Set up Hermes</h3><ol class=\"steps\">")
         .Append("<li><a href=\"").Append(ReportScriptPath).Append("\">Download ml-report</a> and put its files in the profile's scripts folder, <span class=\"copy\">$HERMES_HOME/scripts/</span>. Make the folder if there isn't one.</li>")
-        // MESSAGE_LINK_REPORTS, not the plugin's MESSAGELINK_CODE: Hermes keeps a platform plugin's password from commands (PROVIDERS.md, Hermes).
+        // MESSAGE_LINK_REPORTS, not the plugin's MESSAGELINK_CODE: Hermes keeps a platform plugin's password from
+        // commands (PROVIDERS.md, Hermes).
         .Append("<li>Add <span class=\"copy\">MESSAGE_LINK_REPORTS=</span> followed by the code to the profile's <span class=\"copy\">.env</span> file.</li>")
         .Append("<li>Let Hermes's commands see it: add <span class=\"copy\">MESSAGE_LINK_REPORTS</span> to <span class=\"copy\">terminal.env_passthrough</span> in the profile's <span class=\"copy\">config.yaml</span>, then restart Hermes once. Or add the included SKILL.md to the profile's skills.</li>")
         .Append("<li>Run <span class=\"copy\">ml-report check</span> in the profile's terminal. Then <span class=\"copy\">ml-report \"Hello\"</span> posts a message here.</li></ol>")

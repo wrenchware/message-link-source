@@ -6,24 +6,28 @@ using MessageLink.Server;
 namespace MessageLink.Server.Linux;
 
 /// <summary>
-/// One run of the Linux server: compose, open the door, restore when asked, and the one stop every ending goes through (SIGTERM, SIGINT, or the
-/// door closing by itself). The door is a hook, so the transport is plugged in by whoever builds it and this file does not change.
+/// One run of the Linux server: compose, open the door, restore when asked, and the one stop every ending goes through
+/// (SIGTERM, SIGINT, or the door closing by itself). The door is a hook, so the transport is plugged in by whoever
+/// builds it and this file does not change.
 /// </summary>
-/// <param name="previousExit">The run marker's word for how the last run ended (<c>clean</c>, <c>unclean</c>, ...), which paces the restore (<see cref="RestoreLedger"/>).</param>
+/// <param name="previousExit">The run marker's word for how the last run ended (<c>clean</c>, <c>unclean</c>, ...),
+/// which paces the restore (<see cref="RestoreLedger"/>).</param>
 /// <param name="google">Google Messages, when the server runs it (<see cref="LinuxGoogle.Prepare"/>).</param>
 internal sealed class LinuxServerRun(string root, LinuxServerKeys keys, LinuxServerOptions options, Action<string> log, string previousExit, LinuxGoogle? google = null)
 {
     /// <summary>
-    /// Serves clients until <c>stopping</c> is cancelled, then stops taking requests, gives the requests already taken up to
-    /// <see cref="ShutdownBudget.Sends"/> to be answered, closes every connection and returns. It dispatches over <see cref="ProtocolServer.Services"/>
-    /// and <see cref="ProtocolServer.Journal"/> (one journal for every connection), and logs <c>server listening</c> once it accepts. A hook that
-    /// returns or throws before the stop ends the run.
+    /// Serves clients until <c>stopping</c> is cancelled, then stops taking requests, gives the requests already taken
+    /// up to <see cref="ShutdownBudget.Sends"/> to be answered, closes every connection and returns. It dispatches over
+    /// <see cref="ProtocolServer.Services"/> and <see cref="ProtocolServer.Journal"/> (one journal for every
+    /// connection), and logs <c>server listening</c> once it accepts. A hook that returns or throws before the stop
+    /// ends the run.
     /// </summary>
     public delegate Task Serve(ProtocolServer host, CancellationToken stopping);
 
     /// <summary>
-    /// A Tailscale auth key for a headless setup: read like the page's password, taken out of the environment before any helper starts and
-    /// never kept in the options, and handed to the tailnet door alone, on its input (<see cref="TailnetDoor"/>).
+    /// A Tailscale auth key for a headless setup: read like the page's password, taken out of the environment before
+    /// any helper starts and never kept in the options, and handed to the tailnet door alone, on its input
+    /// (<see cref="TailnetDoor"/>).
     /// </summary>
     public const string TailnetAuthKeyVariable = "MESSAGES_TAILNET_AUTHKEY";
 
@@ -34,26 +38,32 @@ internal sealed class LinuxServerRun(string root, LinuxServerKeys keys, LinuxSer
     private int stopRequested;
 
     /// <summary>
-    /// The home network: TLS with a self-signed certificate the client pins, a one-time pairing code for a new device and a
-    /// token per device, sealed with the server's own key. On the stop, new requests are refused and those already taken get the sends' bound. The server's own page is on
-    /// when <c>MESSAGES_ADMIN_PASSWORD</c> is set (read here and handed on, never kept in the options, whose text would print it).
+    /// The home network: TLS with a self-signed certificate the client pins, a one-time pairing code for a new device
+    /// and a token per device, sealed with the server's own key. On the stop, new requests are refused and those
+    /// already taken get the sends' bound. The server's own page is on when <c>MESSAGES_ADMIN_PASSWORD</c> is set (read
+    /// here and handed on, never kept in the options, whose text would print it).
     /// </summary>
-    /// <param name="restart">Stops the run so it starts again in this process (a restore or a reset from the page, applied before anything opens); false when it cannot.</param>
+    /// <param name="restart">Stops the run so it starts again in this process (a restore or a reset from the page,
+    /// applied before anything opens); false when it cannot.</param>
     public static Serve Network(LinuxServerOptions options, LinuxServerKeys keys, Action<string> log, Func<string, string?>? environment = null, Func<string, bool>? restart = null) => async (host, stop) =>
     {
-        // The owner's tailnet, when asked for: the host also listens on a relay socket that only the door beside it reaches.
+        // The server's owner's tailnet, when asked for: the host also listens on a relay socket that only the door
+        // beside it reaches.
         var relay = options.Tailnet ? TailnetDoor.RelaySocket : null;
-        // What the door reports, for the server's page: made before both, since the page exists before the door starts. Without the door, the page says how to turn it on.
+        // What the door reports, for the server's page: made before both, since the page exists before the door starts.
+        // Without the door, the page says how to turn it on.
         var tailnet = new MessageLink.Server.Network.TailnetBoard(options.Tailnet, options.Port);
-        // Notifications to phones: the owner's Firebase project, from two files. The server's page keeps them in the keys volume (one is the
-        // project's private key, and nothing on the data volume is left readable); files put by hand in the data volume's push folder are read when the keys
-        // volume has none. MESSAGES_PUSH names one folder for both.
+        // Notifications to phones: the server's owner's Firebase project, from two files. The server's page keeps them
+        // in the keys volume (one is the project's private key, and nothing on the data volume is left readable); files
+        // put by hand in the data volume's push folder are read when the keys volume has none. MESSAGES_PUSH names one
+        // folder for both.
         var named = (environment ?? Environment.GetEnvironmentVariable)("MESSAGES_PUSH") is { Length: > 0 } chosen ? chosen : null;
         var kept = named ?? Path.Combine(keys.Folder, "push");
         var pushFrom = named ?? (File.Exists(Path.Combine(kept, MessageLink.Server.Network.FirebaseTransport.ServiceAccountFile))
             && File.Exists(Path.Combine(kept, MessageLink.Server.Network.FirebaseTransport.AppSettingsFile)) ? kept : Path.Combine(options.DataRoot, "push"));
         var protector = new FileKeyStateProtector(keys.StateKey);
-        // The page's Backups card, restore and reset, and the record of the restore this server was made from, if it was.
+        // The page's Backups card, restore and reset, and the record of the restore this server was made from, if it
+        // was.
         var backups = host.Services.Backup is MessageLink.Server.Backup.ServerBackupService backup && host.Services.Admin is { } admin
             ? new MessageLink.Server.Network.ServerPageBackups(backup, async ct => (await admin.AccountsAsync(ct).ConfigureAwait(false)).Count, ct => SignOutAllAsync(admin, log, ct),
                 restart ?? (_ => false))
@@ -66,7 +76,8 @@ internal sealed class LinuxServerRun(string root, LinuxServerKeys keys, LinuxSer
                 Port = options.Port, HostNames = options.HostNames, Pair = options.Pair,
                 // The certificate's key and the devices' generation live with the keys, off the data volume.
                 KeysFolder = keys.Folder,
-                // A live code goes to the container's output (docker logs) and never into server.log on the data volume.
+                // A live code goes to the container's output (docker logs) and never into server.log on the data
+                // volume.
                 ShowCode = Show,
                 PagePassword = (environment ?? Environment.GetEnvironmentVariable)("MESSAGES_ADMIN_PASSWORD"),
                 // Without that password, the page sets itself up with a setup code printed to the container's output.
@@ -94,8 +105,8 @@ internal sealed class LinuxServerRun(string root, LinuxServerKeys keys, LinuxSer
 
     private static void Show(string line) => Console.Out.Write($"{DateTimeOffset.Now:HH:mm:ss.fff} {line}\n");
 
-    // Reset server: every account the server can remove is removed, as the page removes one (each through its own sign-out; Google Messages, since
-    // 2026-11-22, asking the phone to unpair when it can). A removal that fails stops the reset.
+    // Reset server: every account the server can remove is removed, as the page removes one (each through its own
+    // sign-out; Google Messages asking the phone to unpair when it can). A removal that fails stops the reset.
     private static async Task<(int SignedOut, int Left, bool Failed)> SignOutAllAsync(MessageLink.Protocol.IServerAdmin admin, Action<string> log, CancellationToken cancellationToken)
     {
         int signedOut = 0, left = 0;
@@ -112,7 +123,8 @@ internal sealed class LinuxServerRun(string root, LinuxServerKeys keys, LinuxSer
         return (signedOut, left, false);
     }
 
-    /// <summary>No transport: the server is composed and restored, and nothing can reach it (development, and the harness).</summary>
+    /// <summary>No transport: the server is composed and restored, and nothing can reach it (development, and the
+    /// harness).</summary>
     public static Serve NoTransport(Action<string> log) => async (_, stop) =>
     {
         log("server listening transport=none");
@@ -120,15 +132,18 @@ internal sealed class LinuxServerRun(string root, LinuxServerKeys keys, LinuxSer
         catch (OperationCanceledException) { }
     };
 
-    /// <summary>A backup did not stop within <see cref="BackupStopWait"/> as this run stopped: a restore or a reset waits for a later start.</summary>
+    /// <summary>A backup did not stop within <see cref="BackupStopWait"/> as this run stopped: a restore or a reset
+    /// waits for a later start.</summary>
     public bool BackupStillRunning { get; private set; }
     internal static readonly TimeSpan BackupStopWait = TimeSpan.FromSeconds(60);
 
-    /// <summary>Whether this run ended to start again in the same process (a restore or a reset chosen on the page), rather than to stop.</summary>
+    /// <summary>Whether this run ended to start again in the same process (a restore or a reset chosen on the page),
+    /// rather than to stop.</summary>
     public bool RestartRequested => Volatile.Read(ref restartRequested) == 1;
     private int restartRequested;
 
-    /// <summary>Stops this run so that the process composes the server again, applying a restore or a reset before anything opens. True: the stop has begun.</summary>
+    /// <summary>Stops this run so that the process composes the server again, applying a restore or a reset before
+    /// anything opens. True: the stop has begun.</summary>
     public bool RequestRestart(string why)
     {
         if (Volatile.Read(ref stopRequested) == 1) return false;
@@ -137,7 +152,8 @@ internal sealed class LinuxServerRun(string root, LinuxServerKeys keys, LinuxSer
         return true;
     }
 
-    /// <summary>Begins the stop, once; a second request (a second Ctrl+C) is only logged, since the stop is already bounded.</summary>
+    /// <summary>Begins the stop, once; a second request (a second Ctrl+C) is only logged, since the stop is already
+    /// bounded.</summary>
     public void RequestStop(string why)
     {
         if (Interlocked.Exchange(ref stopRequested, 1) == 1) { log($"server stop already_running reason={why}"); return; }
@@ -162,7 +178,8 @@ internal sealed class LinuxServerRun(string root, LinuxServerKeys keys, LinuxSer
                 serving = Task.Run(() => serve(composed.Host, stopping.Token));
                 if (options.Restore) restoring = PacedRestoreAsync(composed, stopping.Token);
                 else composed.EndRestores();
-                // The daily backup, beside the history walk: its first look comes minutes after the start, at below-normal priority.
+                // The daily backup, beside the history walk: its first look comes minutes after the start, at
+                // below-normal priority.
                 backingUp = Task.Run(() => composed.Backup.RunScheduleAsync(stopping.Token));
                 try
                 {
@@ -192,14 +209,16 @@ internal sealed class LinuxServerRun(string root, LinuxServerKeys keys, LinuxSer
     }
 
     /// <summary>
-    /// The start's restore, held as long as <see cref="RestoreLedger"/> says (each restore logs Messenger and Instagram in again, and Docker restarts a crashing container
-    /// within seconds). While it is held, a client asking for the restore is answered skipped rather than left waiting or let past the pacing; the feed and
-    /// the restore follow when the wait is over, if the server is still running.
+    /// The start's restore, held as long as <see cref="RestoreLedger"/> says (each restore logs Messenger and Instagram
+    /// in again, and Docker restarts a crashing container within seconds). While it is held, a client asking for the
+    /// restore is answered skipped rather than left waiting or let past the pacing; the feed and the restore follow
+    /// when the wait is over, if the server is still running.
     /// </summary>
     private async Task PacedRestoreAsync(LinuxServerStartup composed, CancellationToken stop)
     {
         var ledger = Ledger;
-        // Only a restore that logs Messenger or Instagram in is counted against the hour; any start still pays the unclean back-off.
+        // Only a restore that logs Messenger or Instagram in is counted against the hour; any start still pays the
+        // unclean back-off.
         var counted = composed.RestoresAccounts;
         RestoreLedger.Decision decision;
         try { decision = await ledger.StartAsync(previousExit, counted).ConfigureAwait(false); }
@@ -211,8 +230,9 @@ internal sealed class LinuxServerRun(string root, LinuxServerKeys keys, LinuxSer
             composed.OpenPassiveFeed();
             return;
         }
-        // A count that cannot be written (a full disk, a read-only folder) is no limit at all: the next start would find the cap and the back-off gone. Fail
-        // closed: no restore this run. The server still serves, and a person can sign in or reconnect from a client.
+        // A count that cannot be written (a full disk, a read-only folder) is no limit at all: the next start would
+        // find the cap and the back-off gone. Fail closed: no restore this run. The server still serves, and a person
+        // can sign in or reconnect from a client.
         if (!decision.Saved)
         {
             log("server restore skipped reason=ledger_not_saved");
@@ -224,7 +244,8 @@ internal sealed class LinuxServerRun(string root, LinuxServerKeys keys, LinuxSer
         {
             log($"server restore held reason=paced wait_s={(long)Math.Ceiling(decision.Wait.TotalSeconds)} unclean={decision.Unclean} recent={decision.Recent}");
             composed.EndRestores();
-            // Every feed but Google's goes meanwhile, so Hermes and an account a client connects are heard; the restore lets Google's go after the wait.
+            // Every feed but Google's goes meanwhile, so Hermes and an account a client connects are heard; the restore
+            // lets Google's go after the wait.
             composed.OpenPassiveFeed();
             try { await Task.Delay(decision.Wait, stop).ConfigureAwait(false); }
             catch (OperationCanceledException)
@@ -244,8 +265,9 @@ internal sealed class LinuxServerRun(string root, LinuxServerKeys keys, LinuxSer
         await composed.RestoreAsync(stop).ConfigureAwait(false);
     }
 
-    // The Windows server's stop, in its order: refuse new helpers and stop the restore, close the door (the transport drains its clients on the
-    // sends bound), then close the providers within their bounds (BackendShutdown: a send already on the wire gets its own bound, and is never resent).
+    // The Windows server's stop, in its order: refuse new helpers and stop the restore, close the door (the transport
+    // drains its clients on the sends bound), then close the providers within their bounds (BackendShutdown: a send
+    // already on the wire gets its own bound, and is never resent).
     private async Task StopAsync(LinuxServerStartup? composed, Task restoring, Task serving, Task backingUp)
     {
         var clock = Stopwatch.StartNew();
@@ -255,13 +277,15 @@ internal sealed class LinuxServerRun(string root, LinuxServerKeys keys, LinuxSer
         try { await restoring.WaitAsync(budget.Sends).ConfigureAwait(false); }
         catch (TimeoutException) { log("server stop restore_still_running"); }
         catch (Exception) { }
-        // The hook's own drain is the sends bound; past twice that it is not waited for, so a stuck transport cannot hold the providers open.
+        // The hook's own drain is the sends bound; past twice that it is not waited for, so a stuck transport cannot
+        // hold the providers open.
         try { await serving.WaitAsync(budget.Sends + budget.Sends).ConfigureAwait(false); }
         catch (TimeoutException) { log("server stop transport_still_running"); }
         catch (Exception failure) when (failure is not OperationCanceledException) { log($"server stop transport_error={failure.GetType().Name}"); }
         catch (OperationCanceledException) { }
-        // A backup being written stops with the run and leaves no file behind (its temporary is removed); its end is waited for, on the sends bound.
-        // And one started by hand (Back up now, Check latest): stopped and waited for, so a restore or a reset applied after this run never runs beside it.
+        // A backup being written stops with the run and leaves no file behind (its temporary is removed); its end is
+        // waited for, on the sends bound. And one started by hand (Back up now, Check latest): stopped and waited for,
+        // so a restore or a reset applied after this run never runs beside it.
         composed?.Backup.Stop();
         try { await backingUp.WaitAsync(budget.Sends).ConfigureAwait(false); }
         catch (TimeoutException) { }
@@ -273,7 +297,8 @@ internal sealed class LinuxServerRun(string root, LinuxServerKeys keys, LinuxSer
         }
         if (composed is not null)
         {
-            // Chrome (when the server runs one) closes first and gently, so its cookies and state are on disk; it gets its own bound.
+            // Chrome (when the server runs one) closes first and gently, so its cookies and state are on disk; it gets
+            // its own bound.
             await composed.StopGoogleBrowserAsync().ConfigureAwait(false);
             try
             {

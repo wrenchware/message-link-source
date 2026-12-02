@@ -4,9 +4,10 @@ using System.Text;
 namespace MessageLink.Protocol;
 
 /// <summary>
-/// The upgrade at the start of a connection, shaped like the HTTP request a WebSocket client sends (<c>GET /v1/socket</c> with
-/// <c>Authorization: Bearer</c>) so the same check can sit in front of Kestrel later. A request is read whole and checked before the server
-/// reads a single frame; a refusal is a status line, then the connection closes.
+/// The upgrade at the start of a connection, shaped like the HTTP request a WebSocket client sends
+/// (<c>GET /v1/socket</c> with <c>Authorization: Bearer</c>) so the same check can sit in front of Kestrel later. A
+/// request is read whole and checked before the server reads a single frame; a refusal is a status line, then the
+/// connection closes.
 /// </summary>
 internal static class PipeHandshake
 {
@@ -24,7 +25,8 @@ internal static class PipeHandshake
         $"GET {Target} HTTP/1.1\r\nHost: messages.local\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n" +
         $"Authorization: {authorization}\r\n\r\n";
 
-    /// <summary>The server's side: reads the request, answers it, and says whether the connection may go on. On <see cref="Verdict.Accepted"/> the stream is ready for frames.</summary>
+    /// <summary>The server's side: reads the request, answers it, and says whether the connection may go on. On
+    /// <see cref="Verdict.Accepted"/> the stream is ready for frames.</summary>
     public static async Task<(Verdict Verdict, Stream Stream)> AcceptAsync(Stream pipe, byte[] token, CancellationToken cancellationToken)
     {
         string head;
@@ -83,7 +85,9 @@ internal static class PipeHandshake
         return verdict;
     }
 
-    /// <summary>The client's side: sends the request and checks the answer. Throws <see cref="UnauthorizedAccessException"/> for a refused token and <see cref="InvalidDataException"/> for anything else it does not like.</summary>
+    /// <summary>The client's side: sends the request and checks the answer. Throws
+    /// <see cref="UnauthorizedAccessException"/> for a refused token and <see cref="InvalidDataException"/> for
+    /// anything else it does not like.</summary>
     public static async Task<Stream> ConnectAsync(Stream pipe, string authorization, CancellationToken cancellationToken)
     {
         var key = NewKey();
@@ -99,7 +103,8 @@ internal static class PipeHandshake
         return rest.Length == 0 ? pipe : new ReplayStream(pipe, rest);
     }
 
-    // Reads up to the blank line that ends the head. Whatever arrived after it is returned, because it belongs to the frames.
+    // Reads up to the blank line that ends the head. Whatever arrived after it is returned, because it belongs to the
+    // frames.
     private static async Task<(string Head, byte[] Extra)> ReadHeadAsync(Stream stream, CancellationToken cancellationToken)
     {
         var buffer = new byte[MaxHead];

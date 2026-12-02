@@ -14,8 +14,9 @@ internal sealed record MirrorDifference(int Missing, int Extra, int Changed)
 }
 
 /// <summary>
-/// The mirror check: now and then the most recently active conversations of each service held whole are read once, as any
-/// background read, and what each read found against the copy is counted into that service's report. Counts only, never what differed.
+/// The mirror check: now and then the most recently active conversations of each service held whole are read once, as
+/// any background read, and what each read found against the copy is counted into that service's report. Counts only,
+/// never what differed.
 /// </summary>
 internal sealed class HistoryMirror(HistoryCopy copy, HistoryTimings timings, Action<string> log)
 {
@@ -36,8 +37,8 @@ internal sealed class HistoryMirror(HistoryCopy copy, HistoryTimings timings, Ac
     private readonly ConcurrentDictionary<string, HistoryMirrorReport> reports = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// Starts a check of each service that has none under way: its most recently active conversations held whole, each read once, a second apart per service
-    /// and Instagram's only while its budget allows.
+    /// Starts a check of each service that has none under way: its most recently active conversations held whole, each
+    /// read once, a second apart per service and Instagram's only while its budget allows.
     /// </summary>
     public void Start(IReadOnlyList<ChatSummary> rows, string why)
     {
@@ -45,7 +46,8 @@ internal sealed class HistoryMirror(HistoryCopy copy, HistoryTimings timings, Ac
         lock (gate)
         {
             Sweep();
-            // Not Hermes: its threads live on this server (HermesBackend's own store), so there is no service's copy to compare the history with.
+            // Not Hermes: its threads live on this server (HermesBackend's own store), so there is no service's copy to
+            // compare the history with.
             foreach (var group in rows.Where(row => !row.IsSpam && !ServiceTags.Hermes.Owns(row.Id) && copy.Whole(row.Id) is not null && !mirroring.ContainsKey(row.Id))
                          .GroupBy(row => Service(row.Id), StringComparer.Ordinal))
             {
@@ -62,7 +64,8 @@ internal sealed class HistoryMirror(HistoryCopy copy, HistoryTimings timings, Ac
         if (started.Count > 0) log($"history mirror started reason={why} {string.Join(' ', started)}");
     }
 
-    /// <summary>A conversation a check waits on was read (with what it found), or could not be (null). Nothing when no check waits on it.</summary>
+    /// <summary>A conversation a check waits on was read (with what it found), or could not be (null). Nothing when no
+    /// check waits on it.</summary>
     public void Read(string chatId, MirrorDifference? found)
     {
         if (!mirroring.TryRemove(chatId, out var round)) return;
@@ -93,7 +96,8 @@ internal sealed class HistoryMirror(HistoryCopy copy, HistoryTimings timings, Ac
         }
     }
 
-    // Reports a check whose reads all came back, and one that waited past its time with the rest counted as not read. Caller holds the gate.
+    // Reports a check whose reads all came back, and one that waited past its time with the rest counted as not read.
+    // Caller holds the gate.
     private void Sweep()
     {
         foreach (var round in rounds.Values.Where(round => Stopwatch.GetElapsedTime(round.Started) > timings.MirrorTimeout).ToArray())

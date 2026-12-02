@@ -85,7 +85,7 @@ public sealed class PhoneLinkStatus : INotifyPropertyChanged, IDisposable
     }
 
     // A provider that is not live yet is usually moments from being live: every one of them is at launch, and choosing
-    // another send route re-reads it. Saying so at once made "Reconnecting to phone…" blink in the header and the
+    // another send route re-reads it. Saying so at once would make "Reconnecting to phone…" blink in the header and the
     // composer label change twice. So the offline state is admitted only once it has lasted ProgressIndicator's delay,
     // and never inside the launch quiet period; until then both read as if connected. Sending still waits for the real
     // connection.
@@ -105,9 +105,9 @@ public sealed class PhoneLinkStatus : INotifyPropertyChanged, IDisposable
         if (admission != token) return;
         admission = null;
         if (composer.IsLive || !composer.HasConversation) return;
-        // Google Messages renewing its sign-in invisibly is still connecting, not offline: the header said "Phone
-        // unavailable" 15 ms before a renewal at launch finished, and after every renewal mid-session while
-        // its reconnect ran. Looked at again each second while the renewal and that reconnect last, which is bounded
+        // Google Messages renewing its sign-in invisibly is still connecting, not offline: otherwise the header says
+        // "Phone unavailable" 15 ms before a renewal at launch finishes, and after every renewal mid-session while
+        // its reconnect runs. Looked at again each second while the renewal and that reconnect last, which is bounded
         // (GoogleSignInState.Hold, then 15 s).
         if (IsGoogleSend && google()?.State.SignInSettling == true) { WaitToAdmit(SettlingLook); return; }
         Admitted = true;

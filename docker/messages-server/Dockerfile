@@ -141,7 +141,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 # Official Google Chrome (stable), from Google's own apt repository, in place of Debian's chromium: the server runs it persistently, signed in by hand, and lets it renew
-# Google's sign-in itself (chosen 2026-10-10). The repository's key is fetched over HTTPS and only the keys whose fingerprints are listed in
+# Google's sign-in itself. The repository's key is fetched over HTTPS and only the keys whose fingerprints are listed in
 # CHROME_SIGNER_FPRS are kept (the build fails if none of them is in the file); the repository line is pinned to that keyring and to amd64.
 # CHROME_REFRESH is a build argument install-unraid.sh sets to the build time: it is named in this RUN, so a new value is a new layer and the newest stable Chrome is fetched on
 # every build, never reused from Docker's cache. It is also written into the image as MESSAGES_CHROME_BUILT, which the server counts Chrome's age from (it says so when

@@ -8,8 +8,8 @@ using MessageLink.Core.Services;
 namespace MessageLink.App.Services.GoogleVoice;
 
 // Google Voice conversations in the shared inbox, from every signed-in Voice account. In development: conversations,
-// history, photos, voicemail, live changes, read state, archive, deleting conversations and sending texts and photos; what
-// is not built is refused by name.
+// history, photos, voicemail, live changes, read state, archive, deleting conversations and sending texts and photos;
+// what is not built is refused by name.
 internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
 {
     internal const string RetryFirstPage = "retry:first";
@@ -49,8 +49,8 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
             "This Google Voice account isn't connected. Check Google Voice in Settings.");
 
     // One account's first page, read once for every caller that missed the cache meanwhile (GoogleVoiceChatReads). The
-    // helper finishes a list read even when its caller gives up (ui.chats is not a cancellable read), so the shared read
-    // does the same upstream work a lone caller would.
+    // helper finishes a list read even when its caller gives up (ui.chats is not a cancellable read), so the shared
+    // read does the same upstream work a lone caller would.
     private Task<ChatSummary[]> ReadChatsAsync(GoogleVoiceAccount account, CancellationToken cancellationToken) =>
         reads.Share(account.Key, async read =>
         {
@@ -121,10 +121,11 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
     {
         lock (connectionStates)
         {
-            // Read under the lock: two changes raised together each publish what they read, and a snapshot read outside it could publish an older standing
-            // after a newer one (a number told disconnected after its reconnect).
+            // Read under the lock: two changes raised together each publish what they read, and a snapshot read outside
+            // it could publish an older standing after a newer one (a number told disconnected after its reconnect).
             var snapshot = accounts.Accounts;
-            // A saved number whose restore Google refused is not listed, and stands as waiting on a sign-in all the same.
+            // A saved number whose restore Google refused is not listed, and stands as waiting on a sign-in all the
+            // same.
             (string Key, bool Connected, bool NeedsSignIn)[] now = [.. snapshot.Select(account => (account.Key, account.IsConnected, account.NeedsSignIn)),
                 .. accounts.RefusedAtRestore.Where(key => snapshot.All(account => account.Key != key)).Select(key => (key, false, true))];
             var keys = now.Select(account => account.Key).ToHashSet(StringComparer.Ordinal);
@@ -141,9 +142,10 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
     }
 
     /// <summary>
-    /// The connection events a change of accounts raises, one per account whose standing moved, and <paramref name="known"/> brought up to date. An
-    /// account whose sign-in the browser could not renew stops for authorization (<c>AuthenticationRequired</c>), which a client tells apart from a drop
-    /// Voice recovers by itself: the recovery has already said Disconnected, so only the standing, not the connected flag, changes then.
+    /// The connection events a change of accounts raises, one per account whose standing moved, and
+    /// <paramref name="known"/> brought up to date. An account whose sign-in the browser could not renew stops for
+    /// authorization (<c>AuthenticationRequired</c>), which a client tells apart from a drop Voice recovers by itself:
+    /// the recovery has already said Disconnected, so only the standing, not the connected flag, changes then.
     /// </summary>
     internal static IReadOnlyList<RealtimeEvent> ConnectionChanges(Dictionary<string, RealtimeKind> known,
         IReadOnlyList<(string Key, bool Connected, bool NeedsSignIn)> now)
@@ -173,7 +175,8 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
         // itself); it is the one New chat would open, and Voice creates it on the first send.
         if (chats.Values.Select(GoogleVoiceModels.TextRouteForCall).FirstOrDefault(text => text?.Id == chatId) is { } route)
             return chats.GetOrAdd(chatId, route);
-        // Older than every listing since launch (a missed call from weeks back, still in the saved list): its own thread.
+        // Older than every listing since launch (a missed call from weeks back, still in the saved list): its own
+        // thread.
         if (GoogleVoiceModels.Parse(chatId) is { } older && accounts.Accounts.FirstOrDefault(account => account.Key == older.Key && account.IsConnected) is { } holder)
         {
             var result = await holder.CallAsync("ui.chat", new { chatId = older.Id }, cancellationToken);
@@ -211,10 +214,9 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
     internal ChatMessage? PeekMessage(string chatId, string messageId) =>
         messages.TryGetValue(messageId, out var known) && known.ChatId == chatId ? known : null;
 
-    // Reading a conversation here marks it read in that Voice account, as Voice's website does. Voice keeps one read state
-    // per conversation, not per message, and tells the other people nothing.
-    // Any conversation of a connected account, listed since launch or not: an older one (Mom's missed call from weeks back)
-    // was refused here without a word, and opening it never read it.
+    // Reading a conversation here marks it read in that Voice account, as Voice's website does. Voice keeps one read
+    // state per conversation, not per message, and tells the other people nothing. Any conversation of a connected
+    // account, listed since launch or not, so an older one (a missed call from weeks back) is read when it is opened.
     public Task<bool> CanMarkReadAsync(string chatId) =>
         Task.FromResult(GoogleVoiceModels.Parse(chatId) is { } id && accounts.Accounts.Any(account => account.Key == id.Key && account.IsConnected));
 
@@ -235,19 +237,19 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
             GoogleVoiceLog.Write($"mark read account={GoogleVoiceLog.Tag(key)} refused reason={GoogleVoiceLog.Reason(failure)}");
             throw;
         }
-        // Only over the summary it read: one a change dropped meanwhile stays dropped. Then announced, because nothing else
-        // will: the helper records this read itself, so its next listing sees no change to report, and the list's own copy
-        // stayed unread under the app's local read until the next launch (the console showed it). One not listed
-        // since launch is announced too: the list reads it back from its own thread, so it shows what Voice now says.
+        // Only over the summary it read: one a change dropped meanwhile stays dropped. Then announced, because nothing
+        // else will: the helper records this read itself, so its next listing sees no change to report, and the list's
+        // own copy would stay unread under the app's local read until the next launch. One not listed since launch is
+        // announced too: the list reads it back from its own thread, so it shows what Voice now says.
         if (!chats.TryGetValue(chatId, out var chat) ||
             chat.UnreadCount != 0 && chats.TryUpdate(chatId, chat with { UnreadCount = 0 }, chat))
             realtime.Writer.TryWrite(new(RealtimeKind.ChatChanged, null, [chatId], null, DateTimeOffset.UtcNow));
     }
 
     // Texts go to a conversation's own Voice account while it is connected. A conversation of an account that is still
-    // reconnecting waits rather than refusing.
-    // Voice keeps calls and voicemail apart from texts: a one-to-one text conversation is "t." and the number, and a call
-    // or voicemail item has an id of its own. Texting into call history is refused; New chat opens the text conversation.
+    // reconnecting waits rather than refusing. Voice keeps calls and voicemail apart from texts: a one-to-one text
+    // conversation is "t." and the number, and a call or voicemail item has an id of its own. Texting into call history
+    // is refused; New chat opens the text conversation.
     private const string CallHistoryReason = "This is call and voicemail history. To text this person, start a conversation from New chat.";
     private bool CallHistoryOnly(string chatId) => chats.TryGetValue(chatId, out var chat) && GoogleVoiceModels.CallHistoryOnly(chat);
 
@@ -264,8 +266,8 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
         });
     }
 
-    // The helper's maxTextBytes (send.go), which it holds a text and a photo's caption to in UTF-8 bytes (TextLimit). Offered,
-    // so the composer refuses what the helper would; unoffered, it allowed 65,536.
+    // The helper's maxTextBytes (send.go), which it holds a text and a photo's caption to in UTF-8 bytes (TextLimit).
+    // Offered, so the composer refuses what the helper would; unoffered, the composer would allow 65,536.
     internal const int MaxTextLength = 10000;
 
     // Sent once; an answer that leaves the outcome open is reported as unknown and never sent again (the helper stops
@@ -300,8 +302,9 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
     public async Task<SendPermission> GetPhotoPermissionAsync(string chatId, AttachmentFile file) =>
         GoogleVoicePhotos.Refusal(file) is { } reason ? new SendPermission(false, reason) : await GetSendPermissionAsync(chatId);
 
-    // A photo, with its caption as the message's text. Until every byte is staged with the helper nothing has been sent,
-    // and a failure says so; after that the outcome is Google's to report, and an uncertain one is never sent again.
+    // A photo, with its caption as the message's text. Until every byte is staged with the helper nothing has been
+    // sent, and a failure says so; after that the outcome is Google's to report, and an uncertain one is never sent
+    // again.
     private readonly SemaphoreSlim uploads = new(1, 1);
     public async Task<SendReceipt> SendPhotoAsync(string chatId, AttachmentFile file, string? caption, CancellationToken cancellationToken)
     {

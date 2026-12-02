@@ -1,12 +1,12 @@
 namespace MessageLink.Presentation.Services;
 
 /// <summary>
-/// What another device's merges left out of this one's (a client of a Messages Server only): how many of this device's changes no longer held over them,
+/// What another device's merges left out of this one's (a client of a Message Link server only): how many of this device's changes no longer held over them,
 /// and the merges among those that were never made, by the id they would have had, each with the conversations it would have taken.
 /// </summary>
 public sealed record MergesDropped(int Changes, IReadOnlyDictionary<string, string[]> Unmade);
 
-// The merges are one SharedRow: over a client's replica of a Messages Server, each change is kept until the server has taken it and made again over another
+// The merges are one SharedRow: over a client's replica of a Message Link server, each change is kept until the server has taken it and made again over another
 // device's merges when its write lost to them; one that no longer holds there (the conversation is in another merge now) throws as it would have, is left
 // out, and is said to be (ChangedElsewhere). The in-process app and the loopback just write.
 public sealed partial class MergedConversations

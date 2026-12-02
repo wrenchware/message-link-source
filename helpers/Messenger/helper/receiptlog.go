@@ -104,7 +104,7 @@ func receiptInteger(value any) (int64, bool) {
 
 // PrepareE2EEClient does not accept a logger, and changing Client.Log afterwards
 // leaves its private Send/Recv loggers unchanged. Construct the still-disconnected
-// client with our observer and retain all settings assigned by the pinned
+// client with this helper's observer and retain all settings assigned by the pinned
 // messagix PrepareE2EEClient. No session/device is created or registered here.
 func observeReceiptAcks(prepared *whatsmeow.Client) *whatsmeow.Client {
 	client := whatsmeow.NewClient(prepared.Store, &receiptLog{Logger: prepared.Log})

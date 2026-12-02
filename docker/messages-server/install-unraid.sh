@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds and (re)starts the Message Link Server container on Unraid from the bundle beside this script by default.
-# --ghcr pulls the published image from GitHub's registry instead (public since 2026-11-11, so no login; README, Updates from GitHub's registry).
+# --ghcr pulls the published image from GitHub's registry instead (public, so no login; README, Updates from GitHub's registry).
 # (README, Build the image, puts both in a share). It runs as root and refuses a folder anyone else can write, so copy the folder off
 # the share first, then run it from Unraid's terminal:
 #
@@ -10,10 +10,10 @@
 #   bash /root/messages-server/install-unraid.sh --ghcr --no-chrome-sandbox   # Chrome without its own sandbox (README, Chrome's sandbox)
 #
 # The one image is Debian with official Google Chrome: always the newest stable at build time, which the server keeps running, signed in by hand, to renew Google's sign-in) and turns Google
-# Messages on. Chrome runs in its own sandbox by default since 2026-11-19 (security review; the owner's server had run it so
-# since 2026-10-14): it opens Google's, Facebook's and Instagram's sign-ins as the account that can read every key, so a page
-# that broke out of an unsandboxed renderer would have them all. --no-chrome-sandbox keeps the first Linux Google test's choice
-# (docs/research/google-linux-renewal.md) for a kernel without unprivileged user namespaces. It also runs Chromium headed, with a window on a virtual display (Xvfb, one
+# Messages on. Chrome runs in its own sandbox by default: it opens Google's, Facebook's and Instagram's sign-ins as the
+# account that can read every key, so a page that broke out of an unsandboxed renderer would have them all.
+# --no-chrome-sandbox runs it without one (docs/research/google-linux-renewal.md), for a kernel without unprivileged
+# user namespaces. It also runs Chromium headed, with a window on a virtual display (Xvfb, one
 # per browser run, inside the container): the headless browser loaded Google's page signed in but Google never rotated
 # its sign-in cookie. The log says headed=yes on `server google enabled` and each `google browser`
 # line, and the keeper's `browser early=` lines now appear in `docker logs`.
@@ -87,7 +87,7 @@ if [ "$ghcr" = 1 ]; then
     fi
     image="$repository:$tag"
 fi
-# Chrome with its own sandbox on (the default; --no-chrome-sandbox is the owner's 2026-10-09 choice of none, docs/research/google-linux-renewal.md). Chrome runs as the account that can read the keys
+# Chrome with its own sandbox on (the default; --no-chrome-sandbox runs it with none, docs/research/google-linux-renewal.md). Chrome runs as the account that can read the keys
 # volume, so a page's code that broke out of a renderer would have everything; the sandbox is what stops that. It needs unprivileged user namespaces, which Docker's default seccomp profile
 # refuses a container with no capability, so the container is run with chrome-seccomp.json (Docker's default profile plus chroot, clone, setns and unshare) instead of getting
 # SYS_ADMIN or --privileged, and MESSAGES_CHROMIUM_NO_SANDBOX=1 is left out. The server then checks it can make a user namespace before it starts Chrome, and the log says
@@ -114,7 +114,7 @@ if [ "$chrome_sandbox" = 1 ]; then
     done
     extra_env=("${kept[@]}")
 fi
-# What the container may use, so a flood of requests, a runaway browser or a leak cannot take the whole box (external security review).
+# What the container may use, so a flood of requests, a runaway browser or a leak cannot take the whole box.
 #   memory   Memory and swap together (no swap beyond it). Chrome (a window on a virtual display, one page, plus its renderer,
 #            GPU-less compositor and network processes) takes 0.6 to 1.2 GB by itself, so it is 4g; Chrome is the thing that gets killed first if it leaks,
 #            not the box.
@@ -283,7 +283,7 @@ if [ -n "${MESSAGES_TAILNET_AUTHKEY:-}" ]; then
     authkey_env=(-e MESSAGES_TAILNET_AUTHKEY)
 fi
 
-# DockerMan recreates updates from a saved user template, not from our docker run command. Keep its sandbox profile
+# DockerMan recreates updates from a saved user template, not from this script's docker run command. Keep its sandbox profile
 # on the flash drive (no secrets in it), since the source/asset scratch directory is removed when this script exits.
 unraid_args=()
 template=""
@@ -316,7 +316,7 @@ if [ "$ghcr" = 1 ]; then
     parameters+=" -p $publish"
     # Every Config carries Default, Mode, Description, Required and Mask, even empty. Unraid's editor stops drawing
     # fields at the first Variable without a Default (a script error), and its Apply then saves only the fields it drew,
-    # dropping every variable from the container (seen 2026-10-13: the editor showed Data alone, with "{4}" under it).
+    # dropping every variable from the container (the editor shows Data alone, with "{4}" under it).
     cat > "$src/unraid-template.xml" <<EOF
 <?xml version="1.0" encoding="utf-8"?>
 <Container version="2">

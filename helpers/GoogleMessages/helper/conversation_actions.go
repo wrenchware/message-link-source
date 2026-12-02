@@ -86,8 +86,8 @@ func archiveConversationUpdate(c *gmproto.Conversation, action gmproto.Conversat
 	return req
 }
 
-// Current Google Messages Web adds three things to a block that archive does not carry (the bundle
-// served on 2026-11-03; docs/research/google-messages-archive-wire.md): field 5 says where the block
+// Current Google Messages Web adds three things to a block that archive does not carry
+// (docs/research/google-messages-archive-wire.md): field 5 says where the block
 // was asked for, 1 being the conversation's details, the one place that needs no message named;
 // fields 8 and 9 are the choices about shared location and extensions, 3 meaning none was made.
 const blockChoiceNone = 3

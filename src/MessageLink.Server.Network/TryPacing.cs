@@ -1,21 +1,26 @@
 namespace MessageLink.Server.Network;
 
 /// <summary>
-/// The pace of guesses at a secret: a pairing or setup code (<see cref="PairingCodes"/>) or the page's password (ServerPage). A secret is looked at at most once
-/// per <see cref="GlobalSpacing"/> from anywhere, and each source waits <see cref="SourceSpacing"/> after a wrong try, doubling from the
-/// <see cref="FreeWrong"/>th wrong one up to <see cref="LongestWait"/>. A try made too soon is not looked at, so it tells the peer nothing and changes no wait.
-/// At most <see cref="MaxSources"/> sources are remembered; when that is full, forgotten ones make room, and a new source waits until there is room:
-/// whoever filled it does not get to clear a waiting source's count by knocking from somewhere new. A source the table knows keeps its place.
+/// The pace of guesses at a secret: a pairing or setup code (<see cref="PairingCodes"/>) or the page's password
+/// (ServerPage). A secret is looked at at most once per <see cref="GlobalSpacing"/> from anywhere, and each source
+/// waits <see cref="SourceSpacing"/> after a wrong try, doubling from the <see cref="FreeWrong"/>th wrong one up to
+/// <see cref="LongestWait"/>. A try made too soon is not looked at, so it tells the peer nothing and changes no wait.
+/// At most <see cref="MaxSources"/> sources are remembered; when that is full, forgotten ones make room, and a new
+/// source waits until there is room: whoever filled it does not get to clear a waiting source's count by knocking from
+/// somewhere new. A source the table knows keeps its place.
 /// </summary>
-/// <remarks>The secrets differ only in what <see cref="PacingRules"/> says, so the rules sit side by side: when a source's count is forgotten, whether a try that
-/// was right forgets the source, and whether it gives back the moment it claimed.</remarks>
+/// <remarks>The secrets differ only in what <see cref="PacingRules"/> says, so the rules sit side by side: when a
+/// source's count is forgotten, whether a try that was right forgets the source, and whether it gives back the moment
+/// it claimed.</remarks>
 internal sealed class TryPacing(TimeProvider time, PacingRules rules)
 {
     /// <summary>The least time between two tries looked at, from any source.</summary>
     public static readonly TimeSpan GlobalSpacing = TimeSpan.FromSeconds(1);
-    /// <summary>The least time a source waits after a wrong try, for its first <see cref="FreeWrong"/> wrong tries.</summary>
+    /// <summary>The least time a source waits after a wrong try, for its first <see cref="FreeWrong"/> wrong
+    /// tries.</summary>
     public static readonly TimeSpan SourceSpacing = TimeSpan.FromSeconds(1);
-    /// <summary>Wrong tries from one source before its wait starts doubling (a person mistyping gets these at the plain pace).</summary>
+    /// <summary>Wrong tries from one source before its wait starts doubling (a person mistyping gets these at the plain
+    /// pace).</summary>
     public const int FreeWrong = 3;
     /// <summary>The longest a source is made to wait.</summary>
     public static readonly TimeSpan LongestWait = TimeSpan.FromMinutes(5);
@@ -45,8 +50,9 @@ internal sealed class TryPacing(TimeProvider time, PacingRules rules)
         get { lock (gate) return sources.Count; }
     }
 
-    /// <summary>Whether a try from <paramref name="source"/> may be looked at now. False: too soon, from anywhere or from it, or a new source while the table is
-    /// full; nothing was looked at and nothing moved. True claims the moment, so tries sent together are one try and the rest are told to wait.</summary>
+    /// <summary>Whether a try from <paramref name="source"/> may be looked at now. False: too soon, from anywhere or
+    /// from it, or a new source while the table is full; nothing was looked at and nothing moved. True claims the
+    /// moment, so tries sent together are one try and the rest are told to wait.</summary>
     public bool TryClaim(string source, out Claim claim)
     {
         var now = time.GetUtcNow();
@@ -92,7 +98,7 @@ internal sealed class TryPacing(TimeProvider time, PacingRules rules)
         lock (gate)
         {
             if (rules.ForgetOnRight) sources.Remove(claim.Source);
-            // The owner's next step (a code just after signing in) does not wait on the moment this try claimed.
+            // The server's owner's next step (a code just after signing in) does not wait on the moment this try claimed.
             if (rules.ReleaseOnRight && nextAnywhere == claim.Until) nextAnywhere = claim.At;
         }
     }
@@ -113,16 +119,19 @@ internal enum QuietFrom
     WaitEnd,
 }
 
-/// <param name="Quiet">How long a source stays quiet before its wrong tries are forgotten, counted from <paramref name="QuietFrom"/>.</param>
-/// <param name="RememberEveryTry">A source is remembered from its first try looked at (true), or only from its first wrong one.</param>
+/// <param name="Quiet">How long a source stays quiet before its wrong tries are forgotten, counted from
+/// <paramref name="QuietFrom"/>.</param>
+/// <param name="RememberEveryTry">A source is remembered from its first try looked at (true), or only from its first
+/// wrong one.</param>
 /// <param name="ForgetOnRight">A right try forgets its source's wrong ones.</param>
 /// <param name="ReleaseOnRight">A right try gives back the moment it claimed from everyone.</param>
 internal sealed record PacingRules(TimeSpan Quiet, QuietFrom QuietFrom, bool RememberEveryTry, bool ForgetOnRight, bool ReleaseOnRight)
 {
-    /// <summary>A pairing or setup code: a code is gone once taken, so nothing is given back; a source is forgotten when quiet for a code's lifetime.</summary>
+    /// <summary>A pairing or setup code: a code is gone once taken, so nothing is given back; a source is forgotten
+    /// when quiet for a code's lifetime.</summary>
     public static PacingRules Code { get; } = new(PairingCodes.Lifetime, QuietFrom.LastTry, RememberEveryTry: true, ForgetOnRight: false, ReleaseOnRight: false);
 
-    /// <summary>The page's password: a source is remembered only once it is wrong, and forgotten once right or an hour past its wait (an owner who mistyped last
-    /// week does not wait five minutes now).</summary>
+    /// <summary>The page's password: a source is remembered only once it is wrong, and forgotten once right or an hour
+    /// past its wait (a server's owner who mistyped last week does not wait five minutes today).</summary>
     public static PacingRules Password { get; } = new(TimeSpan.FromHours(1), QuietFrom.WaitEnd, RememberEveryTry: false, ForgetOnRight: true, ReleaseOnRight: true);
 }

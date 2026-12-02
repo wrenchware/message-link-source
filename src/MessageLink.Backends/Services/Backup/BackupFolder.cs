@@ -4,7 +4,8 @@ using System.Text.RegularExpressions;
 
 namespace MessageLink.App.Services.Backup;
 
-/// <summary>What a prune did: the names it removed, how many old backups it left because they are spared, and how many it could not remove.</summary>
+/// <summary>What a prune did: the names it removed, how many old backups it left because they are spared, and how many
+/// it could not remove.</summary>
 internal sealed record PruneResult(IReadOnlyList<string> Removed, int Spared, int Failed = 0);
 
 /// <summary>
@@ -21,8 +22,8 @@ internal static class BackupFolder
     public const int Keep = 5;
     private const string TagPattern = "[a-z0-9]{4}";
     private static readonly Regex Tag = new("^" + TagPattern + "$", RegexOptions.CultureInvariant);
-    // Exactly the names FileName gives, and the temporary names a write in progress uses beside them. "Messages backup …" is
-    // the same file from before the Message Link name, still kept, counted and offered for restore.
+    // Exactly the names FileName gives, and the temporary names a write in progress uses beside them. "Messages backup
+    // …" is the same file under the product's earlier name, kept, counted and offered for restore.
     private static readonly Regex Name = new(@"^(?:Message Link|Messages) backup (\d{4}-\d{2}-\d{2} \d{4}) (" + TagPattern + @")(?: \(([2-9]|[1-9]\d{1,2})\))?\.msgbackup$",
         RegexOptions.CultureInvariant);
     private static readonly Regex Temporary = new(@"^(?:Message Link|Messages) backup \d{4}-\d{2}-\d{2} \d{4} (" + TagPattern + @")(?: \((?:[2-9]|[1-9]\d{1,2})\))?\.msgbackup\.[0-9a-f]{32}\.tmp$",
@@ -39,7 +40,8 @@ internal static class BackupFolder
     /// <summary>Whether a name is one some install of this app gave a backup.</summary>
     public static bool IsBackupName(string name) => Name.IsMatch(name);
 
-    /// <summary>The path the next backup takes: named for the minute, with a number when that minute already has one.</summary>
+    /// <summary>The path the next backup takes: named for the minute, with a number when that minute already has
+    /// one.</summary>
     public static string NextPath(string folder, DateTime local, string install)
     {
         // A minute is taken under either name, so two backups of one minute never share a number and keep their order.
@@ -60,8 +62,9 @@ internal static class BackupFolder
         Prune(Directory.GetFiles(folder), install, File.Delete, spare, keep);
 
     /// <summary>
-    /// The same pruning over a listing of names or paths (a share's), each removed by <paramref name="delete"/>. One that cannot be removed is passed over and
-    /// tried again after the next backup, and the older ones are still removed: a file held for good never stops the folder being kept to the newest few.
+    /// The same pruning over a listing of names or paths (a share's), each removed by <paramref name="delete"/>. One
+    /// that cannot be removed is passed over and tried again after the next backup, and the older ones are still
+    /// removed: a file held for good never stops the folder being kept to the newest few.
     /// </summary>
     public static PruneResult Prune(IEnumerable<string> files, string install, Action<string> delete, IEnumerable<string>? spare = null, int keep = Keep)
     {
@@ -79,9 +82,9 @@ internal static class BackupFolder
     }
 
     /// <summary>
-    /// This install's newest backup in the folder, by the minute its name carries and then its copy number, or null when
-    /// there is none. Another PC's backups, and a write still arriving under its temporary name, are never picked. Reads
-    /// the folder's listing only; nothing is opened.
+    /// This install's newest backup in the folder, by the minute its name carries and then its copy number, or null
+    /// when there is none. Another PC's backups, and a write still arriving under its temporary name, are never picked.
+    /// Reads the folder's listing only; nothing is opened.
     /// </summary>
     public static string? Newest(string folder, string install) => Ours(folder, install).FirstOrDefault();
 
@@ -104,8 +107,9 @@ internal static class BackupFolder
         return ours.OrderByDescending(item => item.At).ThenByDescending(item => item.Copy).Select(item => item.Path).ToArray();
     }
 
-    /// <summary>Removes what this install's backup interrupted mid-write left behind, once it is old enough that nothing
-    /// can still be writing it. Only this install's temporary names are touched: another PC's may still be arriving.</summary>
+    /// <summary>Removes what this install's backup interrupted mid-write left behind, once it is old enough that
+    /// nothing can still be writing it. Only this install's temporary names are touched: another PC's may still be
+    /// arriving.</summary>
     internal static bool IsOwnTemporaryName(string name, string install) => Temporary.Match(name) is { Success: true } match && match.Groups[1].Value == install;
 
     public static int SweepTemporary(string folder, string install, TimeSpan age, DateTime nowUtc)

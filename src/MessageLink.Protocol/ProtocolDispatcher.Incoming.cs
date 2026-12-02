@@ -3,13 +3,16 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Protocol;
 
-// media.prepare and media.requestCard (ProtocolMethods.Incoming.cs). Nothing here is logged: the services behind them write their own lines.
+// media.prepare and media.requestCard (ProtocolMethods.Incoming.cs). Nothing here is logged: the services behind them
+// write their own lines.
 public sealed partial class ProtocolDispatcher
 {
-    /// <summary>The most a prepared clip may hold, whatever a client asks (the app asks for 8 MiB: a GIF's clip is a few hundred kilobytes).</summary>
+    /// <summary>The most a prepared clip may hold, whatever a client asks (the app asks for 8 MiB: a GIF's clip is a
+    /// few hundred kilobytes).</summary>
     public const long PreparedClipCeiling = 8L * 1024 * 1024;
 
-    /// <summary>The longest conversation or message id a card is asked for (the longest real one is a Voice account's, well under this).</summary>
+    /// <summary>The longest conversation or message id a card is asked for (the longest real one is a Voice account's,
+    /// well under this).</summary>
     public const int MaxCardId = 512;
 
     private static Dictionary<string, Route> AddIncomingRoutes(Dictionary<string, Route> routes)

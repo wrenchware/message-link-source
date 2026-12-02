@@ -13,9 +13,9 @@ public sealed class MergedChatReader(IChatReader source, MergedConversations mer
     public sealed record StreamCursor(string ChatId, string? Next, bool Complete, ChatMessage[] Buffer, string[] Seen);
     public sealed record MergeCursor(string ChatId, string[] Members, StreamCursor[] Streams);
     private const int PageSize = 80;
-    // A merge's newest page ends where one service's first page runs out, once it holds this many rows: going on meant
+    // A merge's newest page ends where one service's first page runs out, once it holds this many rows: going on would mean
     // asking that service for its next page only after every first page was back, about 450 ms in series on every open
-    // (Google's page is 50 rows). The rows past that point come with scrolling up, as older pages always did.
+    // (Google's page is 50 rows). The rows past that point come with scrolling up, as older pages do.
     private const int EnoughToOpen = 30;
     // Older history from Google Messages is the phone's: each 50-row page is a round trip of 0.3–1.1 s, and
     // an 80-row merged page can need two in a row. Once somebody is scrolling back, the next older rows are read while
@@ -111,8 +111,8 @@ public sealed class MergedChatReader(IChatReader source, MergedConversations mer
         var extraPages = 0;
         var aheadUsed = 0;
         long extraMs = 0;
-        // Independent providers can begin their first pages together. Opening a merge used to add every member's
-        // latency in series before it could choose even the first row. Subsequent cursor refills retain their ordering.
+        // Independent providers can begin their first pages together. In series, opening a merge would add every
+        // member's latency before it could choose even the first row. Subsequent cursor refills retain their ordering.
         var firstMs = new Dictionary<string, long>(StringComparer.Ordinal);
         var firstReads = await Task.WhenAll(working.Select(async stream =>
         {
@@ -239,7 +239,7 @@ public sealed class MergedChatReader(IChatReader source, MergedConversations mer
         foreach (var (key, held) in ahead)
             if (System.Diagnostics.Stopwatch.GetElapsedTime(held.At) >= AheadKept) ahead.TryRemove(key, out _);
         // Reserve the first cursor before scheduling work. Under CPU load the worker may start after the reader asks
-        // for its next page; registering inside Task.Run let that read miss the reservation and ask the phone twice.
+        // for its next page; registering inside Task.Run would let that read miss the reservation and ask the phone twice.
         var first = new TaskCompletionSource<Page<ChatMessage>>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!ahead.TryAdd((chatId, next), (first.Task, System.Diagnostics.Stopwatch.GetTimestamp()))) return;
         _ = Task.Run(async () =>
@@ -274,8 +274,8 @@ public sealed class MergedChatReader(IChatReader source, MergedConversations mer
     }
 
     // A merge's members change with nobody paging it: the user adds a conversation, the chat list pages in an older Voice
-    // call record of the same person, or one goes to spam. A token made before refused to page on, and Load earlier
-    // failed with a connection error. It follows instead. An added conversation is read from its newest page and an added
+    // call record of the same person, or one goes to spam. The token follows them; one that refused to page on would
+    // fail Load earlier with a connection error. An added conversation is read from its newest page and an added
     // call record joins the "calls" stream, each whole, so rows of theirs newer than what was shown arrive with the next
     // page among rows already drawn, once each; the services already being paged carry on where they were rather than
     // start again from their newest page. Whatever left drops out.

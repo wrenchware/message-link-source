@@ -10,8 +10,9 @@ public static class ReactionKey
     public const int MaxLength = 32;
 
     /// <summary>
-    /// One grapheme of at least one emoji symbol, with no letter, space or control in it. A digit, # or * counts only as a keycap's base (1️⃣).
-    /// Text sent as a "reaction" would reach the other person as words, so anything else is refused before it goes.
+    /// One grapheme of at least one emoji symbol, with no letter, space or control in it. A digit, # or * counts only
+    /// as a keycap's base (1️⃣). Text sent as a "reaction" would reach the other person as words, so anything else is
+    /// refused before it goes.
     /// </summary>
     public static bool IsEmoji(string? key)
     {
@@ -27,7 +28,8 @@ public static class ReactionKey
         return symbol;
     }
 
-    /// <summary>Refuses, before anything goes, a reaction to add that is not one emoji. Taking one away names whatever is there.</summary>
+    /// <summary>Refuses, before anything goes, a reaction to add that is not one emoji. Taking one away names whatever
+    /// is there.</summary>
     public static void EnsureAddable(string reaction, bool remove)
     {
         if (!remove && !IsEmoji(reaction)) throw new SendException(false, NotAnEmoji);
@@ -35,7 +37,8 @@ public static class ReactionKey
 
     public const string NotAnEmoji = "Only an emoji can be a reaction.";
 
-    /// <summary>Whether two reactions are the same emoji, whichever variation selector each carries: services write ❤ and ❤️ either way.</summary>
+    /// <summary>Whether two reactions are the same emoji, whichever variation selector each carries: services write ❤
+    /// and ❤️ either way.</summary>
     public static bool Same(string a, string b) => Bare(a) == Bare(b);
 
     private static string Bare(string key) => key.Replace("\uFE0F", "", StringComparison.Ordinal).Replace("\uFE0E", "", StringComparison.Ordinal);

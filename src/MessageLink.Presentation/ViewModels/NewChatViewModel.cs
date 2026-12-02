@@ -156,7 +156,7 @@ public sealed partial class NewChatViewModel(IContactBackend backend, IAccessTok
         { Status = GroupOptions.Reason + " Remove the person on the To line to choose somebody else."; return false; }
         if (GroupOptions.Allowed && Participants.Count >= GroupOptions.Maximum) return false;
         // The row's conversation is kept with the pick: the pane redraws its default sections straight afterwards, and
-        // somebody found by searching is often not in them, which left Start chat asking the provider to make a
+        // somebody found by searching is often not in them, which would leave Start chat asking the provider to make a
         // conversation that already exists.
         if (ConversationFor(person) is { } existing) picked[person] = existing;
         Participants.Add(person);

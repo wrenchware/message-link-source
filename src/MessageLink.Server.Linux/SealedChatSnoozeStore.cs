@@ -6,9 +6,10 @@ using MessageLink.Presentation.Services;
 namespace MessageLink.Server.Linux;
 
 /// <summary>
-/// <c>snoozes.*</c> on Linux: the Windows store's layout (one file per conversation under a hashed name, in <c>ChatSnoozes-v1</c>) sealed by the
-/// server's own protector instead of DPAPI. A file that does not open is skipped, not deleted: on this server that most likely means the key file
-/// was swapped, and the next start with the right key should still find it.
+/// <c>snoozes.*</c> on Linux: the Windows store's layout (one file per conversation under a hashed name, in
+/// <c>ChatSnoozes-v1</c>) sealed by the server's own protector instead of DPAPI. A file that does not open is skipped,
+/// not deleted: on this server that most likely means the key file was swapped, and the next start with the right key
+/// should still find it.
 /// </summary>
 internal sealed class SealedChatSnoozeStore(string directory, IStateProtector protector) : IChatSnoozes, IChatSnoozeFiles
 {
@@ -49,7 +50,8 @@ internal sealed class SealedChatSnoozeStore(string directory, IStateProtector pr
 
     public async Task<IReadOnlyList<ChatSnooze>> ListAsync(CancellationToken cancellationToken = default) => (await ReadAllAsync(cancellationToken).ConfigureAwait(false)).Snoozes;
 
-    // ListAsync's reading, saying how many files it passed over: the server's one-time import (SharedChatSnoozes) is not finished while any could not be read.
+    // ListAsync's reading, saying how many files it passed over: the server's one-time import (SharedChatSnoozes) is
+    // not finished while any could not be read.
     public async Task<ChatSnoozeFiles> ReadAllAsync(CancellationToken cancellationToken = default)
     {
         if (!Directory.Exists(directory)) return new([], 0);

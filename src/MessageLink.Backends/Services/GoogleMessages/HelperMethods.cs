@@ -1,14 +1,14 @@
 namespace MessageLink.GoogleMessages.Spike;
 
-// What the transport does with each helper method, in one place so the two columns can't drift apart again (they had:
-// an edit, an unsend and a batch photo send waited behind background reads, and Messenger's group changes were counted
-// by neither). A method not listed is a background read: no priority, not counted.
+// What the transport does with each helper method, in one place so the two columns can't drift apart: a method missing
+// from one would wait behind background reads, or go uncounted. A method not listed is a background read: no priority,
+// not counted.
 //
-// Priority: the person is waiting on it, so its frame goes ahead of queued background reads (HelperCallGate).
-// Mutation: someone on the other end would see it (a send, a reaction, a read mark, an edit, a deletion, a new
-// conversation or a group change). A restart's idle seal refuses while one is in flight and shutdown gives it a moment to
-// be answered, rather than closing its helper with the outcome unknown. Staging and typing are not: the other side keeps
-// neither. Every helper's own mutationMethod list (dispatch.go) is checked against this one (HelperConcurrencyChecks).
+// Priority: the person is waiting on it, so its frame goes ahead of queued background reads (HelperCallGate). Mutation:
+// someone on the other end would see it (a send, a reaction, a read mark, an edit, a deletion, a new conversation or a
+// group change). A restart's idle seal refuses while one is in flight and shutdown gives it a moment to be answered,
+// rather than closing its helper with the outcome unknown. Staging and typing are not: the other side keeps neither.
+// Every helper's own mutationMethod list (dispatch.go) is checked against this one (HelperConcurrencyChecks).
 internal static class HelperMethods
 {
     private const bool Yes = true, No = false;
@@ -37,8 +37,9 @@ internal static class HelperMethods
         ["ui.sendPermission"] = (Yes, No),
     };
 
-    // Queued with the sends by a helper, but neither: typing is worth nothing late and is skipped when the pipe is busy,
-    // discarding a failed batch's staged files is cleanup nobody waits on, and probe.receipt is the receipt probe's own.
+    // Queued with the sends by a helper, but neither: typing is worth nothing late and is skipped when the pipe is
+    // busy, discarding a failed batch's staged files is cleanup nobody waits on, and probe.receipt is the receipt
+    // probe's own.
     internal static readonly IReadOnlySet<string> HelperQueuedOnly = new HashSet<string>(StringComparer.Ordinal)
     { "ui.typing", "ui.mediaStage", "ui.mediaBatchStage", "ui.mediaBatchDiscard", "probe.receipt" };
 

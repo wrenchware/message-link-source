@@ -54,7 +54,7 @@ func (a *adapter) deleteChat(ctx context.Context, r request) (any, string) {
 	touched := a.applyTable(ctx, tbl)
 	logRows("delete reply", tbl, touched)
 	if !a.confirmedThreadDeletion(tbl, key) && !waitForThreadDeletion(ctx, confirmed, 2*time.Second) {
-		// An empty task acknowledgement only proves that Meta received the request. Treating it as deletion used to
+		// An empty task acknowledgement only proves that Meta received the request. Treating it as deletion would
 		// wipe the local copy even when the phone still retained the chat. The matching socket event is authoritative,
 		// but may arrive just before or shortly after this otherwise-empty reply.
 		logf("delete chat=%s unconfirmed group=%d", tag(key), group)

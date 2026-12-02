@@ -1,8 +1,8 @@
 namespace MessageLink.Presentation.Services;
 
-// Files handed to Messages from outside it: Explorer's Send to menu (a shortcut the installer puts there, which adds
+// Files handed to Message Link from outside it: Explorer's Send to menu (a shortcut the installer puts there, which adds
 // --share before the paths), or files dropped on MessageLink.exe or a shortcut to it (the paths alone). The Windows Share
-// sheet lists only packaged apps, and Messages is not one, so these are the ways in. Nothing here sends: a share ends
+// sheet lists only apps that declare a Share Target, and Message Link declares none, so these are the ways in. Nothing here sends: a share ends
 // staged in the composer of a conversation the user picks, and the user presses Send.
 public sealed record ShareRequest(IReadOnlyList<string> Paths)
 {
@@ -132,7 +132,7 @@ public static class ShareInspection
 {
     private static readonly HashSet<string> PhotoExtensions = new(StringComparer.OrdinalIgnoreCase)
         { ".jpg", ".jpeg", ".jfif", ".png", ".gif", ".webp", ".heic", ".heif", ".avif", ".bmp" };
-    // A .url is a few lines; anything this long is not one Messages will read.
+    // A .url is a few lines; anything this long is not one Message Link will read.
     private const long ShortcutLimit = 64 * 1024;
 
     public static ShareCheck Inspect(ShareRequest request)

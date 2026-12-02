@@ -30,8 +30,8 @@ internal sealed partial class MessengerBackend
         if (helper is { } started) await started.CallAsync("backup.exportEnd", null, cancellationToken);
     }
 
-    // The helper's key for the signed-in account's store — the first 16 bytes of SHA-256("messenger:" + Facebook id), in
-    // hex — worked out from the same single self identity LocalAccountScope trusts. Null when that is not known, in
+    // The helper's key for the signed-in account's store — the first 16 bytes of SHA-256("messenger:" + Facebook id),
+    // in hex — worked out from the same single self identity LocalAccountScope trusts. Null when that is not known, in
     // which case the helper still refuses another account's pages itself.
     internal string? HistoryAccountKey => SelfId is { } self ? AccountKey(self) : null;
 
@@ -60,7 +60,8 @@ internal sealed partial class MessengerBackend
 
     public async Task<MessengerHistoryImport> ImportHistoryPageAsync(JsonElement page, CancellationToken cancellationToken = default)
     {
-        // Refused as the helper refuses it: a page in the format's earlier name as retired, anything else this build does not read as unsupported.
+        // Refused as the helper refuses it: a page in the format's earlier name as retired, anything else this build
+        // does not read as unsupported.
         if (MessengerHistoryPage.Read(page) is null) throw new InvalidOperationException(MessengerHistoryPage.IsRetired(page) ? "backup_retired" : "backup_unsupported");
         if (helper is not { } started) throw new InvalidOperationException("login_required");
         var result = MessengerHistoryImport.Read(await started.CallAsync("backup.import", page, cancellationToken));

@@ -81,7 +81,7 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
     {
         // The client's own link to its host dropped (RealtimeFeedProxy), not a provider's connection to its service. The host kept running, and a feed that resumes
         // replays what arrived meanwhile, so the cutoff stays where the providers' last connect put it: what the replay brings is news, not backfill. A feed that
-        // could not resume says so with a resync, which moves the cutoff as it always did, and so does an outage longer than ReplayWindow (below).
+        // could not resume says so with a resync, which moves the cutoff, and so does an outage longer than ReplayWindow (below).
         if (change.Kind == RealtimeKind.Disconnected && change.Scope is null && change.ClientLink == true)
         {
             lostLinkAt ??= DateTimeOffset.UtcNow;
@@ -173,7 +173,7 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
         var sourceScope = accountScopes is null || source is null ? null : await accountScopes.ForSourceAsync(source, token);
         if (accountScopes is not null)
         {
-            // Not known yet is not a refusal: a false here ended the snooze with nothing raised, in the seconds after a start
+            // Not known yet is not a refusal: a false here would end the snooze with nothing raised, in the seconds after a start
             // before the account's saved scope is listed. PublishAsync asks the same of the message's conversation.
             if (sourceScope is null || await accountScopes.ForChatAsync(message.ChatId, token) is not { } owner)
                 throw new InvalidOperationException("The reminder's account is not known yet.");
@@ -259,7 +259,7 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
         return true;
     }
 
-    // The identity of a message reminder, the same whoever shows it: the app, or Windows while Messages is closed.
+    // The identity of a message reminder, the same whoever shows it: the app, or Windows while Message Link is closed.
     public static string MessageReminderId(string profile, string sourceScope, string chatId, string messageId, DateTimeOffset remindAt) =>
         NotificationIdentity.Hash(profile + "\n" + sourceScope + "\n" + chatId + "\n" + messageId + "\nmessage-reminder\n" + remindAt.ToUnixTimeSeconds());
 
@@ -271,7 +271,7 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
     public static string SnoozeReminderId(string profile, string chatId, DateTimeOffset until) =>
         NotificationIdentity.Hash(profile + "\n" + chatId + "\nsnooze-reminder\n" + until.ToUnixTimeSeconds());
 
-    /// <summary>A message reminder as Windows holds it for its moment, to show if Messages is closed then.</summary>
+    /// <summary>A message reminder as Windows holds it for its moment, to show if Message Link is closed then.</summary>
     /// <remarks>
     /// Windows keeps it in its own store until then, so it never carries the message's words: the conversation's name and
     /// "A message you saved" at most, only "Reminder" with No details. Silent when Pause will still be on at its moment. No
@@ -294,10 +294,10 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
             Sound: options.SoundFor(NotificationOptions.ServiceKey(chat)), CustomSound: options.CustomSoundFor(NotificationOptions.ServiceKey(chat)));
     }
 
-    /// <summary>A snoozed conversation's reminder as Windows holds it for its moment, to show if Messages is closed then.</summary>
+    /// <summary>A snoozed conversation's reminder as Windows holds it for its moment, to show if Message Link is closed then.</summary>
     /// <remarks>
-    /// Shown by Windows only while Messages is closed, when nothing can say whether the conversation was read meanwhile, so
-    /// it comes whatever is unread: the conversation's name (or only "Messages") and "Snoozed reminder", never a message's
+    /// Shown by Windows only while Message Link is closed, when nothing can say whether the conversation was read meanwhile, so
+    /// it comes whatever is unread: the conversation's name (or only "Message Link") and "Snoozed reminder", never a message's
     /// words. It opens the conversation and offers "Remind me in 1 hour" and Mute, as the app's own does. Null when it could
     /// not be raised by the app either: notifications or that service off, archived or spam. Unknown when the account the
     /// conversation belongs to is not known right now (a service still connecting): neither shown nor refused.
@@ -329,9 +329,9 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
 
     /// <summary>
     /// The same reminder, for a snooze made by a notification's "Remind me in 1 hour" where that notification is all there
-    /// is to go on: the process Windows starts to handle the click while Messages is closed, which has no conversation list.
+    /// is to go on: the process Windows starts to handle the click while Message Link is closed, which has no conversation list.
     /// It names the conversation when <paramref name="known"/> (this PC's copy) is given, and otherwise says only
-    /// "Messages"; opening it goes to the conversation the notification was about. Null when it could not be raised: another
+    /// "Message Link"; opening it goes to the conversation the notification was about. Null when it could not be raised: another
     /// connection's record, notifications or that service off, or the conversation archived or spam.
     /// </summary>
     public async Task<NotificationContent?> ScheduledSnoozeReminderAsync(NotificationRecord clicked, string target, DateTimeOffset until, ChatSummary? known,
@@ -444,7 +444,7 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
         || readHere?.Through(message.ChatId) is { } sharedRead && message.Timestamp <= sharedRead;
 
     // The summary `chat` was read before the message and its actions resolved; the message may have been read on another device since, which moves the
-    // service's watermark. Code review, round 3: the stale summary still said unread and the notification was shown. Read the summary again,
+    // service's watermark, and the stale summary would still say unread and show the notification. Read the summary again,
     // the same local/host lookup ObserveAsync starts with, never a provider read or a read marker. A lookup that fails shows it, the safer mistake.
     private async Task<bool> ReadSinceAsync(ChatMessage message, CancellationToken token)
     {

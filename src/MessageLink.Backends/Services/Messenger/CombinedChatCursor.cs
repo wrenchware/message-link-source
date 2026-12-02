@@ -4,7 +4,7 @@ namespace MessageLink.App.Services.Messenger;
 
 // Where the chat list continues when more than one network pages: Google Messages' own cursor and each Google Voice
 // account's page token, together in one opaque string. When no Voice account has more, the cursor is Google's own and
-// unchanged, so Google Messages pages exactly as it did before Voice joined.
+// unchanged, so Google Messages pages exactly as it does on its own.
 internal sealed record CombinedChatCursor(string? Google, IReadOnlyDictionary<string, string> Voice, int Retry = 0)
 {
     private const string Prefix = "multi:";
@@ -19,7 +19,8 @@ internal sealed record CombinedChatCursor(string? Google, IReadOnlyDictionary<st
     public string Encode() => Prefix + Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new Wire(Google, new(Voice), Retry)))
         .TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-    // Null when the text is not a cursor this app wrote: wrong prefix, damaged, or naming something no account could be.
+    // Null when the text is not a cursor this app wrote: wrong prefix, damaged, or naming something no account could
+    // be.
     public static CombinedChatCursor? Decode(string? cursor)
     {
         if (!IsCombined(cursor) || cursor!.Length > MaxLength) return null;

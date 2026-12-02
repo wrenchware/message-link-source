@@ -21,7 +21,7 @@ const contactsRefresh = 6 * time.Hour
 const lookupBatch = 50
 
 // How long one contacts request may take, retries included. libgv retries a 5xx for about two minutes, and every
-// conversation list and avatar used to wait that long behind the book.
+// conversation list and avatar would wait that long behind the book.
 const contactsTimeout = 30 * time.Second
 
 // A whole-list read or a lookup that failed is not asked again for this long, so an outage of Google's contacts service

@@ -42,8 +42,8 @@ import (
 // with each other and nothing the account receives meanwhile is waiting on it.
 //
 // Errors: login_required, backup_unavailable (no message store), invalid_input, backup_expired (that export is gone:
-// start again), backup_other_account, backup_retired (a page of this kind under the name
-// before the rename, which is no longer read), backup_unsupported (any other format or version), backup_failed.
+// start again), backup_other_account, backup_retired (a page of this kind under the product's earlier name, which
+// is not read), backup_unsupported (any other format or version), backup_failed.
 //
 // A page, with empty values left out:
 //
@@ -119,10 +119,9 @@ func backupEnvelopeExact(params json.RawMessage) bool {
 	return true
 }
 
-// A page of this kind under the product's earlier name, in backups made before the rename. Never read (owner,
-// 2026-11-27): told apart by shape alone, one lowercase word before ".messenger.history" that is not today's and does not begin
-// with it (no later name of ours is ever called older), only so the import can say such a page is in a retired format
-// rather than an unknown one.
+// A page of this kind under the product's earlier name. Never read: told apart by shape alone, one lowercase word
+// before ".messenger.history" that is not today's and does not begin with it (a later name of the product is never
+// taken for an earlier one), only so the import can say such a page is in a retired format rather than an unknown one.
 func backupRetiredFormat(format string) bool {
 	name, found := strings.CutSuffix(format, ".messenger.history")
 	if !found || name == "" || strings.HasPrefix(name, "messagelink") {

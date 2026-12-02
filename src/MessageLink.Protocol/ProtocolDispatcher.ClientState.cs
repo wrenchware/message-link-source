@@ -2,7 +2,8 @@ using System.Text.Json;
 
 namespace MessageLink.Protocol;
 
-// client.state (ProtocolMethods.ClientState.cs). Nothing it carries is logged here: the sink logs the combined view as flags and service words.
+// client.state (ProtocolMethods.ClientState.cs). Nothing it carries is logged here: the sink logs the combined view as
+// flags and service words.
 public sealed partial class ProtocolDispatcher
 {
     /// <summary>The most services a client may name; there are four.</summary>
@@ -24,8 +25,8 @@ public sealed partial class ProtocolDispatcher
             || parameters.PrivateReading.Any(word => word is not { Length: > 0 and <= MaxClientStateWord }))
             throw Invalid();
         var sink = services.ClientState ?? throw new NotSupportedException();
-        // Requests run on their own tasks, so this can land after the read loop has ended the connection and told the sink it is gone;
-        // applying then would count a connection that no longer exists, for good.
+        // Requests run on their own tasks, so this can land after the read loop has ended the connection and told the
+        // sink it is gone; applying then would count a connection that has ended, for good.
         lock (clientStateGate)
         {
             if (!clientStateEnded) sink.Apply(this, parameters);
@@ -36,7 +37,7 @@ public sealed partial class ProtocolDispatcher
     private readonly object clientStateGate = new();
     private bool clientStateEnded;
 
-    // What this connection stated no longer counts, and nothing it still has in flight can make it count again.
+    // What this connection stated stops counting, and nothing it still has in flight can make it count again.
     internal void EndClientState()
     {
         lock (clientStateGate)

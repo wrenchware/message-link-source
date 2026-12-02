@@ -4,19 +4,23 @@ using MessageLink.Server;
 namespace MessageLink.Server.Linux;
 
 /// <summary>
-/// <c>messages-server --reset-space</c> (chosen as a fresh start on moving day): removes the server's shared state, so a
-/// PC can move its own choices into an empty space and the server adopts that PC's key. It removes every row of <c>Server/shared.db</c> (a new file with a new epoch and
-/// no rows takes its place, its <c>-wal</c> and <c>-shm</c> go) and <c>Server/space.protected</c> together, and nothing else: no session, no key, no paired device, no helper's
-/// data, no log. The shared state is a copy of what the person chose, which the PC (the in-process stores, never deleted) holds the other way round, so this is the one place a
-/// server's choices are thrown away, and it asks for it. The one thing the new file keeps is the <c>retired</c> table: a device whose answer to a scheduled create was lost
-/// replays it later, and a space that had forgotten the message had gone would send it a second time.
+/// <c>messages-server --reset-space</c>: removes the server's shared state, so a PC can move its own choices into an
+/// empty space and the server adopts that PC's key. It removes every row of <c>Server/shared.db</c> (a new file with a
+/// new epoch and no rows takes its place, its <c>-wal</c> and <c>-shm</c> go) and <c>Server/space.protected</c>
+/// together, and nothing else: no session, no key, no paired device, no helper's data, no log. The shared state is a
+/// copy of what the person chose, which the PC (the in-process stores, never deleted) holds the other way round, so
+/// this is the one place a server's choices are thrown away, and it asks for it. The one thing the new file keeps is
+/// the <c>retired</c> table: a device whose answer to a scheduled create was lost replays it later, and a space that
+/// had forgotten the message had gone would send it a second time.
 /// </summary>
 /// <remarks>
-/// Only while the data folder's server is not running (it takes the same <see cref="ServerLease"/> the server holds, so a running server, or another reset, refuses it),
-/// and only with a person typing: standard input must be a terminal and the word <see cref="Confirmation"/> typed exactly. Anything else changes nothing. The new database
-/// is made beside and moved into place whole, and the key goes last, so a run that stops half way leaves the old database or the new one with its record (and perhaps a key
-/// over no rows, which the next reset finishes), never rows under no key or a list of retired ids lost. It prints plain
-/// sentences, and a log line of fixed words and counts. Nothing is logged of what was in the files.
+/// Only while the data folder's server is not running (it takes the same <see cref="ServerLease"/> the server holds, so
+/// a running server, or another reset, refuses it), and only with a person typing: standard input must be a terminal
+/// and the word <see cref="Confirmation"/> typed exactly. Anything else changes nothing. The new database is made
+/// beside and moved into place whole, and the key goes last, so a run that stops half way leaves the old database or
+/// the new one with its record (and perhaps a key over no rows, which the next reset finishes), never rows under no key
+/// or a list of retired ids lost. It prints plain sentences, and a log line of fixed words and counts. Nothing is
+/// logged of what was in the files.
 /// </remarks>
 internal static class SpaceReset
 {
@@ -28,7 +32,8 @@ internal static class SpaceReset
 
     internal sealed record Outcome(int ExitCode, string Word, string Reason, int Removed = 0);
 
-    /// <summary>The files this removes or replaces, relative to the data folder, in the order it takes them. Nothing else is ever touched.</summary>
+    /// <summary>The files this removes or replaces, relative to the data folder, in the order it takes them. Nothing
+    /// else is ever touched.</summary>
     public static IReadOnlyList<string> Files { get; } =
     [
         Path.Combine("Server", SharedStateStore.FileName + "-wal"),
@@ -37,10 +42,13 @@ internal static class SpaceReset
         Path.Combine("Server", SharedSpace.FileName),
     ];
 
-    /// <param name="acquire">The server's own lease on the data folder (<see cref="ServerLease.TryAcquire"/>); null means a server is running.</param>
+    /// <param name="acquire">The server's own lease on the data folder (<see cref="ServerLease.TryAcquire"/>); null
+    /// means a server is running.</param>
     /// <param name="interactive">Whether standard input is a terminal with a person at it.</param>
-    /// <param name="liveSends">How many scheduled messages and unsettled sends the shared state holds (<see cref="SharedStateStore.LiveSends"/>), null when it cannot be told.</param>
-    /// <param name="retiredOf">The retired ids to carry over (<see cref="SharedStateStore.RetiredRows"/>), null when they cannot be told.</param>
+    /// <param name="liveSends">How many scheduled messages and unsettled sends the shared state holds
+    /// (<see cref="SharedStateStore.LiveSends"/>), null when it cannot be told.</param>
+    /// <param name="retiredOf">The retired ids to carry over (<see cref="SharedStateStore.RetiredRows"/>), null when
+    /// they cannot be told.</param>
     public static Outcome Run(string root, Func<string, ServerLease?> acquire, bool interactive, TextReader input, TextWriter output, Func<string, (int Scheduled, int Unsettled)?>? liveSends = null,
         Func<string, IReadOnlyList<(string Id, long At)>?>? retiredOf = null)
     {
@@ -63,7 +71,8 @@ internal static class SpaceReset
                 output.WriteLine("This needs a person at a terminal to confirm it, so nothing was changed. Run it with an interactive terminal (docker run -it).");
                 return new(3, Refused, "not_interactive");
             }
-            // A message the server was asked to send later is not a choice to throw away: it goes, or is cancelled, from Messages first.
+            // A message the server was asked to send later is not a choice to throw away: it goes, or is cancelled,
+            // from Message Link first.
             if ((liveSends ?? SharedStateStore.LiveSends)(root) is not { } waiting || (retiredOf ?? SharedStateStore.RetiredRows)(root) is not { } retired)
             {
                 output.WriteLine("The server's shared state could not be read, to check for scheduled messages and to keep the record of those already gone, so nothing was changed. If you are sure it holds none, move shared.db away by hand and run this again.");
@@ -92,9 +101,9 @@ internal static class SpaceReset
             var stopped = false;
             var database = Path.Combine(root, "Server", SharedStateStore.FileName);
             var beside = database + ".new";
-            // The new file is whole before anything of the old one goes, so a stop at any point leaves the old database (whose -wal the retired read emptied into it)
-            // or the new one with the record.
-            // Kept private: the person had choices here, and a receipt sent on a default before they move theirs in cannot be taken back.
+            // The new file is whole before anything of the old one goes, so a stop at any point leaves the old database
+            // (whose -wal the retired read emptied into it) or the new one with the record. Kept private: the person
+            // had choices here, and a receipt sent on a default before they move theirs in cannot be taken back.
             try { if (File.Exists(database)) SharedStateStore.CreateFresh(beside, retired, keepPrivate: true); }
             catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or SqliteException)
             {
@@ -107,8 +116,10 @@ internal static class SpaceReset
                 var path = Path.Combine(root, file);
                 try
                 {
-                    // The database is not deleted: the new one holding only the retired ids takes its place in one move, so there is no moment with rows but no
-                    // retired record, or with the record gone. It goes after its -wal and -shm (a stale -wal beside a new file could be replayed into it) and before the key.
+                    // The database is not deleted: the new one holding only the retired ids takes its place in one
+                    // move, so there is no moment with rows but no retired record, or with the record gone. It goes
+                    // after its -wal and -shm (a stale -wal beside a new file could be replayed into it) and before the
+                    // key.
                     if (path == database)
                     {
                         if (!File.Exists(path)) continue;

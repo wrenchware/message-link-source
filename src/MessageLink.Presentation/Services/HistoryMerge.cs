@@ -19,7 +19,7 @@ public static class HistoryMerge
         {
             var held = whole.Messages.Select(MessageIdentity.Key).ToHashSet();
             // Only a copy that reaches back as far as what is drawn: one shorter (a page after a restart, one started again) would cut the conversation
-            // under someone scrolled back in it; the rows then join as before. At the copy's oldest instant only those it holds count:
+            // under someone scrolled back in it; the rows then join as below. At the copy's oldest instant only those it holds count:
             // messages sharing a time are ordered by more than it.
             var reaches = !whole.MoreOlder || saved is null || saved.Chat.Id != fresh.Chat.Id || saved.Messages.Count == 0
                 || saved.Messages.All(m => m.Timestamp > whole.Messages[0].Timestamp || held.Contains(MessageIdentity.Key(m)));
@@ -54,13 +54,13 @@ public static class HistoryMerge
         copy.KeptAfter is { } after ? copy.Messages.Where(m => m.Timestamp <= after) : copy.Messages;
 
     // A merged page some linked service did not answer keeps that service's saved rows. The services that did answer keep,
-    // as above, what was loaded of them before the fresh window. Dropping it left the top of the history to the missing
-    // service alone until paging put the rest back between rows already drawn, and the smaller history was saved in that
-    // shape. A merged page holds every answering service's rows newer than its oldest, so rows older than it cannot hide a
-    // gap; without an overlap there may be one, and the fresh page stands alone as before. So do the missing service's
-    // rows: only those as new as the fresh page are kept. Its older ones reached back past where the others then reached,
-    // and paging, starting again from the fresh page, filled the history to its 1,000 rows before it brought the others
-    // back that far, leaving their rows between out of reach (seen 2026-10-02: Instagram's reaching 274 days, Google's 22).
+    // as above, what was loaded of them before the fresh window. Dropping it would leave the top of the history to the
+    // missing service alone until paging put the rest back between rows already drawn, and the smaller history would be
+    // saved in that shape. A merged page holds every answering service's rows newer than its oldest, so rows older than it
+    // cannot hide a gap; without an overlap there may be one, and the fresh page stands alone as above. So do the missing
+    // service's rows: only those as new as the fresh page are kept. Its older ones can reach back past where the others
+    // reach (Instagram's 274 days against Google's 22), and paging, starting again from the fresh page, would fill the
+    // history to its 1,000 rows before it brought the others back that far, leaving their rows between out of reach.
     // The fresh paging token has not read the missing service past the fresh page, so they come back with paging, in order.
     private static HistorySnapshot KeepUnavailable(HistorySnapshot saved, HistorySnapshot fresh, IReadOnlyCollection<string> missing)
     {
@@ -86,7 +86,7 @@ public static class HistoryMerge
 
     // Whether paging goes on from where the kept history had got to. A merged conversation whose members changed can:
     // its paging token follows the change (MergedChatReader.Reconcile), where starting again from every service's newest
-    // page re-read everything already on screen, an Instagram request per page among them. With no token left there is
+    // page would re-read everything already on screen, an Instagram request per page among them. With no token left there is
     // nothing to follow, so paging starts again from the fresh page. So it does from paging that had stopped: a fresh read is the "Refresh to try again".
     private static bool Continues(HistorySnapshot saved, HistorySnapshot fresh) =>
         !saved.PaginationStalled && (!MergedConversations.IsMerged(fresh.Chat.Id) || saved.Cursor is not null ||
@@ -94,7 +94,7 @@ public static class HistoryMerge
 
     // A link card a helper made for the address in a message's words (Google Messages', and Messenger's, generated
     // previews: ids under "link-preview:"). Google's helper keeps the cards it made in memory only, so after a restart a
-    // fresh copy of the message came without the card the saved copy had: the card went, the row shrank, and it grew
+    // fresh copy of the message comes without the card the saved copy had: the card would go, the row shrink, and grow
     // again seconds later when the helper fetched the page once more. The same message with the same words
     // keeps the card it had until the helper supplies its own — the same id, made from the message and the address — and
     // never across an edit to the words or for a message taken back.

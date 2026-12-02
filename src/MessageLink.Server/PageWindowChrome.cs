@@ -4,14 +4,17 @@ using System.Text.Json;
 namespace MessageLink.Server;
 
 /// <summary>
-/// The server page drawn to the top of Message Link's own window: no title bar of the window's own, the page's side list and bar running under
-/// the window's buttons, as Windows' Settings does. WinUI's WebView2 does not turn a page's draggable areas into the window's, so the page says where they are and the
-/// window hands them to Windows.
+/// The server page drawn to the top of Message Link's own window: no title bar of the window's own, the page's side
+/// list and bar running under the window's buttons, as Windows' Settings does. WinUI's WebView2 does not turn a page's
+/// draggable areas into the window's, so the page says where they are and the window hands them to Windows.
 /// <list type="bullet">
-/// <item><see cref="Script"/> runs in the page on this PC only: it marks the page as in the window (<c>html.in-window</c>, which the page's own style answers by leaving
-/// room for the buttons) and posts the areas that drag the window (the band along the top, the bar) and the links and buttons in them, which stay the page's.</item>
-/// <item>The window sends the width and height of its buttons back as <c>{"t":"inset","r":…,"h":…}</c> in CSS pixels.</item>
-/// <item><see cref="Parse"/> reads a report, refusing anything that isn't one, into the window's physical pixels.</item>
+/// <item><see cref="Script"/> runs in the page on this PC only: it marks the page as in the window
+/// (<c>html.in-window</c>, which the page's own style answers by leaving room for the buttons) and posts the areas that
+/// drag the window (the band along the top, the bar) and the links and buttons in them, which stay the page's.</item>
+/// <item>The window sends the width and height of its buttons back as <c>{"t":"inset","r":…,"h":…}</c> in CSS
+/// pixels.</item>
+/// <item><see cref="Parse"/> reads a report, refusing anything that isn't one, into the window's physical
+/// pixels.</item>
 /// </list>
 /// Nothing in a report is the page's content: rectangles and a scale.
 /// </summary>
@@ -20,14 +23,16 @@ internal static class PageWindowChrome
     /// <summary>The most rectangles of either kind a report may carry.</summary>
     public const int MostRects = 64;
 
-    /// <summary>The page's area that drags the window, and the parts of it (links, buttons) that stay the page's, in physical pixels from the window's top left.</summary>
+    /// <summary>The page's area that drags the window, and the parts of it (links, buttons) that stay the page's, in
+    /// physical pixels from the window's top left.</summary>
     public sealed record Regions(IReadOnlyList<Rect> Caption, IReadOnlyList<Rect> Passthrough);
 
     public readonly record struct Rect(int X, int Y, int Width, int Height);
 
     /// <summary>
-    /// The script the window adds to every document, run only on the page at <paramref name="port"/>. The band along the top is the height of the window's buttons
-    /// (<c>--caption-height</c>); the side list's name and logo drag the window too in the window, since the list's Overview leads to the same place.
+    /// The script the window adds to every document, run only on the page at <paramref name="port"/>. The band along
+    /// the top is the height of the window's buttons (<c>--caption-height</c>); the side list's name and logo drag the
+    /// window too in the window, since the list's Overview leads to the same place.
     /// </summary>
     public static string Script(int port) => """
         (() => {
@@ -80,8 +85,9 @@ internal static class PageWindowChrome
         string.Create(CultureInfo.InvariantCulture, $"{{\"t\":\"inset\",\"r\":{Math.Max(0, Math.Round(right, 1))},\"h\":{Math.Max(1, Math.Round(height, 1))}}}");
 
     /// <summary>
-    /// A report from <see cref="Script"/> in the window's physical pixels, or null when it isn't one: another kind of message, a scale out of range, too many
-    /// rectangles, or a value that isn't a finite number. Rectangles are clipped to the window's top left; empty ones are dropped.
+    /// A report from <see cref="Script"/> in the window's physical pixels, or null when it isn't one: another kind of
+    /// message, a scale out of range, too many rectangles, or a value that isn't a finite number. Rectangles are
+    /// clipped to the window's top left; empty ones are dropped.
     /// </summary>
     public static Regions? Parse(string? json)
     {
@@ -101,9 +107,11 @@ internal static class PageWindowChrome
     }
 
     /// <summary>
-    /// The caption with the links and buttons cut out of it, as rectangles that cover the rest. Windows kept answering "caption" over a passthrough rectangle that lay
-    /// inside one (the window's hit test on the page's Sign out), so the window never asks it to: what it hands over as caption already leaves them out.
-    /// At most <paramref name="most"/> rectangles; past that the rest of the caption is left to the page rather than a link made a drag area.
+    /// The caption with the links and buttons cut out of it, as rectangles that cover the rest. Windows answers
+    /// "caption" over a passthrough rectangle that lies inside one (the window's hit test on the page's Sign out), so
+    /// the window never asks it to: what it hands over as caption already leaves them out. At most
+    /// <paramref name="most"/> rectangles; past that the rest of the caption is left to the page rather than a link
+    /// made a drag area.
     /// </summary>
     public static IReadOnlyList<Rect> CaptionWithoutHoles(Regions regions, int most = 256)
     {
@@ -116,7 +124,8 @@ internal static class PageWindowChrome
                 int left = Math.Max(area.X, hole.X), top = Math.Max(area.Y, hole.Y);
                 int right = Math.Min(area.X + area.Width, hole.X + hole.Width), bottom = Math.Min(area.Y + area.Height, hole.Y + hole.Height);
                 if (right <= left || bottom <= top) { next.Add(area); continue; }
-                // Above and below the hole across the area's width; beside it, only as tall as the hole is within the area.
+                // Above and below the hole across the area's width; beside it, only as tall as the hole is within the
+                // area.
                 if (top > area.Y) next.Add(new Rect(area.X, area.Y, area.Width, top - area.Y));
                 if (bottom < area.Y + area.Height) next.Add(new Rect(area.X, bottom, area.Width, area.Y + area.Height - bottom));
                 if (left > area.X) next.Add(new Rect(area.X, top, left - area.X, bottom - top));

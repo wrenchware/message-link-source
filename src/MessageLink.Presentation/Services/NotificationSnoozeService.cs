@@ -6,7 +6,7 @@ namespace MessageLink.Presentation.Services;
 /// <summary>Delivers the one reminder each snoozed conversation is owed, once its moment arrives.</summary>
 /// <remarks>
 /// <para>Each snooze still to come is also handed to Windows for its moment (<see cref="ReminderSchedule"/>), so its reminder
-/// comes on time while Messages is closed; a running Messages takes it back just before the moment and raises its own, which
+/// comes on time while Message Link is closed; a running Message Link takes it back just before the moment and raises its own, which
 /// knows whether anything is still unread. Where Windows cannot hold it, a moment that passed while the app was closed is
 /// still delivered at the next start rather than dropped: the point of snoozing is to be told later, and later has already
 /// arrived. Nothing here sends, reads or otherwise touches an account; a reminder is a local notification about messages
@@ -68,9 +68,9 @@ public sealed class NotificationSnoozeService(IChatSnoozes snoozes, IChatReader 
 
     /// <summary>
     /// A snooze just made by a notification's "Remind me in 1 hour" (<paramref name="clicked"/>), handed to Windows at once
-    /// when no pass will do it: in the process Windows starts only to handle that click while Messages is closed, where this
+    /// when no pass will do it: in the process Windows starts only to handle that click while Message Link is closed, where this
     /// service does not run and which ends straight after. Without Windows' schedule (a development copy) it stays as it
-    /// was: the reminder comes when Messages next runs. False when nothing was handed over; while running, always (the
+    /// was: the reminder comes when Message Link next runs. False when nothing was handed over; while running, always (the
     /// change to the snooze already asks for a pass).
     /// </summary>
     public async Task<bool> HandOffAsync(NotificationRecord clicked, ChatSnooze snooze, CancellationToken cancellationToken = default)
@@ -132,7 +132,7 @@ public sealed class NotificationSnoozeService(IChatSnoozes snoozes, IChatReader 
                 scheduledId = NotificationObserver.SnoozeReminderId(profile, snooze.ChatId, snooze.Until);
                 var handOff = await windows.TakeBackAsync(scheduledId, snooze.Until, messageReminder: false, cancellationToken);
                 if (handOff == ReminderHandOff.LeftToWindows) continue;
-                // Shown by Windows while Messages was closed: the snooze is over, and nothing more is raised.
+                // Shown by Windows while Message Link was closed: the snooze is over, and nothing more is raised.
                 if (handOff == ReminderHandOff.DeliveredByWindows) { await EndAsync(snooze, cancellationToken); continue; }
                 // Taken back: raised here at its moment.
                 if (snooze.Until > now) continue;

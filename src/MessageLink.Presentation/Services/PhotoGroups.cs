@@ -15,8 +15,8 @@ public static class PhotoGroups
             PhotoPresentation.IsPhoto(a) && !a.IsSticker && !a.IsGif && !a.Play && a.Link is null && string.IsNullOrWhiteSpace(a.Caption));
 
     // Google Messages draws each photo as its own message, on the phone and on the web, and sends a set one photo at a time.
-    // A stack of them here was never what the other person saw, and our own set could only fold into it once every photo
-    // was confirmed. Its photos stay separate.
+    // A stack of them here is not what the other person sees, and a set sent from here could only fold into it once every
+    // photo is confirmed. Its photos stay separate.
     private static bool Stacks(string? network) => !string.Equals(network, "Google Messages", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Folds runs of single photos into sets, replacing their rows in place: the set's last row draws it, the others are hidden members.</summary>

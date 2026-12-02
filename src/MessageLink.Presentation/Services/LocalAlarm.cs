@@ -19,7 +19,7 @@ public sealed class LocalAlarm(TimeProvider clock, Func<Task> pass, IUiDispatche
     private ITimer? timer;
     private Task running = Task.CompletedTask;
     // Whether a loop will still look at again, decided under the gate. The task's own completion comes after the loop has
-    // left the gate, and a wake that saw it unfinished in between asked a loop that had already stopped, and was lost.
+    // left the gate, and a wake that saw it unfinished in between would ask a loop that had already stopped, and be lost.
     private bool looping;
     private bool again, stopped;
 

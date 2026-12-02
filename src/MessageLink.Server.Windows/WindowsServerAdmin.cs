@@ -5,17 +5,20 @@ using MessageLink.Protocol;
 namespace MessageLink.Server.Windows;
 
 /// <summary>
-/// The Windows server's administration (as the Linux server's): what the server is, the accounts it holds, and removing one, for its page. Removing an account is that account's own sign-out on this PC, exactly as Settings' Sign out was in the in-process app: nothing is sent to the service, and the
-/// Messenger device and the history the helper kept stay where they are, so a later sign-in on this PC reuses them. Google Messages is unpaired: the phone is asked
-/// to drop the server when it is connected, and the pairing is forgotten either way (GoogleMessagesBackend.RemoveAsync). Logged as fixed words only.
+/// The Windows server's administration (as the Linux server's): what the server is, the accounts it holds, and removing
+/// one, for its page. Removing an account is that account's own sign-out on this PC: nothing is sent to the service,
+/// and the Messenger device and the history the helper kept stay where they are, so a later sign-in on this PC reuses
+/// them. Google Messages is unpaired: the phone is asked to drop the server when it is connected, and the pairing is
+/// forgotten either way (GoogleMessagesBackend.RemoveAsync). Logged as fixed words only.
 /// </summary>
 internal sealed class WindowsServerAdmin(WindowsServerAdmin.Parts parts) : MessageLink.Server.IComposedServerAdmin
 {
     /// <summary>The channel this server names itself by on the page.</summary>
     public const string Channel = "windows";
 
-    // A pairing removed on the phone, or a sign-in Google refused, is Saved ("not connected", with the sign-in to fix it), not Paired: the page said "Paired"
-    // beside Settings' "sign in again" after the phone had removed the server.
+    // A pairing removed on the phone, or a sign-in Google refused, is Saved ("not connected", with the sign-in to fix
+    // it), not Paired, so the page never says "Paired" beside Settings' "sign in again" once the phone has removed the
+    // server.
     private static string GoogleState(bool connected, Func<bool>? needsSignIn) =>
         connected ? ServerAccountStates.Connected : needsSignIn?.Invoke() == true ? ServerAccountStates.Saved : ServerAccountStates.Paired;
 
@@ -24,7 +27,8 @@ internal sealed class WindowsServerAdmin(WindowsServerAdmin.Parts parts) : Messa
         Func<bool>? GoogleNeedsSignIn = null, Func<CancellationToken, Task<string>>? GoogleRemove = null, Func<string, SemaphoreSlim>? LoginGate = null,
         Func<string, Task<string?>>? VoiceSavedNumber = null);
 
-    /// <summary>The administration over a composed server's backends. Its removals of Messenger and Instagram take the start's restore lock.</summary>
+    /// <summary>The administration over a composed server's backends. Its removals of Messenger and Instagram take the
+    /// start's restore lock.</summary>
     internal static WindowsServerAdmin Over(MessageLink.Server.ServerBackends backends, string version, Action<string> log)
     {
         var google = backends.Google;
@@ -34,7 +38,8 @@ internal sealed class WindowsServerAdmin(WindowsServerAdmin.Parts parts) : Messa
             () => google.PairingLost || google.SignInExpired && !google.SignInPresumed, google.RemoveAsync, backends.LoginGate, backends.Voice.SavedNumberAsync));
     }
 
-    /// <summary>Told of an account removed here, so what the server kept of it goes too (<c>ProtocolServices.AccountEnded</c>).</summary>
+    /// <summary>Told of an account removed here, so what the server kept of it goes too
+    /// (<c>ProtocolServices.AccountEnded</c>).</summary>
     public Action<string, string?>? Ended { get; set; }
 
     public Task<ServerStatus> StatusAsync(CancellationToken cancellationToken = default) =>
@@ -66,7 +71,8 @@ internal sealed class WindowsServerAdmin(WindowsServerAdmin.Parts parts) : Messa
                     throw new InvalidOperationException(AccountRemoveWords.NotOffered);
                 }
                 if (!parts.GooglePaired()) { parts.Log("server account remove provider=google-messages outcome=none"); return new(false); }
-                // The phone is asked to drop the server when it can be (GoogleMessagesBackend.RemoveAsync); the pairing is forgotten either way.
+                // The phone is asked to drop the server when it can be (GoogleMessagesBackend.RemoveAsync); the pairing
+                // is forgotten either way.
                 var phone = await remove(cancellationToken).ConfigureAwait(false);
                 parts.Log($"server account remove provider=google-messages outcome=removed phone={phone}");
                 try { Ended?.Invoke("google-reset", null); }
@@ -79,7 +85,8 @@ internal sealed class WindowsServerAdmin(WindowsServerAdmin.Parts parts) : Messa
                     parts.Log("server account remove provider=google-voice outcome=none");
                     return new(false);
                 }
-                // What the server kept of the number goes with the sign-out, only when the number is gone: a sign-in of it again meanwhile keeps its own.
+                // What the server kept of the number goes with the sign-out, only when the number is gone: a sign-in of
+                // it again meanwhile keeps its own.
                 var gone = await parts.Voice.SignOutGoneAsync(key).ConfigureAwait(false);
                 parts.Log("server account remove provider=google-voice outcome=removed" + (gone ? "" : " kept=signed_in_again"));
                 return new(true);
@@ -105,8 +112,8 @@ internal sealed class WindowsServerAdmin(WindowsServerAdmin.Parts parts) : Messa
         }
     }
 
-    // The provider's lifecycle lock, the one the start's restore takes (as LinuxServerAdmin): whichever comes second finds the account already connected, or
-    // gone. The server is told of the removal after the lock is let go.
+    // The provider's lifecycle lock, the one the start's restore takes (as LinuxServerAdmin): whichever comes second
+    // finds the account already connected, or gone. The server is told of the removal after the lock is let go.
     private async Task<bool> UnderLoginGateAsync(string provider, Func<Task<bool>> remove, CancellationToken cancellationToken)
     {
         if (parts.LoginGate?.Invoke(provider) is not { } gate) return await remove().ConfigureAwait(false);

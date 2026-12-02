@@ -3,7 +3,7 @@ namespace MessageLink.Presentation.Services;
 // What a recording's bytes are, for a player that has to be told. Most providers say (Google Voice serves MP3), but an
 // Instagram voice message arrives with no media type at all, and telling the player an MP4 recording is MP3 is how it
 // ends up saying "Can't play". The provider's own word wins; the bytes decide only where there is none, and MP3 is
-// the answer where they say nothing recognisable, as it always was.
+// the answer where they say nothing recognisable.
 public static class RecordingFormat
 {
     public const string Fallback = "audio/mpeg";

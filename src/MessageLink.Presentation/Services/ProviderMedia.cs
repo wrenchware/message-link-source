@@ -4,11 +4,10 @@ namespace MessageLink.Presentation.Services;
 
 // One place a provider says how its media is named and what can be done with it.
 //
-// Adding Instagram meant adding "instagram-media:" by hand to the video-still test in MessageBubble and to the avatar
-// cache test in ProviderAvatarReader, and each omission failed silently and looked like something else: first an empty
-// grey play button where a video's still belonged, then avatars that downloaded again at every launch. Nothing fails
-// a build or a test when a fourth list appears, so the lists read from this table instead. A provider added here is
-// added everywhere; a provider missing from here is missing visibly, because the contract harness says so.
+// A provider left out of a hand-written list of prefixes fails silently and looks like something else: an empty grey
+// play button where a video's still belongs, or avatars that download again at every launch. So the video-still test in
+// MessageBubble and the avatar cache test in ProviderAvatarReader read from this table. A provider added here is added
+// everywhere; a provider missing from here is missing visibly, because the contract harness says so.
 public sealed record ProviderMedia(
     // What the app calls this provider in a diagnostic line. Never anything drawn.
     string Diagnostic,
@@ -26,10 +25,10 @@ public sealed record ProviderMedia(
     // from a photo by a null id; Voice needs its account-qualified id to route the read back to the right account.
     bool AvatarNeedsItsId,
     // Whether a recording is fetched only when it is played, never ahead of it as the message comes on screen. Instagram's
-    // are: every download is a request of the user's real account, and the length it gives shows before one. Appended.
+    // are: every download is a request of the user's real account, and the length it gives shows before one.
     bool RecordingsWaitForPlay = false,
     // Whether a still is made from the video itself when the provider sends none (VideoStills). Google Messages often sends
-    // no thumbnail for a video and Google Voice never does; Messenger and Instagram name theirs in the attachment. Appended.
+    // no thumbnail for a video and Google Voice never does; Messenger and Instagram name theirs in the attachment.
     bool StillFromVideo = false)
 {
     public static readonly IReadOnlyList<ProviderMedia> All =

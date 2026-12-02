@@ -71,8 +71,8 @@ func protectLocal(value []byte) ([]byte, error) {
 
 func unprotectLocal(value []byte) ([]byte, error) {
 	if !bytes.HasPrefix(value, protectedPrefix) {
-		// Another form's seal (the server's before the rename, MSP 2, among them since #130) is counted so the refusal says
-		// what it met; plaintext is not, as before.
+		// Another form's seal (MSP 2, the server's under the product's earlier name, among them) is counted so the
+		// refusal says what it met; plaintext is not.
 		if form := sealForm(value); form != sealPlain {
 			refuseSeal(form)
 		}

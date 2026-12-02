@@ -1,18 +1,22 @@
 namespace MessageLink.App.Services.Instagram;
 
-/// <summary>How a newest-page read was answered: by asking the helper, by sharing a read already asking, or from the page just read.</summary>
+/// <summary>How a newest-page read was answered: by asking the helper, by sharing a read already asking, or from the
+/// page just read.</summary>
 internal enum InstagramNewestAnswer { Asked, Shared, Held }
 
 /// <summary>
-/// The newest page of a conversation, read once for everyone who asks at about the same time. Each such read is a real request to Instagram (the helper's
-/// <c>ui.messages</c> with no cursor is a GetThread), and after a server restart the server's logs showed 7 to 16 of them for one conversation within 30 s
-/// . So reads of the same conversation on the same helper connection that overlap share one call, and one asked again within <see cref="Reuse"/>
-/// of the last answer is given that answer, unless anything was announced for the conversation since (<see cref="Announced"/>): then it is read again.
+/// The newest page of a conversation, read once for everyone who asks at about the same time. Each such read is a real
+/// request to Instagram (the helper's <c>ui.messages</c> with no cursor is a GetThread), and after a server restart the
+/// server's logs showed 7 to 16 of them for one conversation within 30 s. So reads of the same conversation on the same
+/// helper connection that overlap share one call, and one asked again within <see cref="Reuse"/> of the last answer is
+/// given that answer, unless anything was announced for the conversation since (<see cref="Announced"/>): then it is
+/// read again.
 /// </summary>
 /// <remarks>
-/// Only the page as the helper gave it is held; whoever is answered maps it with the read positions of that moment, so a reuse never shows older receipts.
-/// A read that began before an announcement is neither shared with a later asker nor held. Bounded, least recently read out first.
-/// Its gate is taken before the knowledge's, never after: the knowledge calls out to nothing.
+/// Only the page as the helper gave it is held; whoever is answered maps it with the read positions of that moment, so
+/// a reuse never shows older receipts. A read that began before an announcement is neither shared with a later asker
+/// nor held. Bounded, least recently read out first. Its gate is taken before the knowledge's, never after: the
+/// knowledge calls out to nothing.
 /// </remarks>
 internal sealed class InstagramNewestReads(InstagramSessionKnowledge knowledge, Func<DateTimeOffset>? clock = null)
 {
@@ -24,9 +28,11 @@ internal sealed class InstagramNewestReads(InstagramSessionKnowledge knowledge, 
     private sealed class Flight(object connection, long since, long started)
     {
         public object Connection { get; } = connection;
-        // The announcement count when the read began: anything announced for its conversation after this makes the read too old to share or hold.
+        // The announcement count when the read began: anything announced for its conversation after this makes the read
+        // too old to share or hold.
         public long Since { get; } = since;
-        // Which read began later, in the session's order (InstagramSessionKnowledge.BeginRead): reads can finish in either order.
+        // Which read began later, in the session's order (InstagramSessionKnowledge.BeginRead): reads can finish in
+        // either order.
         public long Started { get; } = started;
         public TaskCompletionSource<InstagramMessagePage> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public CancellationTokenSource Cancel { get; } = new();
@@ -37,13 +43,15 @@ internal sealed class InstagramNewestReads(InstagramSessionKnowledge knowledge, 
 
     private readonly Dictionary<string, Flight> flights = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Held> held = new(StringComparer.Ordinal);
-    // The announcement count at each conversation's last announcement. Bounded: one that falls out leaves its count as the floor every older read is judged by.
+    // The announcement count at each conversation's last announcement. Bounded: one that falls out leaves its count as
+    // the floor every older read is judged by.
     private readonly Dictionary<string, long> announced = new(StringComparer.Ordinal);
     private long announcements, forgotten, order;
 
     /// <summary>
-    /// Something about the conversation was announced (a poll found it moved, an arrival, this app's own send or change in it): the next newest-page read of it
-    /// asks the helper, and a read already under way is not shared with anyone who asks after this.
+    /// Something about the conversation was announced (a poll found it moved, an arrival, this app's own send or change
+    /// in it): the next newest-page read of it asks the helper, and a read already under way is not shared with anyone
+    /// who asks after this.
     /// </summary>
     public void Announced(string chatId)
     {
@@ -61,8 +69,9 @@ internal sealed class InstagramNewestReads(InstagramSessionKnowledge knowledge, 
     }
 
     /// <summary>
-    /// The helper was replaced: forgets every page held here and in the knowledge, and retires every read begun so far, so none is held when it is
-    /// answered later. One step under this gate, so no read can be answered from a page held here once its stamp is retired.
+    /// The helper was replaced: forgets every page held here and in the knowledge, and retires every read begun so far,
+    /// so none is held when it is answered later. One step under this gate, so no read can be answered from a page held
+    /// here once its stamp is retired.
     /// </summary>
     public void Clear()
     {
@@ -74,8 +83,9 @@ internal sealed class InstagramNewestReads(InstagramSessionKnowledge knowledge, 
     }
 
     /// <summary>
-    /// The conversation's newest page as <paramref name="connection"/> holds it: from <paramref name="read"/>, from a read of it already under way, or from the
-    /// last one. A read is ended only when everyone waiting on it stopped waiting; one that fails fails everyone waiting on it, and nothing is held from it.
+    /// The conversation's newest page as <paramref name="connection"/> holds it: from <paramref name="read"/>, from a
+    /// read of it already under way, or from the last one. A read is ended only when everyone waiting on it stopped
+    /// waiting; one that fails fails everyone waiting on it, and nothing is held from it.
     /// </summary>
     /// <remarks><c>Started</c> orders the reads of one conversation by when they began, the later one higher.</remarks>
     public async Task<(InstagramMessagePage Page, InstagramNewestAnswer Answer, long Started)> ReadAsync(object connection, string chatId,
@@ -107,7 +117,8 @@ internal sealed class InstagramNewestReads(InstagramSessionKnowledge knowledge, 
             var abandoned = false;
             lock (gate)
             {
-                // The last one waiting went before the answer came: the read is stopped, as a caller's own read was before it was shared.
+                // The last one waiting went before the answer came: the read is stopped, as a caller's own read was
+                // before it was shared.
                 if (--flight.Waiting == 0 && !flight.Result.Task.IsCompleted)
                 {
                     if (flights.TryGetValue(chatId, out var current) && ReferenceEquals(current, flight)) flights.Remove(chatId);
@@ -127,7 +138,8 @@ internal sealed class InstagramNewestReads(InstagramSessionKnowledge knowledge, 
             lock (gate)
             {
                 if (flights.TryGetValue(chatId, out var current) && ReferenceEquals(current, flight)) flights.Remove(chatId);
-                // Not over a page from a read that began later, whichever connection it was on: reads can finish in either order.
+                // Not over a page from a read that began later, whichever connection it was on: reads can finish in
+                // either order.
                 if (LastAnnounced(chatId) <= flight.Since && !knowledge.Retired(flight.Started)
                     && !(held.TryGetValue(chatId, out var kept) && kept.Started > flight.Started))
                 {

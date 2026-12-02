@@ -5,7 +5,8 @@ using MessageLink.Protocol;
 
 namespace MessageLink.Server.Network;
 
-// ---- Notifications on phones: the owner's Firebase project given here, as a wizard, with a test push that proves it end to end ----
+// ---- Notifications on phones: the server's owner's Firebase project given here, as a wizard, with a test push that
+// proves it end to end ----
 internal sealed partial class ServerPage
 {
     private const string FirebaseConsole = "https://console.firebase.google.com/";
@@ -13,7 +14,8 @@ internal sealed partial class ServerPage
     // The Android app a project needs, and what to call the project: any name works, but people ask what to type.
     private const string MessagesApp = "com.wrenchware.messages", ProjectName = "Message Link Notifications";
 
-    // A Firebase project's own page (settings/general, settings/serviceaccounts/adminsdk), or the console's front page while no project is known.
+    // A Firebase project's own page (settings/general, settings/serviceaccounts/adminsdk), or the console's front page
+    // while no project is known.
     private static string FirebasePage(string? project, string page) =>
         project is null ? FirebaseConsole : FirebaseConsole + "project/" + Uri.EscapeDataString(project) + "/" + page;
 
@@ -28,11 +30,13 @@ internal sealed partial class ServerPage
             { Present = page => page.pushes is not null, Place = "/manage/notifications" },
     ];
 
-    // A project id as Google makes them, before it goes into a link; one read from files the server already kept is checked here too.
+    // A project id as Google makes them, before it goes into a link; one read from files the server already kept is
+    // checked here too.
     private static string? ProjectOf(string? id) =>
         id is { Length: >= 4 and <= 64 } && id.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-') ? id : null;
 
-    // The card: off, the way to set them up; on, each phone that matters with its test, then the project and when one last went.
+    // The card: off, the way to set them up; on, each phone that matters with its test, then the project and when one
+    // last went.
     private void PushCard(StringBuilder body, Pushes card, string token)
     {
         body.Append("<section id=\"push\"><h2>Notifications on phones</h2>");
@@ -86,8 +90,9 @@ internal sealed partial class ServerPage
 
     private static string Seconds(TimeSpan span) => span < TimeSpan.FromSeconds(1) ? "under a second" : $"{Math.Round(span.TotalSeconds):0} s";
 
-    // Sends the owner's test push to the phone chosen, then back to the card, which says how it went and reloads itself while it is waited on. The sign-in and
-    // the form's token are enough: a test shows one notification on the owner's own phone and changes nothing.
+    // Sends the test push to the phone chosen, then back to the card, which says how it went and reloads itself while
+    // it is waited on. The sign-in and the form's token are enough: a test shows one notification on the server's owner's
+    // own phone and changes nothing.
     private async Task PushTestAsync(HttpContext context, IFormCollection form, Pushes card)
     {
         var id = form["id"].ToString();
@@ -103,7 +108,8 @@ internal sealed partial class ServerPage
     // What was wrong with the files given, with the page that fixes it when there is one.
     private sealed record PushProblemWords(string Text, string? Href = null, string? LinkText = null);
 
-    // The wizard (a GET), then the files with the password itself: whoever holds the key decides where every notification goes.
+    // The wizard (a GET), then the files with the password itself: whoever holds the key decides where every
+    // notification goes.
     private async Task PushAsync(HttpContext context, IFormCollection? form, string token, Pushes card)
     {
         var replacing = card.Switch.Current is not null;
@@ -183,8 +189,9 @@ internal sealed partial class ServerPage
         Redirect(context.Response, fromSetup ? "/welcome?step=notifications" : outcome == PushInstall.On ? "/manage/notifications?done=push_on" : "/manage/notifications?done=push_on_unchecked");
     }
 
-    // The wizard: the package names to copy, Firebase's pages (the project's own once a file or the server names it), the hard cases in plain words, and one drop
-    // area for both files, whose few lines of script say which file is which and what is still missing before anything is sent.
+    // The wizard: the package names to copy, Firebase's pages (the project's own once a file or the server names it),
+    // the hard cases in plain words, and one drop area for both files, whose few lines of script say which file is
+    // which and what is still missing before anything is sent.
     private string PushWizard(HttpContext context, string token, bool replacing, PushProblemWords? problem, string? project, bool fromSetup = false)
     {
         var body = new StringBuilder("<section id=\"wizard\">");
@@ -194,7 +201,7 @@ internal sealed partial class ServerPage
             if (problem.Href is { } href) body.Append(' ').Append(Link(href, problem.LinkText ?? "Open"));
             body.Append("</p>");
         }
-        // What the person does comes first; once notifications are on, the next screen says so (owner's review).
+        // What the person does comes first; once notifications are on, the next screen says so.
         body.Append(Para(replacing
             ? "These replace the files the server has now, at once. With another project's files every phone signs up again by itself: phones with Message Link open at once, the others when Message Link next connects."
             : "Make a Firebase project and give the server two files from it."));
@@ -211,7 +218,8 @@ internal sealed partial class ServerPage
             .Append("<li><strong>Download a private key</strong> from ")
             .Append("<a data-firebase=\"").Append(KeysPage).Append("\" href=\"").Append(Html(FirebasePage(project, KeysPage))).Append("\" target=\"_blank\" rel=\"noopener noreferrer\">Project settings › Service accounts</a>")
             .Append(", with <strong>Generate new private key</strong>. Keep this file private: it controls your Firebase project.</li></ol>");
-        // The browser's own file control is hidden behind the page's button; the list under it ticks each file as it's recognised, and the script holds the button until both are in.
+        // The browser's own file control is hidden behind the page's button; the list under it ticks each file as it's
+        // recognized, and the script holds the button until both are in.
         body.Append("<form method=\"post\" action=\"/push\" enctype=\"multipart/form-data\"><input type=\"hidden\" name=\"form\" value=\"").Append(Html(token)).Append("\">").Append(fromSetup ? FromSetupField : "")
             .Append("<label class=\"drop\" id=\"drop\" for=\"files\"><span>Drop both files here, or <span class=\"button quiet small\">Choose files</span></span>")
             .Append("<input id=\"files\" name=\"files\" type=\"file\" accept=\".json,application/json\" multiple></label>")
@@ -235,8 +243,9 @@ internal sealed partial class ServerPage
         + "form.test label{margin:0}form.test select{width:auto;margin:0}";
 
     /// <summary>
-    /// The page's one script: copy buttons, the drop area, and reading the dropped files in the browser to say which is which, what is missing, and to point the links
-    /// at the project they name. Nothing is sent anywhere but by the form itself. Allowed by its hash (<see cref="PushScriptHash"/>), so no other script can run.
+    /// The page's one script: copy buttons, the drop area, and reading the dropped files in the browser to say which is
+    /// which, what is missing, and to point the links at the project they name. Nothing is sent anywhere but by the
+    /// form itself. Allowed by its hash (<see cref="PushScriptHash"/>), so no other script can run.
     /// </summary>
     internal const string PushScript = """
 (function(){

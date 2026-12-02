@@ -14,12 +14,12 @@ internal sealed partial class GoogleMessagesBackend : IRecentMessages
     {
         // Not loaded yet, or another account's: the console falls back to each conversation's saved page.
         if (!archive.IsLoaded || archive.Profile is not { } account) throw new BackendException(BackendFailure.NotReady, "The Google Messages archive is still loading.");
-        // Dates first, which is all the archive filters by; then the exact span. Newest first. Off the interface thread, as
-        // search runs it: it walks every document the archive holds, under the archive's lock.
+        // Dates first, which is all the archive filters by; then the exact span. Newest first. Off the interface
+        // thread, as search runs it: it walks every document the archive holds, under the archive's lock.
         var filters = new MessageLink.Core.Services.SearchFilters(From: DateOnly.FromDateTime(since.LocalDateTime), Through: DateOnly.FromDateTime(until.LocalDateTime));
-        // Only conversations search would show: the archive still holds ones the user deleted (KnownChats leaves them out).
-        // Left out before the limit is counted, and the limit counts what is kept: taken first, a deleted conversation's
-        // newest messages filled the limit and the span came back short or empty.
+        // Only conversations search would show: the archive still holds ones the user deleted (KnownChats leaves them
+        // out). Left out before the limit is counted, and the limit counts what is kept: taken first, a deleted
+        // conversation's newest messages would fill the limit and the span would come back short or empty.
         var known = KnownChats();
         var hits = await Task.Run(() => archive.Search("", filters: filters, cancellationToken: cancellationToken)
             .Where(hit => hit.At >= since && hit.At < until && known.ContainsKey(hit.ChatId)).ToArray(), cancellationToken);

@@ -136,8 +136,8 @@ func (h *heldCall) ran(id int) (string, bool) {
 }
 
 // The app cancels a read it has stopped waiting for. One still queued is answered without ever reaching Instagram,
-// and one running is aborted, so clicking through conversations no longer leaves a queue of reads for ones already
-// gone from the screen. Each still gets exactly one answer.
+// and one running is aborted, so clicking through conversations leaves no queue of reads for ones already gone from
+// the screen. Each still gets exactly one answer.
 func TestACancelledReadIsSkippedOrAborted(t *testing.T) {
 	held := newHeldCall()
 	var cancelled atomic.Int32
@@ -174,7 +174,7 @@ func TestACancelledReadIsSkippedOrAborted(t *testing.T) {
 }
 
 // The end of input is seen at once, not after whatever is running: a read in progress is aborted and the helper
-// returns promptly, where it used to wait out the call's two-minute budget.
+// returns promptly instead of waiting out the call's two-minute budget.
 func TestEndOfInputAbortsARunningRead(t *testing.T) {
 	held := newHeldCall()
 	d := startDispatch(t, held.call, nil, nil)

@@ -5,19 +5,24 @@ namespace MessageLink.App.Services;
 /// <summary>Which server this data root uses ("There is always a server"), as its record says.</summary>
 internal enum MoveState
 {
-    /// <summary>No record: a root that has not been launched yet (ProtocolMode.Settle marks it as running its own server at its first launch).</summary>
+    /// <summary>No record: a root that has not been launched yet (ProtocolMode.Settle marks it as running its own
+    /// server at its first launch).</summary>
     Local,
-    /// <summary>A move of an earlier version began and was never confirmed (the move itself is gone since 2026-11-21). Nothing on this PC was changed or deleted by it.</summary>
+    /// <summary>A move of an earlier version began and was never confirmed. Nothing on this PC was changed or deleted
+    /// by it.</summary>
     Moving,
-    /// <summary>The root uses the server the record names: this PC's own (<see cref="MoveMarker.LocalServer"/>), or one elsewhere it joined or an earlier version moved it to.</summary>
+    /// <summary>The root uses the server the record names: this PC's own (<see cref="MoveMarker.LocalServer"/>), or one
+    /// elsewhere it joined or an earlier version moved it to.</summary>
     Moved,
-    /// <summary>The file is there and cannot be read. It counts as neither: nothing that needs to know the server goes ahead.</summary>
+    /// <summary>The file is there and cannot be read. It counts as neither: nothing that needs to know the server goes
+    /// ahead.</summary>
     Unreadable,
 }
 
 /// <summary>
-/// What the record says. <paramref name="Server"/> is <see cref="MoveMarker.LocalServer"/> or a server's pinned certificate fingerprint in lower-case hex
-/// (<c>ReplicatedStateStore.ServerIdOf</c>), <paramref name="Id"/> a random id of the switch or join that wrote it, and <paramref name="At"/> UTC milliseconds.
+/// What the record says. <paramref name="Server"/> is <see cref="MoveMarker.LocalServer"/> or a server's pinned
+/// certificate fingerprint in lower-case hex (<c>ReplicatedStateStore.ServerIdOf</c>), <paramref name="Id"/> a random
+/// id of the switch or join that wrote it, and <paramref name="At"/> UTC milliseconds.
 /// </summary>
 internal sealed record MoveMark(MoveState State, string? Id = null, string? Server = null, long At = 0)
 {
@@ -25,11 +30,13 @@ internal sealed record MoveMark(MoveState State, string? Id = null, string? Serv
 }
 
 /// <summary>
-/// The one file that says which server a data root uses: <c>&lt;root&gt;\Server\moved.json</c> (its name is from when it recorded a move), a fixed name, so it is found
-/// whatever the PC's Google pairing or profile is (a profile-keyed row would be hidden by a re-pairing). It is plain JSON because it holds nothing secret (a fingerprint is
-/// public and an id is random), is never shared with a server, never in a backup (a backup is an allowlist of stores and this is none of them) and never read by a
-/// provider. Written beside itself and moved into place, so it is always whole. No file is the same as <see cref="MoveState.Local"/>; a file that cannot be read
-/// is <see cref="MoveState.Unreadable"/> and never mistaken for a confirmed one.
+/// The one file that says which server a data root uses: <c>&lt;root&gt;\Server\moved.json</c> (its name is from when
+/// it recorded a move), a fixed name, so it is found whatever the PC's Google pairing or profile is (a profile-keyed
+/// row would be hidden by a re-pairing). It is plain JSON because it holds nothing secret (a fingerprint is public and
+/// an id is random), is never shared with a server, never in a backup (a backup is an allowlist of stores and this is
+/// none of them) and never read by a provider. Written beside itself and moved into place, so it is always whole. No
+/// file is the same as <see cref="MoveState.Local"/>; a file that cannot be read is <see cref="MoveState.Unreadable"/>
+/// and never mistaken for a confirmed one.
 /// </summary>
 internal static class MoveMarker
 {
@@ -43,8 +50,9 @@ internal static class MoveMarker
     public static string PathFor(string dataRoot) => Path.Combine(dataRoot, Folder, FileName);
 
     /// <summary>
-    /// The marker. A file that is locked for a moment (a scanner, a backup reading it as Messages starts) is tried again for up to a second, as the preferences file is
-    /// (<paramref name="attempts"/> of 100 ms), before it counts as unreadable; a damaged one is unreadable at once.
+    /// The marker. A file that is locked for a moment (a scanner, a backup reading it as Message Link starts) is tried
+    /// again for up to a second, as the preferences file is (<paramref name="attempts"/> of 100 ms), before it counts
+    /// as unreadable; a damaged one is unreadable at once.
     /// </summary>
     public static MoveMark Read(string dataRoot, int attempts = 10)
     {
@@ -53,8 +61,10 @@ internal static class MoveMarker
         {
             try
             {
-                // Only an absence the file system confirms is "nothing moved": File.Exists answers false for a file it was not allowed to look at, which would let a root whose
-                // marker is out of reach be run as if it had never moved. GetAttributes tells them apart (not found against denied), in the one call the common case costs.
+                // Only an absence the file system confirms is "nothing moved": File.Exists answers false for a file it
+                // was not allowed to look at, which would let a root whose marker is out of reach be run as if it had
+                // never moved. GetAttributes tells them apart (not found against denied), in the one call the common
+                // case costs.
                 FileAttributes attributes;
                 try { attributes = File.GetAttributes(path); }
                 catch (Exception absent) when (absent is FileNotFoundException or DirectoryNotFoundException) { return MoveMark.Absent; }
@@ -75,7 +85,8 @@ internal static class MoveMarker
             {
                 Thread.Sleep(100);
             }
-            // Not knowing is not "local": a locked or damaged marker must not let the real data be used as if it had never moved.
+            // Not knowing is not "local": a locked or damaged marker must not let the real data be used as if it had
+            // never moved.
             catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
             {
                 return new(MoveState.Unreadable);
@@ -84,24 +95,27 @@ internal static class MoveMarker
     }
 
     /// <summary>
-    /// The server a PC's own Message Link Server is named by in the marker: the same word the client's replica is filed under
-    /// (<c>ReplicatedStateStore.LocalServer</c>), never a fingerprint, so a marker naming it is never mistaken for a server on the network.
+    /// The server a PC's own Message Link Server is named by in the marker: the same word the client's replica is filed
+    /// under (<c>ReplicatedStateStore.LocalServer</c>), never a fingerprint, so a marker naming it is never mistaken
+    /// for a server on the network.
     /// </summary>
     public const string LocalServer = "local";
 
     /// <summary>The marker is about this PC's own server, <c>MessageLinkServer.exe</c> on this data root.</summary>
     public static bool IsLocalServer(MoveMark mark) => string.Equals(mark.Server, LocalServer, StringComparison.Ordinal);
 
-    /// <summary>This root runs its own Message Link Server: the window is that server's client and the server serves this root.</summary>
+    /// <summary>This root runs its own Message Link Server: the window is that server's client and the server serves
+    /// this root.</summary>
     public static bool RunsOwnServer(MoveMark mark) => mark.State == MoveState.Moved && IsLocalServer(mark);
 
     /// <summary>
-    /// Whether <c>MessageLinkServer.exe</c> may open the real data of <paramref name="dataRoot"/>: only a root that runs its own
-    /// server (<see cref="RunsOwnServer"/>). Anything else, an unreadable marker included, stays refused.
+    /// Whether <c>MessageLinkServer.exe</c> may open the real data of <paramref name="dataRoot"/>: only a root that
+    /// runs its own server (<see cref="RunsOwnServer"/>). Anything else, an unreadable marker included, stays refused.
     /// </summary>
     public static bool ServerMayOpen(string dataRoot) => RunsOwnServer(Read(dataRoot));
 
-    /// <summary>Whether the marker says the root uses the server named by <paramref name="fingerprint"/> (lower-case hex).</summary>
+    /// <summary>Whether the marker says the root uses the server named by <paramref name="fingerprint"/> (lower-case
+    /// hex).</summary>
     public static bool MovedTo(string dataRoot, string? fingerprint) =>
         fingerprint is { Length: > 0 } && Read(dataRoot) is { State: MoveState.Moved, Server: { } server } && string.Equals(server, fingerprint, StringComparison.OrdinalIgnoreCase);
 

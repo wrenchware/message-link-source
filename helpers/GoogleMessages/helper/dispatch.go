@@ -13,7 +13,7 @@ import (
 
 // A typing ping still queued or on its way when a message is sent. Typing waits in the mutation queue so a late one
 // does not reach the phone after the message it led to (Google has no stop to take it back); a send queued behind one
-// that was waiting out a slow relay waited with it, for up to its three seconds. One not started yet is dropped. One
+// that is waiting out a slow relay would wait with it, for up to its three seconds. One not started yet is dropped. One
 // already posted keeps typingGrace to be answered: letting go of it cannot take back what the relay accepted, so a
 // stalled one may still arrive after the message, as it could when its own three seconds ran out.
 var errTypingSuperseded = errors.New("typing superseded by a send")

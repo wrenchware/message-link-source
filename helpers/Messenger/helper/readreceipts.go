@@ -202,7 +202,7 @@ func (a *adapter) encryptedRead(evt *events.Receipt) {
 	if evt == nil {
 		return
 	}
-	// Which kinds of receipt Facebook actually sends over this connection is not documented anywhere we can check,
+	// Which kinds of receipt Facebook actually sends over this connection is not documented anywhere,
 	// and every kind but reading and delivery is dropped here — so the kind is recorded even when nothing is done with it.
 	var kind receiptKind
 	switch evt.Type {

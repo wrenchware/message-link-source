@@ -66,8 +66,8 @@ public sealed class FileKeyStateProtector : IStateProtector
     private byte[] ReadKey() => ReadKey(keyPath);
 
     // The mode is read from the open handle, not the path, so it cannot change between the check and the read. Windows
-    // has no mode bits; the server's folder permissions are what protect the file there. The Messenger helper's key is read
-    // by the same rules (HelperKeyFileCells; protectionKey in protection_linux.go).
+    // has no mode bits; the server's folder permissions are what protect the file there. The Messenger helper's key is
+    // read by the same rules (HelperKeyFileCells; protectionKey in protection_linux.go).
     internal static byte[] ReadKey(string keyPath)
     {
         using var file = new FileStream(keyPath, FileMode.Open, FileAccess.Read, FileShare.Read);

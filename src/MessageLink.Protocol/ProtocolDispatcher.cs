@@ -13,9 +13,10 @@ namespace MessageLink.Protocol;
 /// The host's end of one connection: answers <c>hello</c>, then runs each <c>req</c> against the real port and sends
 /// exactly one <c>res</c> for it. Requests run at once, each on its own task, so a slow phone read never holds up
 /// another call. A <c>cancel</c> signals the request's token and nothing more: a request that had not finished answers
-/// <c>cancelled</c>, one that had answers its result (a backend that ignores its token still gets to answer).
-/// Errors reach the wire only through <see cref="ProtocolErrors.From"/>, so no exception message leaves the server. A mutation
-/// goes through the <see cref="OperationJournal"/>, so a repeat of the same client operation id is answered, never done twice.
+/// <c>cancelled</c>, one that had answers its result (a backend that ignores its token still gets to answer). Errors
+/// reach the wire only through <see cref="ProtocolErrors.From"/>, so no exception message leaves the server. A mutation
+/// goes through the <see cref="OperationJournal"/>, so a repeat of the same client operation id is answered, never done
+/// twice.
 /// </summary>
 public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolServices services, string appVersion,
     ProtocolCallStats? stats = null, Action<string>? log = null, OperationJournal? journal = null, MediaReadCache? mediaCache = null)
@@ -31,19 +32,22 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
 
     private delegate Prepared Prepare(ProtocolDispatcher connection, ProtocolServices services, RequestFrame request);
 
-    /// <summary>What a method that belongs to the connection, not to a port, may do once its answer has been sent.</summary>
+    /// <summary>What a method that belongs to the connection, not to a port, may do once its answer has been
+    /// sent.</summary>
     private sealed class AfterResponse { public Action? Then; }
 
     private delegate Task<byte[]> Own(ProtocolDispatcher connection, RequestFrame request, AfterResponse after, CancellationToken cancellationToken);
 
-    // A read has Run; a mutation has Prepare, which validates and finds its port without recording anything, so a request
-    // that is refused at the door never takes up an operation id. A method about the connection itself (the event feed) has Own.
-    // Settles: the call can change an account's state, so the answer waits for the state it caused (see SettleAsync).
+    // A read has Run; a mutation has Prepare, which validates and finds its port without recording anything, so a
+    // request that is refused at the door never takes up an operation id. A method about the connection itself (the
+    // event feed) has Own. Settles: the call can change an account's state, so the answer waits for the state it caused
+    // (see SettleAsync).
     private sealed record Route(Type? Params, Type Result, Run? Run, Prepare? Prepare = null, Own? Own = null, bool Settles = false);
 
     /// <summary>
-    /// What makes a mutation happen at most once. A server that serves more than one connection passes the same journal to each
-    /// dispatcher, so a client that reconnects finds the operation it started; a dispatcher given none keeps its own.
+    /// What makes a mutation happen at most once. A server that serves more than one connection passes the same journal
+    /// to each dispatcher, so a client that reconnects finds the operation it started; a dispatcher given none keeps
+    /// its own.
     /// </summary>
     public OperationJournal Journal { get; } = journal ?? new OperationJournal(log: log);
 
@@ -51,21 +55,25 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
     private readonly MediaReadCache readCache = mediaCache ?? new MediaReadCache();
 
     private readonly ConcurrentDictionary<string, CancellationTokenSource> running = new(StringComparer.Ordinal);
-    // The running requests that change something at a provider (a send, a reaction, a read mark): they outlive the connection by OutlivingGrace.
+    // The running requests that change something at a provider (a send, a reaction, a read mark): they outlive the
+    // connection by OutlivingGrace.
     private readonly ConcurrentDictionary<string, byte> outliving = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// How long a provider change already under way keeps running once its connection has closed. Cut off at once, a send that had reached the service
-    /// was journaled as an unknown outcome and went anyway: the phone dropped mid-send and showed its two texts as uncertain until Google's copies came
-    /// 40 s later (owner's phone). Let run, the journal holds what happened, and the client that comes back reads it (ops.status).
+    /// How long a provider change already under way keeps running once its connection has closed. Cut off at once, a
+    /// send that has reached the service is journaled as an unknown outcome and goes anyway: a phone that dropped
+    /// mid-send showed its two texts as uncertain until Google's copies came 40 s later. Let run, the journal holds
+    /// what happened, and the client that comes back reads it (ops.status).
     /// </summary>
     public static TimeSpan OutlivingGrace { get; set; } = TimeSpan.FromMinutes(2);
     // Only the read loop touches it.
     private bool greeted;
-    // The version this connection's hello chose. Written by the read loop before any request of the connection is run, and read by those requests and the feed.
+    // The version this connection's hello chose. Written by the read loop before any request of the connection is run,
+    // and read by those requests and the feed.
     private volatile int negotiated = ProtocolVersion.Minimum;
 
-    /// <summary>Reads frames until the connection closes, then cancels what is still running and closes it from this end.</summary>
+    /// <summary>Reads frames until the connection closes, then cancels what is still running and closes it from this
+    /// end.</summary>
     public async Task RunAsync(CancellationToken cancellationToken = default)
     {
         try
@@ -77,14 +85,15 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
         catch (OperationCanceledException) { }
         finally
         {
-            // A source is never disposed: a request's own task may be racing a cancel, and an undisposed source that never
-            // started a timer or linked to another holds nothing.
+            // A source is never disposed: a request's own task may be racing a cancel, and an undisposed source that
+            // never started a timer or linked to another holds nothing.
             foreach (var (id, source) in running)
                 if (outliving.ContainsKey(id)) source.CancelAfter(OutlivingGrace); else source.Cancel();
             await EndFeedAsync().ConfigureAwait(false);
-            // What this connection stated no longer counts (ServerClientState), nor its version.
+            // What this connection stated stops counting (ServerClientState), and so does its version.
             EndClientState();
-            // The media this connection was reading: its wake held the bytes for up to 30 s after the close, and each reconnect made another.
+            // The media this connection was reading: left to its wake, the bytes stay up to 30 s after the close, and
+            // each reconnect makes another.
             readCache.Dispose();
             services.Connections?.Closed(this);
             channel.Close();
@@ -112,7 +121,8 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
             var subscription = events.Subscribe(parameters.Since, parameters.Epoch);
             var cancel = new CancellationTokenSource();
             var begin = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            // What the client already holds counts as sent: a feed that resumes after `since` has nothing older to deliver.
+            // What the client already holds counts as sent: a feed that resumes after `since` has nothing older to
+            // deliver.
             var sent = new FeedPosition(subscription.Resync ? 0 : parameters.Since ?? 0);
             // Typing of others, for a client that asked: beside the events, not in their sequence (EventKinds.Typing).
             Task? typingPump = null;
@@ -156,8 +166,9 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
         if (old.TypingPump is { } typing) await typing.ConfigureAwait(false);
     }
 
-    // A typing frame is not part of the feed's sequence: seq 0, never replayed, and what a slow connection has not taken yet is replaced by
-    // the newest snapshot of each conversation (TypingSlot). It follows the answer that announced the feed, like the feed itself.
+    // A typing frame is not part of the feed's sequence: seq 0, never replayed, and what a slow connection has not
+    // taken yet is replaced by the newest snapshot of each conversation (TypingSlot). It follows the answer that
+    // announced the feed, like the feed itself.
     private async Task TypingPumpAsync(TypingSubscription typing, Task begin, string epoch, CancellationToken cancellationToken)
     {
         try
@@ -181,8 +192,8 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
             await begin.WaitAsync(cancellationToken).ConfigureAwait(false);
             while (await subscription.ReadAsync(cancellationToken).ConfigureAwait(false) is { } item)
             {
-                // A kind or a signal newer than this connection's version takes no frame (an older client was never told the word), but its place in the
-                // sequence counts as sent.
+                // A kind or a signal newer than this connection's version takes no frame (an older client was never
+                // told the word), but its place in the sequence counts as sent.
                 var kind = KindOf(item);
                 if (!Sends(kind, item.Signal))
                 {
@@ -200,7 +211,8 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
                         : ProtocolJson.ToElement(item.Event!));
                 if (!Compatible()) return;
                 await channel.SendAsync(Frames.Serialize(frame), cancellationToken).ConfigureAwait(false);
-                // Only now is the frame in the channel ahead of whatever is written next, which is what an answer that waits for it needs.
+                // Only now is the frame in the channel ahead of whatever is written next, which is what an answer that
+                // waits for it needs.
                 sent.Advance(item.Seq);
             }
         }
@@ -217,22 +229,26 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
         item.IsResync ? EventKinds.Resync : item.History is not null ? EventKinds.History : item.Row is not null ? EventKinds.Row : item.State is not null ? EventKinds.State
         : item.Signal is not null ? EventKinds.Account : item.CaughtUp is not null ? EventKinds.CaughtUp : item.Shared is not null ? EventKinds.Shared : EventKinds.Realtime;
 
-    // Whether this connection's version has the kind (EventKinds.Since) and the signal (AccountSignals.Since). A signal with no version of its own goes to the newest only.
+    // Whether this connection's version has the kind (EventKinds.Since) and the signal (AccountSignals.Since). A signal
+    // with no version of its own goes to the newest only.
     private bool Sends(string kind, AccountSignal? signal) =>
         negotiated >= EventKinds.Since[kind] && (signal is null || negotiated >= AccountSignals.Since.GetValueOrDefault(signal.Name, ProtocolVersion.Current));
 
-    // The state as this connection's version can read it. A client below 16 has no "deviceMissing" among the encrypted states, and the word in a state frame would make the whole frame
-    // unreadable to it (it would keep no state at all). It is given Down: encrypted conversations are on and carry nothing, which is true, says "can't send or receive here right now" without
-    // claiming Facebook removed the device (DeviceGone) and without the "turn it on again to register" prompt that Facebook's removal gets, and is never the healthy "On" that Ready and Unknown show.
-    // The server's own state, and a client of 16, keep the real word.
+    // The state as this connection's version can read it. A client below 16 has no "deviceMissing" among the encrypted
+    // states, and the word in a state frame would make the whole frame unreadable to it (it would keep no state at
+    // all). It is given Down: encrypted conversations are on and carry nothing, which is true, says "can't send or
+    // receive here right now" without claiming Facebook removed the device (DeviceGone) and without the "turn it on
+    // again to register" prompt that Facebook's removal gets, and is never the healthy "On" that Ready and Unknown
+    // show. The server's own state, and a client of 16, keep the real word.
     private ServerState ForConnection(ServerState state) =>
         negotiated < ProtocolVersion.AccountMove && state.Messenger is { Encrypted: MessengerEncryption.DeviceMissing } messenger
             ? state with { Messenger = messenger with { Encrypted = MessengerEncryption.Down } }
             : state;
 
     /// <summary>
-    /// How far this connection's feed has written: the highest sequence number in the channel. An answer that must follow a state waits
-    /// for it, so on the one connection the state precedes the answer. Ending the feed releases every waiter.
+    /// How far this connection's feed has written: the highest sequence number in the channel. An answer that must
+    /// follow a state waits for it, so on the one connection the state precedes the answer. Ending the feed releases
+    /// every waiter.
     /// </summary>
     private sealed class FeedPosition(long start)
     {
@@ -282,28 +298,32 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
     private readonly object answeringGate = new();
     private int answering;
     private TaskCompletionSource? answered;
-    // Read and written only under answeringGate, so that "is it draining" and "count this request" are one step: a request accepted a moment before
-    // draining began is counted (and waited for), one after it is refused, and none can slip between the two uncounted.
+    // Read and written only under answeringGate, so that "is it draining" and "count this request" are one step: a
+    // request accepted a moment before draining began is counted (and waited for), one after it is refused, and none
+    // can slip between the two uncounted.
     private bool draining;
 
-    /// <summary>From now on a request is refused (<c>unavailable</c>, before anything runs); the ones already accepted go on to their answers (see <see cref="WhenAnsweredAsync"/>).</summary>
+    /// <summary>From now on a request is refused (<c>unavailable</c>, before anything runs); the ones already accepted
+    /// go on to their answers (see <see cref="WhenAnsweredAsync"/>).</summary>
     public void BeginDraining()
     {
         lock (answeringGate) draining = true;
     }
 
-    /// <summary>Completes once every request accepted so far has had its answer written to the channel. A request accepted after this call is not waited for.</summary>
+    /// <summary>Completes once every request accepted so far has had its answer written to the channel. A request
+    /// accepted after this call is not waited for.</summary>
     public Task WhenAnsweredAsync()
     {
         lock (answeringGate) return answered?.Task ?? Task.CompletedTask;
     }
 
     /// <summary>
-    /// The most requests one connection may have accepted and not yet answered. Each runs on a task of its own and may hold a response in memory until
-    /// the peer reads it, so a connection that asks without end (or never reads what it is sent) is held to this rather than to the server's memory. Real
-    /// use is a few dozen at a burst, a stress run of 200 at once among them; a request over it is refused, before anything runs, as <c>unavailable</c> and transient, the
-    /// same refusal and the same standing as one made while the server is closing: it never reached the journal, so a mutation refused this way
-    /// definitely did not happen. One that was accepted is never dropped.
+    /// The most requests one connection may have accepted and not yet answered. Each runs on a task of its own and may
+    /// hold a response in memory until the peer reads it, so a connection that asks without end (or never reads what it
+    /// is sent) is held to this rather than to the server's memory. Real use is a few dozen at a burst, a stress run of
+    /// 200 at once among them; a request over it is refused, before anything runs, as <c>unavailable</c> and transient,
+    /// the same refusal and the same standing as one made while the server is closing: it never reached the journal, so
+    /// a mutation refused this way definitely did not happen. One that was accepted is never dropped.
     /// </summary>
     public const int DefaultMaxRequestsInFlight = 256;
 
@@ -312,7 +332,8 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
 
     private enum Admission { Accepted, Draining, Busy }
 
-    // Not Accepted when draining has begun or the connection is at its ceiling: nothing is counted, and the request is refused.
+    // Not Accepted when draining has begun or the connection is at its ceiling: nothing is counted, and the request is
+    // refused.
     private Admission TryBeginAnswer()
     {
         lock (answeringGate)
@@ -324,7 +345,8 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
         }
     }
 
-    // The first refusal and then one in a hundred, as the door's refusals: a peer that keeps asking does not fill the log.
+    // The first refusal and then one in a hundred, as the door's refusals: a peer that keeps asking does not fill the
+    // log.
     private int busy;
 
     private void NoteBusy()
@@ -350,7 +372,8 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
     {
         if (!Frames.TryParse(text, out var frame, out var refusal))
         {
-            // Answer a request whose shape was wrong rather than leave its caller waiting; anything else has nobody to answer.
+            // Answer a request whose shape was wrong rather than leave its caller waiting; anything else has nobody to
+            // answer.
             if (SalvageId(text) is { } id) await SendAsync(ResponseFrame.Failure(id, refusal)).ConfigureAwait(false);
             return;
         }
@@ -363,8 +386,9 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
                 await SendAsync(ResponseFrame.Failure(request.Id, new ProtocolError(ProtocolErrorCodes.InvalidRequest, "Say hello first."))).ConfigureAwait(false);
                 break;
             case RequestFrame request:
-                // Before anything is run: a request refused for this is one the journal never saw, so its caller may ask again of the next server. The
-                // check and the count are one step (TryBeginAnswer), so a request is either waited for by a drain or refused by it.
+                // Before anything is run: a request refused for this is one the journal never saw, so its caller may
+                // ask again of the next server. The check and the count are one step (TryBeginAnswer), so a request is
+                // either waited for by a drain or refused by it.
                 var admission = TryBeginAnswer();
                 if (admission != Admission.Accepted)
                 {
@@ -395,8 +419,9 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
     }
 
     /// <summary>
-    /// The highest protocol version this connection offers: <see cref="ProtocolVersion.Current"/>, unless a server is made to speak less (the harness's stand-in
-    /// for a server from before a version, which a client must still work with).
+    /// The highest protocol version this connection offers: <see cref="ProtocolVersion.Current"/>, unless a server is
+    /// made to speak less (the harness's stand-in for a server from before a version, which a client must still work
+    /// with).
     /// </summary>
     public int HighestProtocol { get; init; } = ProtocolVersion.Current;
 
@@ -434,7 +459,8 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
         {
             if (!Routes.TryGetValue(request.Method, out route))
                 throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.UnknownMethod, "The server does not offer that method."));
-            // A method newer than this connection's version is not supported to it, before anything of the request is read ("Client compatibility").
+            // A method newer than this connection's version is not supported to it, before anything of the request is
+            // read ("Client compatibility").
             if (negotiated < ProtocolMethods.SinceOf(request.Method)) throw new NotSupportedException();
             // The result is serialized once, straight into the frame, rather than into a JSON tree and out of it again.
             if (route.Own is { } own) response = Frames.SerializeResult(request.Id, await own(this, request, after, source.Token).ConfigureAwait(false));
@@ -455,9 +481,11 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
         }
         running.TryRemove(request.Id, out _);
         outliving.TryRemove(request.Id, out _);
-        // Only a method this server knows is named in the measurements; whatever else a peer sends is not echoed anywhere.
+        // Only a method this server knows is named in the measurements; whatever else a peer sends is not echoed
+        // anywhere.
         if (route is not null) stats?.Record(request.Method, Stopwatch.GetElapsedTime(started));
-        // After a failure too: what an action did before it failed (a sign-in that expired) is in the state the caller reads next.
+        // After a failure too: what an action did before it failed (a sign-in that expired) is in the state the caller
+        // reads next.
         if (route is { Settles: true }) await SettleAsync().ConfigureAwait(false);
         await SendTextAsync(response).ConfigureAwait(false);
         after.Then?.Invoke();
@@ -542,7 +570,8 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
             return JsonSerializer.SerializeToUtf8Bytes<TResult>(await call(target, cancellationToken).ConfigureAwait(false), ProtocolJson.Options);
         });
 
-    // A read that needs more of the host than its port (the host's own restore, for the calls that connect Google Messages).
+    // A read that needs more of the host than its port (the host's own restore, for the calls that connect Google
+    // Messages).
     private static Route OfServer<TPort, TResult>(Func<ProtocolServices, TPort?> port, Func<ProtocolServices, TPort, CancellationToken, Task<TResult>> call)
         where TPort : class
         => new(null, typeof(TResult), async (services, _, _, cancellationToken) =>
@@ -551,21 +580,23 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
             return JsonSerializer.SerializeToUtf8Bytes<TResult>(await call(services, target, cancellationToken).ConfigureAwait(false), ProtocolJson.Options);
         });
 
-    // A mutation. Everything that can be wrong with the request is found here, before the journal records anything; what
-    // Call does is the one thing the journal guards.
+    // A mutation. Everything that can be wrong with the request is found here, before the journal records anything;
+    // what Call does is the one thing the journal guards.
     private static Route Mutation<TPort, TParams, TResult>(Func<ProtocolServices, TPort?> port, Func<TPort, TParams, CancellationToken, Task<TResult>> call)
         where TPort : class where TParams : MutationParams
         => Mutation<TPort, TParams, TResult>(port, (_, target, parameters, cancellationToken) => call(target, parameters, cancellationToken));
 
-    // A mutation whose call needs more of the host than its port (a send of uploaded files needs the upload store), and that
-    // checks the request against it at the door, before the journal records anything. `check` throws what refuses the request.
+    // A mutation whose call needs more of the host than its port (a send of uploaded files needs the upload store), and
+    // that checks the request against it at the door, before the journal records anything. `check` throws what refuses
+    // the request.
     private static Route Mutation<TPort, TParams, TResult>(Func<ProtocolServices, TPort?> port,
         Func<ProtocolServices, TPort, TParams, CancellationToken, Task<TResult>> call, Action<ProtocolServices, TParams>? check = null, bool settles = false)
         where TPort : class where TParams : MutationParams
         => Mutation<TPort, TParams, TResult>(port, (services, target, parameters, _, cancellationToken) => call(services, target, parameters, cancellationToken), check, settles);
 
-    // The full form: a mutation that reports progress to the connection that made it. The reports are written, in order, before the call
-    // returns, so they reach the caller ahead of the answer; the journal never sees them. `settles`: see SettleAsync.
+    // The full form: a mutation that reports progress to the connection that made it. The reports are written, in
+    // order, before the call returns, so they reach the caller ahead of the answer; the journal never sees them.
+    // `settles`: see SettleAsync.
     private static Route Mutation<TPort, TParams, TResult>(Func<ProtocolServices, TPort?> port,
         Func<ProtocolServices, TPort, TParams, IProgress<string>, CancellationToken, Task<TResult>> call, Action<ProtocolServices, TParams>? check, bool settles)
         where TPort : class where TParams : MutationParams
@@ -602,7 +633,8 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
     private static TParams ReadParams<TParams>(RequestFrame request) where TParams : class
     {
         TParams? value = null;
-        // Params left out read as an empty object, so a method whose members are all optional (chats.list) may omit them.
+        // Params left out read as an empty object, so a method whose members are all optional (chats.list) may omit
+        // them.
         try { value = request.HasParams ? request.ParamsAs<TParams>() : JsonSerializer.Deserialize<TParams>("{}", ProtocolJson.Options); }
         catch (Exception ex) when (ex is JsonException or NotSupportedException) { }
         if (value is null || !ParamsShape.IsComplete(value))
@@ -661,8 +693,9 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
         [ProtocolMethods.ContactsStartWithMessage] = Mutation<IFirstMessageStarter, StartWithMessageParams, ChatSummary>(s => s.FirstMessage, (port, p, ct) => port.StartDirectWithMessageAsync(p.Contact, p.Text, ct)),
         [ProtocolMethods.SnoozesSet] = Mutation<IChatSnoozes, SnoozeSetParams>(s => s.Snoozes, (port, p, ct) => port.SetAsync(p.Profile, p.ChatId, p.Until, ct)),
 
-        // Files to send: the upload is claimed when the send starts and deleted when it ends, however it ended. A send that names an
-        // upload this server does not hold finished and unclaimed fails invalid_request, before anything is asked of a provider.
+        // Files to send: the upload is claimed when the send starts and deleted when it ends, however it ended. A send
+        // that names an upload this server does not hold finished and unclaimed fails invalid_request, before anything
+        // is asked of a provider.
         [ProtocolMethods.AttachmentsSend] = Mutation<IAttachmentBackend, AttachmentSendParams, SendReceipt>(s => s.Attachments,
             async (s, port, p, ct) =>
             {

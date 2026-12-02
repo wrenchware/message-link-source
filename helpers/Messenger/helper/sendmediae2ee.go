@@ -24,7 +24,7 @@ import (
 )
 
 // How Messenger carries a file of a given kind. The upload type decides which key schedule encrypts it; the message
-// shape decides how the other end draws it; the read name is what our own download path calls that shape, so a file
+// shape decides how the other end draws it; the read name is what this helper's download path calls that shape, so a file
 // this computer sends is described exactly the way one it receives is.
 type mediaShape struct {
 	upload whatsmeow.MediaType

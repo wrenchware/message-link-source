@@ -123,8 +123,8 @@ func (card cardTemplate) logShape(message string) {
 
 // A laid-out card's words and choices share the kept card_text cell (and a backup's cardText). Plain words are kept as
 // they are, which is how Meta AI's card text always was; anything with choices, or words that could be mistaken for
-// this form, is cardForm and JSON, which reads back exactly. The first build of this, on
-// 2026-11-14, kept words and choices joined by a record separator; those still read.
+// this form, is cardForm and JSON, which reads back exactly. An earlier form, words and
+// choices joined by a record separator, still reads.
 const (
 	cardForm   = "\x00card1:"
 	choiceMark = "\x1e"

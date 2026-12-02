@@ -3,8 +3,9 @@ using MessageLink.Core.Services;
 namespace MessageLink.App.Services.GoogleVoice;
 
 // Google Voice's send call carries a picture and nothing else (libgv's ReqSendSMS media types are JPEG, PNG, TIFF, GIF,
-// BMP and WebP; upstream's bridge declares images only). So anything that is not an image, a recorded voice message or a
-// chosen audio file among them, is refused here before a byte is staged, and the helper's ui.sendMedia refuses it again.
+// BMP and WebP; upstream's bridge declares images only). So anything that is not an image, a recorded voice message or
+// a chosen audio file among them, is refused here before a byte is staged, and the helper's ui.sendMedia refuses it
+// again.
 internal static partial class GoogleVoicePhotos
 {
     public const int Limit = 2 * 1024 * 1024;

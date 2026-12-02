@@ -6,13 +6,12 @@ import (
 	"sync/atomic"
 )
 
-// Every form a kept cell has been sealed in, on either platform: this build's own (protectedPrefix), Windows' (MLP 1),
-// the Linux server's before its rename (MSP 2, until 2026-11-28) and the Linux server's now (MLS 1). A store copied from
-// another platform or an older build can hold any of them. None of the others is plaintext: the startup migration leaves
-// such a cell exactly as it is, and a read refuses it. Until #130 the startup migration opened the Linux server's MSP 2
-// and sealed it again as MLS 1; every store had been migrated (resealed=0 on 2026-11-28), so MSP 2 is now refused like
-// any foreign seal. Windows' seal from before its 2026-11 rename is DPAPI output under another four-byte prefix, which
-// the header test below refuses; no store held one when it was renamed.
+// Every form a kept cell can be sealed in, on either platform: this build's own (protectedPrefix), Windows' (MLP 1),
+// the Linux server's under the product's earlier name (MSP 2) and the Linux server's current one (MLS 1). A store
+// copied from another platform or an earlier build can hold any of them. None of the others is plaintext: the startup
+// migration leaves such a cell exactly as it is, and a read refuses it. MSP 2 is refused like any foreign seal; no
+// store still holds one. Windows' seal under the earlier name is DPAPI output under another four-byte prefix, which the
+// header test below refuses.
 var knownSealPrefixes = [][]byte{{'M', 'L', 'P', 1}, {'M', 'S', 'P', 2}, {'M', 'L', 'S', 1}}
 
 // What CryptProtectData output begins with: dwVersion 1, then the provider GUID df9d8cd0-1501-11d1-8c7a-00c04fc297eb.

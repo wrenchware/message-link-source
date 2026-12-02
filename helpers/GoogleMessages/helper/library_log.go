@@ -9,17 +9,16 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// The library's own warnings and errors, reduced to their level and message. They were discarded, which is why a
-// pairing the phone dropped on 2026-09-23 left nothing to say why. Only a message made of words passes: the library's
+// The library's own warnings and errors, reduced to their level and message, so a pairing the phone drops leaves
+// something to say why. Only a message made of words passes: the library's
 // fields and any message carrying ids, numbers, addresses or text from the network are dropped, and what passes goes
 // to the app as an event rather than to a file.
 var libraryMessage = regexp.MustCompile(`^[A-Za-z][A-Za-z ,'()-]{0,95}$`)
 
 // The HTTP status Google answered with; only the number passes. The listen request's line carries it as status_code;
 // otherwise it is read from the error, in any of the library's shapes: "HTTP 401: 16: …" (a RequestError), "unexpected
-// http 401" and "http 401 while polling" (an HTTPError). On 2026-09-23 acknowledgements failed every five seconds for
-// eight minutes before a restart met "unauthenticated", and the line could not say whether Google had answered 401 all
-// along.
+// http 401" and "http 401 while polling" (an HTTPError). Acknowledgements can fail every five seconds for minutes before
+// a restart meets "unauthenticated"; the status says whether Google answered 401 all along.
 var libraryStatus = regexp.MustCompile(`(?i)\bhttp ([1-5][0-9]{2})\b`)
 
 type libraryLine struct {

@@ -5,10 +5,13 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Protocol;
 
-/// <summary>An error as it crosses the wire. <paramref name="Message"/> is safe to show; see <see cref="ProtocolErrors.From"/>.</summary>
-/// <param name="Transient">The provider is putting this right by itself (<see cref="BackendException.Transient"/>).</param>
+/// <summary>An error as it crosses the wire. <paramref name="Message"/> is safe to show; see
+/// <see cref="ProtocolErrors.From"/>.</summary>
+/// <param name="Transient">The provider is putting this right by itself
+/// (<see cref="BackendException.Transient"/>).</param>
 /// <param name="OutcomeUnknown">A mutation may or may not have happened; it must be reported, never resent.</param>
-/// <param name="Done">The operation went through and only what followed it failed (<see cref="SendException.Done"/>); never to be offered again.</param>
+/// <param name="Done">The operation went through and only what followed it failed (<see cref="SendException.Done"/>);
+/// never to be offered again.</param>
 public sealed record ProtocolError(string Code, string Message,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Transient = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool OutcomeUnknown = false,
@@ -31,7 +34,8 @@ public static class ProtocolErrorCodes
     public const string FirstMessageRequired = "first_message_required";
     public const string NotSupported = "not_supported";
     public const string Cancelled = "cancelled";
-    /// <summary>A connect or sign-in refused with a fixed code word, which the message carries (and nothing else may): see <c>ProtocolDispatcher.IsCodeWord</c>.</summary>
+    /// <summary>A connect or sign-in refused with a fixed code word, which the message carries (and nothing else may):
+    /// see <c>ProtocolDispatcher.IsCodeWord</c>.</summary>
     public const string AccountFailed = "account_failed";
     // The protocol itself.
     public const string InvalidRequest = "invalid_request";
@@ -40,13 +44,16 @@ public static class ProtocolErrorCodes
     public const string Internal = "internal";
 }
 
-/// <summary>Code words an <see cref="ProtocolErrorCodes.AccountFailed"/> error carries that come from the server itself rather than from a provider.</summary>
+/// <summary>Code words an <see cref="ProtocolErrorCodes.AccountFailed"/> error carries that come from the server itself
+/// rather than from a provider.</summary>
 public static class AccountFailureWords
 {
-    /// <summary>This server does not run the provider at all (the Linux server and Google Messages, Google Voice or Instagram): nothing was tried, and trying again will not help.</summary>
+    /// <summary>This server does not run the provider at all (the Linux server and Google Messages, Google Voice or
+    /// Instagram): nothing was tried, and trying again will not help.</summary>
     public const string NotOnThisServer = "not_on_this_host";
 
-    /// <summary>The account is not one this server runs now (an added account that was removed, ProviderAccounts): nothing was tried.</summary>
+    /// <summary>The account is not one this server runs now (an added account that was removed, ProviderAccounts):
+    /// nothing was tried.</summary>
     public const string AccountMovedAway = "account_moved_away";
 }
 
@@ -71,7 +78,8 @@ public static class ProtocolErrors
         ProtocolErrorCodes.Internal,
     };
 
-    /// <summary>Whether this build knows <paramref name="code"/>. A code it does not know (from a newer host) says nothing certain about a mutation.</summary>
+    /// <summary>Whether this build knows <paramref name="code"/>. A code it does not know (from a newer host) says
+    /// nothing certain about a mutation.</summary>
     public static bool IsKnown(string code) => Failures.ContainsKey(code) || Known.Contains(code);
 
     /// <summary>
@@ -95,7 +103,8 @@ public static class ProtocolErrors
     /// The exception a caller of a port would have seen had it called the backend directly. An error that says its
     /// outcome is unknown always becomes an unknown-outcome <see cref="SendException"/>, whatever its code, because
     /// treating a mutation that may have happened as one that did not is the mistake that resends it. A code this build
-    /// does not know becomes a <see cref="BackendFailure.ServerError"/>, so a newer server cannot crash an older client.
+    /// does not know becomes a <see cref="BackendFailure.ServerError"/>, so a newer server cannot crash an older
+    /// client.
     /// </summary>
     public static Exception ToException(ProtocolError error)
     {

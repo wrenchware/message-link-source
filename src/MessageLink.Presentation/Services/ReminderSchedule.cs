@@ -2,26 +2,26 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Presentation.Services;
 
-// Who raises a reminder whose moment has come. App: Messages raises it now (or at its moment, which is near). DeliveredByWindows:
-// Windows showed it while Messages was closed, so nothing more is raised and the reminder is simply ended. LeftToWindows:
-// Windows still holds it and Messages cannot take it back (notifications were not registered this run), so Windows shows it.
+// Who raises a reminder whose moment has come. App: Message Link raises it now (or at its moment, which is near). DeliveredByWindows:
+// Windows showed it while Message Link was closed, so nothing more is raised and the reminder is simply ended. LeftToWindows:
+// Windows still holds it and Message Link cannot take it back (notifications were not registered this run), so Windows shows it.
 public enum ReminderHandOff { App, DeliveredByWindows, LeftToWindows }
 
 /// <summary>
 /// Reminders ("Remind me" on a message, and the reminder a snoozed conversation is owed) handed to Windows for their time,
-/// so they come on time while Messages is closed. Exactly one notification comes for each.
+/// so they come on time while Message Link is closed. Exactly one notification comes for each.
 /// </summary>
 /// <remarks>
 /// <para>The rule. While a reminder is more than <see cref="Lead"/> away, Windows holds it, scheduled under the reminder's
 /// record id, and the record says so (<see cref="NotificationRecord.ScheduledFor"/>): that record is the claim-once record
 /// every notification already has, so while Windows holds it the app's own delivery finds it claimed and stands down.
-/// Within <see cref="Lead"/> of the moment a running Messages takes it back — removes it from Windows' schedule, marks the
+/// Within <see cref="Lead"/> of the moment a running Message Link takes it back — removes it from Windows' schedule, marks the
 /// record TakenBack — and raises it itself at the moment, with everything the running app knows (the words when they may be
 /// shown, Pause, whether a snoozed conversation still has anything unread). A reminder Windows no longer holds once its
 /// moment has passed was shown by Windows, and is only ended.</para>
 /// <para>What that means around a restart. Closed at the moment: Windows shows it; the next start ends it. Started just
 /// before it: the first pass takes it back. Started just after: Windows has shown it. Quit inside the last
-/// <see cref="Lead"/>, after the app took it back: it comes at the next start, late, as every reminder did before this —
+/// <see cref="Lead"/>, after the app took it back: it comes at the next start, late —
 /// nothing is handed back to Windows at quit, because a quit (or a Windows sign-out) is no place for more work, and handing
 /// it back would need the record rewritten on the way out. A crash is the same.</para>
 /// <para>What Windows shows. Windows keeps a scheduled notification in its own store until it is shown, possibly for days,
@@ -31,13 +31,13 @@ public enum ReminderHandOff { App, DeliveredByWindows, LeftToWindows }
 /// <para>Accounts. Signing out of a service removes that service's reminders from Windows; signing back in schedules them
 /// again. An account that is merely not known yet (a service still connecting at a start) keeps its reminders with Windows,
 /// so a quick restart loses none; if one comes while that account is still unknown, Windows shows it and the app ends it
-/// once the account is back. Clicking one whose account has changed (signed out while Messages was closed) goes through the
+/// once the account is back. Clicking one whose account has changed (signed out while Message Link was closed) goes through the
 /// same record checks as every notification, which refuse another connection's record and open nothing of it.</para>
 /// </remarks>
 public sealed class ReminderSchedule(IScheduledNotifications windows, INotificationStore store, NotificationPreferences preferences,
     TimeProvider? clock = null, Action<string>? log = null)
 {
-    /// <summary>How long before its moment a running Messages takes a reminder back from Windows.</summary>
+    /// <summary>How long before its moment a running Message Link takes a reminder back from Windows.</summary>
     /// <remarks>Longer than the snooze service's 30-second pass, so a pass always lands inside it.</remarks>
     public static readonly TimeSpan Lead = TimeSpan.FromSeconds(45);
     private readonly TimeProvider clock = clock ?? TimeProvider.System;
@@ -101,8 +101,8 @@ public sealed class ReminderSchedule(IScheduledNotifications windows, INotificat
 
     /// <summary>
     /// Hands one reminder to Windows now and leaves every other one as it is. For a snooze made where nothing runs the
-    /// passes: "Remind me in 1 hour" clicked on a notification while Messages is closed, in the process Windows starts only
-    /// to handle that click and which ends straight after. A running Messages' next pass reconciles it with the rest. False
+    /// passes: "Remind me in 1 hour" clicked on a notification while Message Link is closed, in the process Windows starts only
+    /// to handle that click and which ends straight after. A running Message Link's next pass reconciles it with the rest. False
     /// when Windows cannot hold reminders here, notifications are off, the moment is too near, or it was shown already.
     /// </summary>
     public async Task<bool> AddAsync(NotificationContent content, DateTimeOffset at, bool messageReminder, CancellationToken token = default)

@@ -40,8 +40,8 @@ func TestNewSessionClientPreservesDefaultAndExplicitAuthUser(t *testing.T) {
 	}
 }
 
-// RotateCookies never renewed the sign-in (it changed only SIDCC and its siblings) and was retired in 0.1.309: a refused
-// saved session is tried once more without its short-lived cookies and then left to the app's browser profile.
+// RotateCookies does not renew the sign-in (it changes only SIDCC and its siblings), so the helper never calls it: a
+// refused saved session is tried once more without its short-lived cookies and then left to the app's browser profile.
 func TestRefusedSignInTriesOnlyWithoutShortLivedCookies(t *testing.T) {
 	sink := &capture{}
 	a := newAdapter(&output{encoder: json.NewEncoder(sink)})

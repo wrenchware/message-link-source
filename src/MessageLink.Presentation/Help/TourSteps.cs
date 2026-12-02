@@ -10,7 +10,7 @@ namespace MessageLink.Presentation.Help;
 public sealed record TourStep(string Id, string Title, string Body, string? Target, string Topic, bool OnlyWithoutAccounts = false);
 
 /// <summary>
-/// The tour Messages offers on its first run, and from Help whenever asked. It shows what is easy to miss rather than what
+/// The tour Message Link offers on its first run, and from Help whenever asked. It shows what is easy to miss rather than what
 /// anyone would find, points only at the window's own furniture, and never opens, reads or sends anything: every stop
 /// is words and an arrow.
 /// </summary>

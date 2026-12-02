@@ -26,7 +26,7 @@ public sealed partial class ConversationViewModel
         { TimeSearchOpen(around, 0); return true; }
         var page = version == generation && ContainsChat(hit.Chat.Id) ? await ReadBackToAsync(hit.Message, version) : 0;
         if (Contains(hit.Message)) { TimeSearchOpen("paged", page); return true; }
-        // Said once, plainly, and as what it is. Search now finds Messenger's whole kept history, much of which is further
+        // Said once, plainly, and as what it is. Search finds Messenger's whole kept history, much of which is further
         // back than a conversation holds (ConversationCache.MaxMessages): that message exists, it is only out of reach.
         if (version == generation)
         {
@@ -71,7 +71,7 @@ public sealed partial class ConversationViewModel
     }
 
     // Reads older pages until the message is in the history, and one page more for what led up to it, then draws once.
-    // Drawing each page as it came put every one of them on screen and moved the rows under the reader each time; the
+    // Drawing each page as it came would put every one of them on screen and move the rows under the reader each time; the
     // history is drawn here only when it holds the message, and the view puts it in place before showing it. The extra
     // page is kept only while the message is still within the newest ConversationCache.MaxMessages.
     private async Task<int> ReadBackToAsync(ChatMessage target, long version)
@@ -116,7 +116,7 @@ public sealed partial class ConversationViewModel
 
     // Whether the loaded history of the message's own conversation reaches back past its moment. A merge is judged by that
     // member's rows alone: one service's rows can reach back months further than another's (a merge's history holds its
-    // newest 1,000 across services), and judging by the oldest row of any service called a message gone that was only
+    // newest 1,000 across services), and judging by the oldest row of any service would call a message gone that is only
     // further back than its own service's rows.
     private bool ReachesBack(ChatMessage message)
     {

@@ -88,8 +88,8 @@ internal sealed partial class GoogleMessagesBackend
         catch (Exception) { /* A fingerprint not kept only delays noticing. */ }
     }
 
-    // Definite and never retried: nothing was sent. Read for the current profile every time, so a flag seen under another
-    // pairing never blocks this one.
+    // Definite and never retried: nothing was sent. Read for the current profile every time, so a flag seen under
+    // another pairing never blocks this one.
     internal async Task ThrowIfRenumberedAsync()
     {
         if (await NotificationIdentity.ProfileAsync(tokens) is not { } profile) return;

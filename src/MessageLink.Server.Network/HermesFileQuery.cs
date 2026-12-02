@@ -9,10 +9,12 @@ internal enum HermesFileKind { Picture, Document, Audio, Other }
 internal enum HermesFileColumn { Name, Assistant, From, Date, Size }
 
 /// <summary>
-/// Which Hermes files the Files page shows and how: a kind, an assistant, who sent them and words in the name; the column it is sorted by and which way;
-/// how many are shown; and which file's details are open. Read from an address or a form at the page's edge (<see cref="Parse"/>), where anything unknown falls
-/// back to its default, and written back into one (<see cref="Href"/>, <see cref="Fields"/>), so a filter, a sort, Show more and Details are each an address
-/// that works with no script and survives a reload. Every rule of the list lives here; the page only draws what <see cref="Apply"/> answers.
+/// Which Hermes files the Files page shows and how: a kind, an assistant, who sent them and words in the name; the
+/// column it is sorted by and which way; how many are shown; and which file's details are open. Read from an address or
+/// a form at the page's edge (<see cref="Parse"/>), where anything unknown falls back to its default, and written back
+/// into one (<see cref="Href"/>, <see cref="Fields"/>), so a filter, a sort, Show more and Details are each an address
+/// that works with no script and survives a reload. Every rule of the list lives here; the page only draws what
+/// <see cref="Apply"/> answers.
 /// </summary>
 internal sealed record HermesFileQuery(
     HermesFileKind? Kind = null, string Assistant = "", bool? FromHermes = null, string Search = "",
@@ -56,7 +58,8 @@ internal sealed record HermesFileQuery(
         return (known, (dash < 0 ? "" : value[(dash + 1)..]) switch { "desc" => true, "asc" => false, _ => FirstWayDown(known) });
     }
 
-    /// <summary>Which way a column sorts when it is first chosen: dates and sizes biggest first, words from A.</summary>
+    /// <summary>Which way a column sorts when it is first chosen: dates and sizes biggest first, words from
+    /// A.</summary>
     public static bool FirstWayDown(HermesFileColumn column) => column is HermesFileColumn.Date or HermesFileColumn.Size;
 
     /// <summary>The sort as the address says it, such as <c>size-desc</c>.</summary>
@@ -72,16 +75,19 @@ internal sealed record HermesFileQuery(
         HermesFileKind.Picture => "pictures", HermesFileKind.Document => "documents", HermesFileKind.Audio => "audio", _ => "other",
     };
 
-    /// <summary>Whether Show more can show more than this page does (an address can't ask past <see cref="MostShown"/>).</summary>
+    /// <summary>Whether Show more can show more than this page does (an address can't ask past
+    /// <see cref="MostShown"/>).</summary>
     public bool CanShowMore => Shown < MostShown;
 
     /// <summary>Whether anything narrows the list (a kind, an assistant, a sender or words).</summary>
     public bool Filtered => Kind is not null || Assistant.Length > 0 || FromHermes is not null || Search.Length > 0;
 
-    /// <summary>The same filters with nothing else: the list as it first shows them, and what the selection's forms carry back.</summary>
+    /// <summary>The same filters with nothing else: the list as it first shows them, and what the selection's forms
+    /// carry back.</summary>
     public HermesFileQuery FiltersOnly => Default with { Kind = Kind, Assistant = Assistant, FromHermes = FromHermes, Search = Search, Sort = Sort, Descending = Descending };
 
-    /// <summary>The fields that differ from the default, in a fixed order: the address's query, and the hidden fields of a form that comes back here.</summary>
+    /// <summary>The fields that differ from the default, in a fixed order: the address's query, and the hidden fields
+    /// of a form that comes back here.</summary>
     public IEnumerable<KeyValuePair<string, string>> Fields
     {
         get
@@ -100,7 +106,8 @@ internal sealed record HermesFileQuery(
     public string Href(string? fragment = null) =>
         Path + (Fields.Any() ? "?" + string.Join("&", Fields.Select(f => f.Key + "=" + Uri.EscapeDataString(f.Value))) : "") + (fragment is null ? "" : "#" + fragment);
 
-    /// <summary>The address of the list sorted by a column: by it the other way when it is already, else its first way.</summary>
+    /// <summary>The address of the list sorted by a column: by it the other way when it is already, else its first
+    /// way.</summary>
     public HermesFileQuery SortedBy(HermesFileColumn column) =>
         this with { Sort = column, Descending = column == Sort ? !Descending : FirstWayDown(column), Open = "" };
 

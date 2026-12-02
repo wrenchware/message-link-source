@@ -9,14 +9,17 @@ using MessageLink.Protocol;
 namespace MessageLink.Client;
 
 /// <summary>
-/// Where the stores that were files draw from in a client of a Messages Server (<c>local</c> and <c>remote</c>): the rows
-/// of the replica once its server speaks <see cref="ProtocolVersion.SharedPreferences"/>, and otherwise the files exactly as before (a server of an older
-/// version keeps no such rows, and nothing kept there is lost). The in-process app and the loopback never make one: they keep their files.
+/// Where the stores that were files draw from in a client of a server (<c>local</c> and <c>remote</c>): the rows of the
+/// replica once its server speaks <see cref="ProtocolVersion.SharedPreferences"/>, and otherwise the files (a server of
+/// an older version keeps no such rows, and nothing kept there is lost). The in-process app and the loopback never make
+/// one: they keep their files.
 /// </summary>
 /// <remarks>
-/// Decided per call from the server view (<see cref="ServerView.RowsVersion"/>), which is the connection's version once settled (or not yet told of) and the last version
-/// heard otherwise, so a launch draws from where the last connection did. The rows of a client that has never met such a server start empty: what this PC kept
-/// in its files moves with the migration, not here. A change of source is logged once: <c>shared preferences source=rows|files host_protocol=</c>.
+/// Decided per call from the server view (<see cref="ServerView.RowsVersion"/>), which is the connection's version once
+/// settled (or not yet told of) and the last version heard otherwise, so a launch draws from where the last connection
+/// did. The rows of a client that has never met such a server start empty: what this PC kept in its files moves with
+/// the migration, not here. A change of source is logged once:
+/// <c>shared preferences source=rows|files host_protocol=</c>.
 /// </remarks>
 internal sealed class ReplicaPreferenceSource(ReplicatedStateStore replica, Action<string>? log = null)
 {
@@ -34,15 +37,17 @@ internal sealed class ReplicaPreferenceSource(ReplicatedStateStore replica, Acti
 }
 
 /// <summary>
-/// One category of the replica (<c>chatpref:</c>, <c>name:</c> or <c>snooze:</c>), held in memory: read whole once, then kept by this PC's own writes and by
-/// the replica's <see cref="ReplicatedStateStore.RemoteChanged"/>. The list asks for every conversation's pin, mute, snooze and names on every draw (thousands
-/// of reads an evening), which the files answered with a look at the folder; a query each would open the replica's file each time.
+/// One category of the replica (<c>chatpref:</c>, <c>name:</c> or <c>snooze:</c>), held in memory: read whole once,
+/// then kept by this PC's own writes and by the replica's <see cref="ReplicatedStateStore.RemoteChanged"/>. The list
+/// asks for every conversation's pin, mute, snooze and names on every draw (thousands of reads an evening), which the
+/// files answered with a look at the folder; a query each would open the replica's file each time.
 /// </summary>
 internal sealed class ReplicaRows : IDisposable
 {
     private readonly ReplicatedStateStore replica;
     private readonly string prefix;
-    // Every change and the first load, one at a time, so a remote change read back can never be overwritten by an older load or write.
+    // Every change and the first load, one at a time, so a remote change read back can never be overwritten by an older
+    // load or write.
     private readonly SemaphoreSlim gate = new(1, 1);
     private volatile ConcurrentDictionary<string, byte[]>? rows;
 
@@ -53,7 +58,8 @@ internal sealed class ReplicaRows : IDisposable
         replica.RemoteChanged += OnRemoteChanged;
     }
 
-    /// <summary>Keys of this category the server changed, once the rows here hold them, with when what changed them arrived (SharedListChanges tells the list).</summary>
+    /// <summary>Keys of this category the server changed, once the rows here hold them, with when what changed them
+    /// arrived (SharedListChanges tells the list).</summary>
     public event EventHandler<SharedRowsChange>? Changed;
 
     public async ValueTask<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) =>
@@ -62,7 +68,8 @@ internal sealed class ReplicaRows : IDisposable
     public async ValueTask<IReadOnlyList<KeyValuePair<string, byte[]>>> AllAsync(CancellationToken cancellationToken = default) =>
         [.. await LoadedAsync(cancellationToken).ConfigureAwait(false)];
 
-    /// <summary>Writes a row into the replica (which sends it on), or deletes it when <paramref name="value"/> is null, and then holds it here.</summary>
+    /// <summary>Writes a row into the replica (which sends it on), or deletes it when <paramref name="value"/> is null,
+    /// and then holds it here.</summary>
     public async Task WriteAsync(string key, byte[]? value, CancellationToken cancellationToken = default)
     {
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -108,8 +115,8 @@ internal sealed class ReplicaRows : IDisposable
             await gate.WaitAsync().ConfigureAwait(false);
             try
             {
-                // Not loaded yet: the first load reads them as they are now. Still told: what was drawn before the first read (the saved list at a start)
-                // is drawn again through that load.
+                // Not loaded yet: the first load reads them as they are now. Still told: what was drawn before the
+                // first read (the saved list at a start) is drawn again through that load.
                 if (rows is { } held)
                     foreach (var key in keys)
                     {
@@ -119,7 +126,8 @@ internal sealed class ReplicaRows : IDisposable
             }
             finally { gate.Release(); }
         }
-        // The replica could not be read now: the whole category is read again at the next use rather than kept half changed, and that read is the change.
+        // The replica could not be read now: the whole category is read again at the next use rather than kept half
+        // changed, and that read is the change.
         catch (Exception) { rows = null; }
         try { Changed?.Invoke(this, new SharedRowsChange(keys, arrived)); }
         catch (Exception) { /* a listener that fails must not drop the rows */ }
@@ -129,15 +137,17 @@ internal sealed class ReplicaRows : IDisposable
 }
 
 /// <summary>
-/// Pin, mute (timed or not), marked unread, archive on this PC and a service mute set aside, as rows <c>chatpref:&lt;H(profile, chat)&gt;.&lt;setting&gt;</c>
-/// holding the files' own JSON (<see cref="LocalChatPreferenceStore"/>), or the files themselves while the server keeps no such rows.
+/// Pin, mute (timed or not), marked unread, archive on this PC and a service mute set aside, as rows
+/// <c>chatpref:&lt;H(profile, chat)&gt;.&lt;setting&gt;</c> holding the files' own JSON
+/// (<see cref="LocalChatPreferenceStore"/>), or the files themselves while the server keeps no such rows.
 /// </summary>
 internal sealed class ReplicaChatPreferences(ReplicaPreferenceSource source, LocalChatPreferenceStore files, Action<string>? log = null) : ILocalChatPreferences, IDisposable
 {
     private readonly ReplicaRows rows = new(source.Replica, SharedCategories.ChatPreference);
     private int unreadable;
 
-    /// <summary>The rows, whose <see cref="ReplicaRows.Changed"/> says another device changed one (SharedListChanges).</summary>
+    /// <summary>The rows, whose <see cref="ReplicaRows.Changed"/> says another device changed one
+    /// (SharedListChanges).</summary>
     public ReplicaRows Rows => rows;
 
     private static string Key(string profile, string chatId, ChatSetting setting) => SharedRows.ChatPreferenceKey(profile, chatId, setting.ToString());
@@ -152,8 +162,9 @@ internal sealed class ReplicaChatPreferences(ReplicaPreferenceSource source, Loc
         return LocalChatPreferenceStore.Combine(pinned, muted, unread, archived);
     }
 
-    // A row that cannot be read is off, as a file that cannot be read is (LocalChatPreferenceStore says why). A row has no time of its own, and every archive
-    // is written with its moment, so there is nothing to fall back on for one without.
+    // A row that cannot be read is off, as a file that cannot be read is (LocalChatPreferenceStore says why). A row has
+    // no time of its own, and every archive is written with its moment, so there is nothing to fall back on for one
+    // without.
     private async Task<LocalChatPreferenceStore.Read> ReadAsync(string profile, string chatId, ChatSetting setting, CancellationToken cancellationToken)
     {
         if (await rows.ReadAsync(Key(profile, chatId, setting), cancellationToken).ConfigureAwait(false) is not { } value) return default;
@@ -211,7 +222,8 @@ internal sealed class ReplicaChatPreferences(ReplicaPreferenceSource source, Loc
     private Task WriteAsync(string profile, string chatId, ChatSetting setting, LocalChatPreferenceStore.Entry entry, CancellationToken cancellationToken) =>
         rows.WriteAsync(Key(profile, chatId, setting), JsonSerializer.SerializeToUtf8Bytes(entry, LocalChatPreferenceStore.Writing), cancellationToken);
 
-    /// <summary>The Google reset's sweep (<see cref="LocalChatPreferenceStore.Forget"/>): these conversations' settings removed, from wherever they are kept now.</summary>
+    /// <summary>The Google reset's sweep (<see cref="LocalChatPreferenceStore.Forget"/>): these conversations' settings
+    /// removed, from wherever they are kept now.</summary>
     public async Task<int> ForgetAsync(string profile, IEnumerable<string> chatIds, CancellationToken cancellationToken = default)
     {
         if (!await source.RowsAsync(cancellationToken).ConfigureAwait(false)) return await Task.Run(() => files.Forget(profile, chatIds), cancellationToken).ConfigureAwait(false);
@@ -231,7 +243,8 @@ internal sealed class ReplicaChatPreferences(ReplicaPreferenceSource source, Loc
     public void Dispose() => rows.Dispose();
 }
 
-/// <summary>Names for people, as rows <c>name:&lt;H(profile, identity)&gt;</c> holding the name as a JSON string, or the files while the server keeps no such rows.</summary>
+/// <summary>Names for people, as rows <c>name:&lt;H(profile, identity)&gt;</c> holding the name as a JSON string, or
+/// the files while the server keeps no such rows.</summary>
 internal sealed class ReplicaContactNames(ReplicaPreferenceSource source, LocalContactNameStore files) : ILocalContactNames, IDisposable
 {
     private readonly ReplicaRows rows = new(source.Replica, SharedCategories.ContactName);
@@ -265,7 +278,8 @@ internal sealed class ReplicaContactNames(ReplicaPreferenceSource source, LocalC
         await rows.WriteAsync(key, SharedRows.NameValue(trimmed), cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>The Google reset's sweep (<see cref="LocalContactNameStore.Forget"/>), from wherever the names are kept now.</summary>
+    /// <summary>The Google reset's sweep (<see cref="LocalContactNameStore.Forget"/>), from wherever the names are kept
+    /// now.</summary>
     public async Task<int> ForgetAsync(string profile, IEnumerable<string> identities, CancellationToken cancellationToken = default)
     {
         if (!await source.RowsAsync(cancellationToken).ConfigureAwait(false)) return await Task.Run(() => files.Forget(profile, identities), cancellationToken).ConfigureAwait(false);
@@ -283,8 +297,9 @@ internal sealed class ReplicaContactNames(ReplicaPreferenceSource source, LocalC
 }
 
 /// <summary>
-/// Snoozes, as rows <c>snooze:&lt;H(profile, chat)&gt;</c> naming their conversation, read from the replica: no <c>snoozes.get</c> for each conversation the list
-/// draws. While the server keeps no such rows, the server's own store over the wire (<c>snoozes.*</c>), exactly as before.
+/// Snoozes, as rows <c>snooze:&lt;H(profile, chat)&gt;</c> naming their conversation, read from the replica: no
+/// <c>snoozes.get</c> for each conversation the list draws. While the server keeps no such rows, the server's own store
+/// over the wire (<c>snoozes.*</c>).
 /// </summary>
 internal sealed class ReplicaChatSnoozes : IChatSnoozes, IChangingChatSnoozes, IDisposable
 {
@@ -296,8 +311,9 @@ internal sealed class ReplicaChatSnoozes : IChatSnoozes, IChangingChatSnoozes, I
     {
         this.source = source; this.host = host;
         rows = new(source.Replica, SharedCategories.Snooze);
-        // Another device's snooze, and the move between the server's store and the rows, reach the reminders (NotificationSnoozeService, through
-        // ObservedChatSnoozes) as a snooze set here does: Windows keeps one only while some store says so.
+        // Another device's snooze, and the move between the server's store and the rows, reach the reminders
+        // (NotificationSnoozeService, through ObservedChatSnoozes) as a snooze set here does: Windows keeps one only
+        // while some store says so.
         rows.Changed += (_, _) => OnChanged(this, EventArgs.Empty);
         source.Replica.ServerVersionChanged += OnChanged;
     }
@@ -332,7 +348,8 @@ internal sealed class ReplicaChatSnoozes : IChatSnoozes, IChangingChatSnoozes, I
     public async Task<IReadOnlyList<ChatSnooze>> ListAsync(CancellationToken cancellationToken = default)
     {
         if (!await source.RowsAsync(cancellationToken).ConfigureAwait(false)) return await host.ListAsync(cancellationToken).ConfigureAwait(false);
-        // A row that cannot be read is passed over, as an unreadable file is; it is not removed, since another device may read it.
+        // A row that cannot be read is passed over, as an unreadable file is; it is not removed, since another device
+        // may read it.
         return [.. (await rows.AllAsync(cancellationToken).ConfigureAwait(false)).Select(row => SharedRows.ReadSnooze(row.Value)).OfType<ChatSnooze>()];
     }
 

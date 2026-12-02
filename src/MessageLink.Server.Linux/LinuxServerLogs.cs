@@ -4,9 +4,11 @@ using MessageLink.Protocol;
 namespace MessageLink.Server.Linux;
 
 /// <summary>
-/// The logs the Linux server gives its owner (<c>host.logs</c>, protocol 18), by name. Each is written under the codebase's log rules (steps, counts, states,
-/// fixed words and one-way tags); nothing else on the data or keys volume is ever named here. The providers' logs are <c>server.log</c> on this server
-/// (Program.cs sets <c>Diagnostics.ProviderLogFile</c>), and the Messenger helper writes its own in its private root on the keys volume (LinuxServerKeys.HelperFolder).
+/// The logs the Linux server gives its owner (<c>host.logs</c>, protocol 18), by name. Each is written under the
+/// codebase's log rules (steps, counts, states, fixed words and one-way tags); nothing else on the data or keys volume
+/// is ever named here. The providers' logs are <c>server.log</c> on this server (Program.cs sets
+/// <c>Diagnostics.ProviderLogFile</c>), and the Messenger helper writes its own in its private root on the keys volume
+/// (LinuxServerKeys.HelperFolder).
 /// </summary>
 internal static class LinuxServerLogs
 {

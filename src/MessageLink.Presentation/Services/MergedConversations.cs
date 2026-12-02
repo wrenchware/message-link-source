@@ -82,7 +82,7 @@ public sealed partial class MergedConversations
     // deletion, a hidden or a system line, whether it is a loaded message or a member's list preview.
     public static bool IsIncoming(ChatMessage? message) =>
         message is { IsOutgoing: false, IsDeleted: false, IsHidden: false } && message.Type != "system";
-    // Never a Hermes thread (the owner's privacy line): a merge would show another conversation's words beside its prompts and let one
+    // Never a Hermes thread (a privacy rule): a merge would show another conversation's words beside its prompts and let one
     // composer write to both.
     public static bool CanMerge(ChatSummary chat) => !IsMerged(chat.Id) && chat.MemberChatIds.Count == 0 && !HermesThreads.Is(chat) &&
         // Providers classify direct chats; Google may list the same person under several identities.
@@ -130,7 +130,7 @@ public sealed partial class MergedConversations
 
     private static MergedConversation[] Usable(MergedConversation[] saved) => saved.Where(g => IsMerged(g.Id) && g.Members.Length >= 2).ToArray();
 
-    // Provider rows already carry no parent, and a list rebuild observes every loaded row: copying each one anyway made a
+    // Provider rows already carry no parent, and a list rebuild observes every loaded row: copying each one anyway would make a
     // new summary per row per rebuild. A row this already holds as the very same summary changes no membership.
     public void Observe(IEnumerable<ChatSummary> chats)
     {
@@ -154,8 +154,8 @@ public sealed partial class MergedConversations
         member.Type == "single" && candidate.Type == "single" && !candidate.IsSpam && SameOthers(member.Participants, candidate.Participants);
     // The same people besides the account itself, each as many times: what comparing the two lists of ids sorted said, without
     // sorting a copy of each. It runs for every known conversation against each Voice member whenever the merges' members are
-    // worked out, and the sorted copies were most of what that allocated. One-to-one rows hold a person or two, so counting
-    // each id in both lists costs less than sorting them did.
+    // worked out, and sorted copies would be most of what that allocates. One-to-one rows hold a person or two, so counting
+    // each id in both lists costs less than sorting them.
     private static bool SameOthers(IReadOnlyList<ChatParticipant> member, IReadOnlyList<ChatParticipant> candidate)
     {
         var others = Others(member);
@@ -194,9 +194,9 @@ public sealed partial class MergedConversations
         return direct.Concat(voice.Length == 0 ? [] : SameVoicePeople(voice)).Concat(textRoutes).DistinctBy(c => c.Id).ToArray();
     }
     // A member's copy saved with the merge says who is in it, not what is unread now: it was taken when the merge was made,
-    // and nothing brings it up to date. A member not seen on the list this run is shown from it, and an old Voice call
-    // record no longer on Voice's recent list held its merged row bold, and the taskbar badge at 1, for days after Voice
-    // had it read.
+    // and nothing brings it up to date. A member not seen on the list this run is shown from it, read: otherwise an old
+    // Voice call record no longer on Voice's recent list would hold its merged row bold, and the taskbar badge at 1, for
+    // days after Voice had it read.
     private static ChatSummary Saved(ChatSummary member) =>
         member.UnreadCount == 0 && !member.IsMarkedUnread ? member : member with { UnreadCount = 0, IsMarkedUnread = false };
     // How many of a merge's own members the list has not shown this run, so are shown from their saved copies.
@@ -211,10 +211,10 @@ public sealed partial class MergedConversations
     }
 
     // Every merge's members and who shows each conversation, worked out once for the merges and the known conversations as
-    // they are, and again only when either changes. DisplayId used to work out every merge's members for each id it was
-    // asked, a Voice member's by testing every known conversation: the jump list's ranking (an id per recorded send or
-    // open), Back and Forward (every loaded conversation) and the chat list's rebuilds asked it on the interface thread,
-    // seen as 60-150 ms stalls allocating 156-178 MB each. Replaced whole, never changed in place, because
+    // they are, and again only when either changes. Worked out per id, DisplayId would walk every merge's members, a Voice
+    // member's by testing every known conversation, for each id the jump list's ranking (an id per recorded send or open),
+    // Back and Forward (every loaded conversation) and the chat list's rebuilds ask on the interface thread: 60-150 ms
+    // stalls allocating 156-178 MB each. Replaced whole, never changed in place, because
     // notifications and the activity stream ask from other threads.
     private sealed class Membership
     {
@@ -222,7 +222,7 @@ public sealed partial class MergedConversations
         public readonly long Version;
         public readonly Dictionary<string, IReadOnlyList<ChatSummary>> Members = new(StringComparer.Ordinal);
         // The first merge holding each conversation, and that merge's summary of it, in the merges' order: what asking
-        // each merge in turn answered.
+        // each merge in turn would answer.
         public readonly Dictionary<string, string> Display = new(StringComparer.Ordinal);
         public readonly Dictionary<string, ChatSummary> Sources = new(StringComparer.Ordinal);
         private IReadOnlySet<string>? ids;
@@ -256,7 +256,7 @@ public sealed partial class MergedConversations
         membership = current;
         return current;
     }
-    // The merged conversation that shows this one: the first merge holding it, or the id itself (a null one too, as before).
+    // The merged conversation that shows this one: the first merge holding it, or the id itself (a null one too).
     public string DisplayId(string id) => id is not null && Current().Display.TryGetValue(id, out var display) ? display : id!;
     // Every conversation some merged conversation holds.
     public IReadOnlySet<string> MemberIds() => Current().Ids;
@@ -265,7 +265,7 @@ public sealed partial class MergedConversations
     public bool AddedSince(string id, IReadOnlyCollection<string> memberIds) =>
         Find(id) is { } group && group.Members.Any(m => !memberIds.Contains(m.Id));
     // The conversation to open once a merge is undone: the one being sent to when it is a row of the list again, otherwise
-    // the first member the list has. A Voice text route made up for a call is not a row, and opening it showed nothing.
+    // the first member the list has. A Voice text route made up for a call is not a row, and opening it would show nothing.
     public static string? UnmergeTarget(string? sendChatId, IEnumerable<ChatSummary> members, IReadOnlySet<string> loaded) =>
         sendChatId is not null && loaded.Contains(sendChatId) ? sendChatId : members.FirstOrDefault(m => loaded.Contains(m.Id))?.Id;
     public ChatSummary? Source(string id) => known.GetValueOrDefault(id) ?? Current().Sources.GetValueOrDefault(id);
@@ -282,7 +282,7 @@ public sealed partial class MergedConversations
             throw new InvalidOperationException("Choose a linked text conversation.");
         var choice = new ManualSendingRoute(chatId, ChoiceTime(id, shown));
         // Choosing another service is the user's newer word, so a pin on a different one ends with it; choosing the pinned
-        // one again keeps it. Without a pin this is the choice it always was.
+        // one again keeps it. Without a pin this is an ordinary manual choice.
         return SetAsync(id, group => group with { SendingRoute = choice, PinnedRoute = group.PinnedRoute?.ChatId == chatId ? group.PinnedRoute : null });
     }
 
@@ -316,7 +316,7 @@ public sealed partial class MergedConversations
         var id = group.Id;
         var members = known.Select(m => overrides?.GetValueOrDefault(m.Id) ?? present?.Invoke(m) ?? m).ToArray();
         // The row's preview and time come from the newest member with something to show. Messenger dates a thread with no
-        // messages by its activity and gives it no snippet, so a newer empty member blanked a Voice member's last text.
+        // messages by its activity and gives it no snippet, so a newer empty member would blank a Voice member's last text.
         var newest = members.OrderByDescending(Shows).ThenByDescending(m => m.LastActivity).ThenBy(m => m.Id, StringComparer.Ordinal).First();
         var first = members.FirstOrDefault(m => !IsCall(m)) ?? members[0];
         var through = ReadThrough(members, overrides);
@@ -343,13 +343,12 @@ public sealed partial class MergedConversations
     // Whose unread a merged row counts. Not a member its service files as spam (Instagram's hidden message requests): it is
     // never marked read from here. Not a call record (a missed call, a voicemail) older than what the conversation has
     // since been read or answered through: the merged history loads only its newest page, so a call from weeks back is
-    // never on screen to be read, and it held the whole row bold under newer messages that were (Mom's, a missed call
-    // from 2026-09-23, seen 2026-10-07). Texts are not judged this way: one on another service may be unseen content,
+    // never on screen to be read, and it would hold the whole row bold under newer messages that were. Texts are not judged this way: one on another service may be unseen content,
     // read on the phone's own app or not, and scrolling up to it reads it.
     // Nor an answered call (ShownUnread.IsQuietCall), which leaves nothing to do and is never counted alone either.
     private static bool Counts(ChatSummary member, DateTimeOffset? readThrough) =>
         member.UnreadCount > 0 && !member.IsSpam && !ShownUnread.IsQuietCall(member) && !(member.IsCallHistory && member.LastActivity <= readThrough);
-    // A call record a read has put behind it (or spam), which Voice is told of below. Answered ones too, as before they were left out of Counts: only a
+    // A call record a read has put behind it (or spam), which Voice is told of below. Answered ones too, which Counts leaves out anyway: only a
     // read through them settles one, never their not counting.
     private static bool PutBehind(ChatSummary call, DateTimeOffset? readThrough) => call.IsSpam || call.LastActivity <= readThrough;
     // The newest activity of a text member its service says has nothing unread (read, or answered from any device). Only
@@ -360,8 +359,8 @@ public sealed partial class MergedConversations
 
     /// <summary>
     /// Raised with the call records a merged row has stopped counting (<see cref="Counts"/>) that Voice still lists unread, each once
-    /// per activity: shown read here, Voice was never told, and voice.google.com kept the missed call or voicemail unread under a
-    /// conversation read through newer texts (the owner chose to tell Voice).
+    /// per activity: shown read here but never told to Voice, voice.google.com would keep the missed call or voicemail unread under
+    /// a conversation read through newer texts.
     /// </summary>
     public event EventHandler<IReadOnlyList<ChatSummary>>? CallRecordsSettled;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset?> settledAnnounced = new(StringComparer.Ordinal);
@@ -375,7 +374,7 @@ public sealed partial class MergedConversations
 
     /// <summary>The rows with each merge's member rows marked as its and the merges' own rows added.</summary>
     /// <param name="present">How the list shows a row (ShownUnread.Present), for the members <paramref name="input"/> does not hold: the copy kept of
-    /// one a refresh left off the page was shown as it was then, and a private read on another device meanwhile went on counting until it loaded again.</param>
+    /// one a refresh left off the page is shown as it was then, and a private read on another device meanwhile would go on counting until it loaded again.</param>
     public IReadOnlyList<ChatSummary> Project(IEnumerable<ChatSummary> input, Func<ChatSummary, ChatSummary>? present = null)
     {
         var rows = input.Where(c => !IsMerged(c.Id)).ToArray();

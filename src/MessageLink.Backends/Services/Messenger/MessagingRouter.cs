@@ -13,9 +13,9 @@ internal sealed partial class MessagingRouter(ConversationOwners owners, Message
     internal ProviderAccounts? Accounts { get => owners.Accounts; set => owners.Accounts = value; }
     private IConversationService Owner(string id) => owners.Of(id);
 
-    // A window around a moment is read where history is kept on this PC: Messenger's helper, and Google Messages' archive
-    // for a conversation it has crawled to the beginning. Instagram and Voice search only what this session loaded, which
-    // paging back reaches.
+    // A window around a moment is read where history is kept on this PC: Messenger's helper, and Google Messages'
+    // archive for a conversation it has crawled to the beginning. Instagram and Voice search only what this session
+    // loaded, which paging back reaches.
     public bool CanReadWindow(string chatId) => Owner(chatId).CanReadWindow(chatId);
 
     public Task<HistoryWindow> ReadWindowAsync(string chatId, DateTimeOffset at, int older, int newer, CancellationToken cancellationToken = default)
@@ -25,11 +25,11 @@ internal sealed partial class MessagingRouter(ConversationOwners owners, Message
     public Task<HeldHistory?> ReadHeldAsync(string chatId, DateTimeOffset after, int limit, CancellationToken cancellationToken = default)
         => Owner(chatId).ReadHeldAsync(chatId, after, limit, cancellationToken);
 
-    // Google Messages that was never paired on this PC is not set up: it has no conversations to add, nothing to connect
-    // and nothing to report, whether or not any other network is signed in. It was expected whenever nothing else was,
-    // and a first run then tried to connect every three seconds, said "A service needs authorization" and "Google Messages
-    // could not refresh", and offered Load more over an empty list (2026-10-02 clean-PC run). Pairing restarts
-    // synchronization, which asks this again. A paired connection that is failing retains its cached rows and retry cursor.
+    // Google Messages that was never paired on this PC is not set up: it has no conversations to add, nothing to
+    // connect and nothing to report, whether or not any other network is signed in. Expecting it whenever nothing else
+    // is makes a first run try to connect every three seconds, say "A service needs authorization" and "Google Messages
+    // could not refresh", and offer Load more over an empty list. Pairing restarts synchronization, which asks this
+    // again. A paired connection that is failing retains its cached rows and retry cursor.
     internal static bool GoogleMessagesExpected => GoogleSessionProfile.HasSavedSession;
 
     public bool AnyConnected => owners.Services.Any(service => service.AnyConnected);
@@ -50,9 +50,10 @@ internal sealed partial class MessagingRouter(ConversationOwners owners, Message
             : new CombinedChatCursor(olderThan, new Dictionary<string, string>());
         var googleCursor = combined?.Google;
         var readGoogle = expected && (first || googleCursor is not null);
-        // Each provider owns a separate helper. Begin independent reads before awaiting any of them. A sign-in being renewed
-        // is quietly unavailable: "could not refresh" appeared once launch's notices were released and went again when the
-        // renewal's reconnect resynced the list a few seconds later. If the renewal fails, the connection notice says so.
+        // Each provider owns a separate helper. Begin independent reads before awaiting any of them. A sign-in being
+        // renewed is quietly unavailable: otherwise "could not refresh" appears once launch's notices are released and
+        // goes again when the renewal's reconnect resyncs the list a few seconds later. If the renewal fails, the
+        // connection notice says so.
         var googleTask = readGoogle ? MessageLink.Presentation.Services.PartialChatPages.ReadAsync(
             () => google.CanReceive ? google.GetChatsAsync(googleCursor == RetryGoogleFirst ? null : googleCursor, cancellationToken)
                 : Task.FromException<Page<ChatSummary>>(google.SignInSettling ? GoogleReadFailure.Renewing() : new InvalidOperationException("not_connected")),
@@ -113,11 +114,13 @@ internal sealed partial class MessagingRouter(ConversationOwners owners, Message
         await owner.DeleteAsync(chatId, messageId, forEveryone, cancellationToken).ConfigureAwait(false);
     }
 
-    // The offer the menu showed is asked again as the change goes: a conversation that turned read-only, a message removed or a
-    // service that went away since the menu opened is refused here, certainly and with nothing sent, rather than handed to the service. The same question the menu
-    // asks, so it costs what opening the menu does (Instagram reads its newest page only for a message it no longer holds). An offer that cannot be read is a
-    // refusal too: nothing has been asked of the service yet, and so is a cancellation while it is read, which would otherwise reach the journal as a change
-    // whose outcome is unknown. Null for a service that changes no sent message, which refuses in its own words.
+    // The offer the menu showed is asked again as the change goes: a conversation that turned read-only, a message
+    // removed or a service that went away since the menu opened is refused here, certainly and with nothing sent,
+    // rather than handed to the service. The same question the menu asks, so it costs what opening the menu does
+    // (Instagram reads its newest page only for a message it does not hold). An offer that cannot be read is a refusal
+    // too: nothing has been asked of the service yet, and so is a cancellation while it is read, which would otherwise
+    // reach the journal as a change whose outcome is unknown. Null for a service that changes no sent message, which
+    // refuses in its own words.
     private async Task<MessageActionOptions?> OfferedAsync(IConversationService owner, string chatId, string messageId, Func<MessageActionOptions, bool> allows,
         string refusal, CancellationToken cancellationToken)
     {
@@ -127,7 +130,8 @@ internal sealed partial class MessagingRouter(ConversationOwners owners, Message
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw new SendException(false, "The request was canceled."); }
         catch (Exception) { throw new SendException(false, refusal); }
         if (!allows(offer)) throw new SendException(false, refusal);
-        // Asked of the service only from here: a cancellation that came while the offer was read has still asked nothing.
+        // Asked of the service only from here: a cancellation that came while the offer was read has still asked
+        // nothing.
         if (cancellationToken.IsCancellationRequested) throw new SendException(false, "The request was canceled.");
         return offer;
     }
@@ -147,9 +151,9 @@ internal sealed partial class MessagingRouter(ConversationOwners owners, Message
     public ValueTask<ChatMessage?> PeekAsync(string chatId, string messageId, CancellationToken cancellationToken = default)
         => PeekAsync(chatId, messageId, whole: false, cancellationToken);
 
-    // The same memory, whole copies only (IMessagePeek.PeekWholeAsync). Instagram leaves out the list's words for a photo
-    // or a share; Google's, Voice's and Messenger's memory holds each message as their own resolve gives it, so theirs
-    // answer as above.
+    // The same memory, whole copies only (IMessagePeek.PeekWholeAsync). Instagram leaves out the list's words for a
+    // photo or a share; Google's, Voice's and Messenger's memory holds each message as their own resolve gives it, so
+    // theirs answer as above.
     public bool HoldsPartialCopies(string chatId) => owners.ServiceOf(chatId).HoldsPartialCopies;
 
     public HistoryFacts FactsOf(string chatId) => owners.ServiceOf(chatId).HistoryFacts;
@@ -180,8 +184,9 @@ internal sealed partial class MessagingRouter(ConversationOwners owners, Message
     // Whether the service was told (false: private reading kept it). A read it took is remembered for the drift check.
     private async Task<bool> TellReadAsync(string chatId, string messageId, CancellationToken cancellationToken)
     {
-        // Hermes keeps its read state here alone and tells no service, so private reading has nothing to hold back. The account
-        // is looked up only past the gate: a read private reading keeps is kept whether or not its account is still here.
+        // Hermes keeps its read state here alone and tells no service, so private reading has nothing to hold back. The
+        // account is looked up only past the gate: a read private reading keeps is kept whether or not its account is
+        // still here.
         if (!owners.ServiceOf(chatId).TellsReads) { await Owner(chatId).MarkReadAsync(chatId, messageId, cancellationToken).ConfigureAwait(false); return true; }
         if (MessageLink.Presentation.Services.PrivateReadingGate.Refuses(reading, chatId, "read")) return false;
         await Owner(chatId).MarkReadAsync(chatId, messageId, cancellationToken).ConfigureAwait(false);
@@ -189,7 +194,8 @@ internal sealed partial class MessagingRouter(ConversationOwners owners, Message
         return true;
     }
 
-    // Reads a service took and then did not keep (ReadDrift): seen in the conversations passing back through here, told once more.
+    // Reads a service took and then did not keep (ReadDrift): seen in the conversations passing back through here, told
+    // once more.
     private ReadDrift? drift;
     internal ReadDrift Drift => LazyInitializer.EnsureInitialized(ref drift, () => new ReadDrift(TellReadAsync, GetChatAsync, AppLog.Write));
 

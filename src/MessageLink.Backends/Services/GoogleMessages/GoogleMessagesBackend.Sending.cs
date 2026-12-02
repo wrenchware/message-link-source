@@ -18,8 +18,8 @@ internal sealed partial class GoogleMessagesBackend : INotificationActionHints
         // behind startup reads. The helper still checks the conversation and SIM before every send and rejects without
         // sending when it isn't ready, against the phone's own description of the conversation when that is under a
         // minute old (a lookup, a list or the event the phone sends when it changes) and a fresh lookup otherwise
-        // (conversation_cache.go). Trusting it for that minute was chosen on 2026-10-14: a lookup before every
-        // send was about 250 ms of a 628 ms median send.
+        // (conversation_cache.go). Trusting it for that minute saves a lookup before every send, measured at
+        // about 250 ms of a 628 ms median send.
         var native = Models.Native(chatId);
         if (!chats.ContainsKey(native) && !await SavedChatsReadAsync(cancellationToken)) return new(false, "Google Messages is still starting. Try again in a moment.");
         if (GoneFromList(chatId)) return new(false, GoneFromListWords);
@@ -57,10 +57,11 @@ internal sealed partial class GoogleMessagesBackend : INotificationActionHints
             timeout.CancelAfter(TimeSpan.FromSeconds(135));
             JsonElement result;
             // The helper answers a send with a code only when it never sent it: the checks before the one SendMessage
-            // request, or Google's relay refusing that request (4xx), which it never passes to the phone (send.go). A sign-in Google
-            // refused at the conversation lookup was reported as "outcome unknown" for a message that certainly never went.
-            // Only the call itself is read this way; anything after it has an answer and keeps the uncertain wording. A helper
-            // replaced by a renewal just before the call means the call never happened either.
+            // request, or Google's relay refusing that request (4xx), which it never passes to the phone (send.go). A
+            // sign-in Google refused at the conversation lookup would otherwise be reported as "outcome unknown" for a
+            // message that certainly never went. Only the call itself is read this way; anything after it has an answer
+            // and keeps the uncertain wording. A helper replaced by a renewal just before the call means the call never
+            // happened either.
             ThrowIfGoneFromList(chatId);
             var connection = helper;
             if (connection is null)
@@ -79,7 +80,7 @@ internal sealed partial class GoogleMessagesBackend : INotificationActionHints
                     "authentication_required" when signIn.Held(DateTimeOffset.UtcNow) => "Not sent. Google Messages is renewing its sign-in; send it again in a moment.",
                     "authentication_required" or "pairing_lost" or "pairing_required" or "access_denied" or "rate_limited" => "Not sent. " + GoogleReadFailure.Map(refused.Message).Message,
                     "send_rejected" => "Not sent. Google refused the message before it reached your phone. Send it again in a moment.",
-                    // The read wording ("the connection will retry automatically") promised a resend nothing makes.
+                    // That wording ("the connection will retry automatically") promises a resend nothing makes.
                     _ => "Not sent. Google Messages couldn't reach your phone. Send it again when your phone is online.",
                 });
             }
@@ -95,8 +96,8 @@ internal sealed partial class GoogleMessagesBackend : INotificationActionHints
                 throw new SendException(false,notDefault ?? (result.TryGetProperty("reason",out var why) && why.GetString() is { Length: > 0 } reason
                     ? reason : "Google Messages rejected the message. Check the conversation before trying again."));
             }
-            // An error after the request may or may not have reached the phone: say so rather than wait on a clock for an
-            // echo that, for a request the relay dropped, never comes (send.go).
+            // An error after the request may or may not have reached the phone: say so rather than wait on a clock for
+            // an echo that, for a request the relay dropped, never comes (send.go).
             if (result.GetProperty("outcome").GetString() == "unknown")
             {
                 GoogleMessagesLog.Write($"send chat={GoogleMessagesLog.Tag(chatId)} outcome=unknown{SendErrorClass(result)} ms={(int)System.Diagnostics.Stopwatch.GetElapsedTime(checkedAt).TotalMilliseconds}{GoogleMessagesLog.Conversation(result)}");
@@ -110,8 +111,8 @@ internal sealed partial class GoogleMessagesBackend : INotificationActionHints
         catch (SendException) { throw; }
         catch (Exception failure) { GoogleMessagesLog.Write($"send chat={GoogleMessagesLog.Tag(chatId)} outcome=unknown reason={GoogleMessagesLog.Reason(failure)}"); throw new SendException(true,"The send outcome is unknown. Check Google Messages before sending again; this app will not retry automatically."); }
     }
-    // The helper's class for an error after the request (phone_unavailable while it stays pending), from the fixed codes only.
-    // Google's own word for a refusal (send.go): FAILURE_ and a number, nothing else written.
+    // The helper's class for an error after the request (phone_unavailable while it stays pending), from the fixed
+    // codes only. Google's own word for a refusal (send.go): FAILURE_ and a number, nothing else written.
     internal static string RefusalStatus(JsonElement result)
         => result.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.String && status.GetString() is { Length: <= 20 } value &&
            value.StartsWith("FAILURE_", StringComparison.Ordinal) && value[8..].All(char.IsAsciiDigit) ? " status=" + value : "";

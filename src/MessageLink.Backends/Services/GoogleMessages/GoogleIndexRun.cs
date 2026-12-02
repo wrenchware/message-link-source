@@ -21,8 +21,8 @@ internal sealed class GoogleIndexRun
             if (!allowed()) return GoogleIndexStart.Refused;
             if (!task.IsCompleted)
             {
-                // A live run already covers it. The cancelled one's source is not disposed, because that run may still be
-                // looking at its token.
+                // A run still going already covers it. The cancelled one's source is not disposed, because that run may
+                // still be looking at its token.
                 if (stop is not { IsCancellationRequested: true }) return GoogleIndexStart.AlreadyRunning;
                 stop = new CancellationTokenSource();
                 var next = stop.Token;

@@ -10,7 +10,7 @@ public static class PictureSizing
     /// What to ask a decoder for to get the middle square of a picture, which is what a round crop shows. Windows scales in the picture's stored pixels,
     /// then turns it by its EXIF orientation, then crops: so the scale is of the stored <paramref name="width"/> x <paramref name="height"/>, and the
     /// crop is placed on the picture as shown, whose sides are swapped when it is <paramref name="turned"/> a quarter (a 1600 x 800 avatar tagged
-    /// 6 scaled to 192 x 96, turned to 96 x 192, and a crop at X = 48 ran past its edge, so the picture dropped out).
+    /// 6 scales to 192 x 96 and turns to 96 x 192, so a crop at X = 48 placed on the stored size runs past its edge and the picture drops out).
     /// </summary>
     public static SquareCrop MiddleSquare(uint width, uint height, bool turned, double scale)
     {

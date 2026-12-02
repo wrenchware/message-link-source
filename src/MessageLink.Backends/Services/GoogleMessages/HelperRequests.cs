@@ -6,7 +6,8 @@ namespace MessageLink.GoogleMessages.Spike;
 // arrives or the transport deadline expires; cancellation never hands their answer to another caller.
 internal sealed class HelperRequests(Func<string, CancellationToken, Task> write, Action failed, TimeSpan? replyTimeout = null)
 {
-    // pair.qrWait outlasts six codes of thirty seconds (the helper's own bound is four minutes, requestBudget in dispatch.go).
+    // pair.qrWait outlasts six codes of thirty seconds (the helper's own bound is four minutes, requestBudget in
+    // dispatch.go).
     internal static TimeSpan TimeoutFor(string method) => method == "pair.finish" ? TimeSpan.FromMinutes(6.5) : method == "pair.qrWait" ? TimeSpan.FromMinutes(4.5) : TimeSpan.FromSeconds(135);
     private readonly object sync = new();
     private readonly Dictionary<int, TaskCompletionSource<JsonElement>> pending = [];
@@ -168,9 +169,10 @@ internal sealed class HelperRequests(Func<string, CancellationToken, Task> write
         return true;
     }
 
-    // Closes this generation only while no contact-visible call is counted, so a restart never cuts one off. True when it
-    // is closed, including by something else before. A mutation is counted before it takes this lock to register, so one
-    // counted after the look here finds the generation closed and fails before its frame is written: nothing was sent.
+    // Closes this generation only while no contact-visible call is counted, so a restart never cuts one off. True when
+    // it is closed, including by something else before. A mutation is counted before it takes this lock to register, so
+    // one counted after the look here finds the generation closed and fails before its frame is written: nothing was
+    // sent.
     public bool CloseIfIdle()
     {
         TaskCompletionSource<JsonElement>[] remaining;
@@ -187,9 +189,9 @@ internal sealed class HelperRequests(Func<string, CancellationToken, Task> write
     }
 
     // Closes this generation under the sends in flight, but only if no contact-visible call has begun since the count
-    // `through` was read: those still in flight are the ones somebody agreed to cut off, and one that began after is not
-    // theirs to cut. The count is taken before the lock a registering call takes, as in CloseIfIdle, so a call that begins
-    // after this look finds the generation closed. True when it is closed, including before.
+    // `through` was read: those still in flight are the ones somebody agreed to cut off, and one that began after is
+    // not theirs to cut. The count is taken before the lock a registering call takes, as in CloseIfIdle, so a call that
+    // begins after this look finds the generation closed. True when it is closed, including before.
     public bool CloseIfNoneStartedSince(long through)
     {
         TaskCompletionSource<JsonElement>[] remaining;

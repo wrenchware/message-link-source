@@ -5,15 +5,17 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Protocol;
 
-// The account methods of the host: what the four account ports do, served from the objects that own the
-// sessions. A mutation (connect, sign-in, restore, sign out, encryption on, reset, history indexing, forgetting avatars) is journaled
-// like a send: at most once per client operation id, an interrupted one an unknown outcome, never retried. An account action's answer
-// follows the state it caused (SettleAsync), and a sign-in's progress reaches only the connection that made the call.
+// The account methods of the host: what the four account ports do, served from the objects that own the sessions. A
+// mutation (connect, sign-in, restore, sign out, encryption on, reset, history indexing, forgetting avatars) is
+// journaled like a send: at most once per client operation id, an interrupted one an unknown outcome, never retried. An
+// account action's answer follows the state it caused (SettleAsync), and a sign-in's progress reaches only the
+// connection that made the call.
 //
-// Credentials. The cookies of a sign-in and the pairing result are parameters of that one mutation. Nothing here writes a parameter
-// anywhere: the journal keeps a hash (OperationJournal.Fingerprint) and the answer, the answer carries a count or a snapshot, an
-// error carries a fixed sentence or a fixed code word (AccountFailure), and the only log lines of an account call are the shared
-// "protocol journal ..." vocabulary and a refusal to any device on a server (PageOnly), which names the method and nothing else.
+// Credentials. The cookies of a sign-in and the pairing result are parameters of that one mutation. Nothing here writes
+// a parameter anywhere: the journal keeps a hash (OperationJournal.Fingerprint) and the answer, the answer carries a
+// count or a snapshot, an error carries a fixed sentence or a fixed code word (AccountFailure), and the only log lines
+// of an account call are the shared "protocol journal ..." vocabulary and a refusal to any device on a server
+// (PageOnly), which names the method and nothing else.
 public sealed partial class ProtocolDispatcher
 {
     /// <summary>The most a connection waits for its feed to carry a state before it answers anyway.</summary>
@@ -22,14 +24,16 @@ public sealed partial class ProtocolDispatcher
     /// <summary>The most people one <see cref="ProtocolMethods.ContactsFindDirect"/> looks up.</summary>
     public const int MaxLookups = 64;
 
-    // A connect or sign-in that fails for a reason the window explains in its own words says it by a fixed code word (Messenger's
-    // "missing_cookies", the helper's "login_failed", "win32_5"), as an InvalidOperationException. That crosses as an account_failed
-    // error whose message is the word; a message of any other shape (a sentence, a path, a value) is not carried, and becomes the
-    // generic internal error like any other exception. The words come from the app's own code, never from what a person or a service sent.
+    // A connect or sign-in that fails for a reason the window explains in its own words says it by a fixed code word
+    // (Messenger's "missing_cookies", the helper's "login_failed", "win32_5"), as an InvalidOperationException. That
+    // crosses as an account_failed error whose message is the word; a message of any other shape (a sentence, a path, a
+    // value) is not carried, and becomes the generic internal error like any other exception. The words come from the
+    // app's own code, never from what a person or a service sent.
     [GeneratedRegex("^[a-z][a-z0-9_]{0,63}$")]
     private static partial Regex CodeWord();
 
-    /// <summary>Whether <paramref name="text"/> is a fixed code word and so safe to carry as an <c>account_failed</c> message.</summary>
+    /// <summary>Whether <paramref name="text"/> is a fixed code word and so safe to carry as an <c>account_failed</c>
+    /// message.</summary>
     public static bool IsCodeWord(string? text) => text is not null && CodeWord().IsMatch(text);
 
     private static async Task<T> Coded<T>(Func<Task<T>> call)
@@ -51,16 +55,19 @@ public sealed partial class ProtocolDispatcher
         where TPort : class where TParams : MutationParams
         => Mutation<TPort, TParams, TResult>(port, (_, target, parameters, progress, cancellationToken) => Coded(() => call(target, parameters, progress, cancellationToken)), null, true);
 
-    // A restore of a provider the server restores itself answers the server's, and is waited for if the server's is still under way: a second login on one
-    // account (Messenger and Instagram above all) is the harm this exists to prevent. The server's slot exists from the moment it is composed, so a client
-    // that asks before the server's restore has begun waits for it rather than starting its own. Cancelling the call stops the wait, never the server's restore.
+    // A restore of a provider the server restores itself answers the server's, and is waited for if the server's is
+    // still under way: a second login on one account (Messenger and Instagram above all) is the harm this exists to
+    // prevent. The server's slot exists from the moment it is composed, so a client that asks before the server's
+    // restore has begun waits for it rather than starting its own. Cancelling the call stops the wait, never the
+    // server's restore.
     private static Route RestoreMutation<TPort, TResult>(Func<ProtocolServices, TPort?> port, string provider, TResult skipped, Func<TPort, CancellationToken, Task<TResult>> restore)
         where TPort : class
         => Mutation<TPort, AccountOpParams, TResult>(port, (services, target, _, _, cancellationToken) =>
             Coded(() => services.Restores?.Joined(provider, skipped) is { } host ? host.WaitAsync(cancellationToken) : restore(target, cancellationToken)), null, true);
 
-    // Connecting Google Messages while the server's own connect is still under way would start a second one beside it. The wait ends however the server's
-    // ended (a failed connect is the server's to report, and the call then does what it always did), and a connect asked for later is the user's own.
+    // Connecting Google Messages while the server's own connect is still under way would start a second one beside it.
+    // The wait ends however the server's ended (a failed connect is the server's to report, and the call then does what
+    // it always did), and a connect asked for later is the user's own.
     private static async Task WaitForServerGoogleAsync(ProtocolServices services, CancellationToken cancellationToken)
     {
         if (services.Restores?.Joined(RestoreOnce.Google, false) is not { } hosting || hosting.IsCompleted) return;
@@ -68,9 +75,10 @@ public sealed partial class ProtocolDispatcher
         catch (Exception) when (!cancellationToken.IsCancellationRequested) { }
     }
 
-    // An account was signed out (or Google Messages' local data reset) and the server has done it: the server's own part that follows (it keeps the saved photos'
-    // originals for its clients, ServerSavedPhotos) is told, as the window tells its own (App.AccountSignedOut). A host that keeps nothing is told nothing, and a
-    // part that fails is never the sign-out's.
+    // An account was signed out (or Google Messages' local data reset) and the server has done it: the server's own
+    // part that follows (it keeps the saved photos' originals for its clients, ServerSavedPhotos) is told, as the
+    // window tells its own (App.AccountSignedOut). A host that keeps nothing is told nothing, and a part that fails is
+    // never the sign-out's.
     private static void Ended(ProtocolServices services, string account, string? key)
     {
         try { services.AccountEnded?.Invoke(account, key); }
@@ -85,16 +93,21 @@ public sealed partial class ProtocolDispatcher
 
     // ---- Where an account changes----
 
-    // A server's accounts are connected and removed on its page, so no device changes one over the door: not a sign-in handed up, one in the server's own browser, a pairing by QR code,
-    // a sign-out, or registering the server as a Messenger device. Every paired device keeps what keeps an account connected with what the server already holds: a restore, Instagram's
-    // resume, Messenger's connect with the saved session, Voice's restore. Google Messages' local reset, its history indexing and its avatars are left to any device too: they change
-    // what the server keeps, not the account, and the reset's caller has already cleared the shared rows by the time it asks (MainWindow.GoogleReset), so a refusal there would leave it
-    // half done. A host with no paired devices (the app's own, a local pipe, the loopback) has one user, who goes on as before.
+    // A server's accounts are connected and removed on its page, so no device changes one over the door: not a sign-in
+    // handed up, one in the server's own browser, a pairing by QR code, a sign-out, or registering the server as a
+    // Messenger device. Every paired device keeps what keeps an account connected with what the server already holds: a
+    // restore, Instagram's resume, Messenger's connect with the saved session, Voice's restore. Google Messages' local
+    // reset, its history indexing and its avatars are left to any device too: they change what the server keeps, not
+    // the account, and the reset's caller has already cleared the shared rows by the time it asks
+    // (MainWindow.GoogleReset), so a refusal there would leave it half done. A host with no paired devices (the app's
+    // own, a local pipe, the loopback) has one user, who may do all of these.
     private const string AccountRefusal = "Accounts are connected and removed on the server's page.";
 
-    // The mutation `route`, refused to every device on a server. Checked after the route's own checks (its params, its port, its version) and before anything else on every
-    // call, a journal replay included (as host.removeAccount is): a refused request never reaches the journal or the port, and leaves one fixed line naming `method`.
-    // `applies`: whether this request changes the account at all (a Messenger connect with no cookies reconnects the saved session, as a restore does).
+    // The mutation `route`, refused to every device on a server. Checked after the route's own checks (its params, its
+    // port, its version) and before anything else on every call, a journal replay included (as host.removeAccount is):
+    // a refused request never reaches the journal or the port, and leaves one fixed line naming `method`. `applies`:
+    // whether this request changes the account at all (a Messenger connect with no cookies reconnects the saved
+    // session, as a restore does).
     private static Route PageOnly(string method, Route route, Func<RequestFrame, bool>? applies = null)
     {
         var prepare = route.Prepare ?? throw new InvalidOperationException(method + " is not a mutation");
@@ -126,7 +139,8 @@ public sealed partial class ProtocolDispatcher
         routes[ProtocolMethods.AccountsMessengerRefreshEncrypted] = Of<IMessengerAccount, bool>(s => s.MessengerAccount, (port, ct) => port.RefreshEncryptedStateAsync(ct)) with { Settles = true };
         routes[ProtocolMethods.AccountsMessengerConnect] = PageOnly(ProtocolMethods.AccountsMessengerConnect, AccountMutation<IMessengerAccount, MessengerConnectParams, int>(
             s => s.MessengerAccount, (port, p, ct) => port.ConnectAsync(p.Cookies, ct)), request => ReadParams<MessengerConnectParams>(request).Cookies is not null);
-        // The caller's "stop" is the request's cancel (the client turns its own flag into one), so the server's is the token.
+        // The caller's "stop" is the request's cancel (the client turns its own flag into one), so the server's is the
+        // token.
         routes[ProtocolMethods.AccountsMessengerRestore] = RestoreMutation<IMessengerAccount, AccountRestore>(s => s.MessengerAccount, RestoreOnce.Messenger,
             new AccountRestore(null, Skipped: true), (port, ct) => port.RestoreAsync(() => ct.IsCancellationRequested));
         // Turning encrypted conversations on registers the server as one of the account's Messenger devices.
@@ -151,9 +165,10 @@ public sealed partial class ProtocolDispatcher
             (services, port, _, _, _) => Coded(async () => { await port.SignOutAsync().ConfigureAwait(false); Ended(services, "instagram", null); return new Done(); }), null, true));
 
         // ---- Google Messages ----
-        // The host's keeper is told of a sign-in by hand once it has been accepted (the window told its own keeper when it hosted it): a profile whose
-        // refresh failed before is tried again, and the early renewal that gave up is on again. Not told of a sign-in that failed, and a failure to tell
-        // is never the sign-in's: it went through, and reporting it failed would invite a second pairing.
+        // The host's keeper is told of a sign-in by hand once it has been accepted (the window told its own keeper when
+        // it hosted it): a profile whose refresh failed before is tried again, and the early renewal that gave up is on
+        // again. Not told of a sign-in that failed, and a failure to tell is never the sign-in's: it went through, and
+        // reporting it failed would invite a second pairing.
         routes[ProtocolMethods.AccountsGoogleSignIn] = PageOnly(ProtocolMethods.AccountsGoogleSignIn, Mutation<IGoogleMessagesAccount, GoogleSignInParams, Done>(s => s.GoogleAccount,
             (services, port, p, progress, ct) => Coded(async () =>
             {
@@ -188,7 +203,8 @@ public sealed partial class ProtocolDispatcher
         routes[ProtocolMethods.AccountsVoiceAdd] = PageOnly(ProtocolMethods.AccountsVoiceAdd, AccountMutation<IGoogleVoiceAccounts, VoiceAddParams, GoogleVoiceAccountState>(
             s => s.VoiceAccounts, (port, p, ct) => port.AddAsync(p.Cookies, p.ProfileId, ct)));
         routes[ProtocolMethods.AccountsVoiceSignOut] = PageOnly(ProtocolMethods.AccountsVoiceSignOut, Mutation<IGoogleVoiceAccounts, VoiceSignOutParams, Done>(s => s.VoiceAccounts,
-            // What the server kept of the number goes with the sign-out itself, only when it is gone (GoogleVoiceAccounts.Forget).
+            // What the server kept of the number goes with the sign-out itself, only when it is gone
+            // (GoogleVoiceAccounts.Forget).
             (_, port, p, _, _) => Coded(() => Void(port.SignOutAsync(p.Key))), null, true));
 
         // ---- What the proxies once asked the object in this process ----
@@ -209,9 +225,10 @@ public sealed partial class ProtocolDispatcher
 
     // ---- An answer follows the state it caused ----
 
-    // The server looks at its state again now and, when this connection has a feed, waits until the feed has written the newest state
-    // into the channel; the answer is written after it. On the one connection frames are in order, so the client has read the state
-    // when it reads the answer. It never holds the answer back for long, and never fails it.
+    // The server looks at its state again now and, when this connection has a feed, waits until the feed has written
+    // the newest state into the channel; the answer is written after it. On the one connection frames are in order, so
+    // the client has read the state when it reads the answer. It never holds the answer back for long, and never fails
+    // it.
     private async Task SettleAsync()
     {
         try
@@ -229,9 +246,9 @@ public sealed partial class ProtocolDispatcher
     // ---- Progress ----
 
     /// <summary>
-    /// What a running mutation reports to its caller: each report becomes a <c>progress</c> event frame on this connection and no other,
-    /// written in order by one drain, and finished (every report written) before the call is, so before its answer. A report is never
-    /// logged and never stored.
+    /// What a running mutation reports to its caller: each report becomes a <c>progress</c> event frame on this
+    /// connection and no other, written in order by one drain, and finished (every report written) before the call is,
+    /// so before its answer. A report is never logged and never stored.
     /// </summary>
     private sealed class ConnectionProgress(ProtocolDispatcher connection, ProtocolServices services, string clientOpId) : IProgress<string>, IAsyncDisposable
     {

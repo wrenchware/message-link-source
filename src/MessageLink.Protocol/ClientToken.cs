@@ -4,13 +4,14 @@ using MessageLink.Core.Services;
 namespace MessageLink.Protocol;
 
 /// <summary>
-/// The secret a client presents to the local server (<c>Authorization: Bearer</c>, authentication). The server makes
-/// 32 random bytes the first time it needs them and keeps them at <c>&lt;folder&gt;\client.token</c>, protected through
-/// <see cref="IStateProtector"/> (DPAPI on Windows), so only the same user on the same machine can read the file; the client reads it back
-/// each time it connects, so a token the server replaced is picked up. The pipe is already limited to this user; the token is for the
-/// admission the server believes it has given (<c>admitted</c>), and it is what a remote server's per-device tokens grow from.
-/// A client of a remote server keeps the device token it was given at pairing the same way, under its own <paramref name="fileName"/>
-/// (<see cref="StoreAsync"/>); that one is never made here.
+/// The secret a client presents to the local server (<c>Authorization: Bearer</c>, authentication). The server makes 32
+/// random bytes the first time it needs them and keeps them at <c>&lt;folder&gt;\client.token</c>, protected through
+/// <see cref="IStateProtector"/> (DPAPI on Windows), so only the same user on the same machine can read the file; the
+/// client reads it back each time it connects, so a token the server replaced is picked up. The pipe is already limited
+/// to this user; the token is for the admission the server believes it has given (<c>admitted</c>), and it is what a
+/// remote server's per-device tokens grow from. A client of a remote server keeps the device token it was given at
+/// pairing the same way, under its own <paramref name="fileName"/> (<see cref="StoreAsync"/>); that one is never made
+/// here.
 /// </summary>
 public sealed class ClientToken(string folder, IStateProtector protector, string fileName = ClientToken.FileName)
 {
@@ -21,7 +22,8 @@ public sealed class ClientToken(string folder, IStateProtector protector, string
 
     public string Path { get; } = System.IO.Path.Combine(folder, fileName);
 
-    /// <summary>The server's side: the token that is kept, made and kept first if there is none (or none that can be read back).</summary>
+    /// <summary>The server's side: the token that is kept, made and kept first if there is none (or none that can be
+    /// read back).</summary>
     public async Task<byte[]> GetOrCreateAsync()
     {
         await gate.WaitAsync().ConfigureAwait(false);
@@ -38,7 +40,8 @@ public sealed class ClientToken(string folder, IStateProtector protector, string
         finally { gate.Release(); }
     }
 
-    /// <summary>Keeps <paramref name="token"/>, protected, in place of whatever was kept: the device token a remote server gave at pairing.</summary>
+    /// <summary>Keeps <paramref name="token"/>, protected, in place of whatever was kept: the device token a remote
+    /// server gave at pairing.</summary>
     public async Task StoreAsync(byte[] token)
     {
         if (token.Length != Length) throw new ArgumentException("A token is 32 bytes.", nameof(token));
@@ -53,7 +56,8 @@ public sealed class ClientToken(string folder, IStateProtector protector, string
         finally { gate.Release(); }
     }
 
-    /// <summary>The client's side: the token that is kept, or null when there is none or it cannot be read back (a file from another user or machine).</summary>
+    /// <summary>The client's side: the token that is kept, or null when there is none or it cannot be read back (a file
+    /// from another user or machine).</summary>
     public async Task<byte[]?> ReadAsync()
     {
         try
@@ -71,7 +75,8 @@ public sealed class ClientToken(string folder, IStateProtector protector, string
     /// <summary>A token as text: base64url with no padding, as it goes in a header and in a pairing answer.</summary>
     public static string Encode(byte[] token) => Convert.ToBase64String(token).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-    /// <summary>The bytes of a token in its text form (<see cref="Encode"/>), or null when the text is not one.</summary>
+    /// <summary>The bytes of a token in its text form (<see cref="Encode"/>), or null when the text is not
+    /// one.</summary>
     public static byte[]? Decode(string? text)
     {
         if (text is null) return null;
@@ -82,7 +87,8 @@ public sealed class ClientToken(string folder, IStateProtector protector, string
         catch (FormatException) { return null; }
     }
 
-    /// <summary>The token an <c>Authorization</c> header presents, or null when it presents none in the form this app writes. Never logged.</summary>
+    /// <summary>The token an <c>Authorization</c> header presents, or null when it presents none in the form this app
+    /// writes. Never logged.</summary>
     public static byte[]? Presented(string? authorization)
     {
         const string Scheme = "Bearer ";
@@ -90,7 +96,8 @@ public sealed class ClientToken(string folder, IStateProtector protector, string
         return Decode(authorization[Scheme.Length..]);
     }
 
-    /// <summary>Whether an <c>Authorization</c> header carries <paramref name="expected"/>, compared in fixed time. Nothing about either is ever logged.</summary>
+    /// <summary>Whether an <c>Authorization</c> header carries <paramref name="expected"/>, compared in fixed time.
+    /// Nothing about either is ever logged.</summary>
     public static bool Matches(byte[] expected, string? authorization) =>
         Presented(authorization) is { } presented && CryptographicOperations.FixedTimeEquals(presented, expected);
 }

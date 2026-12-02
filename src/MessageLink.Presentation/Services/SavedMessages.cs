@@ -8,19 +8,19 @@ namespace MessageLink.Presentation.Services;
 // An explicit local bookmark retains the words and attachment metadata the user chose to keep.
 // It does not archive contact lists, receipts or provider credentials. Its photos' originals are kept beside it, apart from
 // this store (SavedPhotos): queued as it is saved, let go as it is unsaved.
-// RemindAt (appended): "Remind me about this message" keeps the message here with a time, when one notification is raised
+// RemindAt: "Remind me about this message" keeps the message here with a time, when one notification is raised
 // (MessageReminders). RemindedAt is when that last happened, so the list can say so; an older entry has neither.
-// RaisedAt (appended, shared rows only, never written when empty so the in-process row is the one it was): when a device actually raised the reminder, which is later than
+// RaisedAt (shared rows only, never written when empty so the in-process row keeps its shape): when a device actually raised the reminder, which is later than
 // RemindedAt (the time it was due) when it was raised late. Another device uses it to tell whether it was running for the reminder (MessageReminders).
 public sealed record SavedMessage(string Scope, ChatSummary Chat, ChatMessage Message, DateTimeOffset SavedAt,
     DateTimeOffset? RemindAt = null, DateTimeOffset? RemindedAt = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? RaisedAt = null);
 
-// A client of a Messages Server keeps these rows in its replica of the server's shared state, where other devices write them too (store is
+// A client of a Message Link server keeps these rows in its replica of the server's shared state, where other devices write them too (store is
 // IConditionalSharedRows): saving is a create-only write (a message already saved, there or here, counts as done, as on one device), unsaving deletes, a
 // reminder's time is written as it is set (last writer wins), and the mark "raised" only while the row is as it was read, so a stale mark never undoes a time
 // set meanwhile. The server keeps the photos' originals itself (ServerSavedPhotos), so a client of one that does keeps none.
-// The in-process app's and the loopback's state.db shares nothing, so none of this runs there and every call below is the code it was.
+// The in-process app's and the loopback's state.db shares nothing, so none of this runs there.
 public sealed class SavedMessages : IDisposable
 {
     private readonly IPrivateStateStore store;

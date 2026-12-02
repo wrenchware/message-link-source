@@ -5,8 +5,8 @@ namespace MessageLink.Presentation.Services;
 // A photo read from a message for Forward, ready to stage in another conversation's composer as a pasted photo is.
 public sealed record ForwardedPhoto(byte[] Bytes, string MimeType, string Name);
 
-// Forward with photos. Forward has put a message's text in the chosen conversation's composer since it was
-// built; a message's photos now go with it, staged in that composer beside the text exactly as dropped photos are, and
+// Forward with photos. Forward puts a message's text in the chosen conversation's composer, and the message's photos
+// go with it, staged in that composer beside the text exactly as dropped photos are, and
 // sent, if the user presses Send, by that conversation's own photo send. Nothing here sends, on any service: Instagram
 // included, whose composer it fills the same way. The photos are read from the message once the user has chosen where
 // they go — reading a received one can fetch it from the service, which is why only Forward's own choice does it — and
@@ -25,7 +25,7 @@ public static class ForwardContent
             .Take(AttachmentBatchRules.ItemLimit)];
     }
 
-    // Where Forward and Share may put something: never a Hermes thread (the owner's privacy line), which gets only what is typed
+    // Where Forward and Share may put something: never a Hermes thread, which for privacy gets only what is typed
     // or sent in it. Forwarding out of one is the person's own choice and stays.
     public static bool IsTarget(ChatSummary chat) => !HermesThreads.Is(chat);
 

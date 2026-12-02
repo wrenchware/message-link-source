@@ -1,8 +1,8 @@
 namespace MessageLink.Presentation.Services;
 
 // Microsoft Store updates for the packaged app. A copy that starts with Windows and lives in the tray
-// never exits by itself, and an MSIX update cannot replace a package in use, so without this it sat on its old version
-// until the person signed out. The Store still finds, downloads and signs everything; this only asks it, and picks the
+// never exits by itself, and an MSIX update cannot replace a package in use, so without this it would sit on its old version
+// until the person signs out. The Store still finds, downloads and signs everything; this only asks it, and picks the
 // moment: about once a day, a silent download, then an install once Message Link is in the tray and nothing is waiting
 // to be sent, saved, signed in or backed up. The Windows side (StoreContext, the quit and the restart) is the App's
 // WindowsStoreUpdates and App.StoreUpdates.cs; everything here runs in the harness against a fake store.
@@ -28,7 +28,7 @@ public enum StoreUpdateStage { Idle, Checking, Downloading, Ready, Installing }
 /// <summary>The timers, short in the harness.</summary>
 public sealed record StoreUpdateTiming(TimeSpan FirstCheck, TimeSpan Interval, TimeSpan AfterFailure, TimeSpan QuietPoll, TimeSpan HiddenLongEnough)
 {
-    // The first check waits well past the launch, which is busy enough (owner: shortly after startup, not during it).
+    // The first check waits well past the launch, which is busy enough: shortly after startup, not during it.
     // A failure waits hours, never seconds: the Store is asked at most a few times a day whatever it answers.
     public static readonly StoreUpdateTiming Default = new(
         FirstCheck: TimeSpan.FromMinutes(3), Interval: TimeSpan.FromHours(24), AfterFailure: TimeSpan.FromHours(6),
@@ -132,7 +132,7 @@ public sealed class StoreUpdates
     {
         // Until the install is under way, whether this loop or the person's Restart to update started it. A person's attempt
         // still running (Installing) is waited out, not taken for one under way: the quit can still refuse it, and the update
-        // is then ready again for the next quiet moment. Ending here then left it to the next launch.
+        // is then ready again for the next quiet moment. Ending here instead would leave it to the next launch.
         while (!cancellationToken.IsCancellationRequested && !handedOver)
         {
             if (Stage == StoreUpdateStage.Ready && await TryInstallAsync(byPerson: false) is null) return;

@@ -5,7 +5,7 @@ namespace MessageLink.App.Services.Hermes;
 
 // Hermes' answers to the routers (IConversationService, IMediaService). Hermes answers only for its own threads: text
 // and pictures in, its reply out. Everything else is refused, and nothing here hands it another conversation (the
-// owner's privacy line). Its threads are its profiles, set up in Settings: nobody is found, started or
+// privacy line). Its threads are its profiles, set up in Settings: nobody is found, started or
 // grouped there. Its pictures are its own store's, read fresh; never warmed ahead and never kept as clips.
 internal sealed partial class HermesBackend : IConversationService, IMediaService
 {

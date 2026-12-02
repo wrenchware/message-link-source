@@ -21,7 +21,7 @@ import (
 //
 // A removal names the reaction it takes away, and Facebook's own removal does not: it clears whatever this account
 // has. So it is sent only while that reaction is still this account's. A removal asked for from an older view of the
-// message, after a different reaction replaced it, used to clear the newer one; now it changes nothing and says so.
+// message, after a different reaction replaced it, would clear the newer one, so it changes nothing and says so.
 func (a *adapter) reactTo(ctx context.Context, key int64, messageID, reaction string, remove bool) (any, string) {
 	if key == 0 || messageID == "" || reaction == "" {
 		return nil, "invalid_input"

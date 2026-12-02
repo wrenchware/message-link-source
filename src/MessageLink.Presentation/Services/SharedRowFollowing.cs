@@ -1,7 +1,7 @@
 namespace MessageLink.Presentation.Services;
 
 /// <summary>
-/// A protected store some of whose rows other devices write as well: a client's replica of a Messages Server's shared state.
+/// A protected store some of whose rows other devices write as well: a client's replica of a Message Link server's shared state.
 /// The merges and the labels are each one row there, written by compare-and-set: each write goes with the rev its value was made from, and one
 /// that lost to another device's is made again by what holds the row in memory (its <see cref="ISharedRowFollower"/>), from the server's row and what this
 /// device changed since. The in-process app's and the loopback's <c>state.db</c> are not one, so nothing there changes.

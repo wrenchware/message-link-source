@@ -4,8 +4,8 @@ using MessageLink.Core.Services;
 namespace MessageLink.App.Services.Instagram;
 
 /// <summary>
-/// Read receipts. Every thread Instagram sends carries how far each person has read it, so the list the poll reads every
-/// twenty seconds and the newest page of a conversation already hold everything needed: nothing extra is asked of
+/// Read receipts. Every thread Instagram sends carries how far each person has read it, so the list the poll reads
+/// every twenty seconds and the newest page of a conversation already hold everything needed: nothing extra is asked of
 /// Instagram for them.
 /// </summary>
 internal sealed partial class InstagramBackend

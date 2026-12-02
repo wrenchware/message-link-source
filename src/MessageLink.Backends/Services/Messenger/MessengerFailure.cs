@@ -4,7 +4,7 @@ internal static class MessengerFailure
 {
     public static bool IsUnknown(string code) => code is not ("send_rejected" or "upload_failed" or "react_rejected" or "not_connected" or "login_required"
         or "invalid_input" or "reply_unavailable" or "reaction_unavailable" or "e2ee_off" or "e2ee_offline"
-        // The helper refused an edit before asking Facebook: the conversation no longer takes one.
+        // The helper refused an edit before asking Facebook: the conversation does not take one.
         or "read_only");
 
     public static string Explain(string code) => code switch
@@ -51,12 +51,13 @@ internal static class MessengerFailure
         _ => "The archive result is unknown. Refresh chats before trying again.",
     };
 
-    // A connect with the saved session found none on this disk (signed out, or removed from a server, meanwhile). Its own word, not the helper's
-    // missing_cookies, which is Facebook's session lacking a cookie it needs and so a refusal.
+    // A connect with the saved session found none on this disk (signed out, or removed from a server, meanwhile). Its
+    // own word, not the helper's missing_cookies, which is Facebook's session lacking a cookie it needs and so a
+    // refusal.
     public const string SessionGone = "session_gone";
 
-    // A saved session still on this disk that can't be read (cut short, or sealed elsewhere): only a new sign-in replaces it, so it stops for one as a
-    // refusal does.
+    // A saved session still on this disk that can't be read (cut short, or sealed elsewhere): only a new sign-in
+    // replaces it, so it stops for one as a refusal does.
     public const string SessionUnusable = "session_unusable";
 
     // Facebook's own answer to a saved session, which signing in again with it cannot change: only the person can,
@@ -65,14 +66,15 @@ internal static class MessengerFailure
     public static bool IsLoginRefusal(string code) => code is "checkpoint_required" or "challenge_required"
         or "consent_required" or "session_expired" or "missing_cookies";
 
-    // A connect attempt that a second one moments later cannot fix: a login refusal, a helper missing from the install or
-    // from another version, or one Windows refused to start (HelperStartFailure).
+    // A connect attempt that a second one moments later cannot fix: a login refusal, a helper missing from the install
+    // or from another version, or one Windows refused to start (HelperStartFailure).
     public static bool IsDefiniteConnectFailure(Exception failure) => failure is InvalidOperationException { Message: var code } &&
         (IsLoginRefusal(code) || code is "unsupported_protocol" or SessionUnusable || MessageLink.App.Services.HelperStartFailure.Sentence(code) is not null);
 
-    // What Settings says when connecting fails, by the fixed code. saved: whether a saved sign-in was used, which is what
-    // decides how to sign in afresh: with one saved, Connect only uses it again, so the way back is Sign out and Connect.
-    // login_failed is also what no network looks like (IsLoginRefusal), so it must not say Facebook refused anything.
+    // What Settings says when connecting fails, by the fixed code. saved: whether a saved sign-in was used, which is
+    // what decides how to sign in afresh: with one saved, Connect only uses it again, so the way back is Sign out and
+    // Connect. login_failed is also what no network looks like (IsLoginRefusal), so it must not say Facebook refused
+    // anything.
     public static string ExplainConnect(string code, bool saved) => code switch
     {
         "checkpoint_required" => "Facebook wants to confirm it's you. Open facebook.com in your browser, follow its steps, then connect again.",
@@ -88,20 +90,20 @@ internal static class MessengerFailure
         _ => "Couldn't connect to Messenger. Try again.",
     };
 
-    // How a helper that stopped by itself is written down: how long it ran and, in the fixed words Instagram's stops use,
-    // what kind of ending it was. Its standard error is Go runtime output, and a panic's value can be anything an upstream
-    // goroutine held, so none of its text is kept (HelperConnection.LastError is never logged). It was, verbatim.
+    // How a helper that stopped by itself is written down: how long it ran and, in the fixed words Instagram's stops
+    // use, what kind of ending it was. Its standard error is Go runtime output, and a panic's value can be anything an
+    // upstream goroutine held, so none of its text is kept (HelperConnection.LastError is never logged).
     public static string StoppedLine(TimeSpan uptime, string? lastError) =>
         $"helper stopped after {(long)Math.Max(0, uptime.TotalSeconds)}s {MessageLink.App.Services.Instagram.InstagramHelperExit.Describe(lastError)}";
 
-    // Whether a helper that stopped gives recovery its attempts back: only one that finished connecting (readyAtTicks, UTC
-    // ticks, 0 when it never did) and then stayed up longer than two minutes.
+    // Whether a helper that stopped gives recovery its attempts back: only one that finished connecting (readyAtTicks,
+    // UTC ticks, 0 when it never did) and then stayed up longer than two minutes.
     public static readonly TimeSpan RecoveryEarnedAfter = TimeSpan.FromMinutes(2);
     public static bool EarnsRecoveryBack(long readyAtTicks, DateTimeOffset now) =>
         readyAtTicks > 0 && now.UtcTicks - readyAtTicks > RecoveryEarnedAfter.Ticks;
 
     // What a failed connect may put in a log: a helper's fixed code, or only the exception's type. An
-    // InvalidOperationException is not always one of ours (a malformed reply raises one with prose), so only a
+    // InvalidOperationException is not always the helper's (a malformed reply raises one with prose), so only a
     // snake_case token is taken for a code.
     public static string Code(Exception failure) => failure is InvalidOperationException { Message: { Length: > 0 and <= 48 } code }
         && code.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_') ? code : failure.GetType().Name;

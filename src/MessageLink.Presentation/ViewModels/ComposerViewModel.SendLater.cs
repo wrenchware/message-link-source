@@ -17,8 +17,8 @@ public sealed partial class ComposerViewModel
         !SchedulingHere && scheduledSends is not null && IsReady && editing is null && chatId is not null && (files || !string.IsNullOrWhiteSpace(Text)) && TextFits;
 
     // The words stay in the box until the schedule is kept, so a refusal has nothing to give back. Until then they are not
-    // offered again: a second pick of a time made a second scheduled message (a client's create takes no name to match the
-    // first by), and Enter sent them now as well. Held per conversation: one still being kept stays held while another is
+    // offered again: otherwise a second pick of a time would make a second scheduled message (a client's create takes no
+    // name to match the first by), and Enter would send them now as well. Held per conversation: one still being kept stays held while another is
     // scheduled and kept meanwhile.
     private readonly HashSet<string> schedulingIn = new(StringComparer.Ordinal);
     private bool SchedulingHere => chatId is not null && schedulingIn.Contains(chatId);

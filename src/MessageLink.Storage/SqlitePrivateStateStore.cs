@@ -7,11 +7,13 @@ public sealed class SqlitePrivateStateStore(string path, IStateProtector protect
     private readonly SemaphoreSlim gate = new(1);
     private int renamed;
 
-    // The record of sends of unknown outcome (InterruptedSends) was filed as outbox: until protocol 35, when the category became refused: (SharedCategories.Refused; owner,
-    // 2026-11-28: "outbox" is a client's sends on their way). Renamed once a run, in one transaction (the app and the server can both open this file; whichever comes second
-    // finds nothing left), the same value and digest: the key's digest is of the profile and the id, never the category. Where both names are there (a build from
-    // before 35 ran after a rename), the renamed row stays and the other goes: such a build saves the list it read as it loads, which held nothing under the old
-    // name, so its row is the one that would lose the warnings.
+    // The record of sends of unknown outcome (InterruptedSends) is filed as refused: (SharedCategories.Refused); before
+    // protocol 35 it was outbox:, a name that means a client's sends on their way. Renamed once a run, in one
+    // transaction (the app and the server can both open this file; whichever comes second finds nothing left), the same
+    // value and digest: the key's digest is of the profile and the id, never the category. Where both names are there
+    // (a build from before 35 ran after a rename), the renamed row stays and the other goes: such a build saves the
+    // list it read as it loads, which held nothing under the old name, so its row is the one that would lose the
+    // warnings.
     private static void RenameRefused(SqliteConnection connection)
     {
         using var transaction = connection.BeginTransaction(deferred: false);
@@ -35,10 +37,12 @@ public sealed class SqlitePrivateStateStore(string path, IStateProtector protect
             if (version > 1) throw new InvalidDataException("Local database requires a newer application.");
             if (version == 0)
             {
-                // Two processes open this file (the app and the server, in the local mode), and the first launch of both can find it empty together. The
-                // creator takes the write lock first (BEGIN IMMEDIATE: it waits for the other, as the busy timeout does for any write, rather than
-                // reading the version and then failing to upgrade), looks at the version again, and creates only what is not there, so whichever comes
-                // second finds the first one's table and does nothing. (A read-then-write deferred transaction is what would fail here.)
+                // Two processes open this file (the app and the server, in the local mode), and the first launch of
+                // both can find it empty together. The creator takes the write lock first (BEGIN IMMEDIATE: it waits
+                // for the other, as the busy timeout does for any write, rather than reading the version and then
+                // failing to upgrade), looks at the version again, and creates only what is not there, so whichever
+                // comes second finds the first one's table and does nothing. (A read-then-write deferred transaction is
+                // what would fail here.)
                 using var transaction = connection.BeginTransaction(deferred: false);
                 command.Transaction = transaction;
                 command.CommandText = "PRAGMA user_version";
@@ -74,14 +78,15 @@ public sealed class SqlitePrivateStateStore(string path, IStateProtector protect
         }
         finally { gate.Release(); }
     }
-    // Every write since launch and how long each held the store's one gate, for the responsiveness log: a draft restored
-    // on a conversation switch waits behind whatever write holds it. Counts and milliseconds only.
+    // Every write since launch and how long each held the store's one gate, for the responsiveness log: a draft
+    // restored on a conversation switch waits behind whatever write holds it. Counts and milliseconds only.
     private static long writes, writeHeldTicks;
     public static (long Writes, long HeldMs) WriteTotals =>
         (Interlocked.Read(ref writes), Interlocked.Read(ref writeHeldTicks) * 1000 / System.Diagnostics.Stopwatch.Frequency);
     /// <summary>
-    /// A write of the protected state made by the store that holds it in place of this one (the client modes' replica, ReplicatedStateStore), counted in
-    /// <see cref="WriteTotals"/> with the time it held its own gate, so the responsiveness log reads the same in every mode.
+    /// A write of the protected state made by the store that holds it in place of this one (the client modes' replica,
+    /// ReplicatedStateStore), counted in <see cref="WriteTotals"/> with the time it held its own gate, so the
+    /// responsiveness log reads the same in every mode.
     /// </summary>
     public static void CountWrite(long heldTicks)
     {
@@ -120,10 +125,10 @@ public sealed class SqlitePrivateStateStore(string path, IStateProtector protect
     }
     private const int CacheLimit = 64;
     // In every transaction that writes rows. Cache snapshots are expendable; drafts are retained independently. Counted
-    // first, because the trim has to read `updated` for every cache row, and `updated` is stored after each row's payload:
-    // reaching it walks the snapshot's whole overflow chain, with no page cache on a fresh connection. That was every
-    // byte of up to 64 history snapshots re-read on every draft save. The count reads only the keys. With 64 or fewer
-    // rows the trim removes nothing, so skipping it then changes nothing.
+    // first, because the trim has to read `updated` for every cache row, and `updated` is stored after each row's
+    // payload: reaching it walks the snapshot's whole overflow chain, with no page cache on a fresh connection: every
+    // byte of up to 64 history snapshots would be re-read on every draft save. The count reads only the keys. With 64
+    // or fewer rows the trim removes nothing, so skipping it then changes nothing.
     private static void TrimCache(SqliteCommand command)
     {
         command.Parameters.Clear();
@@ -223,7 +228,7 @@ public sealed class SqlitePrivateStateStore(string path, IStateProtector protect
         finally { gate.Release(); }
     }
     // Every key under a category. A draft row names its conversation only as a keyed hash, so a sweep for drafts the
-    // app no longer has any conversation for has to start from the rows themselves.
+    // app has no conversation for has to start from the rows themselves.
     public async Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default)
     {
         await gate.WaitAsync(cancellationToken);
@@ -244,8 +249,9 @@ public sealed class SqlitePrivateStateStore(string path, IStateProtector protect
         finally { gate.Release(); }
     }
     /// <summary>
-    /// Every row whose key starts with one of <paramref name="prefixes"/>, as it is kept (its payload still sealed), read in one transaction from a connection of
-    /// its own: the server's backup, which unseals each with the protector that sealed it. None when the file is not there. Nothing is written.
+    /// Every row whose key starts with one of <paramref name="prefixes"/>, as it is kept (its payload still sealed),
+    /// read in one transaction from a connection of its own: the server's backup, which unseals each with the protector
+    /// that sealed it. None when the file is not there. Nothing is written.
     /// </summary>
     public static IReadOnlyList<(string Key, byte[] Sealed)> ReadSealed(string path, IReadOnlyList<string> prefixes)
     {
@@ -266,8 +272,8 @@ public sealed class SqlitePrivateStateStore(string path, IStateProtector protect
         return rows;
     }
     /// <summary>
-    /// Rewrites the database without its free pages (VACUUM), inside the store's own gate: a draft saved meanwhile waits
-    /// for it, then lands in the compacted file. Every row is kept exactly as it was.
+    /// Rewrites the database without its free pages (VACUUM), inside the store's own gate: a draft saved meanwhile
+    /// waits for it, then lands in the compacted file. Every row is kept exactly as it was.
     /// </summary>
     public async Task<StoreCompaction> CompactAsync(CancellationToken cancellationToken = default)
     {

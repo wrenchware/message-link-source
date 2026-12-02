@@ -4,12 +4,13 @@ using System.Security.Cryptography;
 namespace MessageLink.Protocol;
 
 /// <summary>
-/// How <see cref="UploadStore"/> keeps a large upload on disk: only as ciphertext, under a key made when the store was made and held
-/// only in its memory, so a file an earlier run left behind (or one anybody copies) is unreadable. The format is a 16-byte header
-/// (magic, version, an 8-byte random nonce prefix) followed by chunks of <see cref="ChunkSize"/> plaintext bytes (the last one
-/// shorter), each written as its AES-256-GCM ciphertext and 16-byte tag. A chunk's nonce is the prefix and its index, so no two
-/// chunks of any file share one; its associated data is the upload's declared length and whether it is the last chunk, so a
-/// chunk moved, dropped, or cut short fails its tag, and a file of any other size than the declared length implies is refused at once.
+/// How <see cref="UploadStore"/> keeps a large upload on disk: only as ciphertext, under a key made when the store was
+/// made and held only in its memory, so a file an earlier run left behind (or one anybody copies) is unreadable. The
+/// format is a 16-byte header (magic, version, an 8-byte random nonce prefix) followed by chunks of
+/// <see cref="ChunkSize"/> plaintext bytes (the last one shorter), each written as its AES-256-GCM ciphertext and
+/// 16-byte tag. A chunk's nonce is the prefix and its index, so no two chunks of any file share one; its associated
+/// data is the upload's declared length and whether it is the last chunk, so a chunk moved, dropped, or cut short fails
+/// its tag, and a file of any other size than the declared length implies is refused at once.
 /// </summary>
 internal sealed class UploadCipher : IDisposable
 {
@@ -45,7 +46,8 @@ internal sealed class UploadCipher : IDisposable
 
     public void Dispose() => CryptographicOperations.ZeroMemory(key);
 
-    /// <summary>Write-only and sequential: a chunk is sealed and written as soon as it is full or the declared length has arrived.</summary>
+    /// <summary>Write-only and sequential: a chunk is sealed and written as soon as it is full or the declared length
+    /// has arrived.</summary>
     private sealed class Writer : Stream
     {
         private readonly FileStream file;
@@ -133,8 +135,8 @@ internal sealed class UploadCipher : IDisposable
     }
 
     /// <summary>
-    /// Read-only and seekable; each chunk is verified as it is first needed, and a chunk that fails, or a file of the wrong size,
-    /// throws <see cref="InvalidDataException"/> rather than return a byte.
+    /// Read-only and seekable; each chunk is verified as it is first needed, and a chunk that fails, or a file of the
+    /// wrong size, throws <see cref="InvalidDataException"/> rather than return a byte.
     /// </summary>
     private sealed class Reader : Stream
     {

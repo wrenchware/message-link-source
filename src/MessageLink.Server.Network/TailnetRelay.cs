@@ -8,11 +8,14 @@ using System.Text.RegularExpressions;
 namespace MessageLink.Server.Network;
 
 /// <summary>
-/// The relay listener's first line. The server's door on the owner's tailnet (<c>messages-tailnet</c>, a Tailscale node of its own in the
-/// container) passes each device's connection to a Unix socket only it can reach, byte for byte, after one PROXY protocol line (version 1, haproxy.org's
-/// proxy-protocol.txt) naming the device's tailnet address. TLS is the server's own end to end. The address read here becomes the connection's own, so the door's
-/// per-address places, pairing and join pacing and the page's home-network rule see each tailnet device as itself rather than every one as the door.
-/// <para>Only tailnet addresses are taken (100.64.0.0/10 and Tailscale's fd7a:115c:a1e0::/48), in the protocol's exact form; anything else ends the connection.</para>
+/// The relay listener's first line. The server's door on the server's owner's tailnet (<c>messages-tailnet</c>, a
+/// Tailscale node of its own in the container) passes each device's connection to a Unix socket only it can reach, byte
+/// for byte, after one PROXY protocol line (version 1, haproxy.org's proxy-protocol.txt) naming the device's tailnet
+/// address. TLS is the server's own end to end. The address read here becomes the connection's own, so the door's
+/// per-address places, pairing and join pacing and the page's home-network rule see each tailnet device as itself
+/// rather than every one as the door.
+/// <para>Only tailnet addresses are taken (100.64.0.0/10 and Tailscale's fd7a:115c:a1e0::/48), in the protocol's exact
+/// form; anything else ends the connection.</para>
 /// </summary>
 internal static partial class TailnetRelay
 {
@@ -25,7 +28,8 @@ internal static partial class TailnetRelay
     [GeneratedRegex(@"^PROXY TCP6 ([0-9A-Fa-f:]{2,39}) ([0-9A-Fa-f:]{2,39}) ([1-9]\d{0,4}) ([1-9]\d{0,4})\r\n\z", RegexOptions.CultureInvariant)]
     private static partial Regex Six();
 
-    /// <summary>The device's address and port from one whole line (CRLF included), or null for anything that is not a tailnet device's line in the exact form.</summary>
+    /// <summary>The device's address and port from one whole line (CRLF included), or null for anything that is not a
+    /// tailnet device's line in the exact form.</summary>
     public static IPEndPoint? Parse(ReadOnlySpan<byte> line)
     {
         if (line.Length > MaxLine) return null;
@@ -43,12 +47,14 @@ internal static partial class TailnetRelay
         return new IPEndPoint(source, port);
     }
 
-    /// <summary>The page socket beside <paramref name="relay"/>, in the same private folder: the door hands it the page's plain requests from 443.</summary>
+    /// <summary>The page socket beside <paramref name="relay"/>, in the same private folder: the door hands it the
+    /// page's plain requests from 443.</summary>
     public static string PageSocket(string relay) => relay[..(relay.LastIndexOfAny(['/', '\\']) + 1)] + "page.sock";
 
     /// <summary>
-    /// Reads the first line from <paramref name="input"/> and leaves everything after it (the device's TLS) for the next reader. Null when the connection ends
-    /// first, the line is longer than the protocol's, or it is not a tailnet device's.
+    /// Reads the first line from <paramref name="input"/> and leaves everything after it (the device's TLS) for the
+    /// next reader. Null when the connection ends first, the line is longer than the protocol's, or it is not a tailnet
+    /// device's.
     /// </summary>
     public static async Task<IPEndPoint?> ReadAsync(PipeReader input, CancellationToken cancellationToken)
     {
@@ -70,8 +76,8 @@ internal static partial class TailnetRelay
     }
 
     /// <summary>
-    /// Makes the socket's folder, private to this account (the door runs as it too), and removes a socket an earlier run left there: Kestrel will not bind a
-    /// path that exists.
+    /// Makes the socket's folder, private to this account (the door runs as it too), and removes a socket an earlier
+    /// run left there: Kestrel will not bind a path that exists.
     /// </summary>
     public static void Prepare(string socket)
     {

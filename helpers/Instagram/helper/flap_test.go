@@ -32,7 +32,7 @@ func TestFlapGuardListensForUpstreamsExactWords(t *testing.T) {
 }
 
 // Thirty reopenings within an hour are tolerated; the thirty-first stops the realtime connection for good this
-// session. An hour-old one no longer counts.
+// session. An hour-old one does not count.
 func TestFlapGuardStopsAConnectionThatKeepsReopening(t *testing.T) {
 	var flaps streamFlaps
 	start := time.Now()

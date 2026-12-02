@@ -4,20 +4,20 @@ namespace MessageLink.App.Services.GoogleMessages;
 
 // Whether a link that came in a Google Messages conversation may have its card made as it arrives, before anyone opens
 // the conversation. Making a card fetches the linked page (the helper does it anonymously, ui.linkPreviews), and the
-// conversation on screen has always done that for what it shows; asked ahead of time it is a fetch nobody chose, so it is
-// asked only where opening the conversation would plainly have led to it:
+// conversation on screen has always done that for what it shows; asked ahead of time it is a fetch nobody chose, so it
+// is asked only where opening the conversation would plainly have led to it:
 // - never with link previews turned off (Settings), which is the user saying no page is to be fetched for them;
 // - never in a conversation the list does not show this session or files as spam, nor one Google keeps hidden;
 // - never from a short code or a named sender (an alphanumeric id): bulk senders' links are what a person least wants
 //   fetched on their behalf, and the fetch itself tells the sender's site the link was looked at;
-// - only from someone the user knows: in a one-to-one conversation a contact saved on the phone (Google gives a first name
-//   only for those), or anywhere the user has written themselves (an outgoing message in the archive this PC keeps).
-// The signal chosen is the archive's own record of the user's messages, with the phone's saved contact as a second: both
-// are local, neither asks Google anything, and a conversation the user has never written in and whose sender the phone
-// does not know gets no card until it is opened.
+// - only from someone the user knows: in a one-to-one conversation a contact saved on the phone (Google gives a first
+//   name only for those), or anywhere the user has written themselves (an outgoing message in the archive this PC
+//   keeps). The signal chosen is the archive's own record of the user's messages, with the phone's saved contact as a
+//   second: both are local, neither asks Google anything, and a conversation the user has never written in and whose
+//   sender the phone does not know gets no card until it is opened.
 //
-// listedAsSpam (RefusalAsync): how the conversation list shows the conversation this session — null when it does not show it at all.
-// The list is the client's, so the client says (IIncomingCards).
+// listedAsSpam (RefusalAsync): how the conversation list shows the conversation this session — null when it does not
+// show it at all. The list is the client's, so the client says (IIncomingCards).
 internal sealed class GoogleIncomingCards(GoogleArchive archive, IAccessTokenStore tokens)
 {
     // How many of a conversation's newest archived messages are looked through for one of the user's own. Read once per
@@ -57,8 +57,8 @@ internal sealed class GoogleIncomingCards(GoogleArchive archive, IAccessTokenSto
         return "unknown_sender";
     }
 
-    // A person's number: at least eight digits, and nothing but what numbers are written with. A short code ("72975") or a
-    // named sender ("GOOGLE", an RCS agent's id) is not.
+    // A person's number: at least eight digits, and nothing but what numbers are written with. A short code ("72975")
+    // or a named sender ("GOOGLE", an RCS agent's id) is not.
     public static bool IsPersonNumber(string? id)
     {
         if (string.IsNullOrWhiteSpace(id)) return false;
@@ -75,7 +75,8 @@ internal sealed class GoogleIncomingCards(GoogleArchive archive, IAccessTokenSto
     public static bool SavedContact(GooglePerson person) =>
         !string.IsNullOrWhiteSpace(person.First) && person.First.Any(char.IsLetter);
 
-    // An outgoing message Google sent or tried to; a draft or one still scheduled is not the user writing to anyone yet.
+    // An outgoing message Google sent or tried to; a draft or one still scheduled is not the user writing to anyone
+    // yet.
     public static bool Written(string? status) =>
         status is { } value && value.StartsWith("OUTGOING_", StringComparison.Ordinal) &&
         value is not ("OUTGOING_DRAFT" or "OUTGOING_SCHEDULED");

@@ -85,16 +85,16 @@ public static class VoiceNoteRules
 
     // Which services are offered the microphone: those whose attachment path in this app already sends an audio file, and
     // where a voice message has somewhere it can be tried first. Google Messages takes audio/* (GoogleMediaBackend) and
-    // Messenger any file its upload accepts (MessengerBackend), and both have approved test conversations. Instagram's
-    // upload takes one too and its helper knows the voice flag, but a voice message there has never been sent, and the
-    // account is the user's real one with no approved conversation to try it in; unknown is unavailable, so it is not
-    // offered until the user has sent one and confirmed it. Google Voice sends photos only (GoogleVoicePhotos), and
+    // Messenger any file its upload accepts (MessengerBackend), and both have test conversations to try one in.
+    // Instagram's upload takes one too and its helper knows the voice flag, but a voice message there has never been sent,
+    // and Instagram has no test conversation, only real contacts; unknown is unavailable, so it is not offered until a
+    // person has sent one by hand and confirmed it arrived as a voice message. Google Voice sends photos only (GoogleVoicePhotos), and
     // nothing this list does not name is offered either.
     public static bool Offered(string? network) => network is "Google Messages" or "Messenger";
 
     // What Ctrl+Shift+R says where the microphone is not offered, so the shortcut is not a dead key. Google Voice's send
     // call carries a picture and nothing else: its media types are JPEG, PNG, TIFF, GIF, BMP and WebP, and upstream's bridge
-    // declares images only. An unknown service says nothing, as before.
+    // declares images only. An unknown service says nothing.
     public const string NotOnGoogleVoice = "Google Voice can't send voice messages. It sends text and photos only.";
     public const string NotOnInstagram = "Recording voice messages isn't available for Instagram here.";
     public static string? NotOffered(string? network) => network switch

@@ -9,17 +9,17 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
-// The phone's whole contact list. Upstream's request (1, 350, 50) answered exactly 50 contacts for my phone of
+// The phone's whole contact list. Upstream's request (1, 350, 50) answered exactly 50 contacts from a phone holding
 // about 410, so the third number looks like a page size, but nothing upstream says what any of the three
 // mean. This asks as upstream does first and goes further only when that answer was full: a bigger page, then the next
 // pages by the first number. Every request is a read, at most contactTryLimit of them, and the app asks at most once
 // per connection and then every six hours. Each attempt is reported back as counts so the app's log says which of
-// these the phone honours.
+// these the phone honors.
 
 const (
 	upstreamContactPage = 50
 	contactPageLimit    = 20
-	// Upstream's request, one bigger page that was not honoured, then pages 2 to contactPageLimit.
+	// Upstream's request, one bigger page that was not honored, then pages 2 to contactPageLimit.
 	contactTryLimit = 1 + 1 + (contactPageLimit - 1)
 )
 
@@ -98,7 +98,7 @@ func readAllContacts(ctx context.Context, list contactLister) ([]*gmproto.Contac
 	if rows < upstreamContactPage {
 		return all, tries, nil
 	}
-	// A bigger page. If the phone honours it, everybody is in this answer or the next size up.
+	// A bigger page. If the phone honors it, everybody is in this answer or the next size up.
 	for _, size := range []int32{350, 2000} {
 		rows, ok = ask(1, size, size)
 		if !ok || rows < int(size) || ctx.Err() != nil {
@@ -108,7 +108,7 @@ func readAllContacts(ctx context.Context, list contactLister) ([]*gmproto.Contac
 	if len(all) > upstreamContactPage || ctx.Err() != nil {
 		return all, tries, nil
 	}
-	// The page size was not honoured. Try the first number as a page number, stopping as soon as a page brings
+	// The page size was not honored. Try the first number as a page number, stopping as soon as a page brings
 	// nobody new (it is being ignored too) or comes back short (the last page).
 	for page := int32(2); page <= contactPageLimit && ctx.Err() == nil; page++ {
 		before := len(all)

@@ -5,8 +5,8 @@ public enum AttachmentWork { Working, Sending, Scheduling }
 
 /// <summary>
 /// A composer's attachment operations under way: picking, pasting, reading, saving, sending, scheduling. Each holds from <see cref="Begin"/> until its
-/// own handle is disposed, so one ending never ends another's (a paste that began before a send, and ended during it, used to clear the send's hold
-/// and let its draft be handed to a window of its own while it was still going).
+/// own handle is disposed, so one ending never ends another's (otherwise a paste that began before a send, and ended during it, would clear the send's
+/// hold and let its draft be handed to a window of its own while it was still going).
 /// </summary>
 public sealed class AttachmentHolds
 {

@@ -8,14 +8,18 @@ using MessageLink.Protocol;
 
 namespace MessageLink.Server.Network;
 
-// The front page: what needs the owner, the accounts and devices, what runs by itself, and the server. A line opens in place through the address (`/?open=messenger`), which
-// the page's reload keeps; a `<details>` would close on every reload. The larger subjects each have a page of their own under /manage, which reload only while waiting on something.
+// The front page: what needs the server's owner, the accounts and devices, what runs by itself, and the server. A line
+// opens in place through the address (`/?open=messenger`), which the page's reload keeps; a `<details>` would close on
+// every reload. The larger subjects each have a page of their own under /manage, which reload only while waiting on
+// something.
 internal sealed partial class ServerPage
 {
-    // The logo and the services' marks, as Settings on the PC shows them, in one picture the page draws parts of. It has to be one: the door takes two connections from an address at
-    // a time and drops the rest unread (MaxPendingPerAddress), and every answer here closes its connection, so a browser asking for five pictures at once got two per reload.
-    // Nothing of the server's, so like the logo it needs no sign-in. Its pictures are stacked square, and the page's `.ic` rule names how many (600% for six) once, for
-    // every size: the logo's own sizes kept the five-picture height after Hermes's mark made six, which squashed it with the next picture's top showing under it.
+    // The logo and the services' marks, as Settings on the PC shows them, in one picture the page draws parts of. It
+    // has to be one: the door takes two connections from an address at a time and drops the rest unread
+    // (MaxPendingPerAddress), and every answer here closes its connection, so a browser asking for five pictures at
+    // once gets two per reload. Nothing of the server's, so like the logo it needs no sign-in. Its pictures are stacked
+    // square, and the page's `.ic` rule names how many (600% for six) once, for every size: a size that sets its own
+    // height squashes the picture, with the next picture's top showing under it, once a picture is added.
     internal const string PicturesPath = "/page-pictures.png";
 
     private static readonly Lazy<byte[]> Pictures = new(() => Picture("server-page-pictures.png"));
@@ -25,7 +29,7 @@ internal sealed partial class ServerPage
 
     private const string NavItem = "messages-nav";
 
-    // Drawn in the page's text colour, 24 units square, as outlines.
+    // Drawn in the page's text color, 24 units square, as outlines.
     private static string Glyph(string paths, int size = 16) =>
         "<svg viewBox=\"0 0 24 24\" width=\"" + size + "\" height=\"" + size + "\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">" + paths + "</svg>";
 
@@ -42,7 +46,8 @@ internal sealed partial class ServerPage
     private const string ChatGlyph = "<path d=\"M4.5 6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H10l-4.5 3.5v-3.5a1 1 0 0 1-1-1z\"/>";
     private const string OutGlyph ="<path d=\"M9.5 20.5h-4a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1h4M15.5 16.5 20 12l-4.5-4.5M20 12H9.5\"/>";
 
-    // The page's list of places, as the PC's Settings has down its side: the front page, each subject with a page of its own, the log, and signing out.
+    // The page's list of places, as the PC's Settings has down its side: the front page, each subject with a page of
+    // its own, the log, and signing out.
     private string Nav(string path, string token)
     {
         var here = Place(path);
@@ -120,7 +125,8 @@ internal sealed partial class ServerPage
     {
         var card = new StringBuilder();
         string title;
-        // Each looks again by itself, as the front page does; only the Windows server's typed backup folder must not be reloaded away.
+        // Each looks again by itself, as the front page does; only the Windows server's typed backup folder must not be
+        // reloaded away.
         int? refresh = 30;
         string? watchTo = null;
         switch (path)
@@ -198,8 +204,9 @@ internal sealed partial class ServerPage
         _ => "",
     };
 
-    // A line that goes somewhere: the whole line is the link, with a chevron where every line's control is. Its state stays in the state's column, like every other line's.
-    // `kind` adds a class to the line (`tight`: a browser's list); `underClass` to the line under its name (`mono`: a path).
+    // A line that goes somewhere: the whole line is the link, with a chevron where every line's control is. Its state
+    // stays in the state's column, like every other line's. `kind` adds a class to the line (`tight`: a browser's
+    // list); `underClass` to the line under its name (`mono`: a path).
     private static string Go(string name, string? under, string? value, string href, string label, string? icon = null, bool warn = false, string? id = null, bool? expanded = null,
         string? kind = null, string? underClass = null) =>
         new StringBuilder("<a class=\"row go").Append(kind is null ? "" : " " + kind).Append("\" href=\"").Append(Html(href)).Append('"').Append(id is null ? "" : " id=\"" + Html(id) + "\"")
@@ -208,8 +215,9 @@ internal sealed partial class ServerPage
             .Append(value is null ? "" : warn ? "<span class=\"v warn\"><i class=\"dot wait\"></i>" + Html(value) + "</span>" : "<span class=\"v\">" + Html(value) + "</span>")
             .Append("<span class=\"act\"><i class=\"chev\"></i></span></a>").ToString();
 
-    // A line's own short list of what can be done with it, behind "⋯" at its end, as a settings window has. A <details>, so it works without the script, which only closes it
-    // on a click elsewhere. A link naming the line (`/?open=messenger`, SectionPath) opens it.
+    // A line's own short list of what can be done with it, behind "⋯" at its end, as a settings window has. A
+    // <details>, so it works without the script, which only closes it on a click elsewhere. A link naming the line
+    // (`/?open=messenger`, SectionPath) opens it.
     private static string Menu(string label, bool open, IEnumerable<string> items) =>
         "<details class=\"menu\"" + (open ? " open" : "") + "><summary aria-label=\"" + Html(label) + "\">" + Glyph(DotsGlyph) + "</summary><div class=\"pop\">" + string.Concat(items) + "</div></details>";
 
@@ -225,8 +233,10 @@ internal sealed partial class ServerPage
         + "<button type=\"submit\" class=\"switch\" role=\"switch\" aria-checked=\"" + (on ? "true" : "false") + "\" aria-label=\"" + Html(label) + "\"><span></span></button></form>";
 
     /// <summary>
-    /// The front page's one script: where the page was scrolled, kept across a reload of the same page (a switch turned, a form answered, the page looking again by
-    /// itself), so the page stays put; and a line's menu closed by a click elsewhere or Escape. Another page, or an address naming a place on it, starts as the browser would. Allowed by its hash (<see cref="PageScriptHash"/>).
+    /// The front page's one script: where the page was scrolled, kept across a reload of the same page (a switch
+    /// turned, a form answered, the page looking again by itself), so the page stays put; and a line's menu closed by a
+    /// click elsewhere or Escape. Another page, or an address naming a place on it, starts as the browser would.
+    /// Allowed by its hash (<see cref="PageScriptHash"/>).
     /// </summary>
     internal const string PageScript = """
 (function(){
@@ -246,7 +256,8 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')shut(null)})
     /// <summary>The Content-Security-Policy source that lets <see cref="PageScript"/> run.</summary>
     internal static readonly string PageScriptHash = "sha256-" + Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(PageScript)));
 
-    // The line under an account's name: who it is, or until that is known (no conversation has loaded yet) what kind of account it is, as Settings on the PC says.
+    // The line under an account's name: who it is, or until that is known (no conversation has loaded yet) what kind of
+    // account it is, as Settings on the PC says.
     private static string Who(ServerAccount account) => account.Name is { Length: > 0 } name ? name : account.Provider switch
     {
         ServerAccountProviders.GoogleMessages => "Paired phone",
@@ -307,7 +318,8 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')shut(null)})
         AboutSection(body, request, status, open, token);
         body.Append("<script>").Append(PageScript).Append("</script>");
 
-        // Every 5 seconds while the server waits to be signed in to Tailscale, every 10 while a device waits to join (so its going is seen), every 30 otherwise (so a new one shows up without a click).
+        // Every 5 seconds while the server waits to be signed in to Tailscale, every 10 while a device waits to join
+        // (so its going is seen), every 30 otherwise (so a new one shows up without a click).
         return new(body.ToString(), waiting.Count > 0 ? 10 : TailnetWaiting ? 5 : 30,
             open.Length > 0 ? "/?open=" + Uri.EscapeDataString(open) : "/");
     }
@@ -330,7 +342,8 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')shut(null)})
             Phones = pushes is { Switch.Current: not null } card ? card.Health.Status(true, card.Registry, devices.List(null)).Phones ?? [] : [],
             Backup = backups?.Service.Status(),
             Waiting = backups is null ? PendingRestore.None : ServerRestore.Pending(backups.Service.Paths),
-            // The setup list says a missing folder itself while it shows (Checklist), so Needs attention doesn't say it twice.
+            // The setup list says a missing folder itself while it shows (Checklist), so Needs attention doesn't say it
+            // twice.
             ChecklistHasBackups = !File.Exists(Path.Combine(keysFolder, ChecklistFile)) && progress.Resume(lastStep) is not null && progress.ChecklistLeft.Any(item => item.Step == "backups"),
             ChromeSandboxInactive = status?.ChromeSandbox is ChromeSandboxWords.Inactive,
             HermesKeyRejected = agents.Any(agent => agent.Status == "key_rejected"),
@@ -338,7 +351,8 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')shut(null)})
         };
     }
 
-    // Only what needs someone now; nothing at all when nothing does. Internal for ServerAttentionChecks, which draws it.
+    // Only what needs someone now; nothing at all when nothing does. Internal for ServerAttentionChecks, which draws
+    // it.
     internal static void Attention(StringBuilder body, ServerAttention attention)
     {
         var rows = new StringBuilder();
@@ -363,14 +377,16 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')shut(null)})
             foreach (var offers in signIns.Services)
             {
                 var (provider, service, name) = (offers.Service.Provider, offers.Service.Service, offers.Service.Name);
-                // One offer as this host takes it: a link to the server's browser sign-in, or a form that opens Message Link's on this PC's desktop.
+                // One offer as this host takes it: a link to the server's browser sign-in, or a form that opens Message
+                // Link's on this PC's desktop.
                 string Draw(SignInOffer offer, string target, bool item) =>
                     desktop ? DesktopForm(token, offers.Service.Desktop!, offer.Slot, offer.Words, offer.Label(target), item)
                     : item ? Item(SignInHref(service, offer.Slot), offer.Words, offer.Label(target))
                     : "<a class=\"button quiet\" href=\"" + SignInHref(service, offer.Slot) + "\" aria-label=\"" + Html(offer.Label(target)) + "\">" + Html(offer.Words) + "</a>";
                 if (offers.Accounts.Count == 0)
                 {
-                    // A service with no account: Connect in its line when this server can sign in to it here, otherwise only that it isn't connected.
+                    // A service with no account: Connect in its line when this server can sign in to it here, otherwise
+                    // only that it isn't connected.
                     var under = desktop || offers.Offered || !AnyBrowser(services) ? null : Elsewhere(service, services);
                     body.Append(offers.Connect is { } connect
                         ? Row(name, "Not set up", null, Draw(connect, name, item: false), Icon(provider), id: "row-" + provider)
@@ -378,7 +394,8 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')shut(null)})
                     if (provider == ServerAccountProviders.Instagram) HermesLine(body);
                     continue;
                 }
-                // Where a link to the service lands (SectionPath), when its accounts' own lines are named by their keys.
+                // Where a link to the service lands (SectionPath), when its accounts' own lines are named by their
+                // keys.
                 if (AccountId(offers.Accounts[0].Account) != provider) body.Append("<div id=\"row-").Append(Html(provider)).Append("\"></div>");
                 foreach (var line in offers.Accounts)
                 {
@@ -424,7 +441,8 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')shut(null)})
                     Item("/devices/rename?id=" + id, "Rename…", "Rename " + device.Name), Item("/devices/remove?id=" + id, "Remove…", "Remove " + device.Name, danger: true)])),
                 id: "row-" + device.Id));
         }
-        // Asking to join is a way in for devices, so its switch sits with them. Turning it off leaves paired devices working.
+        // Asking to join is a way in for devices, so its switch sits with them. Turning it off leaves paired devices
+        // working.
         body.Append(Row("Requests to join", joins.Paused ? "New devices can't ask to join. Paired devices keep working." : "Let new devices ask to join.", joins.Paused ? "Off" : null,
             Switch("/joins/pause", token, !joins.Paused, "paused", joins.Paused ? "no" : "yes", "Requests to join"), id: "row-requests"));
         // Pages that ask for the password first (a GET, so nothing is done by following them).
@@ -435,7 +453,8 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')shut(null)})
 
     private bool SavesContacts(string id) => pushes?.Contacts?.SavesContacts(id) == true;
 
-    // What a device runs, as its hello said; a client from before it said so is named by its kind alone. Null until it has connected once since.
+    // What a device runs, as its hello said; a client from before it said so is named by its kind alone. Null until it
+    // has connected once since.
     private static string? SystemName(DeviceSystem? system) => system?.Os ?? system?.Client switch
     {
         "windows" => "Windows",
@@ -481,15 +500,16 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')shut(null)})
     }
 
 
-    // What the server does and holds: each has a page of its own.
-    // Each line's word and warning are ServerAttention's, so a line warns exactly when Needs attention has an item for it.
+    // What the server does and holds: each has a page of its own. Each line's word and warning are ServerAttention's,
+    // so a line warns exactly when Needs attention has an item for it.
     private async Task ServerSectionAsync(StringBuilder body, ServerAttention attention, CancellationToken cancellationToken)
     {
         if (pushes is null && tailnet is null && storage is null && history is null && backups is null) return;
         body.Append("<section class=\"sec\" id=\"server\"><div class=\"sh\"><h2>Server</h2></div><div class=\"box\">");
         if (pushes is not null)
         {
-            // The phones notifications reach (or are failing to), not every phone that joined: SetupProgress.PhonesNotified.
+            // The phones notifications reach (or are failing to), not every phone that joined:
+            // SetupProgress.PhonesNotified.
             var line = attention.Notifications;
             body.Append(Go("Notifications", "Push notifications to your phones.", line.Value, "/manage/notifications", "Notifications", warn: line.Warn));
         }
@@ -516,8 +536,9 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')shut(null)})
     private void AboutSection(StringBuilder body, HttpRequest request, ServerStatus? status, string open, string token)
     {
         body.Append("<section class=\"sec\" id=\"about\"><div class=\"sh\"><h2>About</h2></div><div class=\"box\">");
-        // The version alone: how the server is updated is its server's schedule, which it cannot know, and its protocol and build are in its log. Nor does it say nightly
-        // or stable: a promotion gives the nightly's very image the stable tags, so the image cannot tell which tag its server pulled (docs/release.md, "Server image channels").
+        // The version alone: how the server is updated is its server's schedule, which it cannot know, and its protocol
+        // and build are in its log. Nor does it say nightly or stable: a promotion gives the nightly's very image the
+        // stable tags, so the image cannot tell which tag its server pulled (docs/release.md, "Server image channels").
         if (status is null) body.Append(Row("The server couldn't say what it is just now.", null, null, Act("")));
         else
         {
@@ -528,10 +549,12 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')shut(null)})
         // The whole fingerprint, to read against what a PC shows.
         body.Append("<div class=\"row\" id=\"row-fingerprint\"><div class=\"g\">Fingerprint<small>Matches what a PC shows when it joins.</small><small class=\"copy\">").Append(Html(fingerprint())).Append("</small></div>").Append(Act("")).Append("</div>");
         body.Append(ThemeRow(request, token));
-        // The AGPL offer to everyone who uses the server over the network: the source of the commit this image was built from (Core SourceCode).
+        // The AGPL offer to everyone who uses the server over the network: the source of the commit this image was
+        // built from (Core SourceCode).
         body.Append("<a class=\"row go\" href=\"").Append(Html(SourceCode.For(status?.App, status?.Revision))).Append("\" target=\"_blank\" rel=\"noopener noreferrer\"><div class=\"g\">Source code<small>On GitHub.</small></div>")
             .Append("<span class=\"act\"><i class=\"chev\"></i></span></a>");
-        // The walkthrough from its first screen, always; and the front page's list back, once it was hidden (owner, 2026-11-10: hiding it had no way back).
+        // The walkthrough from its first screen, always; and the front page's list back, once it was hidden, so hiding
+        // it is never final.
         var hidden = File.Exists(Path.Combine(keysFolder, ChecklistFile));
         body.Append(Row("Setup", hidden ? "The list of setup steps is hidden." : "Go through setting up from the first step.", null,
             "<span class=\"acts\">" + (hidden ? Form("/checklist/show", token, "Show setup steps", quiet: true) : "") + "<a class=\"button quiet\" href=\"/welcome\">Open setup</a></span>", id: "row-setup"));

@@ -44,7 +44,7 @@ func within(t *testing.T, what string, run func()) {
 	}
 }
 
-// A failed whole-list read was never marked as read, so every conversation list asked Google for the whole list again
+// A failed whole-list read is remembered, so every conversation list does not ask Google for the whole list again
 // during an outage. It is asked again only after contactsRetry.
 func TestContactBookBacksOffAfterAFailedList(t *testing.T) {
 	var lists atomic.Int32

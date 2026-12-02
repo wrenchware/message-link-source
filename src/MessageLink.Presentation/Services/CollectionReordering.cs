@@ -16,8 +16,7 @@ public static class CollectionReordering
         var to=-1;
         for(var i=first+1;i<desired.Count;i++) if(comparer.Equals(desired[i],current[first])) {to=i;break;}
         // Whether moving one row would produce the wanted order, walked rather than materialized: index i of the moved
-        // list maps back to an index of this one, which is all the old copy-and-compare was for. It ran twice on every
-        // rebuild, each time copying the whole list.
+        // list maps back to an index of this one. A rebuild tries up to two candidate moves, so copying the list for each would add up.
         bool Matches(int source,int destination)
         {
             if(source<0 || destination<0) return false;

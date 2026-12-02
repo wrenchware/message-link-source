@@ -405,7 +405,7 @@ class PublishChecks(unittest.TestCase):
                 blocks.append(textwrap.dedent('\n'.join(lines[i + 1:end])))
         return blocks
 
-    # Public since 2026-11-11: servers pull with no login, so the build stops before stable unless the image it pushed pulls with none, whatever
+    # The image is public: servers pull with no login, so the build stops before stable unless the image it pushed pulls with none, whatever
     # the registry refuses with.
     def test_visibility_check_pulls_the_pushed_image_with_no_login(self):
         code = compile(self.python_steps()[1], str(WORKFLOW), 'exec')

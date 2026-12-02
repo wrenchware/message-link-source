@@ -8,15 +8,18 @@ using MessageLink.Protocol;
 namespace MessageLink.Server;
 
 /// <summary>
-/// The server's repeating sends (protocol 31): "weekdays at 7:00, ask: Morning brief", in Hermes threads only. Hermes's own cron cannot deliver into an API
-/// session and Hermes has no push of its own (PROVIDERS.md, Hermes), so the server asks at the time and the answer arrives as an ordinary reply with its
-/// notification. The rows are the server's own (<c>repeat:</c>), drawn by every client like the scheduled sends.
+/// The server's repeating sends (protocol 31): "weekdays at 7:00, ask: Morning brief", in Hermes threads only. Hermes's
+/// own cron cannot deliver into an API session and Hermes has no push of its own (PROVIDERS.md, Hermes), so the server
+/// asks at the time and the answer arrives as an ordinary reply with its notification. The rows are the server's own
+/// (<c>repeat:</c>), drawn by every client like the scheduled sends.
 /// </summary>
 /// <remarks>
-/// Built beside the one-shot schedule (ServerScheduledSends), not inside it: that engine removes a message once sent and retires its id for good, holds a missed
-/// one as "not sent" for the person to decide, and records an uncertain send for every client, all of which are right for a real contact and wrong for a repeat
-/// to an agent. A repeat keeps its id, moves to its next time, and a missed time is skipped unless it is only a little late (RepeatRule.Grace): after downtime at
-/// most one late send, never a backlog. The next time is written before the prompt goes, so a crash mid-send never asks twice.
+/// Built beside the one-shot schedule (ServerScheduledSends), not inside it: that engine removes a message once sent
+/// and retires its id for good, holds a missed one as "not sent" for the person to decide, and records an uncertain
+/// send for every client, all of which are right for a real contact and wrong for a repeat to an agent. A repeat keeps
+/// its id, moves to its next time, and a missed time is skipped unless it is only a little late (RepeatRule.Grace):
+/// after downtime at most one late send, never a backlog. The next time is written before the prompt goes, so a crash
+/// mid-send never asks twice.
 /// </remarks>
 internal sealed class ServerRepeats : IRepeatCommands, IDisposable
 {
@@ -31,7 +34,8 @@ internal sealed class ServerRepeats : IRepeatCommands, IDisposable
     private TaskCompletionSource wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Task? loop;
 
-    /// <summary>The longest the timer sleeps between looks, so a clock that jumped or a machine that slept is noticed within it.</summary>
+    /// <summary>The longest the timer sleeps between looks, so a clock that jumped or a machine that slept is noticed
+    /// within it.</summary>
     internal static TimeSpan Longest { get; set; } = TimeSpan.FromMinutes(1);
     /// <summary>A pass finished: what the harness waits on instead of real time.</summary>
     internal event Action? Passed;
@@ -42,7 +46,7 @@ internal sealed class ServerRepeats : IRepeatCommands, IDisposable
         space = store.View<RepeatingSend>(SharedCategories.Repeat, repeat => repeat is { Id.Length: > 0, ChatId.Length: > 0 } ? repeat.Id : null);
         this.prompts = prompts;
         this.clock = clock ?? TimeProvider.System;
-        // The server's own time zone (the container's TZ on Unraid), as the owner chose.
+        // The server's own time zone (the container's TZ on Unraid).
         this.zone = zone ?? this.clock.LocalTimeZone;
         this.log = log ?? (_ => { });
     }
@@ -107,7 +111,8 @@ internal sealed class ServerRepeats : IRepeatCommands, IDisposable
             }
             catch (Exception failure) when (failure is not OperationCanceledException)
             {
-                // A store that cannot be read is tried again, slowly: nothing is sent from a list that could not be read.
+                // A store that cannot be read is tried again, slowly: nothing is sent from a list that could not be
+                // read.
                 failures++;
                 log($"repeats pass failed error={failure.GetType().Name} failures={failures}");
                 wait = TimeSpan.FromSeconds(Math.Min(60, 5 * failures));
@@ -118,7 +123,8 @@ internal sealed class ServerRepeats : IRepeatCommands, IDisposable
         }
     }
 
-    /// <summary>Settles every repeat that is due now: sends it (on time or a little late) or skips it, and moves it to its next time. Returns the soonest next time.</summary>
+    /// <summary>Settles every repeat that is due now: sends it (on time or a little late) or skips it, and moves it to
+    /// its next time. Returns the soonest next time.</summary>
     internal async Task<DateTimeOffset?> PassAsync(CancellationToken cancellationToken = default)
     {
         List<(RepeatingSend Repeat, bool Send)> due = [];
@@ -149,8 +155,9 @@ internal sealed class ServerRepeats : IRepeatCommands, IDisposable
         finally { gate.Release(); }
         foreach (var (repeat, _) in due)
         {
-            // Each send holds the gate a cancel takes, and looks again first: a repeat cancelled while an earlier one was being sent is not sent. The
-            // backend answers once Hermes has accepted the turn or within its own short wait, so a cancel waits seconds at most.
+            // Each send holds the gate a cancel takes, and looks again first: a repeat cancelled while an earlier one
+            // was being sent is not sent. The backend answers once Hermes has accepted the turn or within its own short
+            // wait, so a cancel waits seconds at most.
             await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
@@ -168,7 +175,8 @@ internal sealed class ServerRepeats : IRepeatCommands, IDisposable
                 }
                 catch (Exception failure) when (failure is not OperationCanceledException)
                 {
-                    // Never asked again: an uncertain send is never sent again by itself; the thread's own note says what Hermes did.
+                    // Never asked again: an uncertain send is never sent again by itself; the thread's own note says
+                    // what Hermes did.
                     outcome = "failed";
                     log($"repeats send failed error={failure.GetType().Name}");
                 }

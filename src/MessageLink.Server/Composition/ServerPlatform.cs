@@ -10,8 +10,9 @@ using MessageLink.Protocol;
 namespace MessageLink.Server;
 
 /// <summary>
-/// What a platform gives the <see cref="ServerComposition"/>: only what differs between the PC's server and the Linux image. Everything else (the stores,
-/// the backends, the server and its backup, each account's restore step) is the composition's own.
+/// What a platform gives the <see cref="ServerComposition"/>: only what differs between the PC's server and the Linux
+/// image. Everything else (the stores, the backends, the server and its backup, each account's restore step) is the
+/// composition's own.
 /// </summary>
 /// <param name="Protector">What seals the stores: DPAPI on Windows, the key file's on Linux.</param>
 /// <param name="Photos">Google Voice's photo re-encoder.</param>
@@ -19,48 +20,57 @@ namespace MessageLink.Server;
 /// <param name="HelperCells">What opens the cells Messenger's helper seals in its kept history.</param>
 /// <param name="Admin">The server's administration for its page, made once the backends exist.</param>
 /// <param name="Feeds">Which providers' feeds beyond Messenger's, Instagram's and Hermes' the server runs.</param>
-/// <param name="Restores">The restore slots, from the start (a client's restore of a provider waits for the server's).</param>
+/// <param name="Restores">The restore slots, from the start (a client's restore of a provider waits for the
+/// server's).</param>
 /// <param name="Snoozes">The files a server's snoozes were kept in before the shared state, taken in once.</param>
 /// <param name="Logs">The server's own logs, by name, for the page.</param>
 /// <param name="Version">The program's version, as clients and the page see it.</param>
-/// <param name="BackupFolder">Where the server's backup goes, or null for none chosen: asked just before the backup is made.</param>
+/// <param name="BackupFolder">Where the server's backup goes, or null for none chosen: asked just before the backup is
+/// made.</param>
 /// <param name="Log">Where the composition's words go.</param>
 internal sealed record ServerPlatform(IStateProtector Protector, IPhotoReencoder Photos, IGoogleBrowser GoogleBrowser, IHelperCellUnprotector HelperCells,
     Func<ServerBackends, IComposedServerAdmin> Admin, ServerFeeds Feeds, RestoreOnce Restores, IChatSnoozeFiles Snoozes, IServerLogs Logs, string Version, Func<string?> BackupFolder,
     Action<string> Log)
 {
-    /// <summary>The still for a video that came without one; none (Linux) leaves its play button, as the backends allow.</summary>
+    /// <summary>The still for a video that came without one; none (Linux) leaves its play button, as the backends
+    /// allow.</summary>
     public IVideoFrameExtractor? VideoFrames { get; init; }
 
     // What only the Linux image has. Null on Windows.
 
-    /// <summary>The ports served in place of the providers this host does not run (<see cref="ServerUnavailablePorts"/>).</summary>
+    /// <summary>The ports served in place of the providers this host does not run
+    /// (<see cref="ServerUnavailablePorts"/>).</summary>
     public Func<ServerBackends, ServerUnavailablePorts>? Unavailable { get; init; }
     /// <summary>Sign-in in the server's own browser, shown on its page.</summary>
     public Func<ServerBackends, RemoteSignIns>? RemoteSignIn { get; init; }
-    /// <summary>Messenger's kept history in the helper's own store; null lets the server search its default one.</summary>
+    /// <summary>Messenger's kept history in the helper's own store; null lets the server search its default
+    /// one.</summary>
     public Func<ServerBackends, IKeptHistorySearch>? KeptHistory { get; init; }
     /// <summary>How old the server's own Chrome is (protocol 14).</summary>
     public Func<bool>? BrowserOutOfDate { get; init; }
 }
 
-/// <summary>Which providers' feeds a server runs besides Messenger's, Instagram's and Hermes': Google Messages' (held by its own gate) and Google Voice's.</summary>
+/// <summary>Which providers' feeds a server runs besides Messenger's, Instagram's and Hermes': Google Messages' (held
+/// by its own gate) and Google Voice's.</summary>
 internal sealed record ServerFeeds(bool Google, bool Voice)
 {
     public static ServerFeeds All { get; } = new(true, true);
     public static ServerFeeds MetaOnly { get; } = new(false, false);
 }
 
-/// <summary>The server's own browser sign-ins: Google Messages, Google Voice and Messenger or Instagram, all through one window.</summary>
+/// <summary>The server's own browser sign-ins: Google Messages, Google Voice and Messenger or Instagram, all through
+/// one window.</summary>
 internal sealed record RemoteSignIns(IRemoteSignInHost? Messages, IRemoteSignInHost? Voice, IRemoteCookieSignInHost? Meta);
 
-/// <summary>The server's administration as the composition holds it: told of an account removed on the page, so what the server kept of it goes too.</summary>
+/// <summary>The server's administration as the composition holds it: told of an account removed on the page, so what
+/// the server kept of it goes too.</summary>
 internal interface IComposedServerAdmin : IServerAdmin
 {
     Action<string, string?>? Ended { get; set; }
 }
 
-/// <summary>The composed backends, handed to the platform's parts that need them (its administration and the Linux image's ports).</summary>
+/// <summary>The composed backends, handed to the platform's parts that need them (its administration and the Linux
+/// image's ports).</summary>
 internal sealed class ServerBackends(ServiceProvider services, ServerPlatform platform, LoginGates gates, Func<bool> googleConnected)
 {
     private GoogleMessagesAccountPort? googleAccount;
@@ -83,13 +93,14 @@ internal sealed class ServerBackends(ServiceProvider services, ServerPlatform pl
     public Func<bool> GoogleConnected => googleConnected;
     /// <summary>Each provider's lifecycle lock (<see cref="LoginGates"/>).</summary>
     public Func<string, SemaphoreSlim> LoginGate => gates.For;
-    /// <summary>The ports in place of the providers this host does not run, once made; null where it runs them all.</summary>
+    /// <summary>The ports in place of the providers this host does not run, once made; null where it runs them
+    /// all.</summary>
     public ServerUnavailablePorts? Unavailable { get; internal set; }
 }
 
 /// <summary>
-/// Messenger's and Instagram's lifecycle locks: the start's restore, a removal on the server's page and the ports the clients sign in through take the
-/// provider's, so an account is never logged in while it is removed.
+/// Messenger's and Instagram's lifecycle locks: the start's restore, a removal on the server's page and the ports the
+/// clients sign in through take the provider's, so an account is never logged in while it is removed.
 /// </summary>
 internal sealed class LoginGates
 {

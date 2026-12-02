@@ -8,28 +8,32 @@ namespace MessageLink.Protocol;
 /// </summary>
 public interface IFrameChannel
 {
-    /// <summary>Frames from the other end, oldest first. Completes once the connection is closed and what was sent has been read.</summary>
+    /// <summary>Frames from the other end, oldest first. Completes once the connection is closed and what was sent has
+    /// been read.</summary>
     ChannelReader<string> Incoming { get; }
 
     /// <summary>Sends one frame. Throws <see cref="ChannelClosedException"/> when the connection is closed.</summary>
     ValueTask SendAsync(string frame, CancellationToken cancellationToken = default);
 
-    /// <summary>Ends the connection for both ends. Frames already sent are still read by the other end. Safe to call twice.</summary>
+    /// <summary>Ends the connection for both ends. Frames already sent are still read by the other end. Safe to call
+    /// twice.</summary>
     void Close();
 }
 
 public static class LoopbackChannel
 {
     /// <summary>
-    /// Where <see cref="CreatePair"/> gets its ends instead of making them in memory. Only the conformance harness sets it, to run the
-    /// same suites over a real pipe; a server never does.
+    /// Where <see cref="CreatePair"/> gets its ends instead of making them in memory. Only the conformance harness sets
+    /// it, to run the same suites over a real pipe; a server never does.
     /// </summary>
     internal static Func<(IFrameChannel Client, IFrameChannel Server)>? Transport { get; set; }
 
-    /// <summary>Two connected ends: in this process, or over <see cref="Transport"/>. Frames cross as strings, never as objects.</summary>
+    /// <summary>Two connected ends: in this process, or over <see cref="Transport"/>. Frames cross as strings, never as
+    /// objects.</summary>
     public static (IFrameChannel Client, IFrameChannel Server) CreatePair() => Transport is { } transport ? transport() : CreateInProcessPair();
 
-    /// <summary>Two connected ends in this process, whatever <see cref="Transport"/> says. Frames cross as strings, never as objects.</summary>
+    /// <summary>Two connected ends in this process, whatever <see cref="Transport"/> says. Frames cross as strings,
+    /// never as objects.</summary>
     public static (IFrameChannel Client, IFrameChannel Server) CreateInProcessPair()
     {
         var toServer = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });

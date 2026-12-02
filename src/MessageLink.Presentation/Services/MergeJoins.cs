@@ -3,11 +3,10 @@ using MessageLink.Core.Messaging;
 namespace MessageLink.Presentation.Services;
 
 /// <summary>
-/// A plain conversation's Merge dialog joining a merged conversation that already exists. Until then only the
-/// merged row's own Add could take a conversation in: from a plain row, the person's other conversations that were already
-/// merged were not offered at all, so the only way in was to find the merged row first. Now the dialog lists each merged
-/// conversation the plain one could join as a row of its own, the likeliest first, and choosing it adds the plain one (and
-/// any plain ones chosen with it) to that merge exactly as its Add would: name, preferences, sending choice and pin stay,
+/// A plain conversation's Merge dialog joining a merged conversation that already exists, so the person's other
+/// conversations that are already merged are offered from a plain row too, not only through the merged row's own Add. The
+/// dialog lists each merged conversation the plain one could join as a row of its own, the likeliest first, and choosing it
+/// adds the plain one (and any plain ones chosen with it) to that merge exactly as its Add would: name, preferences, sending choice and pin stay,
 /// and nothing is made twice. A conversation that already belongs to a merge is never offered on its own (it is in one
 /// merge at most); typing its name finds the merged conversation that holds it. Local only, like every merge.
 /// </summary>

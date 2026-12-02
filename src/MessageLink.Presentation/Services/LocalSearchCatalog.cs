@@ -18,8 +18,8 @@ public sealed class LocalSearchCatalog
     private ProfileEpoch? profile;
     private int generation;
     // What invalidations removed, by message key or ChatKey, with the stamp they removed it at: a read's indexing can land
-    // after an invalidation (LocalSearchChatReader observes it later), and must not put back text the invalidation took out
-    // . Kept a minute, far past any indexing still queued, and let go of oldest first.
+    // after an invalidation (LocalSearchChatReader observes it later), and must not put back text the invalidation took out.
+    // Kept a minute, far past any indexing still queued, and let go of oldest first.
     private long stamp;
     private readonly Dictionary<string, (long Stamp, long At)> removed = new(StringComparer.Ordinal);
     private static readonly long RemovedKept = TimeSpan.FromMinutes(1).Ticks / TimeSpan.TicksPerMillisecond;
@@ -205,20 +205,20 @@ public sealed class LocalSearchCatalog
     public void Invalidate(RealtimeEvent change)
     {
         // The client's link to its host dropped, not a provider's to its service (RealtimeEvent.ClientLink): the host and its
-        // accounts ran on and the resumed feed replays what was missed, so nothing here can be another account's. It cleared
-        // the whole catalog, again every few seconds while the server could not be reached.
+        // accounts ran on and the resumed feed replays what was missed, so nothing here can be another account's. Clearing
+        // the whole catalog would repeat every few seconds while the server could not be reached.
         if (change.Kind == RealtimeKind.Disconnected && change.Scope is null && change.ClientLink == true) return;
         lock (sync)
         {
             // A reconnect can be a different account behind a fixed provider id. Rebuild that service from
             // fresh reads; a cached result must never survive sign-out into another account's session. A resync for everything
             // is the server saying the feed could not resume (it restarted, or this reader fell too far behind): what it missed,
-            // a sign-out or an unsend among it, never reaches this catalog, so it goes as the link's drop once made it go.
+            // a sign-out or an unsend among it, never reaches this catalog, so everything here goes.
             if (change.Kind is RealtimeKind.Connected or RealtimeKind.Disconnected or RealtimeKind.AuthenticationRequired ||
                 change.Kind == RealtimeKind.ResyncRequired && change.Scope is null)
             {
                 generation++;
-                // Only the summaries here: the messages go in one pass below. RemoveChat walked every message once per
+                // Only the summaries here: the messages go in one pass below. RemoveChat would walk every message once per
                 // conversation, which is millions of checks under this lock on each reconnect, holding up the
                 // Connected event itself and every search meanwhile.
                 foreach (var id in chats.Keys.Where(id => change.Scope is null || id.StartsWith(change.Scope, StringComparison.Ordinal)).ToArray()) chats.Remove(id);
@@ -232,8 +232,8 @@ public sealed class LocalSearchCatalog
             {
                 foreach (var deletedId in (change.Ids ?? []).Concat(change.ChatId is { } singleId ? [singleId] : [])) { RemoveChat(deletedId); seeded.Remove(deletedId); Removed(ChatKey(deletedId)); }
             }
-            // A receipt leaves the text as it was, so the message stays findable. Dropping it until the conversation was
-            // read again made sent messages vanish from search once somebody read them.
+            // A receipt leaves the text as it was, so the message stays findable. Dropped until the conversation was
+            // read again, sent messages would vanish from search once somebody read them.
             else if (change.Kind is RealtimeKind.MessageDeleted or RealtimeKind.MessageChanged && !change.ReceiptOnly && change.ChatId is { } chatId)
             {
                 // The ordinary refresh replaces edits/new arrivals. Until then, omit stale message text.
@@ -253,8 +253,8 @@ public sealed class LocalSearchCatalog
     }
 }
 
-// Every read is indexed for search as it passes, observed rather than waited for: a conversation's opening waited on each
-// page's indexing before it drew. The indexing runs one at a time in the order the reads answered, so a later page
+// Every read is indexed for search as it passes, observed rather than waited for, so a conversation's opening never waits on
+// a page's indexing before it draws. The indexing runs one at a time in the order the reads answered, so a later page
 // is never put in under an earlier one, and what an invalidation removed after a read answered stays out (Stamp); a
 // failure is logged and the read keeps its answer.
 public sealed class LocalSearchChatReader(IChatReader source, LocalSearchCatalog catalog, IAccessTokenStore tokens, Action<string>? log = null) : IChatReader, ILinkPreviewLoader

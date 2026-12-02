@@ -12,7 +12,7 @@ public sealed class NotificationRealtimeFeed(IRealtimeFeed inner, NotificationOb
     private int dropped, reset;
 
     /// <summary>
-    /// Null (the window): a full queue holds the feed until there is room, as it always did. Given (the server): a full queue drops the event from this work
+    /// Null (the window): a full queue holds the feed until there is room. Given (the server): a full queue drops the event from this work
     /// only, never from the feed, so a slow provider cannot hold up every client's events; this is told how many were dropped once there is room again.
     /// After a drop the work starts again from now, as after a reconnect, so nothing that was missed is taken for a new arrival later.
     /// </summary>

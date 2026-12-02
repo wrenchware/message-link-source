@@ -9,35 +9,45 @@ using MessageLink.Protocol;
 namespace MessageLink.Server.Linux;
 
 /// <summary>
-/// A Google Messages sign-in made in the server's own browser and shown on the server's page (chosen 2026-10-10: Google binds a sign-in to the browser that
-/// made it, so a sign-in made on the PC could be used here for two hours and renewed only by the PC). The server's headed Chromium, on a display of its own and a profile that is new for
-/// the run, is the browser the person signs in with; the profile it signed in with becomes the kept renewal profile (<see cref="GoogleMessagesBrowserProfile.KeepAsync"/>), nothing seeded;
-/// and the phone is paired exactly as for a sign-in handed up (<see cref="IGoogleMessagesAccount.SignInAsync(IReadOnlyDictionary{string, string}, IProgress{string}, CancellationToken, bool)"/>),
+/// A Google Messages sign-in made in the server's own browser and shown on the server's page (Google binds a sign-in to
+/// the browser that made it, so a sign-in made on the PC could be used here for two hours and renewed only by the PC).
+/// The server's headed Chromium, on a display of its own and a profile that is new for the run, is the browser the
+/// person signs in with; the profile it signed in with becomes the kept renewal profile
+/// (<see cref="GoogleMessagesBrowserProfile.KeepAsync"/>), nothing seeded; and the phone is paired exactly as for a
+/// sign-in handed up
+/// (<see cref="IGoogleMessagesAccount.SignInAsync(IReadOnlyDictionary{string, string}, IProgress{string}, CancellationToken, bool)"/>),
 /// the emoji reaching the client as progress.
 /// <para>
-/// One at a time, and at most one browser (the renewal's gate, <see cref="ChromiumGoogleBrowser.HoldAsync"/>). Ended by the caller's cancel (the client's, or its connection closing), 10
-/// minutes without input, or 20 minutes in all (<see cref="IdleLimit"/>, <see cref="TotalLimit"/>); whatever ends it, the browser and its display are killed and the profile deleted unless
-/// the sign-in was accepted. The pairing that follows the browser is the caller's to cancel and has no limit of its own here (the account's own waits apply).
+/// One at a time, and at most one browser (the renewal's gate, <see cref="ChromiumGoogleBrowser.HoldAsync"/>). Ended by
+/// the caller's cancel (the client's, or its connection closing), 10 minutes without input, or 20 minutes in all
+/// (<see cref="IdleLimit"/>, <see cref="TotalLimit"/>); whatever ends it, the browser and its display are killed and
+/// the profile deleted unless the sign-in was accepted. The pairing that follows the browser is the caller's to cancel
+/// and has no limit of its own here (the account's own waits apply).
 /// </para>
 /// <para>
-/// Log lines are fixed words and counts: <c>google remote_signin started</c>, <c>completed</c> (with <c>sidts=</c>, <c>rts=</c>, <c>saved=</c>, <c>frames=</c>, <c>blocked=</c>, <c>ms=</c>),
-/// <c>rejected</c>, <c>cancelled reason=</c>, <c>timeout</c>, <c>failed type=</c>. Never a count of what was typed or clicked (its length would be a password's), never a picture, an address or a
-/// cookie. Input is routed to the sign-in of the connection that started it and no other.
+/// Log lines are fixed words and counts: <c>google remote_signin started</c>, <c>completed</c> (with <c>sidts=</c>,
+/// <c>rts=</c>, <c>saved=</c>, <c>frames=</c>, <c>blocked=</c>, <c>ms=</c>), <c>rejected</c>, <c>cancelled reason=</c>,
+/// <c>timeout</c>, <c>failed type=</c>. Never a count of what was typed or clicked (its length would be a password's),
+/// never a picture, an address or a cookie. Input is routed to the sign-in of the connection that started it and no
+/// other.
 /// </para>
 /// </summary>
 internal sealed class RemoteGoogleSignIn(IChromiumSignInLauncher launcher, ChromiumGoogleBrowser browser, IGoogleMessagesAccount account, Action<string> log, SignInGuard? guard = null) : IRemoteSignInHost
 {
     public TimeSpan IdleLimit { get; init; } = TimeSpan.FromMinutes(10);
     public TimeSpan TotalLimit { get; init; } = TimeSpan.FromMinutes(20);
-    /// <summary>How long the browser gets to close by itself, which is when its cookie store is written, before it is ended.</summary>
+    /// <summary>How long the browser gets to close by itself, which is when its cookie store is written, before it is
+    /// ended.</summary>
     public TimeSpan CloseBudget { get; init; } = TimeSpan.FromSeconds(10);
-    /// <summary>How long a sign-in waits for a renewal (or nothing else) to give up the browser before it says it is busy.</summary>
+    /// <summary>How long a sign-in waits for a renewal (or nothing else) to give up the browser before it says it is
+    /// busy.</summary>
     public TimeSpan GateWait { get; init; } = TimeSpan.FromSeconds(30);
     /// <summary>How long a browser gets to come up (its DevTools port written and connected).</summary>
     public TimeSpan StartBudget { get; init; } = TimeSpan.FromSeconds(45);
     public TimeSpan FrameInterval { get; init; } = TimeSpan.FromMilliseconds(66);
     public TimeSpan RejectedGrace { get; init; } = TimeSpan.FromSeconds(5);
-    /// <summary>Where the sign-in goes: Google's real pages. Only the harness's checks against local pages give others.</summary>
+    /// <summary>Where the sign-in goes: Google's real pages. Only the harness's checks against local pages give
+    /// others.</summary>
     internal SignInPages Pages { get; init; } = SignInPages.Google;
 
     private readonly object gate = new();
@@ -54,7 +64,8 @@ internal sealed class RemoteGoogleSignIn(IChromiumSignInLauncher launcher, Chrom
     public async Task SignInAsync(RemoteSignInRequest request, IRemoteSignInOutput output, IProgress<string> pairingEmoji, CancellationToken cancellationToken)
     {
         var session = new Session(request.Owner);
-        // One Google sign-in at a time on this server, remote or the legacy hand-over: held from the browser to the kept profile and the pairing it commits.
+        // One Google sign-in at a time on this server, remote or the legacy hand-over: held from the browser to the
+        // kept profile and the pairing it commits.
         using var lease = signInGuard.TryEnter();
         lock (gate)
         {
@@ -135,7 +146,8 @@ internal sealed class RemoteGoogleSignIn(IChromiumSignInLauncher launcher, Chrom
                 outcome = "no_cookies";
                 throw;
             }
-            // The browser did not come up, went away under the page, or answered something unexpected. The type only: a browser's or the system's message can name the profile's path or the page.
+            // The browser did not come up, went away under the page, or answered something unexpected. The type only: a
+            // browser's or the system's message can name the profile's path or the page.
             catch (Exception failure)
             {
                 log($"google remote_signin failed type={failure.GetType().Name}");
@@ -143,17 +155,21 @@ internal sealed class RemoteGoogleSignIn(IChromiumSignInLauncher launcher, Chrom
             }
             finally
             {
-                // The browser is finished with, one way or another, before the pairing or the delete: asked to close first so its cookie store is on disk, then ended with its display.
+                // The browser is finished with, one way or another, before the pairing or the delete: asked to close
+                // first so its cookie store is on disk, then ended with its display.
                 saved = await ShutAsync(cdp, process).ConfigureAwait(false);
                 session.Driver = null;
                 // The display's key is for the run alone; it does not stay in a profile that is kept.
                 XAuthority.Delete(Path.Combine(profile.Path, ChromiumLauncher.XAuthorityFile));
-                // And what the browser kept of the page it showed (a saved session holds the text typed into a field): the profile keeps what a renewal loads, not that.
+                // And what the browser kept of the page it showed (a saved session holds the text typed into a field):
+                // the profile keeps what a renewal loads, not that.
                 scrubbed = ProfileScrub.Run(profile.Path);
             }
 
-            // Before the phone is asked and before anything is kept: a profile the browser did not close by itself may not hold the sign-in (its cookie store may never have been written), and one
-            // that still holds typed form state must not be kept. Either way the attempt is deleted below and the working profile and session are untouched, so the person can try again.
+            // Before the phone is asked and before anything is kept: a profile the browser did not close by itself may
+            // not hold the sign-in (its cookie store may never have been written), and one that still holds typed form
+            // state must not be kept. Either way the attempt is deleted below and the working profile and session are
+            // untouched, so the person can try again.
             if (!saved) { outcome = "unsaved"; throw new InvalidOperationException("sign_in_unsaved"); }
             if (!scrubbed) { outcome = "unscrubbed"; throw new InvalidOperationException("sign_in_profile"); }
 
@@ -184,7 +200,8 @@ internal sealed class RemoteGoogleSignIn(IChromiumSignInLauncher launcher, Chrom
                 };
                 if (reason is not null) log("google remote_signin " + reason + (driver is null ? "" : $" shown={(driver.Frames > 0 ? "yes" : "no")} blocked={driver.Blocked}"));
             }
-            // A sign-in that was not accepted leaves nothing: the result clears its cookies and deletes the profile; with no result yet, the profile goes by itself (the browser is gone).
+            // A sign-in that was not accepted leaves nothing: the result clears its cookies and deletes the profile;
+            // with no result yet, the profile goes by itself (the browser is gone).
             if (result is not null) await result.DisposeAsync().ConfigureAwait(false);
             else await profile.DeleteAsync().ConfigureAwait(false);
         }
@@ -201,8 +218,9 @@ internal sealed class RemoteGoogleSignIn(IChromiumSignInLauncher launcher, Chrom
         }
     }
 
-    // The sign-in window turns off password saving and general autofill (GoogleSignInWindow); this browser's profile is new for the run, so the same is written into it before it starts.
-    // Nothing here changes what the browser says it is.
+    // The sign-in window turns off password saving and general autofill (GoogleSignInWindow); this browser's profile is
+    // new for the run, so the same is written into it before it starts. Nothing here changes what the browser says it
+    // is.
     internal static void PreparePreferences(string profileFolder)
     {
         var folder = Path.Combine(profileFolder, "Default");
@@ -214,7 +232,8 @@ internal sealed class RemoteGoogleSignIn(IChromiumSignInLauncher launcher, Chrom
     internal const string PreferencesJson = "{\"credentials_enable_service\":false,\"credentials_enable_autosignin\":false,\"profile\":{\"password_manager_enabled\":false},"
         + "\"autofill\":{\"profile_enabled\":false,\"credit_card_enabled\":false}}";
 
-    // Asked to close, then ended: true when it closed by itself within the budget, which is when its cookie store is on disk. Everything it started is ended before this returns.
+    // Asked to close, then ended: true when it closed by itself within the budget, which is when its cookie store is on
+    // disk. Everything it started is ended before this returns.
     private async Task<bool> ShutAsync(CdpConnection? cdp, IChromiumSignInProcess? process)
     {
         var asked = false;
@@ -226,7 +245,8 @@ internal sealed class RemoteGoogleSignIn(IChromiumSignInLauncher launcher, Chrom
             catch (Exception) { /* It may close before it answers. */ }
         }
         var exited = false;
-        // Never asked to close (no connection came up, or it was already gone): nothing will end it by itself, so it is ended at once, not after the budget.
+        // Never asked to close (no connection came up, or it was already gone): nothing will end it by itself, so it is
+        // ended at once, not after the budget.
         if (!asked) process?.Kill();
         if (process is not null && asked)
         {

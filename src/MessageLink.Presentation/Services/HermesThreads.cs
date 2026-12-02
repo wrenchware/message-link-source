@@ -10,7 +10,7 @@ namespace MessageLink.Presentation.Services;
 /// the window draws by is checked offline.
 /// </summary>
 /// <remarks>
-/// The owner's privacy line: Hermes gets only what is typed or sent in its own thread. A Hermes thread is never a place to forward
+/// A privacy line: Hermes gets only what is typed or sent in its own thread. A Hermes thread is never a place to forward
 /// or share to, never merged with another conversation and never in New chat; replying, reacting, editing, removing, archiving and the
 /// directory are refused for it by the server, so the window does not offer them.
 /// </remarks>
@@ -45,7 +45,7 @@ public static class HermesThreads
     public static string Title(HermesAgentState agent) => agent.Title is { Length: > 0 } title ? title : DefaultTitle(agent.Name);
 
     /// <summary>
-    /// A profile's name made a conversation's (owner, 2026-11-16: an assistant called "Oracle", not "Hermes Agent - oracle"): "Hermes" for the default
+    /// A profile's name made a conversation's (an assistant called "Oracle", not "Hermes Agent - oracle"): "Hermes" for the default
     /// profile, else the profile's name with its dashes and underscores as spaces and a capital first letter, so research-bot is "Research bot". The
     /// server's backend names threads by this too, so every client says the same.
     /// </summary>
@@ -58,7 +58,7 @@ public static class HermesThreads
 
     /// <summary>
     /// What the conversation's dots say to a screen reader and on hover while someone is typing. Hermes is working on its reply rather than
-    /// typing; the tool it is using (its typing status) is not said in the apps, only in mlink (owner, 2026-11-18: a chat app shows dots).
+    /// typing; the tool it is using (its typing status) is not said in the apps, only in mlink: a chat app shows dots.
     /// </summary>
     public static string TypingText(IReadOnlyList<TypingParticipant> people, bool hermes)
     {

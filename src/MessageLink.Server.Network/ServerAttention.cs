@@ -6,8 +6,8 @@ using MessageLink.Protocol;
 namespace MessageLink.Server.Network;
 
 /// <summary>
-/// What the front page's Needs attention and its Server lines are worked out from, read from the server's parts once per page (<see cref="ServerPage"/>), so
-/// <see cref="ServerAttention"/> can be checked over made-up ones.
+/// What the front page's Needs attention and its Server lines are worked out from, read from the server's parts once
+/// per page (<see cref="ServerPage"/>), so <see cref="ServerAttention"/> can be checked over made-up ones.
 /// </summary>
 internal sealed record AttentionFacts
 {
@@ -29,7 +29,8 @@ internal sealed record AttentionFacts
     /// <summary>Notifications are turned on.</summary>
     public bool PushesOn { get; init; }
 
-    /// <summary>Paired phones notifications go to now or are failing to (<see cref="SetupProgress.PhonesNotified"/>).</summary>
+    /// <summary>Paired phones notifications go to now or are failing to
+    /// (<see cref="SetupProgress.PhonesNotified"/>).</summary>
     public int PhonesNotified { get; init; }
 
     /// <summary>Each paired phone as the server's pushes see it.</summary>
@@ -38,7 +39,8 @@ internal sealed record AttentionFacts
     /// <summary>How the backup stands; null on a server that has no backups.</summary>
     public ServerBackupStatus? Backup { get; init; }
 
-    /// <summary>What waits for the next start: a reset or a restore chosen while the server couldn't start again by itself.</summary>
+    /// <summary>What waits for the next start: a reset or a restore chosen while the server couldn't start again by
+    /// itself.</summary>
     public PendingRestore Waiting { get; init; }
 
     /// <summary>The front page's setup list is showing and still has its backup line.</summary>
@@ -54,7 +56,8 @@ internal sealed record AttentionFacts
     public bool HermesNoProfile { get; init; }
 }
 
-/// <summary>An account saved but not connected: its service (<see cref="ServerAccountProviders"/>), that service's name, who it is, and where Sign in goes (null when this server can't sign in to it here).</summary>
+/// <summary>An account saved but not connected: its service (<see cref="ServerAccountProviders"/>), that service's
+/// name, who it is, and where Sign in goes (null when this server can't sign in to it here).</summary>
 internal sealed record UnconnectedAccount(string Provider, string Name, string? Who, string? SignInHref);
 
 /// <summary>What an <see cref="AttentionItem"/> is about, and so which Server line it belongs to.</summary>
@@ -64,8 +67,9 @@ internal static class AttentionKinds
 }
 
 /// <summary>
-/// One line of Needs attention: what needs the owner, the sentence under it, the value beside it, and where its button goes (none when <paramref name="Href"/> is
-/// null). <paramref name="Provider"/> names the service whose mark it carries.
+/// One line of Needs attention: what needs the server's owner, the sentence under it, the value beside it, and where
+/// its button goes (none when <paramref name="Href"/> is null). <paramref name="Provider"/> names the service whose
+/// mark it carries.
 /// </summary>
 internal sealed record AttentionItem(string Kind, string Title, string? Detail = null, string? Value = null, string? Href = null, string Button = "Review", string? Provider = null);
 
@@ -73,14 +77,14 @@ internal sealed record AttentionItem(string Kind, string Title, string? Detail =
 internal sealed record ServerLine(string Value, bool Warn);
 
 /// <summary>
-/// What needs the owner now, and how each Server line stands, from one snapshot of facts. A Server line warns exactly when Needs attention has an item for it
-/// , so the two never disagree; no page works any of this out itself.
+/// What needs the server's owner now, and how each Server line stands, from one snapshot of facts. A Server line warns
+/// exactly when Needs attention has an item for it, so the two never disagree; no page works any of this out itself.
 /// </summary>
 internal sealed class ServerAttention(AttentionFacts facts, DateTimeOffset now)
 {
     public const string HermesProvider = "hermes";
 
-    /// <summary>Needs attention's lines, in the page's order; none when nothing needs the owner.</summary>
+    /// <summary>Needs attention's lines, in the page's order; none when nothing needs the server's owner.</summary>
     public IReadOnlyList<AttentionItem> Items
     {
         get
@@ -94,10 +98,12 @@ internal sealed class ServerAttention(AttentionFacts facts, DateTimeOffset now)
             if (TailscaleItem() is { } tailscale) items.Add(tailscale);
             items.AddRange(PhoneItems());
             if (BackupItem(listed: true) is { } backup) items.Add(backup);
-            // Only said when something is wrong: a running sandbox, or one turned off by whoever installed the server, is nothing a person needs to read.
+            // Only said when something is wrong: a running sandbox, or one turned off by whoever installed the server,
+            // is nothing a person needs to read.
             if (facts.ChromeSandboxInactive)
                 items.Add(new(AttentionKinds.Chrome, "Google Chrome", "Its sandbox isn't working, so the pages it opens aren't kept apart from the rest of the server."));
-            // A key Hermes refused or a profile it doesn't have stays so until it is changed. Hermes not answering is left to its own line.
+            // A key Hermes refused or a profile it doesn't have stays so until it is changed. Hermes not answering is
+            // left to its own line.
             if (facts.HermesKeyRejected || facts.HermesNoProfile)
                 items.Add(new(AttentionKinds.Hermes, facts.HermesKeyRejected ? "Hermes rejected an API key" : "An assistant isn't found in Hermes", Href: "/manage/hermes", Provider: HermesProvider));
             return items;
@@ -113,7 +119,8 @@ internal sealed class ServerAttention(AttentionFacts facts, DateTimeOffset now)
         facts.TailnetEnabled && TailscaleItem() is not null);
 
     /// <summary>
-    /// The Daily backup line (null on a server without backups). It warns whenever the backup has an item, even while the setup list says it for Needs attention.
+    /// The Daily backup line (null on a server without backups). It warns whenever the backup has an item, even while
+    /// the setup list says it for Needs attention.
     /// </summary>
     public ServerLine? Backup(Func<DateTimeOffset, string> ago) => facts.Backup is not { } status ? null : new(status switch
     {
@@ -137,7 +144,8 @@ internal sealed class ServerAttention(AttentionFacts facts, DateTimeOffset now)
         return new(AttentionKinds.Tailscale, title, soon is null ? null : "Disable key expiry in Tailscale to keep it signed in.", Href: "/manage/tailscale");
     }
 
-    // A phone signed up that pushes fail to, one whose app Firebase lacks, or one that asked and never signed up. Only while notifications are on.
+    // A phone signed up that pushes fail to, one whose app Firebase lacks, or one that asked and never signed up. Only
+    // while notifications are on.
     private IEnumerable<AttentionItem> PhoneItems() => !facts.PushesOn ? []
         : facts.Phones.Where(phone => phone.State is PushPhoneStates.Failing or PushPhoneStates.MissingApp or PushPhoneStates.NotSignedUp)
             .Select(phone => new AttentionItem(AttentionKinds.Phone, $"{phone.Name} isn't getting notifications", Href: "/manage/notifications"));

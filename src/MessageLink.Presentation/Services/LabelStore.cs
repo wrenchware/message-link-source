@@ -15,7 +15,7 @@ public sealed record LabelChange(LabelChangeKind Kind, string? LabelId = null, s
 /// straight away; each change is written behind it, off that thread, in order, so the last change is the one kept.
 /// A saved book that cannot be read leaves labels off, and loadFailed hears the error's type name, never its message.
 /// <para>The book is one <see cref="SharedRow{T, TNote}"/>: each change is made as a transform over a copy of the book (<see cref="LabelBook"/>, which holds the
-/// rules a name keeps), so a client of a Messages Server, whose book is one row shared with the server's other clients, makes its changes again over another
+/// rules a name keeps), so a client of a Message Link server, whose book is one row shared with the server's other clients, makes its changes again over another
 /// device's book when its write lost to one, and a change that no longer holds there (its label is gone, or its name taken) is left out and said to be.</para>
 /// </remarks>
 public sealed class LabelStore
@@ -421,7 +421,7 @@ public static class LabelPills
     }
 
     /// <summary>
-    /// Whether a pill keeps its whole width however narrow the row. Pinned does, as it did before there were labels:
+    /// Whether a pill keeps its whole width however narrow the row. Pinned does:
     /// for it the preview gives way as far as its floor. A label or "+N" can be shortened, or left out.
     /// </summary>
     public static bool KeepsWidth(LabelChip? chip) => chip == Pinned;

@@ -1,10 +1,10 @@
 namespace MessageLink.Core.Services;
 
 /// <summary>
-/// How every text limit a service offers is counted: a send's (<see cref="SendPermission.MaxTextLength"/>), a first message's
-/// (<see cref="IFirstMessageStarter.MaxFirstMessageLength"/>) and an edit's (<see cref="MessageActionOptions.MaxEditLength"/>).
-/// In UTF-8 bytes, as the helpers count (Go's <c>len</c>): held in UTF-16 units, a message of emoji passed the offer and the
-/// helper refused it in its general words.
+/// How every text limit a service offers is counted: a send's (<see cref="SendPermission.MaxTextLength"/>), a first
+/// message's (<see cref="IFirstMessageStarter.MaxFirstMessageLength"/>) and an edit's
+/// (<see cref="MessageActionOptions.MaxEditLength"/>). In UTF-8 bytes, as the helpers count (Go's <c>len</c>): held in
+/// UTF-16 units, a message of emoji would pass the offer and the helper would refuse it in its general words.
 /// </summary>
 public static class TextLimit
 {

@@ -2,9 +2,10 @@ namespace MessageLink.Server.Windows;
 
 /// <summary>
 /// Stops a server whose owner has gone. While the owner process lives it does nothing. When it exits it waits
-/// <see cref="Grace"/> for a client to come back (an app that was restarted, or one that is reconnecting); if no client is connected at the end,
-/// the server stops, as it would for <c>--quit</c>. A client that is connected at the end keeps the server, and the grace starts again the next time
-/// none is, so a server whose owner is gone is never left running with nobody using it. A server with no owner never creates one of these.
+/// <see cref="Grace"/> for a client to come back (an app that was restarted, or one that is reconnecting); if no client
+/// is connected at the end, the server stops, as it would for <c>--quit</c>. A client that is connected at the end
+/// keeps the server, and the grace starts again the next time none is, so a server whose owner is gone is never left
+/// running with nobody using it. A server with no owner never creates one of these.
 /// </summary>
 internal sealed class OwnerWatch : IDisposable
 {
@@ -39,10 +40,12 @@ internal sealed class OwnerWatch : IDisposable
     public void ConnectionsChanged() => changed.Release();
 
     /// <summary>
-    /// The owner process, as a task that completes when it ends. A process that is already gone, or cannot be watched, completes at once: the grace then
-    /// decides. Process ids are reused, so the process found under the id is trusted as the owner only if it is plausibly the one that started this server:
-    /// it began no later than this server did (<paramref name="serverStart"/>, this process's own start by default) and its image is
-    /// <paramref name="image"/> (the app's <c>Messages</c>). Anything else, or a start time or image that cannot be read, is an owner that is gone.
+    /// The owner process, as a task that completes when it ends. A process that is already gone, or cannot be watched,
+    /// completes at once: the grace then decides. Process ids are reused, so the process found under the id is trusted
+    /// as the owner only if it is plausibly the one that started this server: it began no later than this server did
+    /// (<paramref name="serverStart"/>, this process's own start by default) and its image is <paramref name="image"/>
+    /// (the app's <c>MessageLink</c>). Anything else, or a start time or image that cannot be read, is an owner that is
+    /// gone.
     /// </summary>
     public static Task WatchProcess(int processId, Action<string> log, DateTime? serverStart = null, string image = "MessageLink")
     {

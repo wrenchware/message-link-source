@@ -23,15 +23,15 @@ public interface IAttachmentBackend
 public interface IAttachmentBatchBackend
 {
     bool CanSendBatch(string chatId, IReadOnlyList<AttachmentFile> files);
-    // The same question for a caller that can wait. The answer depends on the conversation's own permission, which a client of a
-    // remote host cannot read without asking, so the window asks this one (a proxy carries it over the wire); a port that answers from
-    // memory needs nothing more than the default.
+    // The same question for a caller that can wait. The answer depends on the conversation's own permission, which a
+    // client of a remote host cannot read without asking, so the window asks this one (a proxy carries it over the
+    // wire); a port that answers from memory needs nothing more than the default.
     Task<bool> CanSendBatchAsync(string chatId, IReadOnlyList<AttachmentFile> files, CancellationToken cancellationToken = default) =>
         Task.FromResult(CanSendBatch(chatId, files));
     Task<SendReceipt> SendBatchAsync(string chatId, IReadOnlyList<AttachmentFile> files, CancellationToken cancellationToken = default);
     // A provider with no album operation whose photos, sent one at a time, can all be drawn the moment Send is pressed
-    // (Outbox.SendEachAsync), with the words written with them under them (Outbox.SendWhenReady): each receipt names its
-    // message by its own id or by an id its copy carries (ChatMessage.PendingId), so every copy is known exactly. Off
-    // unless a provider says so.
+    // (Outbox.SendEachAsync), with the words written with them under them (Outbox.SendWhenReady): each receipt names
+    // its message by its own id or by an id its copy carries (ChatMessage.PendingId), so every copy is known exactly.
+    // Off unless a provider says so.
     bool DrawsPhotosAtOnce(string chatId, IReadOnlyList<AttachmentFile> files) => false;
 }

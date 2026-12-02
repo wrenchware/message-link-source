@@ -10,8 +10,8 @@ namespace MessageLink.Protocol;
 
 /// <summary>
 /// The local transport: a named pipe that carries one WebSocket, upgraded the way an HTTP client would
-/// (<see cref="PipeHandshake"/>). This is the pipe's name, the server's end with the access it grants, and the client's connector for
-/// <see cref="ProtocolClient"/>.
+/// (<see cref="PipeHandshake"/>). This is the pipe's name, the server's end with the access it grants, and the client's
+/// connector for <see cref="ProtocolClient"/>.
 /// </summary>
 public static class PipeEndpoint
 {
@@ -21,8 +21,8 @@ public static class PipeEndpoint
     private const int BufferBytes = 64 * 1024;
 
     /// <summary>
-    /// <c>MessageLink.Server.&lt;first 12 hex of SHA-256 of the user key&gt;&lt;suffix&gt;</c>. The suffix tells copies of the server on one PC apart
-    /// (a development copy); it may hold letters, digits, dots, dashes and underscores.
+    /// <c>MessageLink.Server.&lt;first 12 hex of SHA-256 of the user key&gt;&lt;suffix&gt;</c>. The suffix tells copies
+    /// of the server on one PC apart (a development copy); it may hold letters, digits, dots, dashes and underscores.
     /// </summary>
     public static string PipeName(string userKey, string instanceSuffix = "")
     {
@@ -40,14 +40,15 @@ public static class PipeEndpoint
         OperatingSystem.IsWindows() ? WindowsIdentity.GetCurrent().User?.Value ?? Environment.UserName : Environment.UserName;
 
     /// <summary>
-    /// A pipe instance for the server to listen on. Only the current user may open it, and the NETWORK group is denied outright, because a
-    /// named pipe is reachable over SMB unless it says otherwise. <paramref name="first"/> fails if the name is already taken, so another
-    /// process cannot have created it ahead of the server.
+    /// A pipe instance for the server to listen on. Only the current user may open it, and the NETWORK group is denied
+    /// outright, because a named pipe is reachable over SMB unless it says otherwise. <paramref name="first"/> fails if
+    /// the name is already taken, so another process cannot have created it ahead of the server.
     /// </summary>
     /// <remarks>
-    /// On Windows this is an explicit access list rather than <see cref="PipeOptions.CurrentUserOnly"/>, which the framework refuses to combine
-    /// with one; the list says what that option would (the current user, nobody else) and adds the NETWORK deny. The client still sets
-    /// <c>CurrentUserOnly</c>, which checks that the pipe's owner is this process's own, so <see cref="CreateSecurity"/> names that owner.
+    /// On Windows this is an explicit access list rather than <see cref="PipeOptions.CurrentUserOnly"/>, which the
+    /// framework refuses to combine with one; the list says what that option would (the current user, nobody else) and
+    /// adds the NETWORK deny. The client still sets <c>CurrentUserOnly</c>, which checks that the pipe's owner is this
+    /// process's own, so <see cref="CreateSecurity"/> names that owner.
     /// </remarks>
     public static NamedPipeServerStream CreateServer(string pipeName, bool first)
     {
@@ -57,13 +58,15 @@ public static class PipeEndpoint
             : new NamedPipeServerStream(pipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, options | PipeOptions.CurrentUserOnly, BufferBytes, BufferBytes);
     }
 
-    /// <summary>The access list <see cref="CreateServer"/> applies: full control for the current user, a deny for the NETWORK SID, nobody else.</summary>
+    /// <summary>The access list <see cref="CreateServer"/> applies: full control for the current user, a deny for the
+    /// NETWORK SID, nobody else.</summary>
     [SupportedOSPlatform("windows")]
     public static PipeSecurity CreateSecurity()
     {
         var security = new PipeSecurity();
-        // The owner a process's new objects get, which is what CurrentUserOnly compares: the user, except under an elevated token, where it is Administrators. Naming the
-        // user there had an elevated window hang up on its own elevated server every time (Windows Sandbox, 2026-11-02: reason=handshake, reconnect outcome=refused).
+        // The owner a process's new objects get, which is what CurrentUserOnly compares: the user, except under an
+        // elevated token, where it is Administrators. Naming the user there had an elevated window hang up on its own
+        // elevated server every time (observed in Windows Sandbox: reason=handshake, reconnect outcome=refused).
         security.SetOwner(WindowsIdentity.GetCurrent().Owner!);
         security.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User!, PipeAccessRights.FullControl, AccessControlType.Allow));
         security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid, null), PipeAccessRights.FullControl, AccessControlType.Deny));
@@ -71,9 +74,9 @@ public static class PipeEndpoint
     }
 
     /// <summary>
-    /// A connector for <see cref="ProtocolClient"/>: opens the pipe (only if it belongs to this user), sends the token with the upgrade and
-    /// returns the channel. It fails fast when nothing is listening or the server refuses, which <see cref="ProtocolClient"/> treats as a
-    /// connection that is not there.
+    /// A connector for <see cref="ProtocolClient"/>: opens the pipe (only if it belongs to this user), sends the token
+    /// with the upgrade and returns the channel. It fails fast when nothing is listening or the server refuses, which
+    /// <see cref="ProtocolClient"/> treats as a connection that is not there.
     /// </summary>
     public static Func<CancellationToken, Task<IFrameChannel>> Connector(string pipeName, ClientToken token, Action<string>? log = null, TimeSpan? connectTimeout = null)
     {

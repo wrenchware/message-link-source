@@ -188,8 +188,8 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     {
         if (recoveryVisible || recoveryReveal is not null) return;
         // Recovery that begins inside the launch quiet period is the start-up catch-up: every provider is restoring, and
-        // the messages are readable throughout. The user asked for no pill for it at all, however long it runs (Messenger
-        // has taken nine seconds); a failure still reaches its actionable notice after the bounded grace.
+        // the messages are readable throughout. No pill shows for it at all, however long it runs (Messenger can take nine
+        // seconds); a failure still reaches its actionable notice after the bounded grace.
         if (ProgressIndicator.QuietRemaining(StartupQuiet) > TimeSpan.Zero) return;
         if (ProgressDelay <= TimeSpan.Zero) { recoveryVisible = true; return; }
         var reveal = new CancellationTokenSource();
@@ -313,7 +313,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         ResetSourceFilter(); ClearRouteNotice();
         Messages.Clear(); Members.Clear(); SelectedMember = null; HasMembers = false; HasMore = false; OlderLoadFailed = false;
         // A merged conversation names its services from the first frame. Its summary's "N conversations" belongs to the
-        // list, and the header showed it until the first render replaced it.
+        // list; shown here it would stand until the first render replaced it.
         if (merges is not null && MergedConversations.IsMerged(chat.Id)) (Subtitle, SubtitleDetail) = MergedHeader(chat.Id);
         else { Subtitle = ConversationHeaderText.Subtitle(chat, chat.ExpectedTransport); SubtitleDetail = null; }
         UpdateHeaderBadge();
@@ -342,8 +342,8 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
             }
             else
             {
-                // Switch directly from the old target to the new one. Publishing a transient null made the composer
-                // collapse for a frame while uncached history/draft I/O yielded, which looked like the whole bar blinked.
+                // Switch directly from the old target to the new one. Publishing a transient null would collapse the
+                // composer for a frame while uncached history/draft I/O yields, so the whole bar would blink.
                 ActiveChatId = chat.Id;
                 ExpectedTransport = chat.ExpectedTransport;
                 await LoadInitialAsync(chat, opened, reads, version, token);
@@ -399,7 +399,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
             $"render_after_read_ms={(long)System.Diagnostics.Stopwatch.GetElapsedTime(readDone).TotalMilliseconds} rows={rows} pages={pages}");
     /// <summary>
     /// Every read an opening (or a refresh) needs, begun together: the copy held in memory, else the one this PC saved, read
-    /// alongside the conversation's details and its newest page. In series these added up — the saved copy before the
+    /// alongside the conversation's details and its newest page. In series these would add up — the saved copy before the
     /// service's read, the details before the page — on every open.
     /// </summary>
     /// <param name="Warm">The copy held in memory, current: drawn as it is, with nothing read.</param>
@@ -450,8 +450,8 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
             snapshot = shown;
         }
         // A fresh read is drawn first and written to the protected store after. The write waits on the store's one gate —
-        // shared with the list, drafts, labels and merges — then DPAPI and a SQLite transaction, and every cold open, member
-        // switch and refresh used to wait for all of it before anything new reached the screen. It is still awaited here,
+        // shared with the list, drafts, labels and merges — then DPAPI and a SQLite transaction, and no cold open, member
+        // switch or refresh waits for all of it before anything new reaches the screen. It is still awaited here,
         // inside the busy span, so writes keep their order. Serializing the snapshot still happens on this thread as the
         // write begins, right after the render.
         HistorySnapshot? toSave = null;
@@ -499,7 +499,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
             toSave = snapshot;
         }
         await PeekQuotesAsync(snapshot.Messages, null, version, token);
-        // Saved even when the user has moved on, as it always was.
+        // Saved even when the user has moved on.
         if (version != generation) { if (toSave is not null) await cache.SaveAsync(toSave); return; }
         current = Took(snapshot, detailRead);
         // A change laid over the read goes where the read went.
@@ -537,7 +537,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     }
 
     // A conversation's details and its newest rows (a merge's: one read per member each) need nothing from each other, so
-    // they go together: in series they added the details' time to every open before the newest rows appeared.
+    // they go together: in series they would add the details' time to every open before the newest rows appeared.
     private async Task<(ChatSummary Detail, Page<ChatMessage> Page)> ReadNewestAsync(string chatId, CancellationToken token)
     {
         var details = reader.GetChatAsync(chatId, token);
@@ -552,7 +552,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     // it is known to hold everything to now): added to the saved copy, member by member from where its own rows end, or
     // the whole first drawing of a conversation with no saved copy. Messages that came while the app was closed are then
     // there at once instead of a second later, behind older rows. Rows are only added, never replaced, and
-    // the read that follows decides what stays. A merge with no saved copy waits as before: its other members would
+    // the read that follows decides what stays. A merge with no saved copy waits for the read: its other members would
     // arrive a moment later among these rows.
     private const int HeldRows = 100, ColdHeldRows = 50;
     private async Task<(HistorySnapshot? First, int Added)> WithHeldAsync(ChatSummary chat, HistorySnapshot? saved, CancellationToken token)
@@ -580,11 +580,11 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     }
 
     // The command's ExecuteAsync does not look at CanExecute, and the media viewer and the gallery call it without looking at
-    // IsBusy. A second read from the same cursor was taken by Merge for a stalled one, ending paging, and a load that ran
-    // inside an event batch's awaits had its page written over by the batch. So a load already on its way is shared, and
+    // IsBusy. A second read from the same cursor would be taken by Merge for a stalled one, ending paging, and a load that
+    // ran inside an event batch's awaits would have its page written over by the batch. So a load already on its way is shared, and
     // anything else holding the conversation busy (an opening, a batch) is waited out, bounded, before this one reads.
     // Shared only within the selection it began in: one for a conversation left behind can still be unwinding its cancelled
-    // read, and joining it brought nothing for the conversation open now.
+    // read, and joining it brings nothing for the conversation open now.
     private Task? olderLoad;
     private long olderLoadGeneration;
     private const int OlderLoadWaits = 100;
@@ -616,7 +616,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         {
             // One service shown on its own (SourceFilter) can have none of its rows in a combined page, so a load reads on,
             // a bounded number of pages (one with Instagram in the merge), until it has brought some of them; otherwise it
-            // is one page, as it always was.
+            // is one page.
             var shownBefore = ShownCount(snapshot);
             Page<ChatMessage> page;
             long readTicks = 0, readDone, rowsRead = 0;
@@ -658,8 +658,8 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     }
 
     // A page that says there is more and brings nothing. The server answers so while the service is still refreshing the page it would read, and a later
-    // ask finds it (2026-11-01: half a second after a refresh began, in a group whose history the server held). It is not the end of paging: the place is
-    // kept, and the list's link tries again. Taken for a repeated cursor, it ended paging and was saved with the conversation, so every open said so.
+    // ask finds it (half a second after a refresh began, in a group whose history the server held). It is not the end of paging: the place is
+    // kept, and the list's link tries again. Taken for a repeated cursor, it would end paging and be saved with the conversation, so every open would say so.
     private static bool Unanswered(Page<ChatMessage> page) => page.HasMore && page.Items.Count == 0 && page.OldestCursor is null;
 
     private static HistorySnapshot Merge(HistorySnapshot snapshot, Page<ChatMessage> page)
@@ -679,8 +679,8 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
             snapshot.NeedsRead, snapshot.KeptAfter);
     }
     // The stall test only asks whether a cursor came round again. A merged conversation's cursor carries every service's
-    // unread page, tens of kilobytes each, and every page's was kept and written out with the history on every save; a
-    // long one is remembered by its digest instead. Keys kept whole before this are made digests as they are read.
+    // unread page, tens of kilobytes each, and keeping every page's whole would write it out with the history on every
+    // save, so a long one is remembered by its digest instead. A key saved whole is made a digest as it is read.
     private static string SeenKey(string cursor) => cursor.Length <= 256 ? cursor
         : "sha256:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(cursor)));
 
@@ -882,17 +882,17 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
             // A provider that is still connecting announces readiness; keep the useful page and recheck it quietly.
             needsRecovery = true;
             // With nothing to show yet the pane's own ring says it is loading, so a reconnect is waited out as long as over
-            // history: after a second, "Instagram is reconnecting." stood as a notice over a launch-time conversation that
-            // connected by itself two seconds later.
+            // history: otherwise "Instagram is reconnecting." would stand as a notice after a second over a launch-time
+            // conversation that connects by itself two seconds later.
             BeginRecoveryWait(message, version, CachedRecoveryGrace);
             return;
         }
-        // Any other failure is reported as before: at once over existing history, after a short grace otherwise.
+        // Any other failure is reported at once over existing history, after a short grace otherwise.
         if (cached) { Status = message; return; }
         BeginRecoveryWait(message, version, InitialFailureGrace, retry: false);
     }
     // A sign-in renewed invisibly is waited out the same way, and as long with nothing on screen as with history there:
-    // its "renewing" notice appeared at launch and was gone again a few seconds later.
+    // otherwise its "renewing" notice would appear at launch and be gone again a few seconds later.
     private static bool IsNotReady(Exception ex) => ex is BackendException { Waits: true };
     private static bool IsTransient(Exception ex) => ex is BackendException { Transient: true };
     // One recovery episode covers all partial pages during startup. A later event must neither restart its

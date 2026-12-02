@@ -397,7 +397,7 @@ func TestFailedSpamPageKeepsTheSpamRowsHeld(t *testing.T) {
 	if direct, _ := a.chats.get("direct"); direct == nil || direct.Folder != "inbox" {
 		t.Fatal("the inbox was not read")
 	}
-	// A spam page that answers again replaces the store as before, so a thread no longer in spam goes.
+	// A spam page that answers again replaces the store, so a thread that has left spam goes.
 	client.pages["SPAM:"] = &slidetypes.MailboxPage{}
 	a.client = client
 	chatsOf(t, a, `{"refresh":true}`)
@@ -639,8 +639,8 @@ func TestOfflineModeStillRefusesConversationReads(t *testing.T) {
 	}
 }
 
-// The mailbox and history scans are gone from both signed-in modes. A method this helper does not have is refused
-// before the client is touched, so nothing pages the live account's mailbox for a name it no longer answers.
+// Neither signed-in mode has the mailbox and history scans. A method this helper does not have is refused before the
+// client is touched, so nothing pages the live account's mailbox for a name it does not answer.
 func TestRemovedScansAreUnknownInBothModes(t *testing.T) {
 	for _, canMutate := range []bool{true, false} {
 		a, client := chatFixture()

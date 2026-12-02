@@ -19,8 +19,8 @@ internal sealed partial class GoogleMessagesBackend : IConversationService
         => CanReadWindow(chatId) ? ReadWindowAsync(chatId, at, older, newer, cancellationToken)
             : Task.FromException<HistoryWindow>(new NotSupportedException(RoutedWords.CantOpenAtMessage));
 
-    // A page Google's helper has just read hands its messages out for this session, so their pictures can now be fetched
-    // (MediaNews): one waiting for exactly that asks again, and one refused after it is gone.
+    // A page Google's helper has just read hands its messages out for this session, so their pictures can now be
+    // fetched (MediaNews): one waiting for exactly that asks again, and one refused after it is gone.
     async Task<Page<ChatMessage>> IConversationService.GetMessagesAsync(string chatId, string? olderThan, CancellationToken cancellationToken)
     {
         var page = await GetMessagesAsync(chatId, olderThan, cancellationToken);

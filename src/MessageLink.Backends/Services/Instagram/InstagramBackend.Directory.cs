@@ -36,7 +36,8 @@ internal sealed partial class InstagramBackend : IContactBackend, IDirectChatLoo
         if (identity is not { } known || accountId != known.Account || helper is not { } started || !IsConnected)
             throw new BackendException(BackendFailure.Unavailable, "Sign in to Instagram in Settings first.");
         if (string.IsNullOrWhiteSpace(query) || query.Length > MaxSearchLength) return [];
-        // The search rules of the window (three characters, 900 ms apart, answers kept five minutes) are held here, for whoever asks: see PacedDirectorySearch.
+        // The search rules of the window (three characters, 900 ms apart, answers kept five minutes) are held here, for
+        // whoever asks: see PacedDirectorySearch.
         return await directorySearch.SearchAsync(accountId, query, async text =>
         {
             JsonElement result;
@@ -118,9 +119,9 @@ internal sealed partial class InstagramBackend : IContactBackend, IDirectChatLoo
         JsonElement result;
         try { result = await started.CallAsync("ui.startDirectWithText", new { personId = contact.Id, text }, cancellationToken); }
         catch (OperationCanceledException) { throw; }
-        // Unlike opening a conversation, this one sends, so a failure whose outcome is unknown must say so: the
-        // message may already be in somebody's conversation, and nothing here may offer to send it again.
-        // Logged by its outcome alone, so the first live one says whether Instagram took the person's messaging id (PROVIDERS.md).
+        // Unlike opening a conversation, this one sends, so a failure whose outcome is unknown must say so: the message
+        // may already be in somebody's conversation, and nothing here may offer to send it again. Logged by its outcome
+        // alone, so the first live one says whether Instagram took the person's messaging id (PROVIDERS.md).
         catch (Exception failure)
         {
             InstagramLog.Write($"instagram first message outcome=refused code={InstagramRefusal.LogCode(failure)}");
@@ -133,8 +134,8 @@ internal sealed partial class InstagramBackend : IContactBackend, IDirectChatLoo
         InstagramLog.Write($"instagram first message outcome={(sent is null || string.IsNullOrEmpty(sent.MessageId) ? "unconfirmed" : sent.Chat is null ? "sent_unshown" : "sent")}");
         if (sent is null || string.IsNullOrEmpty(sent.MessageId))
             throw new SendException(true, "Instagram did not confirm the message. Check Instagram before sending it again.");
-        // The message went. A conversation Instagram would not describe afterwards is a drawing problem, not a
-        // sending one, and saying otherwise would invite a second copy. Done keeps New chat from offering to send again.
+        // The message went. A conversation Instagram would not describe afterwards is a drawing problem, not a sending
+        // one, and saying otherwise would invite a second copy. Done keeps New chat from offering to send again.
         if (sent.Chat is null)
             throw new SendException(false, "Your message was sent. Instagram has not described the new conversation yet — refresh Instagram and it will appear.") { Done = true };
         return known.Map(Remember(sent.Chat));
@@ -146,7 +147,8 @@ internal sealed partial class InstagramBackend : IContactBackend, IDirectChatLoo
         chats = [.. chats.Where(known => known.Id != chat.Id), chat];
         _ = SaveChatsAsync();
         chatsReadAt = DateTimeOffset.MinValue;
-        // A first message or a new group: the conversation's newest page is read from Instagram, never reused from before it.
+        // A first message or a new group: the conversation's newest page is read from Instagram, never reused from
+        // before it.
         if (identity is { } owner) Announced(owner.Chat(chat.Id));
         ChatsChanged?.Invoke(this, EventArgs.Empty);
         return chat;

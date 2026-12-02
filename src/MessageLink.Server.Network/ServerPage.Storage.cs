@@ -4,10 +4,12 @@ using System.Text;
 
 namespace MessageLink.Server.Network;
 
-// The home page's Storage card: what the server keeps on disk, by kind. The sizes come from ServerStorage's last measurement, never one made for the request.
+// The home page's Storage card: what the server keeps on disk, by kind. The sizes come from ServerStorage's last
+// measurement, never one made for the request.
 internal sealed partial class ServerPage
 {
-    // What the Storage card measures (ServerPageParts.StorageFolders): the Linux host keeps Messenger's history and the browser profiles with the keys.
+    // What the Storage card measures (ServerPageParts.StorageFolders): the Linux host keeps Messenger's history and the
+    // browser profiles with the keys.
     private readonly ServerStorage? storage;
 
     private void StorageCard(StringBuilder body)
@@ -25,7 +27,8 @@ internal sealed partial class ServerPage
     }
 }
 
-/// <summary>What the server keeps in its data and keys folders, by kind (the server cannot see the Windows app's StorageUsage, so its rules are repeated here).</summary>
+/// <summary>What the server keeps in its data and keys folders, by kind (the server cannot see the Windows app's
+/// StorageUsage, so its rules are repeated here).</summary>
 internal sealed class ServerStorage(IReadOnlyList<string> folders, TimeProvider time, Action<string> log)
 {
     /// <summary>How long a measurement is shown before another is made in the background.</summary>
@@ -51,7 +54,8 @@ internal sealed class ServerStorage(IReadOnlyList<string> folders, TimeProvider 
     private DateTimeOffset measuredAt;
     private bool running;
 
-    /// <summary>The last measurement, or null before the first. Starts another on a background task when it is older than <see cref="Fresh"/> (or absent) and none is running.</summary>
+    /// <summary>The last measurement, or null before the first. Starts another on a background task when it is older
+    /// than <see cref="Fresh"/> (or absent) and none is running.</summary>
     public Sizes? Current()
     {
         lock (gate)
@@ -127,7 +131,8 @@ internal sealed class ServerStorage(IReadOnlyList<string> folders, TimeProvider 
         var parts = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length == 0) return "other";
         var name = parts[^1];
-        // The browser profiles: the Linux host's Google and SignIn folders in its keys, the Windows server's WebView2 profiles, and the file naming Google Messages' current one.
+        // The browser profiles: the Linux host's Google and SignIn folders in its keys, the Windows server's WebView2
+        // profiles, and the file naming Google Messages' current one.
         if (parts.Length >= 2 && (Is(parts[0], "Google") || Is(parts[0], "SignIn")) || parts.Skip(1).Any(part => Is(part, "WebViewProfiles")) || Is(name, "browser-profile")) return "profiles";
         if (IsDatabase(name, "history.db")) return "history";
         if (IsDatabase(name, "state.db") || IsDatabase(name, "shared.db")) return "state";
@@ -144,7 +149,8 @@ internal sealed class ServerStorage(IReadOnlyList<string> folders, TimeProvider 
 
     private static bool Is(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>A size in plain units: KB under a megabyte (never less than 1), then MB and GB with one decimal.</summary>
+    /// <summary>A size in plain units: KB under a megabyte (never less than 1), then MB and GB with one
+    /// decimal.</summary>
     // The Files page's script writes this again for a selection's total (FilesScript's sz): change both together.
     internal static string Size(long bytes)
     {

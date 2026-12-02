@@ -7,18 +7,17 @@ import (
 	"strconv"
 )
 
-// Google answers a contact that has no photo with a picture of its own: the initial, in one colour, on a flat coloured
+// Google answers a contact that has no photo with a picture of its own: the initial, in one color, on a flat colored
 // ground. The app draws its own initials in its own palette for everyone else, so such a picture is treated as no photo.
 //
-// Measured on the user's phone on 2026-09-23 (the 0.1.284 probe, 30 answers): every letter tile was a 94 by 94 PNG of
-// 1 to 3.5 KB, 94 to 100 percent flat colour, on a saturated ground; every photo was a 96 by 96 PNG of 6.5 to 22 KB and
-// 40 to 87 percent flat. The phone draws its tiles two pixels smaller than its photos, and that is the tell. Flatness
-// and a coloured ground are required as well, so a photo would have to be 94 pixels square, nearly all one colour and
-// not white, grey or pale to be taken for one. The rule before, set from made-up pictures (exact colours, letter shape),
-// recognised 4 of the 16 real tiles.
+// Measured over 30 avatar answers from one phone: every letter tile was a 94 by 94 PNG of 1 to 3.5 KB, 94 to 100 percent
+// flat color, on a saturated ground; every photo was a 96 by 96 PNG of 6.5 to 22 KB and 40 to 87 percent flat. The
+// phone draws its tiles two pixels smaller than its photos, and that is the tell. Flatness and a colored ground are
+// required as well, so a photo would have to be 94 pixels square, nearly all one color and not white, gray or pale to
+// be taken for one. A rule set from made-up pictures (exact colors, letter shape) recognized only 4 of 16 real tiles.
 //
 // The picture is sampled on a coarse grid: 0.1 ms at 96 pixels, in the helper, once per fetched avatar. Anything
-// unreadable stays a photo. The shape goes to the probe: sizes and percentages only, never a colour.
+// unreadable stays a photo. The shape goes to the probe: sizes and percentages only, never a color.
 const tileGrid, tileSide = 32, 94
 
 type tileSample struct {
@@ -63,7 +62,7 @@ func letterTile(data []byte) (bool, string) {
 	if len(samples) < tileGrid*tileGrid/4 {
 		return false, shape + " tile=0"
 	}
-	// Up to three flat colours, commonest first, each unlike the ones before it.
+	// Up to three flat colors, commonest first, each unlike the ones before it.
 	flats := []color.NRGBA{}
 	for len(flats) < 3 {
 		next, ok := commonest(samples, func(s tileSample) bool { return nearAny(s.c, flats) < 0 })
@@ -86,7 +85,7 @@ func letterTile(data []byte) (bool, string) {
 			other++
 		}
 	}
-	// The border is one colour, or clear: a tile's ground reaches every edge.
+	// The border is one color, or clear: a tile's ground reaches every edge.
 	ground, _ := commonest(samples, func(s tileSample) bool { return s.border })
 	borders, borderGround := 0, 0
 	for _, s := range samples {
@@ -108,8 +107,8 @@ func letterTile(data []byte) (bool, string) {
 	if borders > 0 {
 		borderShare = borderGround * 100 / borders
 	}
-	// The letter is drawn in one colour too, where whatever stands on a photo's plain background is shaded: of what is not
-	// ground, how much is exactly one of the other flat colours.
+	// The letter is drawn in one color too, where whatever stands on a photo's plain background is shaded: of what is not
+	// ground, how much is exactly one of the other flat colors.
 	figure, figureExact := 0, 0
 	for _, s := range samples {
 		if distance(s.c, ground) <= flatTolerance {
@@ -135,11 +134,11 @@ func letterTile(data []byte) (bool, string) {
 	return tile, shape
 }
 
-// JPEG's noise around a flat colour, as the largest difference in any one channel, and how close a drawn colour stays
+// JPEG's noise around a flat color, as the largest difference in any one channel, and how close a drawn color stays
 // to itself away from the letter's edges.
 const flatTolerance, exactTolerance = 24, 6
 
-// What kind of ground, never which colour: saturated, or else white, black, pale or grey by its lightness.
+// What kind of ground, never which color: saturated, or else white, black, pale or grey by its lightness.
 func groundKind(c color.NRGBA) string {
 	high, low := max(c.R, c.G, c.B), min(c.R, c.G, c.B)
 	switch {
@@ -156,7 +155,7 @@ func groundKind(c color.NRGBA) string {
 	}
 }
 
-// The commonest colour among the chosen samples, bucketed to 16 levels a channel and averaged within its bucket.
+// The commonest color among the chosen samples, bucketed to 16 levels a channel and averaged within its bucket.
 func commonest(samples []tileSample, chosen func(tileSample) bool) (color.NRGBA, bool) {
 	type total struct{ n, r, g, b int }
 	buckets := map[int]*total{}
@@ -206,7 +205,7 @@ func distance(a, b color.NRGBA) int {
 	return largest
 }
 
-// A pixel on an antialiased edge between two of the flat colours, give or take the same noise.
+// A pixel on an antialiased edge between two of the flat colors, give or take the same noise.
 func onAnyBlend(c color.NRGBA, flats []color.NRGBA) bool {
 	for i := range flats {
 		for j := i + 1; j < len(flats); j++ {

@@ -3,9 +3,10 @@ using Microsoft.Win32.SafeHandles;
 
 namespace MessageLink.Server.Backup;
 
-// The server's own data and keys folders are never a backup location, nor browsed or written into from the page. Windows names one folder many ways: a short
-// 8.3 name (MESSAG~1), a substituted drive (subst X: …), a device path (\\?\, \\.\, \??\), a junction. Links are followed part by part (Inside); the rest are
-// told apart by the folder's final path, as the file system names it once opened.
+// The server's own data and keys folders are never a backup location, nor browsed or written into from the page.
+// Windows names one folder many ways: a short 8.3 name (MESSAG~1), a substituted drive (subst X: …), a device path
+// (\\?\, \\.\, \??\), a junction. Links are followed part by part (Inside); the rest are told apart by the folder's
+// final path, as the file system names it once opened.
 internal sealed partial class ServerBackupService
 {
     // A device path names a folder by a spelling of its own: refused where a folder is typed.
@@ -34,8 +35,9 @@ internal sealed partial class ServerBackupService
     private static bool Mounted(string path, IReadOnlyList<string> mounts) => mounts.Any(mount => path == mount || path.StartsWith(mount + "/", StringComparison.Ordinal));
 
     /// <summary>
-    /// A Windows folder's final path: the nearest part of it that is there, opened and named by the file system (GetFinalPathNameByHandle), with the parts not
-    /// made yet after it. Null where it can't be told (Linux, or nothing of it opens).
+    /// A Windows folder's final path: the nearest part of it that is there, opened and named by the file system
+    /// (GetFinalPathNameByHandle), with the parts not made yet after it. Null where it can't be told (Linux, or nothing
+    /// of it opens).
     /// </summary>
     internal static string? FinalPath(string path)
     {

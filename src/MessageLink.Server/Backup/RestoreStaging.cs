@@ -3,28 +3,30 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Server.Backup;
 
-// Sealed: the staged file holds the target's bytes sealed with the server's key (a secret staged on the data volume, the certificate's key and the Firebase key), unsealed
-// as it is put in place.
-// Digest: the SHA-256 of what the place holds once moved (the plain text of a sealed one), base64; null in a list an earlier build wrote.
+// Sealed: the staged file holds the target's bytes sealed with the server's key (a secret staged on the data volume,
+// the certificate's key and the Firebase key), unsealed as it is put in place. Digest: the SHA-256 of what the place
+// holds once moved (the plain text of a sealed one), base64; null in a list an earlier build wrote.
 internal sealed record RestoreMove(string From, string To, bool Store, bool Sealed = false, string? Digest = null);
 internal sealed record RestoreCommit(int Version, List<RestoreMove> Moves, List<string> Deletes, RestoreOutcome Outcome);
 
 /// <summary>
-/// A restore being built (<see cref="ServerRestore"/>): every new file goes into a staged folder, each sealed with this server's protector, and is listed with
-/// the place it moves to; nothing outside the staged folders is touched until the list is committed. Each store's backup part stages its own files through this and
-/// adds what it restored to the counts the outcome reports.
+/// A restore being built (<see cref="ServerRestore"/>): every new file goes into a staged folder, each sealed with this
+/// server's protector, and is listed with the place it moves to; nothing outside the staged folders is touched until
+/// the list is committed. Each store's backup part stages its own files through this and adds what it restored to the
+/// counts the outcome reports.
 /// </summary>
 /// <remarks>
-/// A file is staged on the disk it moves to (<see cref="Folders"/>): a Linux server's keys are a volume of their own, and a move between two disks is a copy and a
-/// delete, which a power cut can leave with the copy unwritten and the staged file gone. On one disk a move is a rename, so the file is in one
-/// place or the other.
+/// A file is staged on the disk it moves to (<see cref="Folders"/>): a Linux server's keys are a volume of their own,
+/// and a move between two disks is a copy and a delete, which a power cut can leave with the copy unwritten and the
+/// staged file gone. On one disk a move is a rename, so the file is in one place or the other.
 /// </remarks>
 internal sealed class RestoreStaging(IStateProtector protector, ServerBackupPaths paths, DateTimeOffset now)
 {
     private readonly List<RestoreMove> moves = [];
     private readonly List<string> deletes = [];
 
-    /// <summary>Where a restore stages its files: the data folder's <c>Restore/staged</c>, and a keys folder of its own's <c>restore-staged</c>.</summary>
+    /// <summary>Where a restore stages its files: the data folder's <c>Restore/staged</c>, and a keys folder of its
+    /// own's <c>restore-staged</c>.</summary>
     public static IReadOnlyList<string> Folders(ServerBackupPaths paths) =>
         KeysApart(paths) ? [DataFolder(paths), KeysFolder(paths)] : [DataFolder(paths)];
 
@@ -43,8 +45,9 @@ internal sealed class RestoreStaging(IStateProtector protector, ServerBackupPath
     public int Held { get; set; }
     public int MessengerPages { get; set; }
 
-    /// <summary>Where the new file for <paramref name="final"/> is written. <paramref name="store"/>: a SQLite store, whose old logs go once it is in place, and which
-    /// is emptied instead when nothing was written for it. <paramref name="unsealInPlace"/>: the staged bytes are sealed and the target is their plain text.</summary>
+    /// <summary>Where the new file for <paramref name="final"/> is written. <paramref name="store"/>: a SQLite store,
+    /// whose old logs go once it is in place, and which is emptied instead when nothing was written for it.
+    /// <paramref name="unsealInPlace"/>: the staged bytes are sealed and the target is their plain text.</summary>
     public string Stage(string final, bool store = false, bool unsealInPlace = false)
     {
         var folder = KeysApart(paths) && Inside(final, paths.Keys) ? KeysFolder(paths) : DataFolder(paths);
@@ -58,7 +61,8 @@ internal sealed class RestoreStaging(IStateProtector protector, ServerBackupPath
     /// <summary>A small file staged whole, as it will be.</summary>
     public Task PutAsync(string final, byte[] bytes) => ServerRestore.WritePrivateAsync(Stage(final), bytes);
 
-    /// <summary>A small file staged sealed: kept sealed in place, or unsealed only as it is moved there (<paramref name="unsealInPlace"/>).</summary>
+    /// <summary>A small file staged sealed: kept sealed in place, or unsealed only as it is moved there
+    /// (<paramref name="unsealInPlace"/>).</summary>
     public Task PutSealedAsync(string final, byte[] plain, bool unsealInPlace = false) => ServerRestore.WritePrivateAsync(Stage(final, unsealInPlace: unsealInPlace), Seal(plain));
 
     /// <summary>A file or folder the restore removes, for one the backup had nothing for.</summary>
@@ -68,12 +72,14 @@ internal sealed class RestoreStaging(IStateProtector protector, ServerBackupPath
 }
 
 /// <summary>
-/// Puts what was written on the disk itself, before the step that depends on it: a file's bytes, and a folder's own entries (a file made, renamed or deleted in it).
+/// Puts what was written on the disk itself, before the step that depends on it: a file's bytes, and a folder's own
+/// entries (a file made, renamed or deleted in it).
 /// </summary>
 /// <remarks>
-/// A folder is flushed on Linux alone: there a rename reaches the disk only with its folder, while NTFS journals its own entries in order and .NET opens no handle on
-/// a folder on Windows. A folder that can't be flushed (a file system that refuses it) is left to the file system's own order, as before this flush: a restore
-/// is never failed for it, and a file lost that way is still found and restored again.
+/// A folder is flushed on Linux alone: there a rename reaches the disk only with its folder, while NTFS journals its
+/// own entries in order and .NET opens no handle on a folder on Windows. A folder that can't be flushed (a file system
+/// that refuses it) is left to the file system's own order: a restore is never failed for it, and a file lost that way
+/// is still found and restored again.
 /// </remarks>
 internal static class DiskFlush
 {
@@ -83,7 +89,8 @@ internal static class DiskFlush
         file.Flush(flushToDisk: true);
     }
 
-    /// <summary>Each folder and every folder above it, each once: a folder made new is itself an entry in its parent.</summary>
+    /// <summary>Each folder and every folder above it, each once: a folder made new is itself an entry in its
+    /// parent.</summary>
     public static void Folders(IEnumerable<string> folders)
     {
         var flushed = new HashSet<string>(StringComparer.Ordinal);

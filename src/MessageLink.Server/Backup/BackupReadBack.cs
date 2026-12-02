@@ -8,19 +8,22 @@ namespace MessageLink.Server.Backup;
 internal enum BackupCheckOutcome
 {
     Ok,
-    /// <summary>It did not decrypt, or holds something no backup has: damaged, or sealed under another password.</summary>
+    /// <summary>It did not decrypt, or holds something no backup has: damaged, or sealed under another
+    /// password.</summary>
     Unreadable,
     /// <summary>Made by a newer version.</summary>
     Unsupported,
-    /// <summary>Made in a format no longer read.</summary>
+    /// <summary>Made in a retired format.</summary>
     Retired,
     /// <summary>No backup of this server is there.</summary>
     Missing,
     /// <summary>A sync service keeps it online only: left there rather than downloaded.</summary>
     OnlineOnly,
-    /// <summary>Written before the password was last set, so sealed under the one before: nothing was decrypted.</summary>
+    /// <summary>Written before the password was last set, so sealed under the one before: nothing was
+    /// decrypted.</summary>
     OldPassword,
-    /// <summary>Another program holds it (a sync client uploading it, an SMB lock): not checked, never damage.</summary>
+    /// <summary>Another program holds it (a sync client uploading it, an SMB lock): not checked, never
+    /// damage.</summary>
     InUse,
     /// <summary>The location could not be reached or opened, so the backup itself was not read.</summary>
     Unavailable,
@@ -48,23 +51,26 @@ internal sealed record BackupCheckResult(BackupCheckOutcome Outcome, string? Nam
 }
 
 /// <summary>
-/// Reads the server's latest backup back the way a restore would, restoring nothing: backups go daily into a folder nothing reads again, so one that no longer
-/// decrypts would otherwise be found only during a restore. Nothing in the folder is written, and a file a sync service keeps only online is left there rather than
-/// downloaded. A file another program holds is in use, never damage.
+/// Reads the server's latest backup back the way a restore would, restoring nothing: backups go daily into a folder
+/// nothing reads again, so one that fails to decrypt would otherwise be found only during a restore. Nothing in the
+/// folder is written, and a file a sync service keeps only online is left there rather than downloaded. A file another
+/// program holds is in use, never damage.
 /// </summary>
 internal static class BackupReadBack
 {
     // A cloud placeholder: reading it would make the sync service download it.
     private const FileAttributes RecallOnDataAccess = (FileAttributes)0x400000, RecallOnOpen = (FileAttributes)0x40000;
 
-    /// <summary>Whether a file with these attributes is kept online only, so reading it would download it first: offline, or a placeholder recalled on
-    /// open or on reading its data. A local folder and a share's listing both ask here.</summary>
+    /// <summary>Whether a file with these attributes is kept online only, so reading it would download it first:
+    /// offline, or a placeholder recalled on open or on reading its data. A local folder and a share's listing both ask
+    /// here.</summary>
     public static bool IsOnlineOnly(FileAttributes attributes) => (attributes & (FileAttributes.Offline | RecallOnDataAccess | RecallOnOpen)) != 0;
 
     /// <summary>
-    /// A file's attributes as its folder's listing gives them. Windows reports recall-on-open only through directory enumeration, never to a query by name
-    /// (<c>File.GetAttributes</c>), so a placeholder whose only sign is that flag would otherwise be opened, and downloaded. A file on Linux never
-    /// has these flags. The name is matched as the volume would match it: without case on Windows, so a name saved before the file was renamed in case alone
+    /// A file's attributes as its folder's listing gives them. Windows reports recall-on-open only through directory
+    /// enumeration, never to a query by name (<c>File.GetAttributes</c>), so a placeholder whose only sign is that flag
+    /// would otherwise be opened, and downloaded. A file on Linux never has these flags. The name is matched as the
+    /// volume would match it: without case on Windows, so a name saved before the file's name changed in case alone
     /// still finds it, as a query by name does.
     /// </summary>
     public static FileAttributes Listed(string path)
@@ -80,9 +86,11 @@ internal static class BackupReadBack
     }
 
     /// <summary>
-    /// Checks <paramref name="lastName"/> when it is still there, otherwise <paramref name="install"/>'s newest backup in <paramref name="folder"/>. When
-    /// <paramref name="passwordSetAt"/> is later than the backup, the password saved here is not the one it was sealed under: old password, with nothing decrypted.
-    /// <paramref name="attributes"/> reads a file's attributes, where online-only shows: <see cref="Listed"/> unless a check gives flags no file here can carry.
+    /// Checks <paramref name="lastName"/> when it is still there, otherwise <paramref name="install"/>'s newest backup
+    /// in <paramref name="folder"/>. When <paramref name="passwordSetAt"/> is later than the backup, the password saved
+    /// here is not the one it was sealed under: old password, with nothing decrypted. <paramref name="attributes"/>
+    /// reads a file's attributes, where online-only shows: <see cref="Listed"/> unless a check gives flags no file here
+    /// can carry.
     /// </summary>
     public static BackupCheckResult Run(string folder, string install, string? lastName, string password, CancellationToken ct,
         DateTimeOffset? passwordSetAt = null, Func<string, FileAttributes>? attributes = null)
@@ -105,8 +113,8 @@ internal static class BackupReadBack
             if (IsOnlineOnly(attributes(path))) return new(BackupCheckOutcome.OnlineOnly, name);
             var info = new FileInfo(path);
             bytes = info.Length;
-            // Written after the password changed means sealed under the new one (ServerBackupService moves PasswordSetAt past a backup that read the old password
-            // before the change and finished after it).
+            // Written after the password changed means sealed under the new one (ServerBackupService moves
+            // PasswordSetAt past a backup that read the old password before the change and finished after it).
             if (passwordSetAt is { } changed && new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero) < changed) return new(BackupCheckOutcome.OldPassword, name, Bytes: bytes);
         }
         catch (Exception e) when (Failed(e) is { } outcome) { return new(outcome, name); }
@@ -124,8 +132,8 @@ internal static class BackupReadBack
     }
 
     /// <summary>
-    /// Runs a check only when nothing else holds <paramref name="running"/>: a check never overlaps a backup or a restore. Null when one does: the check did not run,
-    /// and is tried again later.
+    /// Runs a check only when nothing else holds <paramref name="running"/>: a check never overlaps a backup or a
+    /// restore. Null when one does: the check did not run, and is tried again later.
     /// </summary>
     public static async Task<BackupCheckResult?> GatedAsync(SemaphoreSlim running, Func<Task<BackupCheckResult?>> check)
     {
@@ -141,14 +149,16 @@ internal static class BackupReadBack
         _ => BackupCheckOutcome.Unreadable,
     };
 
-    // What reading the file threw, sorted; null for anything else, which is not the file's (a cancellation, a fault here).
+    // What reading the file threw, sorted; null for anything else, which is not the file's (a cancellation, a fault
+    // here).
     private static BackupCheckOutcome? Failed(Exception e) => e switch
     {
         FileNotFoundException or DirectoryNotFoundException => BackupCheckOutcome.Missing,
         // Another program has the file open, or a range of it locked.
         IOException io when MessageLink.Storage.FileInUse.Is(io) => BackupCheckOutcome.InUse,
-        // Anything else that stops it being read (access refused, a read error on the disk or share) is a backup that could not be read back, as a restore would
-        // find it; and what decompressing or parsing a part throws once it has authenticated: the file holds something no backup has.
+        // Anything else that stops it being read (access refused, a read error on the disk or share) is a backup that
+        // could not be read back, as a restore would find it; and what decompressing or parsing a part throws once it
+        // has authenticated: the file holds something no backup has.
         IOException or UnauthorizedAccessException or InvalidDataException or JsonException or NotSupportedException => BackupCheckOutcome.Unreadable,
         _ => null,
     };

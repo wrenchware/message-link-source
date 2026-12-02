@@ -10,29 +10,38 @@ namespace MessageLink.Server.Linux;
 
 /// <summary>
 /// <see cref="IGoogleBrowser"/> on Linux: what the Windows renewal does with an invisible WebView2
-/// (<c>GoogleBrowserRecovery</c>), done with a Chromium (headless, or headed on a virtual display, <see cref="Headed"/>) driven over its DevTools pipe (<see cref="ChromiumLauncher"/>,
-/// <see cref="CdpConnection"/>). The same answers in the same words, so <see cref="GoogleSignInKeeper"/> and Voice's recovery cannot tell the two apart:
+/// (<c>GoogleBrowserRecovery</c>), done with a Chromium (headless, or headed on a virtual display,
+/// <see cref="Headed"/>) driven over its DevTools pipe (<see cref="ChromiumLauncher"/>, <see cref="CdpConnection"/>).
+/// The same answers in the same words, so <see cref="GoogleSignInKeeper"/> and Voice's recovery cannot tell the two
+/// apart:
 /// <list type="bullet">
-/// <item>one browser at a time, each on its own profile, started for the one page and ended after it (never kept running between renewals);</item>
-/// <item>the one fixed page, with every main-frame document request checked against the target's allowed navigations, and anything else refused
-/// (<c>sign_in_needed</c>): an account chooser or password page is never filled in here, the user is asked instead, as on Windows;</item>
-/// <item>new windows and downloads refused; the cookies read back only from the target's addresses and only those its rules accept, never logged.</item>
+/// <item>one browser at a time, each on its own profile, started for the one page and ended after it (never kept
+/// running between renewals);</item>
+/// <item>the one fixed page, with every main-frame document request checked against the target's allowed navigations,
+/// and anything else refused (<c>sign_in_needed</c>): an account chooser or password page is never filled in here, the
+/// user is asked instead, as on Windows;</item>
+/// <item>new windows and downloads refused; the cookies read back only from the target's addresses and only those its
+/// rules accept, never logged.</item>
 /// </list>
-/// A profile is a working Google sign-in, so it lives where <see cref="GoogleSignInProfile"/> is pointed (the keys volume, 0700), and nothing about
-/// a run but its service, a fixed word and its time is written anywhere.
+/// A profile is a working Google sign-in, so it lives where <see cref="GoogleSignInProfile"/> is pointed (the keys
+/// volume, 0700), and nothing about a run but its service, a fixed word and its time is written anywhere.
 /// </summary>
 internal sealed class ChromiumGoogleBrowser(IChromiumLauncher launcher, Action<string> log, Func<string, ChromiumRenewalTarget>? targets = null) : IGoogleBrowser
 {
     private readonly Func<string, ChromiumRenewalTarget> targets = targets ?? ChromiumRenewalTarget.For;
-    // One browser at a time, as on Windows: a home server's memory, and Google seeing one renewal at a time from this address.
+    // One browser at a time, as on Windows: a home server's memory, and Google seeing one renewal at a time from this
+    // address.
     private readonly SemaphoreSlim gate = new(1, 1);
 
-    /// <summary>The page's budget once this run has the browser, and the wait for another run to let go of it: the Windows renewal's.</summary>
+    /// <summary>The page's budget once this run has the browser, and the wait for another run to let go of it: the
+    /// Windows renewal's.</summary>
     public TimeSpan PageBudget { get; init; } = TimeSpan.FromSeconds(20);
     public TimeSpan QueueBudget { get; init; } = TimeSpan.FromSeconds(60);
-    /// <summary>How long the browser gets to close by itself (and write its cookies to the profile) before it is ended.</summary>
+    /// <summary>How long the browser gets to close by itself (and write its cookies to the profile) before it is
+    /// ended.</summary>
     public TimeSpan CloseBudget { get; init; } = TimeSpan.FromSeconds(5);
-    /// <summary>Whether the launcher runs the browser headed (said in each run's line, <c>headed=</c>; it changes nothing else here).</summary>
+    /// <summary>Whether the launcher runs the browser headed (said in each run's line, <c>headed=</c>; it changes
+    /// nothing else here).</summary>
     public bool Headed { get; init; }
 
     public Task<GoogleRefreshResult> RefreshAsync(string service, string profileId, CancellationToken cancellationToken)
@@ -47,13 +56,15 @@ internal sealed class ChromiumGoogleBrowser(IChromiumLauncher launcher, Action<s
         (await CreateProfileWithReasonAsync(GoogleSignInProfile.VoiceService, cookies, cancellationToken).ConfigureAwait(false)).Result;
 
     /// <summary>
-    /// A new profile for <paramref name="service"/>, seeded from <paramref name="cookies"/> alone and loaded once, so it holds what Google sets on
-    /// that page; null (with the reason) when the load did not end signed in, and then the new profile is deleted. This is how a server gets a
-    /// profile for a sign-in made in a client's window (<see cref="ProfileKeepingGoogleAccount"/>): whether Google renews a profile seeded on another
-    /// machine is what the live sign-in run tests.
+    /// A new profile for <paramref name="service"/>, seeded from <paramref name="cookies"/> alone and loaded once, so
+    /// it holds what Google sets on that page; null (with the reason) when the load did not end signed in, and then the
+    /// new profile is deleted. This is how a server gets a profile for a sign-in made in a client's window
+    /// (<see cref="ProfileKeepingGoogleAccount"/>): whether Google renews a profile seeded on another machine is not
+    /// yet shown.
     /// </summary>
-    /// <param name="profileCookies">Every Google cookie the client's sign-in browser held, when the client sent them: the profile is then seeded with
-    /// all of them as that browser had them, and with <paramref name="cookies"/> only for what they do not cover. Null: <paramref name="cookies"/> alone, as before.</param>
+    /// <param name="profileCookies">Every Google cookie the client's sign-in browser held, when the client sent them:
+    /// the profile is then seeded with all of them as that browser had them, and with <paramref name="cookies"/> only
+    /// for what they do not cover. Null: <paramref name="cookies"/> alone.</param>
     public async Task<(GoogleSignInResult? Result, string Reason)> CreateProfileWithReasonAsync(string service, IReadOnlyDictionary<string, string> cookies,
         CancellationToken cancellationToken, IReadOnlyList<GoogleProfileCookie>? profileCookies = null)
     {
@@ -65,8 +76,10 @@ internal sealed class ChromiumGoogleBrowser(IChromiumLauncher launcher, Action<s
     }
 
     /// <summary>
-    /// The one-browser-at-a-time gate, held by something else that runs a browser of its own (the sign-in in the server's browser, <see cref="RemoteGoogleSignIn"/>): a renewal behind it
-    /// waits as it would behind another renewal. <c>sign_in_busy</c> (an <see cref="InvalidOperationException"/>) when it is not free within <paramref name="wait"/>.
+    /// The one-browser-at-a-time gate, held by something else that runs a browser of its own (the sign-in in the
+    /// server's browser, <see cref="RemoteGoogleSignIn"/>): a renewal behind it waits as it would behind another
+    /// renewal. <c>sign_in_busy</c> (an <see cref="InvalidOperationException"/>) when it is not free within
+    /// <paramref name="wait"/>.
     /// </summary>
     internal async Task<IDisposable> HoldAsync(TimeSpan wait, CancellationToken cancellationToken)
     {
@@ -132,9 +145,10 @@ internal sealed class ChromiumGoogleBrowser(IChromiumLauncher launcher, Action<s
                 throw new BackendException(BackendFailure.Unavailable, target.FailureMessage);
             }
             finally { notes.Saved = await ShutAsync(cdp, process).ConfigureAwait(false); }
-            // A new profile counts only once the browser has closed by itself after being asked to, which is when its cookie store is on disk: one
-            // ended at the budget may hold none of what it was seeded with, and keeping it would leave the keeper a profile that cannot renew. A
-            // renewal's cookies are handed on either way (the helper can use them now), and the log says whether the profile kept them.
+            // A new profile counts only once the browser has closed by itself after being asked to, which is when its
+            // cookie store is on disk: one ended at the budget may hold none of what it was seeded with, and keeping it
+            // would leave the keeper a profile that cannot renew. A renewal's cookies are handed on either way (the
+            // helper can use them now), and the log says whether the profile kept them.
             if (seed is not null && result.Cookies is { } unsaved && !notes.Saved)
             {
                 unsaved.Clear();
@@ -148,9 +162,10 @@ internal sealed class ChromiumGoogleBrowser(IChromiumLauncher launcher, Action<s
             if (entered) gate.Release();
             // Only once the browser is gone: it holds the folder until it exits.
             if (deleteOnFailure && !succeeded) await profile.DeleteAsync().ConfigureAwait(false);
-            // Fixed words and numbers: the service, whether it was seeded, how it ended, how long the browser ran, how long Google said to keep the
-            // sign-in's timestamp cookie and whether the page changed it (the measures the live sign-in run reads), whether the profile was written,
-            // and how many loads from outside Google's hosts were refused.
+            // Fixed words and numbers: the service, whether it was seeded, how it ended, how long the browser ran, how
+            // long Google said to keep the sign-in's timestamp cookie and whether the page changed it (what shows
+            // whether a seeded profile renews), whether the profile was written, and how many loads from outside
+            // Google's hosts were refused.
             log($"google browser service={target.Service} seeded={(seed is not null ? "yes" : "no")} outcome={outcome} ms={clock.ElapsedMilliseconds} sidts={sidts}"
                 + $" rotated={notes.Rotated} saved={(notes.Saved ? "yes" : "no")} blocked={notes.Blocked} headed={(Headed ? "yes" : "no")}");
         }
@@ -166,8 +181,9 @@ internal sealed class ChromiumGoogleBrowser(IChromiumLauncher launcher, Action<s
     // What a run says about itself beside its result, in words and counts only.
     private sealed class RunNotes
     {
-        // Whether the page changed __Secure-1PSIDTS from what the profile (or the seeding) held before it loaded: yes, no, or none when there was no
-        // such cookie afterwards. Its lifetime alone cannot say: a seeded one and Google's are both long. The values are compared here and dropped.
+        // Whether the page changed __Secure-1PSIDTS from what the profile (or the seeding) held before it loaded: yes,
+        // no, or none when there was no such cookie afterwards. Its lifetime alone cannot say: a seeded one and
+        // Google's are both long. The values are compared here and dropped.
         public string Rotated = "none";
         public bool Saved;
         public int Blocked;
@@ -184,15 +200,18 @@ internal sealed class ChromiumGoogleBrowser(IChromiumLauncher launcher, Action<s
         await cdp.SendAsync("Page.enable", null, session, bounded).ConfigureAwait(false);
         var mainFrame = (await cdp.SendAsync("Page.getFrameTree", null, session, bounded).ConfigureAwait(false))
             .GetProperty("frameTree").GetProperty("frame").GetProperty("id").GetString()!;
-        // Every request is held until it is checked. The main frame's documents are judged as WebView2's NavigationStarting judges the page's own:
-        // anything the target does not allow is a sign-in for someone to make. Everything else (Google's own account frames, scripts, images) may
-        // come only from Google's hosts: this browser runs without its sandbox in the container, so nothing from elsewhere is loaded into it at all.
+        // Every request is held until it is checked. The main frame's documents are judged as WebView2's
+        // NavigationStarting judges the page's own: anything the target does not allow is a sign-in for someone to
+        // make. Everything else (Google's own account frames, scripts, images) may come only from Google's hosts: this
+        // browser runs without its sandbox in the container, so nothing from elsewhere is loaded into it at all.
         await cdp.SendAsync("Fetch.enable", new { patterns = new[] { new { urlPattern = "*", requestStage = "Request" } } }, session, bounded).ConfigureAwait(false);
         if (seed is not null) await SeedAsync(target, cdp, session, seed, profileCookies, bounded).ConfigureAwait(false);
-        // What the profile holds before the page loads, to say afterwards whether the page changed it. In memory for the run only.
+        // What the profile holds before the page loads, to say afterwards whether the page changed it. In memory for
+        // the run only.
         var before = await SidtsAsync(target, cdp, session, bounded).ConfigureAwait(false);
 
-        // Answered only once the navigation has committed or failed, which needs its document request let through below, so it is not awaited first.
+        // Answered only once the navigation has committed or failed, which needs its document request let through
+        // below, so it is not awaited first.
         var navigate = cdp.SendAsync("Page.navigate", new { url = target.Url }, session, bounded);
         _ = navigate.ContinueWith(task => task.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
         var navigateSeen = false;
@@ -210,7 +229,8 @@ internal sealed class ChromiumGoogleBrowser(IChromiumLauncher launcher, Action<s
                     if (navigate.IsCompleted)
                     {
                         navigateSeen = true;
-                        // A navigation that failed outright (the address could not be reached). A request refused here ends the run where it is refused.
+                        // A navigation that failed outright (the address could not be reached). A request refused here
+                        // ends the run where it is refused.
                         if (navigate.IsFaulted && navigate.Exception?.InnerException is CdpException) return new(null, "load_failed");
                         if (navigate.IsFaulted) throw new BackendException(BackendFailure.Unavailable, target.FailureMessage);
                         if (navigate.IsCompletedSuccessfully && navigate.Result.ValueKind == JsonValueKind.Object && navigate.Result.TryGetProperty("errorText", out var error)
@@ -233,11 +253,13 @@ internal sealed class ChromiumGoogleBrowser(IChromiumLauncher launcher, Action<s
                             var document = message.Params.TryGetProperty("resourceType", out var kind) && kind.GetString() == "Document";
                             if (document && (frame == mainFrame || frame == targetId))
                             {
-                                // The browser's own error page for an address it could not reach is not a page Google sent it to: let through, and
-                                // ended below as load_failed when it has loaded (WebView2's failed NavigationCompleted).
+                                // The browser's own error page for an address it could not reach is not a page Google
+                                // sent it to: let through, and ended below as load_failed when it has loaded
+                                // (WebView2's failed NavigationCompleted).
                                 if (!ErrorPage(url) && !target.AllowNavigation(url))
                                 {
-                                    // Any other document is a request for an interactive sign-in: refused, and the user is asked, as on Windows.
+                                    // Any other document is a request for an interactive sign-in: refused, and the user
+                                    // is asked, as on Windows.
                                     await cdp.SendAsync("Fetch.failRequest", new { requestId, errorReason = "BlockedByClient" }, session, bounded).ConfigureAwait(false);
                                     return new(null, "sign_in_needed");
                                 }
@@ -264,7 +286,8 @@ internal sealed class ChromiumGoogleBrowser(IChromiumLauncher launcher, Action<s
                             if (unreachable) return new(null, "load_failed");
                             if (!target.IsDone(mainUrl))
                             {
-                                // A page the target allows on its way may hand on to the next by itself; the page budget ends one that does not.
+                                // A page the target allows on its way may hand on to the next by itself; the page
+                                // budget ends one that does not.
                                 if (target.AllowNavigation(mainUrl)) break;
                                 return new(null, "sign_in_needed");
                             }
@@ -296,20 +319,24 @@ internal sealed class ChromiumGoogleBrowser(IChromiumLauncher launcher, Action<s
         return null;
     }
 
-    /// <summary>How long a seeded cookie is kept. The client hands over values only, not Google's expiry, and a cookie seeded without one would be a
-    /// session cookie, which the browser drops when it closes, leaving the profile nothing to renew from at the two hours. 400 days, the most Chromium
-    /// keeps any cookie, and not the year Google gave the renewed <c>__Secure-1PSIDTS</c> (PROVIDERS.md): a <c>sidts=</c> above 525600 minutes in the
-    /// log is the seeded cookie untouched, not one Google issued (with <c>rotated=</c> beside it, which compares the values). The whole jar of a client's browser
-    /// (<c>profileCookies</c>) carries each cookie's own expiry, session cookies included, and is seeded with this all the same: the seeded profile is only
-    /// ever read back by a browser that must find the cookies after a close, and a session cookie would not be there.</summary>
+    /// <summary>How long a seeded cookie is kept. The client hands over values only, not Google's expiry, and a cookie
+    /// seeded without one would be a session cookie, which the browser drops when it closes, leaving the profile
+    /// nothing to renew from at the two hours. 400 days, the most Chromium keeps any cookie, and not the year Google
+    /// gave the renewed <c>__Secure-1PSIDTS</c> (PROVIDERS.md): a <c>sidts=</c> above 525600 minutes in the log is the
+    /// seeded cookie untouched, not one Google issued (with <c>rotated=</c> beside it, which compares the values). The
+    /// whole jar of a client's browser (<c>profileCookies</c>) carries each cookie's own expiry, session cookies
+    /// included, and is seeded with this all the same: the seeded profile is only ever read back by a browser that must
+    /// find the cookies after a close, and a session cookie would not be there.</summary>
     internal static readonly TimeSpan SeededLifetime = TimeSpan.FromDays(400);
 
-    // Only into a new, empty profile, and only the cookies the target's rules would read back, each where they would read it from. Google's account
-    // cookies go on the whole domain; a service's own (OSID, COMPASS) on its host alone, as Google sets them. Values never leave this method.
+    // Only into a new, empty profile, and only the cookies the target's rules would read back, each where they would
+    // read it from. Google's account cookies go on the whole domain; a service's own (OSID, COMPASS) on its host alone,
+    // as Google sets them. Values never leave this method.
     //
-    // When the client sent the whole of its sign-in browser's Google cookies (profileCookies) those are seeded first, each as that browser held it
-    // (host-only ones, accounts.google.com's LSID and every __Host- cookie among them, on their host alone), and the helper's cookies only where those do not already
-    // cover the name: seeding SID again without its HttpOnly flag would undo the browser's own.
+    // When the client sent the whole of its sign-in browser's Google cookies (profileCookies) those are seeded first,
+    // each as that browser held it (host-only ones, accounts.google.com's LSID and every __Host- cookie among them, on
+    // their host alone), and the helper's cookies only where those do not already cover the name: seeding SID again
+    // without its HttpOnly flag would undo the browser's own.
     private async Task SeedAsync(ChromiumRenewalTarget target, CdpConnection cdp, string session, IReadOnlyDictionary<string, string> cookies,
         IReadOnlyList<GoogleProfileCookie>? profileCookies, CancellationToken bounded)
     {
@@ -317,16 +344,19 @@ internal sealed class ChromiumGoogleBrowser(IChromiumLauncher launcher, Action<s
         HashSet<string>? covered = null;
         if (profileCookies is not null)
         {
-            // The rules again, whatever the client did: a peer that sends more than it should gets no further than the rules.
+            // The rules again, whatever the client did: a peer that sends more than it should gets no further than the
+            // rules.
             var accepted = GoogleProfileCookieRules.Select(profileCookies);
-            // Only the names that were set count as covered: one the browser refused is still seeded from the helper's cookies.
+            // Only the names that were set count as covered: one the browser refused is still seeded from the helper's
+            // cookies.
             covered = await SeedProfileCookiesAsync(cdp, session, accepted, profileCookies.Count - accepted.Count, expires, bounded).ConfigureAwait(false);
         }
         foreach (var (name, value) in cookies)
         {
             if (covered is not null && covered.Contains(name)) continue;
             if (target.CookieDomain(name) is not { } domain || target.ReadCookie(name, domain, value) is null) continue;
-            // Not HttpOnly, as the Windows seeding is not: Google's pages read some of these themselves (SAPISID signs their own requests).
+            // Not HttpOnly, as the Windows seeding is not: Google's pages read some of these themselves (SAPISID signs
+            // their own requests).
             object cookie = domain == "google.com"
                 ? new { name, value, domain = ".google.com", path = "/", secure = true, expires }
                 : new { name, value, url = "https://" + domain + "/", path = "/", secure = true, expires };
@@ -334,10 +364,12 @@ internal sealed class ChromiumGoogleBrowser(IChromiumLauncher launcher, Action<s
         }
     }
 
-    // The client's browser cookies, each as it held it: a host-only cookie on its host's address with no domain (a __Host- cookie is refused by the browser with
-    // one, and accounts.google.com's own LSID would otherwise become visible to every google.com host), a domain cookie on the whole domain, with its path, Secure,
-    // HttpOnly and SameSite. Every one gets the seeded lifetime whatever it had (SeededLifetime says why), so the profile holds them after the browser closes.
-    // Logged: counts and the cookies' names (Google's fixed ones; anything else is only counted, as a name could carry data), never a value. Returns the names set.
+    // The client's browser cookies, each as it held it: a host-only cookie on its host's address with no domain (a
+    // __Host- cookie is refused by the browser with one, and accounts.google.com's own LSID would otherwise become
+    // visible to every google.com host), a domain cookie on the whole domain, with its path, Secure, HttpOnly and
+    // SameSite. Every one gets the seeded lifetime whatever it had (SeededLifetime says why), so the profile holds them
+    // after the browser closes. Logged: counts and the cookies' names (Google's fixed ones; anything else is only
+    // counted, as a name could carry data), never a value. Returns the names set.
     private async Task<HashSet<string>> SeedProfileCookiesAsync(CdpConnection cdp, string session, IReadOnlyList<GoogleProfileCookie> cookies, int refusedByRules,
         long expires, CancellationToken bounded)
     {
@@ -360,10 +392,12 @@ internal sealed class ChromiumGoogleBrowser(IChromiumLauncher launcher, Action<s
             try
             {
                 var answer = await cdp.SendAsync("Network.setCookie", parameters, session, bounded).ConfigureAwait(false);
-                // Current Chromium answers an error for a cookie it will not hold and always success=true otherwise; older versions answered success=false.
+                // Current Chromium answers an error for a cookie it will not hold and always success=true otherwise;
+                // older versions answered success=false.
                 if (answer.ValueKind == JsonValueKind.Object && answer.TryGetProperty("success", out var done) && done.ValueKind == JsonValueKind.False) { rejected++; continue; }
             }
-            // The code only (CdpException carries nothing else): one cookie the browser would not take must not end the seeding of the rest.
+            // The code only (CdpException carries nothing else): one cookie the browser would not take must not end the
+            // seeding of the rest.
             catch (CdpException) { rejected++; continue; }
             seeded++;
             if (cookie.HostOnly) hostOnly++;
@@ -375,8 +409,9 @@ internal sealed class ChromiumGoogleBrowser(IChromiumLauncher launcher, Action<s
         return set;
     }
 
-    // The cookies the browser would send to the target's addresses, filtered at once by its rules, with how long the browser was told to keep
-    // __Secure-1PSIDTS (GoogleRefreshResult.Lifetime: a bound sign-in gets a short one, an ordinary one months).
+    // The cookies the browser would send to the target's addresses, filtered at once by its rules, with how long the
+    // browser was told to keep __Secure-1PSIDTS (GoogleRefreshResult.Lifetime: a bound sign-in gets a short one, an
+    // ordinary one months).
     internal static async Task<GoogleRefreshResult> ReadCookiesAsync(ChromiumRenewalTarget target, CdpConnection cdp, string session, CancellationToken bounded)
     {
         var answer = await cdp.SendAsync("Network.getCookies", new { urls = target.CookieUrls }, session, bounded).ConfigureAwait(false);
@@ -395,7 +430,8 @@ internal sealed class ChromiumGoogleBrowser(IChromiumLauncher launcher, Action<s
         return result.Count == 0 ? new(null, "missing_cookies", sidtsLifetime) : new(result, "", sidtsLifetime);
     }
 
-    // The value of __Secure-1PSIDTS the browser would send to the target's addresses, or null. Never logged; compared and dropped.
+    // The value of __Secure-1PSIDTS the browser would send to the target's addresses, or null. Never logged; compared
+    // and dropped.
     private static async Task<string?> SidtsAsync(ChromiumRenewalTarget target, CdpConnection cdp, string session, CancellationToken bounded)
     {
         var answer = await cdp.SendAsync("Network.getCookies", new { urls = target.CookieUrls }, session, bounded).ConfigureAwait(false);
@@ -404,9 +440,10 @@ internal sealed class ChromiumGoogleBrowser(IChromiumLauncher launcher, Action<s
         return null;
     }
 
-    // Asked to close first, so the profile's cookie store is written as a browser writes it on closing; ended if it has not gone by the budget. The
-    // run's own budget may be spent by now, so this has its own. True when the browser was asked to close and exited by itself within the budget,
-    // which is when what it held is on disk. Whatever happened, everything it started is ended before this returns (IChromiumProcess.DisposeAsync).
+    // Asked to close first, so the profile's cookie store is written as a browser writes it on closing; ended if it has
+    // not gone by the budget. The run's own budget may be spent by now, so this has its own. True when the browser was
+    // asked to close and exited by itself within the budget, which is when what it held is on disk. Whatever happened,
+    // everything it started is ended before this returns (IChromiumProcess.DisposeAsync).
     private async Task<bool> ShutAsync(CdpConnection? cdp, IChromiumProcess? process)
     {
         var asked = false;

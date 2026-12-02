@@ -12,7 +12,7 @@ namespace MessageLink.App.Services.Instagram;
 /// <summary>
 /// Instagram Direct. Conversations, participants, history and media come through the instagram-helper process, and
 /// so do sending, attachments, replying, reacting, editing, taking a message back, marking read, typing in both
-/// directions, finding somebody to write to and opening the conversation with them. Changing a conversation.s
+/// directions, finding somebody to write to and opening the conversation with them. Changing a conversation's
 /// settings and accepting a message request do not exist there.
 /// </summary>
 /// <remarks>
@@ -51,8 +51,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     // The newest message the poll has already considered in each conversation. The poll's alone: the list's own reads
     // replace `chats`, and an arrival they absorbed was one the poll never saw move.
     private Dictionary<string, InstagramNewest> considered = new(StringComparer.Ordinal);
-    // What this session knows of its conversations: messages read, glimpses of arrivals, held newest pages, read positions,
-    // and the order reads began in. Every event is told to it once.
+    // What this session knows of its conversations: messages read, glimpses of arrivals, held newest pages, read
+    // positions, and the order reads began in. Every event is told to it once.
     private readonly InstagramSessionKnowledge knowledge = new();
     // The code Instagram refused the session with, which stopped the poll. Cleared by the next connection.
     private volatile string? refused;
@@ -67,7 +67,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         newestReads = new(knowledge);
         presence = appPresence;
         store = sessions ?? new InstagramSessionStore(Slot.PathFor("Instagram"), protector);
-        // The limits kept from earlier runs first: a session held after an account check is not reconnected by anything but a new sign-in.
+        // The limits kept from earlier runs first: a session held after an account check is not reconnected by anything
+        // but a new sign-in.
         LoadGuard();
         reconnectComing = store.HasSession && refused is null;
     }
@@ -116,7 +117,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         Task.FromResult(new BackendInfo("Instagram", "instameow", true));
 
     internal Func<string?, CancellationToken, Task>? ValidateAccount { get; set; }
-    // Whose the saved session is, for a sign-in into this slot (ProviderAccounts.BindAsync). The helper's account key is the identity itself.
+    // Whose the saved session is, for a sign-in into this slot (ProviderAccounts.BindAsync). The helper's account key
+    // is the identity itself.
     internal Task<string?> SavedIdentityAsync() => store.SavedAccountAsync();
     public async Task<IReadOnlyList<ChatAccount>> GetAccountsAsync(CancellationToken cancellationToken = default)
     {
@@ -125,7 +127,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         return current is null ? [] : [new(current.Account, InstagramIdentity.Network, AccountName ?? "Instagram", IsConnected ? "connected" : "disconnected", current.Account, "instagram")];
     }
 
-    /// <summary>Signs in with cookies just captured, and remembers the session so the next launch does not ask again.</summary>
+    /// <summary>Signs in with cookies just captured, and remembers the session so the next launch does not ask
+    /// again.</summary>
     public Task<int> ConnectAsync(Dictionary<string, string> cookies, CancellationToken cancellationToken = default) =>
         StartAsync(new { cookies }, false, cancellationToken);
 
@@ -152,8 +155,9 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
 
     private async Task<int> ResumeLockedAsync(Func<object, bool, CancellationToken, Task<int>> start, bool automatic, CancellationToken cancellationToken)
     {
-        // Recovery calls this backend directly. Read and use the session under the same lock as sign-out and fresh sign-in, including the cookies-only fallback,
-        // so a resume waiting behind account removal/replacement cannot bring the previous account back.
+        // Recovery calls this backend directly. Read and use the session under the same lock as sign-out and fresh
+        // sign-in, including the cookies-only fallback, so a resume waiting behind account removal/replacement cannot
+        // bring the previous account back.
         var (saved, problem) = await store.ReadSessionAsync();
         SavedSessionProblem = problem;
         if (saved is null) return -1;
@@ -162,7 +166,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             RefuseResume(automatic);
             using var document = JsonDocument.Parse(saved);
             try { return await start(new { session = document.RootElement }, automatic, cancellationToken); }
-            // The saved cursor is one Instagram will no longer continue from. Upstream answers this with a full
+            // The saved cursor is one Instagram will not continue from. Upstream answers this with a full
             // reconnect, and so does this: the cookies alone make the helper load the inbox afresh, which gives it a
             // new cursor, where resuming again would be refused the same way every time until the state aged out.
             catch (InvalidOperationException failure) when (failure.Message == "resnapshot_required" && startResumed
@@ -183,11 +187,13 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(saved); }
     }
 
-    // A resume logs the saved session in again, which is the traffic that gets an account checkpointed, so it answers to the same rules whoever asks:
-    // the launch restore, a recovery, the Settings button, or a client of a server (accounts.instagram.resume). Nothing resumes a session Instagram
-    // refused (an account check, a consent, a suspension, an ended session) until the person signs in again, which is a new sign-in and releases the hold.
-    // A resume somebody asked for also takes one attempt from the recovery budget (three, given back after two connected minutes), as a restart from
-    // Connection health does; the launch restore and a recovery have their own pacing and take theirs where they start.
+    // A resume logs the saved session in again, which is the traffic that gets an account checkpointed, so it answers
+    // to the same rules whoever asks: the launch restore, a recovery, the Settings button, or a client of a server
+    // (accounts.instagram.resume). Nothing resumes a session Instagram refused (an account check, a consent, a
+    // suspension, an ended session) until the person signs in again, which is a new sign-in and releases the hold. A
+    // resume somebody asked for also takes one attempt from the recovery budget (three, given back after two connected
+    // minutes), as a restart from Connection health does; the launch restore and a recovery have their own pacing and
+    // take theirs where they start.
     private void RefuseResume(bool automatic)
     {
         if (RefusedWith() is { } held && InstagramGuardFile.Persistable(held))
@@ -208,7 +214,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     // Whether the start in progress resumed a saved session rather than loading the inbox, from the login answer.
     private bool startResumed;
 
-    /// <summary>The host's gate (see MessengerBackend.MayConnect): asked under the start lock, so a removal that closed the helper is not undone by a start that had passed the ports' check. Null lets it.</summary>
+    /// <summary>The host's gate (see MessengerBackend.MayConnect): asked under the start lock, so a removal that closed
+    /// the helper is not undone by a start that had passed the ports' check. Null lets it.</summary>
     internal Func<bool>? MayStart { get; set; }
 
     private async Task<int> StartAsync(object login, bool automatic, CancellationToken cancellationToken)
@@ -243,10 +250,10 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             await CloseCoreAsync();
             startResumed = false;
             newestReads.Clear();
-            // The list as the app last held it: saved at the end of the last run, or this run's before a helper stopped.
-            // What came after it is what the catch-up reads (InstagramBackend.CatchUp), and only for the same account.
-            // The launch connects before anything has asked for the list (the app draws its own saved list), so the saved
-            // one is read here: assumed instead, the first 0.1.363 launch caught up on nothing (`outcome=no_baseline`).
+            // The list as the app last held it: saved at the end of the last run, or this run's before a helper
+            // stopped. What came after it is what the catch-up reads (InstagramBackend.CatchUp), and only for the same
+            // account. The launch connects before anything has asked for the list (the app draws its own saved list),
+            // so the saved one is read here: assumed instead, a launch catches up on nothing (`outcome=no_baseline`).
             if (!restored && readySince is null) await RestoreChatsAsync();
             var previous = chats;
             var previousAccount = identity?.AccountKey;
@@ -262,11 +269,13 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             started.Typing += data => { if (ReferenceEquals(helper, started)) ReceiveTyping(data); };
             lock (realtimeGate) (realtimeState, realtimeFrames) = (null, 0);
             helper = started;
-            // The helper took time to start, and the server may have held this account (or the app closed it) meanwhile: a close that came then found no helper to close. Asked again now that
-            // there is one, and still under this lock, so a hold's close can no longer be followed by a login. The helper is put down here without a word to the service.
+            // The helper took time to start, and the server may have held this account (or the app closed it)
+            // meanwhile: a close that came then found no helper to close. Asked again now that there is one, and still
+            // under this lock, so a hold's close cannot be followed by a login. The helper is put down here without a
+            // word to the service.
             if (MayStart?.Invoke() == false) throw new InvalidOperationException("account_moved_away");
             if (disposed || closing) throw new OperationCanceledException("Instagram is closing.");
-            // A new helper session has handed nothing out yet: what the last one named no longer says a picture is gone.
+            // A new helper session has handed nothing out yet: what the last one named does not say a picture is gone.
             MessageLink.Presentation.Services.MediaNews.Forget(Slot.Ids.Qualify("instagram:"));
             await Helpers.GreetAsync(started, cancellationToken);
             var helloMs = clock.ElapsedMilliseconds;
@@ -305,7 +314,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             startRefused = null;
             ReleaseHold();
             readySince = new(started, DateTimeOffset.UtcNow);
-            // Connected, so nothing is waiting to reconnect; whether something will when this ends is the stop's to say.
+            // Connected, so nothing is waiting to reconnect; whether something will when this ends is the stop's to
+            // say.
             reconnectComing = false;
             ready = true;
             WaitEnded("connected");
@@ -321,8 +331,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             // question to Instagram again. Only a connection that succeeds clears it.
             var code = InstagramConnectionFailure.Code(failure);
             if (InstagramConnectionFailure.NeedsUser(code)) { startRefused = code; Hold(code); }
-            // A start somebody asked for, with nothing else to reconnect after it: whatever waited on it has its answer.
-            // A restore or a recovery with tries left keeps waiting, and says how it ended when it gives up.
+            // A start somebody asked for, with nothing else to reconnect after it: whatever waited on it has its
+            // answer. A restore or a recovery with tries left keeps waiting, and says how it ended when it gives up.
             if (!reconnectComing) WaitEnded("failed");
             await CloseCoreAsync();
             // Windows would not start the helper: a backend failure that names it, which the restore does not retry
@@ -456,13 +466,13 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         return result.Deserialize<InstagramChat[]>(Json) ?? [];
     }
 
-    // A message request is read but not shown: stage 7 decides how requests appear, and putting one in the inbox
-    // before then would say it is an ordinary conversation.
+    // A message request is read but not shown: how requests appear is a product decision still open, and putting one in
+    // the inbox would say it is an ordinary conversation.
     private InstagramChat[] Shown() => [.. chats.Where(InstagramIdentity.IsShown)];
 
     public async Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default)
     {
-        // Instagram's folders are small — stage 3 exhausted all three at 86 threads — so the list arrives whole.
+        // Instagram's folders are small — all three, read to the end, held 86 threads — so the list arrives whole.
         if (olderThan is not null) return new([], false, null, null);
         if (!restored && !IsConnected && HasSavedSession) await RestoreChatsAsync();
         if (IsConnected && helper is { } started)
@@ -517,8 +527,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
 
     public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default)
     {
-        // Before anything can fail, and whether or not Instagram is connected yet: a conversation that asked is one that
-        // may be showing, whatever it got back.
+        // Before anything can fail, and whether or not Instagram is connected yet: a conversation that asked is one
+        // that may be showing, whatever it got back.
         knowledge.Opened(chatId);
         return ReadMessagesAsync(chatId, olderThan, cancellationToken);
     }
@@ -535,9 +545,10 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                 new { chatId = known.NativeChat(chatId), olderThan = olderThan is null ? null : known.NativeChat(olderThan), count = 20 }, token);
             return result.Deserialize<InstagramMessagePage>(Json) ?? new([], false, null);
         }
-        // The newest page is a GetThread on the real account each time: reads of it at the same moment share one, and one asked again a moment later
-        // with nothing announced for the conversation since is answered with it (InstagramNewestReads). An older page is always read,
-        // stamped as it begins in the same order, so the copies each brings are judged by which read began later (InstagramSessionKnowledge).
+        // The newest page is a GetThread on the real account each time: reads of it at the same moment share one, and
+        // one asked again a moment later with nothing announced for the conversation since is answered with it
+        // (InstagramNewestReads). An older page is always read, stamped as it begins in the same order, so the copies
+        // each brings are judged by which read began later (InstagramSessionKnowledge).
         var (page, answer, begun) = olderThan is null
             ? await newestReads.ReadAsync(started, chatId, AskAsync, cancellationToken)
             : await AskOlderAsync(knowledge.BeginRead());
@@ -552,8 +563,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         // The cursor is Instagram's own and is opaque, so it is qualified the same way a conversation is rather than
         // handed back raw where another provider's page could be mistaken for it.
         var read = page.Messages.Select(message => known.WithReaders(known.Map(message), positions)).ToArray();
-        // What an unsend since the read began took back is left out of what this read answers and holds, not only out of memory.
-        // A reused page (Held) was kept as it was answered, when first read.
+        // What an unsend since the read began took back is left out of what this read answers and holds, not only out
+        // of memory. A reused page (Held) was kept as it was answered, when first read.
         var mapped = knowledge.Answered(started, chatId, begun, read, page.HasMore, hold: olderThan is null && answer != InstagramNewestAnswer.Held);
         // One line per request Instagram saw; the answers shared or reused are counted in the ledger (threadsReused=).
         if (answer == InstagramNewestAnswer.Asked)
@@ -562,21 +573,23 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         return new(mapped, page.HasMore, page.Cursor is null ? null : known.Chat(page.Cursor), null);
     }
 
-    // Newest-page reads shared and reused, and how many were answered without asking Instagram since the last ledger line.
+    // Newest-page reads shared and reused, and how many were answered without asking Instagram since the last ledger
+    // line.
     private readonly InstagramNewestReads newestReads;
     private readonly InstagramAskedReads askedReads = new();
     private long threadsReused;
 
-    // Something about a conversation was announced or changed by this app: its next newest-page read asks Instagram again.
+    // Something about a conversation was announced or changed by this app: its next newest-page read asks Instagram
+    // again.
     private void Announced(string chatId) => newestReads.Announced(chatId);
 
     public async Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken cancellationToken)
     {
         if (IsConnected) await receive(new(RealtimeKind.Connected), cancellationToken);
-        // The helper reports that events arrived but not which conversations moved: stage 3's observation windows were
+        // The helper reports that events arrived but not which conversations moved: the observed event windows were
         // quiet, so there is no verified delta shape to map. Polling is what stands in for that. Without it nothing
-        // ever re-read Instagram while the app sat idle, so a conversation read, edited or unsent on the phone stayed
-        // as it was here until something else forced a refresh.
+        // re-reads Instagram while the app sits idle, so a conversation read, edited or unsent on the phone stays
+        // as it was here until something else forces a refresh.
         var polling = PollAsync(cancellationToken);
         try
         {
@@ -586,8 +599,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     }
 
     // When the poll asks and what (the first page every twenty seconds, every page every ten minutes, a minute apart
-    // while nobody could be looking), and when the request ledger is written: every fifteen minutes, which is what every
-    // change to how often this asks Instagram is judged against.
+    // while nobody could be looking), and when the request ledger is written: every fifteen minutes, which is what
+    // every change to how often this asks Instagram is judged against.
     private readonly InstagramPollSchedule schedule = new();
     private HelperConnection? ledgerHelper;
     private InstagramRequestCounts? ledgerCounts;
@@ -629,7 +642,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                 if (await WriteLedgerAsync(current, tally with { ThreadsReused = reused }, cancellationToken)) tally = InstagramPollTally.None;
                 else Interlocked.Add(ref threadsReused, reused);
                 // The cursor moves with every event, and the saved one is where the next launch resumes from. Saving
-                // only at connect left a session that ran for days resuming from the moment it connected.
+                // only at connect would leave a session that ran for days resuming from the moment it connected.
                 if (IsConnected && ReferenceEquals(helper, current))
                 {
                     using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -670,8 +683,9 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                 // so it cannot move on its own, and comparing it only adds a way to be wrong.
                 var changed = fresh.Where(chat => !before.TryGetValue(chat.Id, out var old)
                     || old.At != chat.At || old.Unread != chat.Unread).ToArray();
-                // Before anything is announced or read whole below: a conversation that moved, or that an arrival came in, is read from Instagram again,
-                // never from a page held from before it. A page read after this (an arrival's whole read) already holds the arrival.
+                // Before anything is announced or read whole below: a conversation that moved, or that an arrival came
+                // in, is read from Instagram again, never from a page held from before it. A page read after this (an
+                // arrival's whole read) already holds the arrival.
                 foreach (var chat in changed) Announced(known.Chat(chat.Id));
                 foreach (var native in partial) Announced(known.Chat(native));
                 var moved = changed.Where(InstagramIdentity.IsShown).Select(chat => known.Chat(chat.Id)).ToArray();
@@ -681,8 +695,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                     realtime.Writer.TryWrite(new(RealtimeKind.ChatChanged, null, moved, null, DateTimeOffset.UtcNow));
                 }
                 // A photo, a video or a share is read whole before it is announced, so everyone who asks for it — the
-                // conversation it lands in, a merge keeping its rows, the photos prepared ahead — gets its picture rather
-                // than the list's words for it (InstagramBackend.CatchUp).
+                // conversation it lands in, a merge keeping its rows, the photos prepared ahead — gets its picture
+                // rather than the list's words for it (InstagramBackend.CatchUp).
                 if (partial.Length > 0) await ReadArrivalsAsync(started, known, partial, cancellationToken);
                 foreach (var change in arrived) realtime.Writer.TryWrite(change);
             }
@@ -759,13 +773,13 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         catch (Exception) { return false; }
     }
 
-    // Which helper reached ready, and when: only a helper that connected is recovered, and how long it stayed up decides
-    // whether its recovery budget comes back.
+    // Which helper reached ready, and when: only a helper that connected is recovered, and how long it stayed up
+    // decides whether its recovery budget comes back.
     private sealed record ReadyHelper(HelperConnection Helper, DateTimeOffset At);
     private ReadyHelper? readySince;
     private readonly InstagramRecovery recovery = new();
 
-    // A helper that stops by itself takes every call after it down with it. Before this Instagram then stayed down,
+    // A helper that stops by itself takes every call after it down with it. Without recovery Instagram stays down,
     // silently, until the next launch or a Reconnect by hand.
     private void Stopped(HelperConnection stopped)
     {
@@ -890,7 +904,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         // The file may have reached Instagram even when the message did not, so this is never retried automatically;
         // only a refusal the helper gave before sending anything says plainly that nothing went.
         catch (Exception failure) { throw InstagramRefusal.File(failure); }
-        // Sent, refused or unknown, the conversation's newest page is read again rather than reused (InstagramNewestReads).
+        // Sent, refused or unknown, the conversation's newest page is read again rather than reused
+        // (InstagramNewestReads).
         finally { Announced(chatId); }
     }
 
@@ -963,9 +978,9 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         return new(true, "", MaxTextLength);
     }
 
-    // A helper still starting, or a saved session about to reconnect, is worth waiting for rather than telling the
-    // user to act: its readiness refreshes the permission. Only while something will actually reconnect, though: a
-    // saved session alone said "reconnecting" forever after the launch restore gave up or a helper died, and held a
+    // A helper still starting, or a saved session about to reconnect, is worth waiting for rather than telling the user
+    // to act: its readiness refreshes the permission. Only while something will actually reconnect, though: a saved
+    // session alone would say "reconnecting" forever after the launch restore gave up or a helper died, and hold a
     // message typed there until the user happened to press Reconnect.
     private bool Reconnecting(out SendPermission permission)
     {
@@ -973,8 +988,9 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         return helper is not null || reconnectComing && !closing;
     }
 
-    // The helper's maxSendLength (send.go), which it holds a send, a reply, a first message and an edit to in UTF-8 bytes,
-    // counted the same way here (TextLimit) so an over-long one is refused in words that say so, whichever client sent it.
+    // The helper's maxSendLength (send.go), which it holds a send, a reply, a first message and an edit to in UTF-8
+    // bytes, counted the same way here (TextLimit) so an over-long one is refused in words that say so, whichever
+    // client sent it.
     internal const int MaxTextLength = 8192;
     private static SendException TooLong() => new(false, "That's longer than Instagram allows.");
 
@@ -987,8 +1003,9 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         JsonElement result;
         try { result = await started.CallAsync("ui.sendText", new { chatId = known.NativeChat(chatId), text }, cancellationToken); }
         catch (OperationCanceledException) { throw; }
-        // A send whose outcome is unknown is never retried automatically: the message may already have arrived. A refusal
-        // the helper gave before sending is not unknown, and calling it that made "not loaded" read as a risk.
+        // A send whose outcome is unknown is never retried automatically: the message may already have arrived. A
+        // refusal the helper gave before sending is not unknown, and calling it that would make "not loaded" read as a
+        // risk.
         catch (Exception failure) { throw InstagramRefusal.Send(failure); }
         finally { Announced(chatId); }
         var id = result.TryGetProperty("id", out var sent) ? sent.GetString() : null;
@@ -1009,7 +1026,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             var message = await ResolveMessageAsync(chatId, messageId, cancellationToken);
             if (message.IsDeleted) return new(false, [], []);
             // Only the reactions this account actually placed can be taken away. Offering the whole list to remove
-            // meant the menu showed six removals on a message with no reactions at all.
+            // would show six removals on a message with no reactions at all.
             var chat = chats.FirstOrDefault(item => item.Id == known.NativeChat(chatId));
             var self = known.Person(chat?.Participants.FirstOrDefault(person => person.Self)?.Id ?? "");
             var mine = message.Reactions.Where(item => item.ParticipantId == self).Select(item => item.Key).Distinct().ToArray();
@@ -1024,7 +1041,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         catch (Exception) { return new(false, [], []); }
     }
 
-    // Instagram's own short list; its full picker takes any other emoji. A reaction it does not accept is refused by Instagram rather than guessed at here.
+    // Instagram's own short list; its full picker takes any other emoji. A reaction it does not accept is refused by
+    // Instagram rather than guessed at here.
     private static readonly string[] CommonReactions = ["❤️", "😂", "😮", "😢", "😡", "👍"];
 
     public async Task<SendReceipt> ReplyAsync(string chatId, string messageId, string text, CancellationToken cancellationToken = default)
@@ -1063,9 +1081,10 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     {
         if (!forEveryone) throw Refused("Instagram removes a message for everyone or not at all.");
         await MutateAsync(chatId, "ui.deleteMessage", InstagramRefusal.MessageChange.Unsend, chat => new { chatId = chat, messageId = Native(chatId, messageId) }, cancellationToken);
-        // Instagram says nothing of an unsend but that the conversation moved, and that alone left the message drawn until the
-        // conversation was opened again. It is gone, so it is said so, as Messenger's helper does, and forgotten:
-        // a receipt, a lookup answered from memory or a page read before the unsend would otherwise draw it back.
+        // Instagram says nothing of an unsend but that the conversation moved, and that alone leaves the message drawn
+        // until the conversation is opened again. It is gone, so it is said so, as Messenger's helper does, and
+        // forgotten: a receipt, a lookup answered from memory or a page read before the unsend would otherwise draw it
+        // back.
         knowledge.Unsent(messageId);
         realtime.Writer.TryWrite(new(RealtimeKind.MessageDeleted, chatId, [messageId], false, DateTimeOffset.UtcNow));
     }
@@ -1080,8 +1099,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         if (helper is not { } started || !IsConnected) throw NotConnected("send");
         try { await started.CallAsync(method, parameters(known.NativeChat(chatId)), cancellationToken); }
         catch (OperationCanceledException) { throw; }
-        // A change whose outcome is unknown must say so, as a send does: the request may already have reached Instagram,
-        // and reporting it as refused is what let the person submit it again.
+        // A change whose outcome is unknown must say so, as a send does: the request may already have reached
+        // Instagram, and reporting it as refused invites the person to submit it again.
         catch (Exception failure) { throw InstagramRefusal.Change(failure, kind); }
         finally { Announced(chatId); }
         chatsReadAt = DateTimeOffset.MinValue;
@@ -1110,10 +1129,10 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     // not need the whole message. Never a request to Instagram, and no "arrival resolved" line.
     internal ChatMessage? PeekMessage(string messageId) => knowledge.Peek(messageId);
 
-    // Memory only: whether ResolveMessageAsync would answer without reading the conversation. Narrower than PeekMessage,
-    // whose list copy of an arrival stays usable once its conversation is opened while ResolveMessageAsync's does not;
-    // Up-to-edit asks this before offering a message, because the options lookup it leads to must never read Instagram
-    // on a key press.
+    // Memory only: whether ResolveMessageAsync would answer without reading the conversation. Narrower than
+    // PeekMessage, whose list copy of an arrival stays usable once its conversation is opened while
+    // ResolveMessageAsync's does not; Up-to-edit asks this before offering a message, because the options lookup it
+    // leads to must never read Instagram on a key press.
     internal bool AnswersFromMemory(string chatId, string messageId) =>
         knowledge.Answer(chatId, messageId).Copy is { } copy && copy.ChatId == chatId;
 
@@ -1129,15 +1148,15 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     /// </remarks>
     public async Task MarkReadAsync(string chatId, string messageId, CancellationToken cancellationToken = default)
     {
-        // A read not made is said so, never answered as done: the caller then showed the conversation read and never told
-        // Instagram again, so it stayed unread on Instagram's own apps. The view's own quiet catch keeps
+        // A read not made is said so, never answered as done: the caller would then show the conversation read and
+        // never tell Instagram again, so it would stay unread on Instagram's own apps. The view's own quiet catch keeps
         // the error from the person, and the conversation stays unread here, which is what Instagram says.
         if (identity is not { } known || helper is not { } started || !IsConnected) throw NotConnected("read");
         var native = known.NativeChat(chatId);
         var message = known.NativeMessage(messageId);
         var chat = chats.FirstOrDefault(item => item.Id == native);
-        // A conversation can become a request after CanMarkReadAsync offered it. The read is still not made, and said so:
-        // answered as done, the view showed the conversation read here while Instagram kept it unread.
+        // A conversation can become a request after CanMarkReadAsync offered it. The read is still not made, and said
+        // so: answered as done, the view would show the conversation read here while Instagram keeps it unread.
         if (!InstagramMarkRead.Allowed(chat))
         {
             InstagramLog.Write(InstagramLog.MarkReadSkipped(native, chat!.Folder));
@@ -1146,8 +1165,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         // Instagram wants the message's own time alongside its id, as upstream sends it.
         var (at, source) = InstagramMarkRead.Time(knowledge.Find(messageId), chat);
         if (at <= 0) throw Refused("Instagram can't mark this as read yet.");
-        // A failed read is tried again on the next look at the conversation, and at most once every RetryAfterFailure for
-        // one conversation: a refusing or throttled Instagram is never asked faster than that.
+        // A failed read is tried again on the next look at the conversation, and at most once every RetryAfterFailure
+        // for one conversation: a refusing or throttled Instagram is never asked faster than that.
         if (readFailures.HoldsBack(native, DateTimeOffset.UtcNow))
         {
             InstagramLog.Write(InstagramLog.MarkReadFailed(native, "held_back"));
@@ -1160,7 +1179,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         catch (Exception failure)
         {
             readFailures.Failed(native, DateTimeOffset.UtcNow);
-            // The helper's failure code, which MarkReadFailed reduces to a fixed word; any other exception is only "other".
+            // The helper's failure code, which MarkReadFailed reduces to a fixed word; any other exception is only
+            // "other".
             var code = failure is InvalidOperationException ? failure.Message : "other";
             InstagramLog.Write(InstagramLog.MarkReadFailed(native, code));
             throw Refused("Instagram did not take this read.");
@@ -1169,9 +1189,9 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         readFailures.Succeeded(native);
         chatsReadAt = DateTimeOffset.MinValue;
         // Whether Instagram accepted the id and time it was given, and which time that was: the measurement that says
-        // whether the conversation's latest activity was ever a good enough stand-in for the message's own time. Short is
-        // how far the watermark Instagram recorded falls short of the conversation's activity time (owner, 2026-10-22:
-        // measured before the unread rule is changed to Instagram's).
+        // whether the conversation's latest activity was ever a good enough stand-in for the message's own time. Short
+        // is how far the watermark Instagram recorded falls short of the conversation's activity time (measured before
+        // any change of the unread rule to Instagram's).
         long? shortMs = result.ValueKind == JsonValueKind.Object && result.TryGetProperty("watermarkShortMs", out var gap) && gap.TryGetInt64(out var ms) ? ms : null;
         InstagramLog.Write(InstagramLog.MarkRead(native, Flag(result, "validated"), Flag(result, "answered"), source, shortMs));
     }
@@ -1217,7 +1237,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         {
             await CloseCoreAsync();
             await sessionWrites.WaitAsync();
-            // With no account known (a saved pointer nobody can read), the store forgets whatever is saved, so the slot doesn't stay held for it.
+            // With no account known (a saved pointer nobody can read), the store forgets whatever is saved, so the slot
+            // doesn't stay held for it.
             try { await store.ForgetAsync(key); }
             finally { sessionWrites.Release(); }
             identity = null;
@@ -1226,7 +1247,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             newestReads.Clear();
             knowledge.SignedOut();
             restored = false;
-            // Signed out: there is no session left for a hold to be about, and the next sign-in starts clean. The read budget is kept.
+            // Signed out: there is no session left for a hold to be about, and the next sign-in starts clean. The read
+            // budget is kept.
             refused = null;
             startRefused = null;
             ReleaseHold();
@@ -1239,8 +1261,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     }
 
     /// <summary>
-    /// Closes Instagram for quitting, and returns within a few seconds whatever the helper is doing, so it can be awaited
-    /// at shutdown.
+    /// Closes Instagram for quitting, and returns within a few seconds whatever the helper is doing, so it can be
+    /// awaited at shutdown.
     /// </summary>
     /// <remarks>
     /// The session is saved first, as the helper holds it now, so the next launch resumes from where this one got to;

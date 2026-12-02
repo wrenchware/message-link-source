@@ -3,10 +3,11 @@ using Microsoft.AspNetCore.Http;
 
 namespace MessageLink.Server.Network;
 
-// Light or dark: the page follows the browser's own setting (prefers-color-scheme), and About's Theme line overrides it for that browser alone,
-// kept in a cookie of its own, since a phone in dark mode and a PC in light mode are each their person's choice. The page draws every colour from the properties on
-// `html` (Style); the light set is the same names again, applied under the browser's setting unless `html.t-dark`, and always under `html.t-light`. Nothing about it
-// is kept on the server.
+// Light or dark: the page follows the browser's own setting (prefers-color-scheme), and About's Theme line overrides it
+// for that browser alone, kept in a cookie of its own, since a phone in dark mode and a PC in light mode are each their
+// person's choice. The page draws every color from the properties on `html` (Style); the light set is the same names
+// again, applied under the browser's setting unless `html.t-dark`, and always under `html.t-light`. Nothing about it is
+// kept on the server.
 internal sealed partial class ServerPage
 {
     /// <summary>The cookie the Theme line sets: <c>light</c> or <c>dark</c>; none follows the browser.</summary>
@@ -42,14 +43,15 @@ internal sealed partial class ServerPage
         return Row("Theme", "Light or dark, for this browser only.", null, "<span class=\"acts\">" + form.Append("</form></span>"), id: "row-theme");
     }
 
-    // The light set of the page's colours: the same properties as Style's dark set on `html`.
+    // The light set of the page's colors: the same properties as Style's dark set on `html`.
     private const string LightColors =
         "color-scheme:light;--bg:#f3f3f3;--side:#ebebeb;--sideline:#dadada;--here:#dfdfdf;--fg:#1b1b1b;--soft:#3d3d3d;--muted:#5f5f5f;--faint:#6e6e6e;--box:#fff;--rowhover:#f6f6f6;"
         + "--line:#e0e0e0;--hair:#ebebeb;--field:#fff;--fieldhover:#f4f4f4;--fieldline:#c9c9c9;--pop:#fff;--popshadow:rgba(0,0,0,.16);--switchoff:#c4c4c4;--knob:#fff;--knoboff:#fff;"
         + "--acc:#2f62d8;--acchover:#2755c2;--link:#1d4fc4;--warn:#9a5b00;--warnbg:rgba(245,165,36,.12);--warnline:rgba(186,120,0,.45);--danger:#c42b1c;--dangerhover:#ad2517;--danger-ink:#b3261e;"
         + "--on-danger:#fff;--on-accent:#fff;--inset:#f4f4f4;--good:#2d7a4b";
 
-    // Under the browser's light setting unless the browser chose dark, and always when it chose light. The buttons of a choice sit together.
+    // Under the browser's light setting unless the browser chose dark, and always when it chose light. The buttons of a
+    // choice sit together.
     private const string ThemeStyle =
         "@media(prefers-color-scheme:light){html:not(.t-dark){" + LightColors + "}}html.t-light{" + LightColors + "}"
         + "form.seg{display:inline-flex;flex-wrap:wrap;gap:6px}form.seg button[aria-pressed=true]{cursor:default}";

@@ -5,12 +5,11 @@ internal enum GoogleConnectRefusal { Other, SignInExpired, PairingLost }
 // What Google has said about this computer's sign-in and pairing, and whether the "sign in" notice is being kept back
 // while the window refreshes the sign-in invisibly (MainWindow.GoogleRecovery).
 //
-// A refused sign-in used to be recognised only when Google refused a poll mid-session. Refused at launch — on 2026-09-24,
-// after six hours with Messages closed — the same refusal came back from connect as a bare authentication_required: the
-// sign-in was never marked expired, nothing refreshed it, and the pairing dialog led with "Pair as a new device" for a
-// pairing the phone still had. And where the refresh did run, the notice it was about to make unnecessary was already on
-// screen, to vanish a few seconds later. The notice now waits for the refresh to be over, or to be unable to run, and
-// for no longer than Hold in any case.
+// A refusal at connect counts as much as one of a poll mid-session. Refused at launch (observed after six hours with
+// Google Messages closed), it comes back from connect as a bare authentication_required; not taken as a refusal, the
+// sign-in would never be marked expired, nothing would refresh it, and the pairing dialog would lead with "Pair as a
+// new device" for a pairing the phone still has. The notice waits for the refresh to be over, or to be unable to run,
+// and at most Hold, so it is not on screen only to vanish a few seconds later.
 internal sealed class GoogleSignInState
 {
     // Long enough for a browser refresh, a dialog it waits out, and the renewal after it; what is held longer is said.
@@ -30,9 +29,9 @@ internal sealed class GoogleSignInState
     public bool Held(DateTimeOffset now) { lock (sync) return IsHeld(now); }
     private bool IsHeld(DateTimeOffset now) => signInExpired && !pairingLost && now < holdUntil;
 
-    // What a connect the helper refused proves (the helper's connect_errors.go). A 401 there, with a saved pairing, is the
-    // Google-account sign-in; the pairing stands. pairing_required means only that the helper holds no client, and every
-    // other code is about the network or Google's service, so none of them says anything about either.
+    // What a connect the helper refused proves (the helper's connect_errors.go). A 401 there, with a saved pairing, is
+    // the Google-account sign-in; the pairing stands. pairing_required means only that the helper holds no client, and
+    // every other code is about the network or Google's service, so none of them says anything about either.
     public static GoogleConnectRefusal ConnectRefusal(string? code) => code switch
     {
         "pairing_lost" => GoogleConnectRefusal.PairingLost,
@@ -40,9 +39,10 @@ internal sealed class GoogleSignInState
         _ => GoogleConnectRefusal.Other,
     };
 
-    // Google refused the sign-in, or (presumed) it is old enough that Google is about to. True the first time per expiry,
-    // and never once the pairing is known lost, so the refusal is said once. With a refresh listening the notice is held
-    // while it runs. A refusal that arrives during a presumed expiry is that expiry confirmed, not a second one.
+    // Google refused the sign-in, or (presumed) it is old enough that Google is about to. True the first time per
+    // expiry, and never once the pairing is known lost, so the refusal is said once. With a refresh listening the
+    // notice is held while it runs. A refusal that arrives during a presumed expiry is that expiry confirmed, not a
+    // second one.
     public bool Expire(DateTimeOffset now, bool refreshListening, out bool held, bool presumed = false)
     {
         lock (sync)
@@ -63,7 +63,7 @@ internal sealed class GoogleSignInState
     }
 
     // A presumed expiry the refresh could not settle: Google refused nothing, so nothing is said, and the next connect
-    // tries the saved sign-in as it always did. True when there was one to clear. A given generation must be the current.
+    // tries the saved sign-in. True when there was one to clear. A given generation must be the current.
     public bool ClearPresumed(int? expiry = null)
     {
         lock (sync)
@@ -85,8 +85,8 @@ internal sealed class GoogleSignInState
         }
     }
 
-    // The refresh will not bring the sign-in back now. True when a notice was being held, which the caller then gives. A
-    // given generation must be the current one, so a hold's own timer never ends a later expiry's hold.
+    // The refresh will not bring the sign-in back now. True when a notice was being held, which the caller then gives.
+    // A given generation must be the current one, so a hold's own timer never ends a later expiry's hold.
     public bool Release(int? expiry = null)
     {
         lock (sync)
@@ -97,8 +97,8 @@ internal sealed class GoogleSignInState
         }
     }
 
-    // Whether a connect that just failed leaves the sign-in refused: its own refusal, or one already known. A connect the
-    // phone's silence ended (backend_unavailable) says nothing about either, and must not clear them.
+    // Whether a connect that just failed leaves the sign-in refused: its own refusal, or one already known. A connect
+    // the phone's silence ended (backend_unavailable) says nothing about either, and must not clear them.
     public bool StillRefused(bool refusedNow) { lock (sync) return refusedNow || signInExpired || pairingLost; }
 
     public void SignedIn() { lock (sync) { pairingLost = false; signInExpired = false; presumed = false; holdUntil = DateTimeOffset.MinValue; announced = false; } }

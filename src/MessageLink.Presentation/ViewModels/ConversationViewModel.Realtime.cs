@@ -65,9 +65,9 @@ public sealed partial class ConversationViewModel
         RenderLive();
     }
     // Sending one message moves it through several states — submitted, accepted, resolved, then echoed back by the
-    // provider — and each one used to re-render the whole conversation. A render walks the entire loaded history and
+    // provider — and re-rendering the whole conversation for each is costly. A render walks the entire loaded history and
     // builds a row view model for every one of up to a thousand messages to diff against the rows already on screen,
-    // so a single send in a busy group ran that four to six times.
+    // so a single send in a busy group would run that four to six times.
     //
     // The one that must not wait is the first: a message has to appear the instant it is sent. Everything after it is
     // a decoration on a row already on screen — a tick changing, an id being confirmed — and those share one render.
@@ -203,7 +203,7 @@ public sealed partial class ConversationViewModel
                 try
                 {
                     // A merged conversation waiting only on services that have not answered asks those alone until they do; the
-                    // rest keep their rows, and their own events bring them up to date. Each recheck read every service again.
+                    // rest keep their rows, and their own events bring them up to date.
                     if (RecoveryWaiting(current) is { } waiting && !await AnswersAsync(waiting, retry.Token)) continue;
                     var read = Details.BeginRead();
                     var detail = await reader.GetChatAsync(id, retry.Token);
@@ -284,7 +284,7 @@ public sealed partial class ConversationViewModel
         ForgetQuotes(events);
     }
     // Counts only: whether a message its service said was deleted is still drawn in the open conversation. One still drawn
-    // is this view's doing, not the service's (an Instagram unsend stayed drawn until the conversation was reopened).
+    // is this view's doing, not the service's (an Instagram unsend left drawn until the conversation is reopened).
     private void NoteDeleted(IReadOnlyList<RealtimeEvent> events)
     {
         var deleted = events.Where(e => e.Kind == RealtimeKind.MessageDeleted && e.ChatId is not null && ContainsChat(e.ChatId))
@@ -293,8 +293,8 @@ public sealed partial class ConversationViewModel
         var drawn = Messages.Count(row => deleted.Contains(MessageIdentity.Key(row.Message)));
         Timed?.Invoke(this, $"history deleted named={deleted.Count} still_drawn={drawn} merged={(IsMerged ? "yes" : "no")}");
     }
-    // The open conversation's copy goes when the batch names it, and is put back once the batch has brought it up to date, as
-    // before. A sweep (a resync, a connection) marks every copy, this one's too, to be read when it opens (KeptCopies.Invalidate).
+    // The open conversation's copy goes when the batch names it, and is put back once the batch has brought it up to date.
+    // A sweep (a resync, a connection) marks every copy, this one's too, to be read when it opens (KeptCopies.Invalidate).
     private void ForgetOpenCopy(IReadOnlyList<RealtimeEvent> events, bool full)
     {
         if (ActiveChatId is not { } open || KeptCopies.Sweeps(events, full)) return;
@@ -309,7 +309,7 @@ public sealed partial class ConversationViewModel
             {
                 if ((merges?.DisplayId(affected) ?? affected) != open) continue;
                 cache.Remove(open);
-                // A merge's member is drawn only as part of the merge; its own copy goes, as before.
+                // A merge's member is drawn only as part of the merge; its own copy goes.
                 if (affected != open) cache.Remove(affected);
             }
         }
@@ -321,7 +321,7 @@ public sealed partial class ConversationViewModel
         ForgetOpenCopy(events, full);
         ForgetQuotes(events);
         // A conversation drawing a deleted message only from its send confirmation has changed too, though no row of its
-        // history went: the open one below redraws for these. It used to find nothing removed and leave the message drawn.
+        // history went: the open one below redraws for these. Otherwise it finds nothing removed and leaves the message drawn.
         var unconfirmed = new HashSet<string>(StringComparer.Ordinal);
         foreach (var change in events.Where(e => e.Kind == RealtimeKind.MessageDeleted))
             foreach (var messageId in change.Ids ?? [])
@@ -338,7 +338,7 @@ public sealed partial class ConversationViewModel
             if (!full && current is not null && !needsRecovery && !awaitingProviderRefresh &&
                 await ApplyMergedMessagesAsync(lookup, relevant, version, token)) return;
             // Receipts change who has read the rows they name, not what the conversation holds, and each service
-            // already has those rows. Reading every member's newest page again for one was a request to every service
+            // already has those rows. Reading every member's newest page again for one would be a request to every service
             // per receipt — Instagram's poll can send one every twenty seconds, and Instagram counts requests.
             if (!full && current is not null && !needsRecovery && !awaitingProviderRefresh && relevant.All(e => e.ReceiptOnly))
             {
@@ -358,9 +358,9 @@ public sealed partial class ConversationViewModel
                 .Where(member => !MergedConversations.IsMerged(member) && ContainsChat(member)).ToHashSet(StringComparer.Ordinal);
             // Waiting only on linked services that have not answered, the batch asks those first, alone. Still not answering,
             // it goes on as an ordinary batch for the services it names besides them, and the conversation keeps waiting;
-            // answering, every service is read once, as recovery always settled. Every batch used to read every service
-            // again while one was connecting: an Instagram request each time when it was linked, 7-16 of them for one
-            // conversation in the half minute after a server restart.
+            // answering, every service is read once, which settles recovery. Reading every service on every batch while one
+            // is connecting costs an Instagram request each time when it is linked: 7-16 of them for one conversation in
+            // the half minute after a server restart.
             var waiting = named is null ? null : RecoveryWaiting(current);
             var recovered = false;
             if (waiting is not null)
@@ -386,9 +386,9 @@ public sealed partial class ConversationViewModel
             if (prior is not null)
                 foreach (var deleted in events.Where(e => e.Kind == RealtimeKind.MessageDeleted))
                     prior = prior with { Messages = prior.Messages.Where(m => m.ChatId != deleted.ChatId || deleted.Ids?.Contains(m.Id) != true).ToArray() };
-            // A message arriving in one linked service used to read every service's newest page again and rebuild the
-            // combined paging token from all of them: measured at about a second and seven to ten megabytes for a lone chat
-            // event, with an Instagram request among them whichever service had moved. The services an ordinary batch names
+            // Reading every service's newest page again and rebuilding the combined paging token from all of them, for a
+            // message arriving in one linked service, measured about a second and seven to ten megabytes for a lone chat
+            // event, with an Instagram request among them whichever service had moved. So the services an ordinary batch names
             // are read on their own and put back among the rows already loaded; the others' rows stay exactly as they were.
             var why = MergedSpliceRefusal(full, prior, detail, named, relevant, waiting, recovered);
             (HistorySnapshot? Snapshot, string? Why) spliced = why is null ? await SpliceMembersAsync(prior!, named!, version, token) : (null, null);
@@ -445,7 +445,7 @@ public sealed partial class ConversationViewModel
             }
             // A provider that is still connecting, or a recheck this conversation asked for itself, belongs to this
             // conversation's own bounded recovery. Failing the batch would stall synchronization of every other open
-            // conversation and the outbox behind one provider. Other resync failures still fail the batch as before.
+            // conversation and the outbox behind one provider. Other resync failures fail the batch.
             catch (Exception ex) when (ex is not OperationCanceledException && (IsNotReady(ex) || !full && current is not null))
             {
                 if (version != generation) return;
@@ -475,13 +475,13 @@ public sealed partial class ConversationViewModel
                 BeginRecoveryWait("Could not finish updating this conversation. Try refreshing or check your connection.", version, CachedRecoveryGrace);
             return;
         }
-        // Whether anything below is worth doing. Every batch used to re-sort this conversation's whole history,
-        // rebuild a view model for every message in it and write the conversation back to disk — for a message that
+        // Whether anything below is worth doing. Otherwise every batch re-sorts this conversation's whole history,
+        // rebuilds a view model for every message in it and writes the conversation back to disk — for a message that
         // arrived in a different conversation, which is most of them. Measured at eight hundred messages: two and a
         // half megabytes for an event naming another chat entirely, exactly as much as one naming this one.
         var touched = false;
         // Kept as changes and put to the rows only after the last await below: rows copied before them and written back
-        // after dropped any page of older messages read meanwhile, while the paging cursor kept that page's place.
+        // after would drop any page of older messages read meanwhile, while the paging cursor keeps that page's place.
         var changes = new List<(string Id, ChatMessage? Message)>();
         foreach (var change in events.Where(e => e.ChatId == id))
             foreach (var messageId in change.Ids ?? [])
@@ -516,7 +516,7 @@ public sealed partial class ConversationViewModel
         // Nothing in this conversation moved, so its history is the history it already had and the rows on screen
         // are already drawing it. A render here would build the same thing again and throw it away.
         //
-        // One thing it did for an untouched conversation was worth keeping: a link preview whose request failed
+        // One thing a render does for an untouched conversation is still needed: a link preview whose request failed
         // while the helper was away gets its next chance from a render, and a batch that changes nothing here is
         // exactly how a reconnect arrives. So the previews are offered again and the rest is not — the same input
         // the render would have handed them, without the view model per message that goes with it.
@@ -616,7 +616,7 @@ public sealed partial class ConversationViewModel
 
     // Why a merged batch cannot be brought in by reading only the services it names; null when it can. A resync, a cold or
     // recovering history, a service still answering partly, membership that moved, a call record (whose row is its
-    // summary, not a page), or an event naming no linked service by its own id all read every service as before. Waiting
+    // summary, not a page), or an event naming no linked service by its own id all read every service. Waiting
     // only on services that have not answered (RecoveryWaiting) is no reason: those keep their rows, and an event naming one
     // is covered by asking it (AnswersAsync); once they answer, every service is read ("recovered").
     private string? MergedSpliceRefusal(bool full, HistorySnapshot? prior, ChatSummary detail, IReadOnlySet<string>? named, IReadOnlyList<RealtimeEvent> relevant,
@@ -639,7 +639,7 @@ public sealed partial class ConversationViewModel
 
     // The linked services this conversation's recovery waits on, when they alone keep it from being current: members whose
     // newest page did not come (HistorySnapshot.UnavailableSources). Null when there are none, or when one is no longer a
-    // member or is a call record, whose row is its summary rather than a page: recovery then reads every service as before.
+    // member or is a call record, whose row is its summary rather than a page: recovery then reads every service.
     // A member answering only partly (a Messenger page still refreshing) is not among them, so it is still read whole.
     // Null too while such a member is refreshing beside them: only a read of every service reads it again, and its completion
     // event may never come. The snapshot cannot say so itself, as one waiting member already marks it refreshing.
@@ -654,7 +654,7 @@ public sealed partial class ConversationViewModel
     }
 
     // Whether every service the conversation waits on now gives its newest page whole. Nothing read here is kept: an answer
-    // leads to the one read of every service that settles the conversation, as a recheck's always did.
+    // leads to the one read of every service that settles the conversation.
     private async Task<bool> AnswersAsync(IReadOnlySet<string> waiting, CancellationToken token)
     {
         var answers = await Task.WhenAll(waiting.Select(async member =>
@@ -709,7 +709,7 @@ public sealed partial class ConversationViewModel
     }
 
     // What a resolve did to its copy of the rows (before → after), put to the rows as they are now. The copy was taken
-    // before its awaits, and writing it back whole dropped a page of older messages read meanwhile.
+    // before its awaits, and writing it back whole would drop a page of older messages read meanwhile.
     private static IEnumerable<ChatMessage> Rebased(Dictionary<string, ChatMessage> before, Dictionary<string, ChatMessage> after,
         IReadOnlyList<ChatMessage> now)
     {

@@ -13,18 +13,21 @@ namespace MessageLink.Protocol;
 /// </summary>
 public static class JoinLink
 {
-    /// <summary>Where the link points: the website's join page, which says to open it in Messages.</summary>
+    /// <summary>Where the link points: the website's join page, which says to open it in Message Link.</summary>
     public const string Page = "https://wrenchware.github.io/message-link/join";
 
-    /// <summary>The website's pictured guide to the Firebase project a phone's notifications need, which the server's page links to.</summary>
+    /// <summary>The website's pictured guide to the Firebase project a phone's notifications need, which the server's
+    /// page links to.</summary>
     public const string FirebaseGuide = "https://wrenchware.github.io/message-link/firebase/";
 
     public const string SetupGuide = "https://wrenchware.github.io/message-link/setup/";
 
-    /// <summary>The original link version; a non-default Tailscale port needs version 2 so older phones ask for an update.</summary>
+    /// <summary>The original link version; a non-default Tailscale port needs version 2 so older phones ask for an
+    /// update.</summary>
     public const string Version = "1";
 
-    /// <summary>What a link or a pasted line held. <paramref name="Address"/> or <paramref name="TailnetName"/> is there, or both.</summary>
+    /// <summary>What a link or a pasted line held. <paramref name="Address"/> or <paramref name="TailnetName"/> is
+    /// there, or both.</summary>
     /// <param name="Address">The home network's address, <c>host</c> or <c>host:port</c>.</param>
     /// <param name="Fingerprint">64 lowercase hex characters.</param>
     /// <param name="Code">The pairing code as the server prints it, <c>XXXXX-XXXXX</c>.</param>
@@ -54,12 +57,14 @@ public static class JoinLink
         return link.ToString();
     }
 
-    /// <summary>The line for a PC: the address, the fingerprint and the code, separated by spaces, which <see cref="Parse"/> reads back by their shapes.</summary>
+    /// <summary>The line for a PC: the address, the fingerprint and the code, separated by spaces, which
+    /// <see cref="Parse"/> reads back by their shapes.</summary>
     public static string Line(string address, string fingerprint, string code) => $"{address.Trim()} {fingerprint.ToLowerInvariant()} {code}";
 
     /// <summary>
-    /// A pasted link (<see cref="Build"/>) or line (<see cref="Line"/>), or null when the text is neither. In a line the parts may come in any order, each told by its shape:
-    /// 64 hex characters (colons allowed) are the fingerprint, ten characters of the code's alphabet (a dash allowed) the code, and the rest the address.
+    /// A pasted link (<see cref="Build"/>) or line (<see cref="Line"/>), or null when the text is neither. In a line
+    /// the parts may come in any order, each told by its shape: 64 hex characters (colons allowed) are the fingerprint,
+    /// ten characters of the code's alphabet (a dash allowed) the code, and the rest the address.
     /// </summary>
     public static Parsed? Parse(string? text)
     {
@@ -113,7 +118,8 @@ public static class JoinLink
     /// <summary>A fingerprint as hex (colons allowed, any case), as lowercase hex; null when it is not one.</summary>
     public static string? Fingerprint(string? text) => NetworkEndpoint.ParseFingerprint(text) is { } bytes ? Convert.ToHexStringLower(bytes) : null;
 
-    /// <summary>A pairing code as typed (any case, with or without its dash), as the server prints it; null when it is not one.</summary>
+    /// <summary>A pairing code as typed (any case, with or without its dash), as the server prints it; null when it is
+    /// not one.</summary>
     public static string? PairingCode(string? text)
     {
         if (text is null) return null;

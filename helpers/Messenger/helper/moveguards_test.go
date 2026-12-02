@@ -14,7 +14,7 @@ import (
 	waLog "go.mau.fi/whatsmeow/util/log"
 )
 
-// These cover what a move of the Messenger device to or from a Messages Server relies on: the helper never registers a
+// These cover what a move of the Messenger device to or from a server relies on: the helper never registers a
 // device while restoring one, never wakes an account that now lives elsewhere, and can move the kept history without
 // ever signing in.
 

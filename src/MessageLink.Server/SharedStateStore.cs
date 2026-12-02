@@ -8,25 +8,34 @@ using MessageLink.Protocol;
 namespace MessageLink.Server;
 
 /// <summary>
-/// The server's one authoritative copy of the shared state: <c>&lt;root&gt;\Server\shared.db</c>,
-/// served as <c>state.sync</c>, <c>state.get</c> and <c>state.put</c>. Only a server keeps one; the app's in-process server never makes the file.
+/// The server's one authoritative copy of the shared state: <c>&lt;root&gt;\Server\shared.db</c>, served as
+/// <c>state.sync</c>, <c>state.get</c> and <c>state.put</c>. Only a server keeps one; the app's in-process server never
+/// makes the file.
 /// </summary>
 /// <remarks>
-/// <para><b>Rows.</b> <c>rows(key, payload, rev, deleted, size, since, updated)</c> (<c>since</c>: the protocol version of the row's category, which a caller must speak to see it): each value sealed by the server's <see cref="IStateProtector"/>, a delete kept as a
-/// tombstone (no payload) for <see cref="TombstonesKept"/> so a client that was away still hears of it. Every commit takes the next rev, one for all the rows it
-/// writes, and a tombstone that is let go raises the horizon to its rev: a client whose position is older than that is given a snapshot instead.</para>
-/// <para><b>Meta.</b> <c>meta(epoch, rev, horizon)</c>. The epoch is made when the file is made and never changes, so positions from another file (one made
-/// anew) are told apart. <c>rev</c> is the latest commit, kept here because the newest rows can be tombstones that have gone.</para>
-/// <para><b>Applied.</b> <c>applied(client_op_id, fingerprint, rev, result, at)</c>: each put's answer (sealed: a conflict's answer holds a value), so a repeat
-/// of its operation id is answered with it and writes nothing, and the same id with other writes is refused. Kept <see cref="AppliedKept"/> or
-/// <see cref="AppliedLimit"/> entries. This is deliberately not the <see cref="OperationJournal"/>: these writes come every few seconds and would push the
-/// sends' entries out of it.</para>
-/// <para><b>Imports.</b> <c>imports(name, added, skipped, refused, at)</c>: what was taken in once from the server's older stores (<see cref="ImportOnce"/>).</para>
-/// <para>One gate serves every call, so a commit, its applied entry and its <c>shared</c> event are one step: the events are in the server's sequence in the
-/// order of their revs. Logs carry counts and fixed words only; never a key or a value.</para>
-/// <para><b>Space key.</b> A server attaches its <see cref="Space"/> (<see cref="AttachSpace"/>): the keys are then judged under the key pinned in
-/// <c>space.protected</c>, the first write pins the key it was judged under before its rows are kept, and every call answers unavailable while the space
-/// cannot be served. A store attached without one (<see cref="Attach"/>) never reads or writes that file.</para>
+/// <para><b>Rows.</b> <c>rows(key, payload, rev, deleted, size, since, updated)</c> (<c>since</c>: the protocol version
+/// of the row's category, which a caller must speak to see it): each value sealed by the server's
+/// <see cref="IStateProtector"/>, a delete kept as a tombstone (no payload) for <see cref="TombstonesKept"/> so a
+/// client that was away still hears of it. Every commit takes the next rev, one for all the rows it writes, and a
+/// tombstone that is let go raises the horizon to its rev: a client whose position is older than that is given a
+/// snapshot instead.</para>
+/// <para><b>Meta.</b> <c>meta(epoch, rev, horizon)</c>. The epoch is made when the file is made and never changes, so
+/// positions from another file (one made anew) are told apart. <c>rev</c> is the latest commit, kept here because the
+/// newest rows can be tombstones that have gone.</para>
+/// <para><b>Applied.</b> <c>applied(client_op_id, fingerprint, rev, result, at)</c>: each put's answer (sealed: a
+/// conflict's answer holds a value), so a repeat of its operation id is answered with it and writes nothing, and the
+/// same id with other writes is refused. Kept <see cref="AppliedKept"/> or <see cref="AppliedLimit"/> entries. This is
+/// deliberately not the <see cref="OperationJournal"/>: these writes come every few seconds and would push the sends'
+/// entries out of it.</para>
+/// <para><b>Imports.</b> <c>imports(name, added, skipped, refused, at)</c>: what was taken in once from the server's
+/// older stores (<see cref="ImportOnce"/>).</para>
+/// <para>One gate serves every call, so a commit, its applied entry and its <c>shared</c> event are one step: the
+/// events are in the server's sequence in the order of their revs. Logs carry counts and fixed words only; never a key
+/// or a value.</para>
+/// <para><b>Space key.</b> A server attaches its <see cref="Space"/> (<see cref="AttachSpace"/>): the keys are then
+/// judged under the key pinned in <c>space.protected</c>, the first write pins the key it was judged under before its
+/// rows are kept, and every call answers unavailable while the space cannot be served. A store attached without one
+/// (<see cref="Attach"/>) never reads or writes that file.</para>
 /// </remarks>
 public sealed class SharedStateStore : ISharedState
 {
@@ -46,31 +55,36 @@ public sealed class SharedStateStore : ISharedState
     private readonly SemaphoreSlim gate = new(1, 1);
     private Action<SharedChange>? publish;
     private Func<CancellationToken, Task<string?>>? profile;
-    // Whether a server has attached the store yet (Attach or AttachSpace): before that, nothing can say what the server's rows are filed under.
+    // Whether a server has attached the store yet (Attach or AttachSpace): before that, nothing can say what the
+    // server's rows are filed under.
     private volatile bool attached;
     private volatile bool spaced;
     private DateTimeOffset pruned = DateTimeOffset.MinValue;
     private readonly List<(string Name, Func<CancellationToken, Task<ImportRows>> Source)> imports = [];
     // Under the gate: this run has tried its imports.
     private bool imported;
-    // Whether this store gives private reading's defaults (GiveReadingDefaults), and, under the gate, whether this run has looked.
+    // Whether this store gives private reading's defaults (GiveReadingDefaults), and, under the gate, whether this run
+    // has looked.
     private volatile bool readingDefaults;
     private bool readingDefaultsLooked;
 
     public SharedStateStore(string path, IStateProtector protector, Action<string>? log = null, TimeProvider? clock = null)
     {
         this.path = path; this.protector = protector; this.log = log; this.clock = clock ?? TimeProvider.System;
-        // Beside the store, so a server's two files are always one space. Nothing is read or written until a server attaches it.
+        // Beside the store, so a server's two files are always one space. Nothing is read or written until a server
+        // attaches it.
         Space = new SharedSpace(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, SharedSpace.FileName), protector, log, RowsUnderAsync);
     }
 
-    /// <summary>The key this space is filed under (<c>space.protected</c>). Used only once <see cref="AttachSpace"/> has been called.</summary>
+    /// <summary>The key this space is filed under (<c>space.protected</c>). Used only once <see cref="AttachSpace"/>
+    /// has been called.</summary>
     public SharedSpace Space { get; }
 
     /// <summary>
-    /// Raised for each commit, in rev order, right after the server's log is given it and still under the store's gate: a handler must not call back into the store
-    /// before it returns (queue the work). For what the server does with its own rows (ServerSavedPhotos keeps the saved messages' photos). Never raised for a commit
-    /// that failed, and a handler that throws changes nothing.
+    /// Raised for each commit, in rev order, right after the server's log is given it and still under the store's gate:
+    /// a handler must not call back into the store before it returns (queue the work). For what the server does with
+    /// its own rows (ServerSavedPhotos keeps the saved messages' photos). Never raised for a commit that failed, and a
+    /// handler that throws changes nothing.
     /// </summary>
     internal event EventHandler<SharedChange>? Committed;
 
@@ -85,8 +99,9 @@ public sealed class SharedStateStore : ISharedState
     }
 
     /// <summary>
-    /// What the server gives the store: where each commit goes (the event log's <see cref="EventLog.AppendShared"/>, called under the store's gate), and the profile
-    /// the keys are filed under now, which decides which keys are shared (<see cref="SharedCategories"/>). Without a profile no single row is shared.
+    /// What the server gives the store: where each commit goes (the event log's <see cref="EventLog.AppendShared"/>,
+    /// called under the store's gate), and the profile the keys are filed under now, which decides which keys are
+    /// shared (<see cref="SharedCategories"/>). Without a profile no single row is shared.
     /// </summary>
     internal void Attach(Action<SharedChange>? publish, Func<CancellationToken, Task<string?>>? profile)
     {
@@ -97,8 +112,9 @@ public sealed class SharedStateStore : ISharedState
     }
 
     /// <summary>
-    /// What a server gives the store: where each commit goes, and the server's own identity, whose key a first write pins. Returns the identity
-    /// the server serves from then on: the live one with the pinned key as its <c>LocalKey</c> (<see cref="SpaceIdentity"/>).
+    /// What a server gives the store: where each commit goes, and the server's own identity, whose key a first write
+    /// pins. Returns the identity the server serves from then on: the live one with the pinned key as its
+    /// <c>LocalKey</c> (<see cref="SpaceIdentity"/>).
     /// </summary>
     internal IServerIdentity AttachSpace(Action<SharedChange>? publish, IServerIdentity live)
     {
@@ -121,9 +137,10 @@ public sealed class SharedStateStore : ISharedState
             log?.Invoke($"shared {method} refused reason=space");
             throw SpaceUnavailableException.Answer();
         }
-        // Nothing pinned and nothing signed in on the server: there is no key to file under. The categories keyed by conversation would otherwise take a row
-        // under whatever profile the client brought, with no pin beside it; unavailable keeps the client's writes pending until the server has a key (its clients
-        // have none either then, as they take theirs from the server). The server's own snoozes.* do not come this way (SharedChatSnoozes).
+        // Nothing pinned and nothing signed in on the server: there is no key to file under. The categories keyed by
+        // conversation would otherwise take a row under whatever profile the client brought, with no pin beside it;
+        // unavailable keeps the client's writes pending until the server has a key (its clients have none either then,
+        // as they take theirs from the server). The server's own snoozes.* do not come this way (SharedChatSnoozes).
         if (filing.Profile is null)
         {
             log?.Invoke($"shared {method} refused reason=no_key");
@@ -133,10 +150,12 @@ public sealed class SharedStateStore : ISharedState
     }
 
     /// <summary>
-    /// The profile the server's own rows are filed under now: its space key's once one is attached (the pinned key, or the live one until a first write pins it),
-    /// otherwise the one it was attached with; null while there is none. What every <see cref="SharedSpaceView{T}"/> files its rows under. Throws
-    /// <see cref="SpaceUnavailableException"/> while the space cannot be served, and <see cref="InvalidOperationException"/> before a server has attached the
-    /// store: a feature made before the server's identity (the incoming unarchive's merges) then leaves its step rather than take "no profile" for an answer.
+    /// The profile the server's own rows are filed under now: its space key's once one is attached (the pinned key, or
+    /// the live one until a first write pins it), otherwise the one it was attached with; null while there is none.
+    /// What every <see cref="SharedSpaceView{T}"/> files its rows under. Throws <see cref="SpaceUnavailableException"/>
+    /// while the space cannot be served, and <see cref="InvalidOperationException"/> before a server has attached the
+    /// store: a feature made before the server's identity (the incoming unarchive's merges) then leaves its step rather
+    /// than take "no profile" for an answer.
     /// </summary>
     internal async Task<string?> ProfileAsync(CancellationToken cancellationToken = default)
     {
@@ -145,31 +164,37 @@ public sealed class SharedStateStore : ISharedState
             : profile is null ? null : await profile(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>One category of this space as the server's own features read and write it (<see cref="SharedSpaceView{T}"/>).</summary>
+    /// <summary>One category of this space as the server's own features read and write it
+    /// (<see cref="SharedSpaceView{T}"/>).</summary>
     internal SharedSpaceView<T> View<T>(string category, Func<T, string?>? idOf = null, Func<T, byte[]>? encode = null, Func<byte[], T?>? decode = null) where T : class =>
         new(this, category, idOf, encode, decode);
 
     /// <summary>
-    /// Rows the server held elsewhere before this store kept them (until protocol 3: its own <c>ChatSnoozes-v1</c> files, <see cref="SharedChatSnoozes"/>), taken in once:
-    /// at the store's first use in a run, under its gate, so nothing is served before them. Each key is added only where the space holds no row for it (live or
-    /// deleted: an end made here is never undone by the old copy), in one transaction (a rev for every SharedLimits.PutWrites rows), and the import is recorded with its counts in the same transaction, and
-    /// then beside the store (<c>&lt;name&gt;.imported</c>, which outlives a shared.db made anew), so a later run, or a second import of the same name, adds
-    /// nothing. An import is finished only when its source read every entry (<see cref="ImportRows.Unreadable"/> 0): otherwise what was read is taken in,
-    /// nothing is recorded done, <c>shared import kind=… unreadable=n</c> is logged, and the next start tries again, never taking in a key twice. The source is
-    /// never changed. Registering does nothing: like the file, it waits for use. Rows taken in are keyed by conversation, so they never decide the space key
-    /// (<see cref="SharedSpace"/>).
+    /// Rows the server held elsewhere before this store kept them (before protocol 3: its own <c>ChatSnoozes-v1</c>
+    /// files, <see cref="SharedChatSnoozes"/>), taken in once: at the store's first use in a run, under its gate, so
+    /// nothing is served before them. Each key is added only where the space holds no row for it (live or deleted: an
+    /// end made here is never undone by the old copy), in one transaction (a rev for every SharedLimits.PutWrites
+    /// rows), and the import is recorded with its counts in the same transaction, and then beside the store
+    /// (<c>&lt;name&gt;.imported</c>, which outlives a shared.db made anew), so a later run, or a second import of the
+    /// same name, adds nothing. An import is finished only when its source read every entry
+    /// (<see cref="ImportRows.Unreadable"/> 0): otherwise what was read is taken in, nothing is recorded done,
+    /// <c>shared import kind=… unreadable=n</c> is logged, and the next start tries again, never taking in a key twice.
+    /// The source is never changed. Registering does nothing: like the file, it waits for use. Rows taken in are keyed
+    /// by conversation, so they never decide the space key (<see cref="SharedSpace"/>).
     /// </summary>
     internal void ImportOnce(string name, Func<CancellationToken, Task<ImportRows>> source) => imports.Add((name, source));
 
     /// <summary>
-    /// Private reading's default for a space no device has made the choice in. A client reads a service with no row as private
-    /// (SharedPrivateReading, so a receipt never goes out on a choice it has not read yet), and nothing but a device's own toggle or a PC's move ever wrote one: a new
-    /// install read every service privately, sent no read receipts and marked nothing read on the phone, while the guide says off. With this, after a put has
-    /// pinned the space, the four rows are written as false once, only where no device ever wrote any of them (a row deleted since counts as a choice), and the
-    /// space records that it looked (<see cref="ReadingDefaultsName"/>), so a run after it never adds them again. A space made anew by <c>--reset-space</c> is
-    /// recorded as looked at already (<see cref="CreateFresh"/>): the person had choices there, and it stays private until one is made or moved in. So is a
-    /// restored one (<see cref="CreateRestored"/>), since a backup carries neither that record nor a deleted row.
-    /// Only the two servers call this; the sample server writes its own choice.
+    /// Private reading's default for a space no device has made the choice in. A client reads a service with no row as
+    /// private (SharedPrivateReading, so a receipt never goes out on a choice it has not read yet), and only a device's
+    /// own toggle or a PC's move writes one, so a new install would read every service privately, send no read receipts
+    /// and mark nothing read on the phone, while the guide says off. After a put has pinned the space, the four rows
+    /// are written as false once, only where no device ever wrote any of them (a row deleted since counts as a choice),
+    /// and the space records that it looked (<see cref="ReadingDefaultsName"/>), so a run after it never adds them
+    /// again. A space made anew by <c>--reset-space</c> is recorded as looked at already (<see cref="CreateFresh"/>):
+    /// the person had choices there, and it stays private until one is made or moved in. So is a restored one
+    /// (<see cref="CreateRestored"/>), since a backup carries neither that record nor a deleted row. Only the two
+    /// servers call this; the sample server writes its own choice.
     /// </summary>
     internal void GiveReadingDefaults() => readingDefaults = true;
 
@@ -209,10 +234,12 @@ public sealed class SharedStateStore : ISharedState
         catch (Exception failure) { log?.Invoke($"shared defaults kind=private-reading failed error={failure.GetType().Name}"); }
     }
 
-    /// <summary>What an import's source holds: the rows it could read, and how many of its entries it could not (which leave the import unfinished).</summary>
+    /// <summary>What an import's source holds: the rows it could read, and how many of its entries it could not (which
+    /// leave the import unfinished).</summary>
     internal sealed record ImportRows(IReadOnlyList<(string Key, byte[] Value)> Rows, int Unreadable);
 
-    // Under the gate. A failure is logged and tried again on the next run; this one serves without it rather than not at all.
+    // Under the gate. A failure is logged and tried again on the next run; this one serves without it rather than not
+    // at all.
     private async Task ImportsAsync()
     {
         if (imported) return;
@@ -231,16 +258,17 @@ public sealed class SharedStateStore : ISharedState
                     command.ExecuteNonQuery();
                     return Query(connection, "SELECT 1 FROM imports WHERE name = $name", r => 1, ("$name", name)).Count > 0;
                 }).ConfigureAwait(false);
-                // The marker answers for a shared.db made anew since (deleted, or set aside as damaged): the files are still there, untouched, and taking them
-                // in again would bring back every snooze ended since.
+                // The marker answers for a shared.db made anew since (deleted, or set aside as damaged): the files are
+                // still there, untouched, and taking them in again would bring back every snooze ended since.
                 if (done || File.Exists(marker))
                 {
                     log?.Invoke($"shared import kind={name} outcome=before{(done ? "" : " source=marker")}");
                     continue;
                 }
                 var offered = await source(CancellationToken.None).ConfigureAwait(false);
-                // Finished only when every entry of the source was read: a file passed over now (locked, unreadable for the moment) is taken in at a later start,
-                // so nothing is recorded done until then. What was read is taken in meanwhile, add-never-replace, so trying again is harmless.
+                // Finished only when every entry of the source was read: a file passed over now (locked, unreadable for
+                // the moment) is taken in at a later start, so nothing is recorded done until then. What was read is
+                // taken in meanwhile, add-never-replace, so trying again is harmless.
                 var complete = offered.Unreadable == 0;
                 var refused = 0;
                 var accepted = new List<(string Key, byte[] Value, int Since, byte[] Sealed)>();
@@ -267,13 +295,15 @@ public sealed class SharedStateStore : ISharedState
         }
     }
 
-    // Under the gate. Adds the rows the space holds nothing for (a row ended since counts as held: an end made here is never undone by an older copy), in one
-    // transaction but a rev for every SharedLimits.PutWrites rows added, so its commits are shaped like puts' and no state.sync page or published event outgrows a
-    // frame however many rows come (a commit is never split across pages, so one rev for tens of thousands of rows would be a page no frame could carry). Tells the
-    // clients already connected, one event per rev, as a put does. Returns the indices of `accepted` that were added. With a `name` (a source that can be read again
-    // after a stop) every key it took in or found there is noted (import_keys), so a later run never brings back one that ended since; `within` runs in the same
-    // transaction, after the rows, with how many were added. The one add-never-replace rule of the server's imports of its older stores (ImportsAsync) and of a PC's
-    // move (ImportBundleAsync).
+    // Under the gate. Adds the rows the space holds nothing for (a row ended since counts as held: an end made here is
+    // never undone by an older copy), in one transaction but a rev for every SharedLimits.PutWrites rows added, so its
+    // commits are shaped like puts' and no state.sync page or published event outgrows a frame however many rows come
+    // (a commit is never split across pages, so one rev for tens of thousands of rows would be a page no frame could
+    // carry). Tells the clients already connected, one event per rev, as a put does. Returns the indices of `accepted`
+    // that were added. With a `name` (a source that can be read again after a stop) every key it took in or found there
+    // is noted (import_keys), so a later run never brings back one that ended since; `within` runs in the same
+    // transaction, after the rows, with how many were added. The one add-never-replace rule of the server's imports of
+    // its older stores (ImportsAsync) and of a PC's move (ImportBundleAsync).
     private async Task<List<int>> AddAbsentAsync(string? name, List<(string Key, byte[] Value, int Since, byte[] Sealed)> accepted, long now,
         Action<SqliteConnection, SqliteTransaction, int>? within)
     {
@@ -283,8 +313,8 @@ public sealed class SharedStateStore : ISharedState
             var kept = new List<Kept>();
             for (var i = 0; i < accepted.Count; i++)
             {
-                // A key an earlier, unfinished run took in is never taken in again: ended since, its delete may be forgotten (after 90 days), and the
-                // old copy must not bring it back.
+                // A key an earlier, unfinished run took in is never taken in again: ended since, its delete may be
+                // forgotten (after 90 days), and the old copy must not bring it back.
                 var seen = false;
                 if (name is not null)
                 {
@@ -302,17 +332,21 @@ public sealed class SharedStateStore : ISharedState
         return added;
     }
 
-    // One row a commit keeps: its key, its value's JSON (null: a delete, kept as a tombstone), that value sealed, and its category's protocol version.
+    // One row a commit keeps: its key, its value's JSON (null: a delete, kept as a tombstone), that value sealed, and
+    // its category's protocol version.
     private sealed record Kept(string Key, byte[]? Value, byte[]? Sealed, int Since);
 
     private const string Upsert = "INSERT INTO rows(key, payload, rev, deleted, size, since, updated) VALUES($key, $payload, $rev, $deleted, $size, $since, $now) " +
         "ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, rev = excluded.rev, deleted = excluded.deleted, size = excluded.size, since = excluded.since, updated = excluded.updated";
 
-    // Under the gate: the store's one commit, for a client's put, the server's own writes and the imports alike. `decide` runs inside the transaction with the file's
-    // meta, says which rows to keep and does the caller's own bookkeeping there (the put's applied answer, the retired ids, an import's record), so it all commits or
-    // none of it does; a throw keeps nothing. The rows take the revs after meta's, `perRev` to a rev (the imports': a commit is never split across state.sync pages, so
-    // one rev for tens of thousands of rows would be a page no frame could carry), and meta moves to the last. Once committed, each rev is published as one shared
-    // event, a value inline while it fits the event's budget, still under the gate so no later commit's event overtakes it. Returns the last rev (0 when nothing was kept).
+    // Under the gate: the store's one commit, for a client's put, the server's own writes and the imports alike.
+    // `decide` runs inside the transaction with the file's meta, says which rows to keep and does the caller's own
+    // bookkeeping there (the put's applied answer, the retired ids, an import's record), so it all commits or none of
+    // it does; a throw keeps nothing. The rows take the revs after meta's, `perRev` to a rev (the imports': a commit is
+    // never split across state.sync pages, so one rev for tens of thousands of rows would be a page no frame could
+    // carry), and meta moves to the last. Once committed, each rev is published as one shared event, a value inline
+    // while it fits the event's budget, still under the gate so no later commit's event overtakes it. Returns the last
+    // rev (0 when nothing was kept).
     private async Task<(long Rev, T Result)> CommitAsync<T>(long now, Func<SqliteConnection, SqliteTransaction, Meta, (IReadOnlyList<Kept> Rows, T Result)> decide,
         int perRev = int.MaxValue)
     {
@@ -325,7 +359,8 @@ public sealed class SharedStateStore : ISharedState
             for (var i = 0; i < kept.Count; i++)
                 Execute(connection, transaction, Upsert, ("$key", kept[i].Key), ("$payload", (object?)kept[i].Sealed ?? DBNull.Value), ("$rev", meta.Rev + 1 + i / perRev),
                     ("$deleted", kept[i].Value is null ? 1 : 0), ("$size", kept[i].Value?.Length ?? 0), ("$since", kept[i].Since), ("$now", now));
-            // The last rev used, which is where the space stands for a client that reads it all (and what a move reports as its position).
+            // The last rev used, which is where the space stands for a client that reads it all (and what a move
+            // reports as its position).
             if (kept.Count > 0) Execute(connection, transaction, "UPDATE meta SET rev = $rev", ("$rev", meta.Rev + 1 + (kept.Count - 1) / perRev));
             transaction.Commit();
             return (meta.Epoch, meta.Rev + 1, kept, result);
@@ -358,15 +393,20 @@ public sealed class SharedStateStore : ISharedState
     }
 
     /// <summary>
-    /// A PC's move: the rows of <paramref name="bundle"/>, taken in once. The space must be filed under the bundle's key: one with none yet is
-    /// filed under it now (<see cref="SharedSpace.PinAsync"/>, <c>space key pinned via=import</c>), the same key is fine, and any other answers
-    /// <see cref="StateImportStatuses.SpaceMismatch"/> with nothing kept. Rows are added where the space holds nothing for the key and never replace one, so a repeat
-    /// adds nothing, and one the server's clients changed or ended meanwhile is theirs. A row the server does not keep (not a shared kind under the bundle's profile,
-    /// a row only a server writes, too large) is refused and counted. The answer says which of the bundle's keys the space now holds live, by kind, as a digest of the keys and
-    /// as a digest of the keys with their stored values (<see cref="MoveCounts.ValuesDigestOf"/>), to compare with the bundle's own: a key the space ended since, or holds
-    /// with another value than the PC's, makes the move look incomplete rather than whole.
-    /// <paramref name="resume"/>: the caller says this is a retry of a move it began and did not see finish. A space that is already filed under the bundle's key and holds
-    /// rows is otherwise refused (<see cref="StateImportStatuses.SpaceInUse"/>): it has had a life of its own, and a move into it is not a first move.
+    /// A PC's move: the rows of <paramref name="bundle"/>, taken in once. The space must be filed under the bundle's
+    /// key: one with none yet is filed under it now (<see cref="SharedSpace.PinAsync"/>,
+    /// <c>space key pinned via=import</c>), the same key is fine, and any other answers
+    /// <see cref="StateImportStatuses.SpaceMismatch"/> with nothing kept. Rows are added where the space holds nothing
+    /// for the key and never replace one, so a repeat adds nothing, and one the server's clients changed or ended
+    /// meanwhile is theirs. A row the server does not keep (not a shared kind under the bundle's profile, a row only a
+    /// server writes, too large) is refused and counted. The answer says which of the bundle's keys the space now holds
+    /// live, by kind, as a digest of the keys and as a digest of the keys with their stored values
+    /// (<see cref="MoveCounts.ValuesDigestOf"/>), to compare with the bundle's own: a key the space ended since, or
+    /// holds with another value than the PC's, makes the move look incomplete rather than whole.
+    /// <paramref name="resume"/>: the caller says this is a retry of a move it began and did not see finish. A space
+    /// that is already filed under the bundle's key and holds rows is otherwise refused
+    /// (<see cref="StateImportStatuses.SpaceInUse"/>): it has had a life of its own, and a move into it is not a first
+    /// move.
     /// </summary>
     internal async Task<BundleImported> ImportBundleAsync(MoveBundle bundle, bool resume = false, CancellationToken cancellationToken = default)
     {
@@ -389,8 +429,9 @@ public sealed class SharedStateStore : ISharedState
         try
         {
             await ImportsAsync().ConfigureAwait(false);
-            // The key the rows are filed under, before any is kept. Pinned already to the bundle's key is a repeat; pinned to another, or rows made under another, is not a
-            // space this PC's rows belong in (a server that has been used is started anew first: the Linux server's --reset-space).
+            // The key the rows are filed under, before any is kept. Pinned already to the bundle's key is a repeat;
+            // pinned to another, or rows made under another, is not a space this PC's rows belong in (a server that has
+            // been used is started anew first: the Linux server's --reset-space).
             var pinned = false;
             if (spaced)
             {
@@ -407,7 +448,8 @@ public sealed class SharedStateStore : ISharedState
                 log?.Invoke("shared import kind=move outcome=space_mismatch");
                 return BundleImported.Kept(StateImportStatuses.SpaceMismatch);
             }
-            // A space that was already filed under this key and holds rows is not empty: only a retry of this very move may add to it.
+            // A space that was already filed under this key and holds rows is not empty: only a retry of this very move
+            // may add to it.
             if (!pinned && !resume && await Task.Run(() => { using var connection = Open(); return Query(connection, "SELECT 1 FROM rows LIMIT 1", r => 1).Count > 0; }, CancellationToken.None).ConfigureAwait(false))
             {
                 log?.Invoke("shared import kind=move outcome=space_in_use");
@@ -415,7 +457,8 @@ public sealed class SharedStateStore : ISharedState
             }
             var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
             var added = await AddAbsentAsync(null, accepted, now, null).ConfigureAwait(false);
-            // What the space holds now of the keys that came, live, with the values it stores: a key ended since, or held with another value, is not what the PC sent.
+            // What the space holds now of the keys that came, live, with the values it stores: a key ended since, or
+            // held with another value, is not what the PC sent.
             var (meta, held) = await Task.Run(() =>
             {
                 using var connection = Open();
@@ -434,10 +477,11 @@ public sealed class SharedStateStore : ISharedState
         finally { gate.Release(); }
     }
 
-    // An import's record beside shared.db (Server\<name>.imported), as well as in its imports table. Beside the store rather than beside the files taken in:
-    // the files may be the in-process app's own (a local server shares its root), which this server never writes, and renaming them away would take the
-    // in-process app's snoozes (its rollback copy) with them. A record here goes only with the whole Server folder, and a server started anew taking its
-    // files in again is what a new server should do. Counts and a moment only.
+    // An import's record beside shared.db (Server\<name>.imported), as well as in its imports table. Beside the store
+    // rather than beside the files taken in: the files may be the in-process app's own (a local server shares its
+    // root), which this server never writes, and renaming them away would take the in-process app's snoozes (its
+    // rollback copy) with them. A record here goes only with the whole Server folder, and a server started anew taking
+    // its files in again is what a new server should do. Counts and a moment only.
     private string MarkerOf(string name) => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, name + ".imported");
 
     private void WriteMarker(string marker, int added, int skipped, int refused, long at)
@@ -470,20 +514,23 @@ public sealed class SharedStateStore : ISharedState
         catch (JsonException) { return false; }
     }
 
-    // imports: each import finished, with its counts. import_keys: every key an import has taken in or found there, finished or not.
+    // imports: each import finished, with its counts. import_keys: every key an import has taken in or found there,
+    // finished or not.
     private const string ImportsTable =
         "CREATE TABLE IF NOT EXISTS imports (name TEXT PRIMARY KEY, added INTEGER NOT NULL, skipped INTEGER NOT NULL, refused INTEGER NOT NULL, at INTEGER NOT NULL);" +
         "CREATE TABLE IF NOT EXISTS import_keys (name TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (name, key))";
 
     /// <summary>
-    /// The value of one live row, or null: what the server's own <c>snoozes.get</c> reads (<see cref="SharedChatSnoozes"/>). Like <see cref="LiveRowsAsync"/> and
-    /// <see cref="WriteOwnBatchAsync"/>, it is not judged under the space key: a snooze's key carries the profile its client gave, as its file's name did, and
-    /// <c>snoozes.*</c> answered whatever the server's sign-ins were before protocol 3, so it still does.
+    /// The value of one live row, or null: what the server's own <c>snoozes.get</c> reads
+    /// (<see cref="SharedChatSnoozes"/>). Like <see cref="LiveRowsAsync"/> and <see cref="WriteOwnBatchAsync"/>, it is
+    /// not judged under the space key: a snooze's key carries the profile its client gave, as its file's name did, and
+    /// <c>snoozes.*</c> answers whatever the server's sign-ins are, as it did before protocol 3.
     /// </summary>
     internal async Task<byte[]?> ReadLiveAsync(string key, CancellationToken cancellationToken = default) =>
         (await LiveRowAsync(key, cancellationToken).ConfigureAwait(false)).Value;
 
-    /// <summary><see cref="ReadLiveAsync"/> with the row's rev, in one read: 0 and null when there is no live row.</summary>
+    /// <summary><see cref="ReadLiveAsync"/> with the row's rev, in one read: 0 and null when there is no live
+    /// row.</summary>
     internal async Task<(byte[]? Value, long Rev)> LiveRowAsync(string key, CancellationToken cancellationToken = default)
     {
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -501,8 +548,8 @@ public sealed class SharedStateStore : ISharedState
     }
 
     /// <summary>
-    /// Every live row whose key starts with <paramref name="prefix"/>, with its value: what the server's own <c>snoozes.list</c> reads (<see cref="SharedChatSnoozes"/>).
-    /// The server's alone; no client reads this way.
+    /// Every live row whose key starts with <paramref name="prefix"/>, with its value: what the server's own
+    /// <c>snoozes.list</c> reads (<see cref="SharedChatSnoozes"/>). The server's alone; no client reads this way.
     /// </summary>
     internal async Task<IReadOnlyList<(string Key, byte[] Value)>> LiveRowsAsync(string prefix, CancellationToken cancellationToken = default)
     {
@@ -525,8 +572,9 @@ public sealed class SharedStateStore : ISharedState
     }
 
     /// <summary>
-    /// <see cref="LiveRowsAsync"/> with each row's rev: the server's own schedule of scheduled sends (<see cref="ServerScheduledSends"/>) reads its rows with the
-    /// revs its clients' commands are made against. Like the other server reads, not judged under the space key.
+    /// <see cref="LiveRowsAsync"/> with each row's rev: the server's own schedule of scheduled sends
+    /// (<see cref="ServerScheduledSends"/>) reads its rows with the revs its clients' commands are made against. Like
+    /// the other server reads, not judged under the space key.
     /// </summary>
     internal async Task<IReadOnlyList<(string Key, byte[] Value, long Rev)>> LiveRowsWithRevAsync(string prefix, CancellationToken cancellationToken = default)
     {
@@ -548,7 +596,8 @@ public sealed class SharedStateStore : ISharedState
         finally { gate.Release(); }
     }
 
-    /// <summary>The rev of one live row, or 0 when there is none: what a command's <c>ifRev</c> is held against.</summary>
+    /// <summary>The rev of one live row, or 0 when there is none: what a command's <c>ifRev</c> is held
+    /// against.</summary>
     internal async Task<long> LiveRevAsync(string key, CancellationToken cancellationToken = default)
     {
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -566,23 +615,32 @@ public sealed class SharedStateStore : ISharedState
     }
 
     /// <summary>
-    /// The server's own write of rows in one commit, one rev and one <c>shared</c> event, with no operation id: every write of the server's own features
-    /// (<see cref="SharedSpaceView{T}"/>). The scheduled sends save each change as its messages' rows here; a snooze is one row, written whatever the space's key (a row
-    /// keyed by conversation never decides the space, <see cref="SharedSpace"/>). A delete of a row that is not live is skipped, and a batch with nothing left
-    /// to write commits no row (its <paramref name="retire"/> ids are still retired). Returns the commit's rev, or 0 when there was none. Each key must be a fixed-row-less shared key (<see cref="SharedCategories.Match"/>
-    /// with no row), or a category's one row filed under <paramref name="filedUnder"/>. At most <see cref="SharedLimits.PageRows"/> rows, so one commit is
-    /// always one page of <c>state.sync</c>.
+    /// The server's own write of rows in one commit, one rev and one <c>shared</c> event, with no operation id: every
+    /// write of the server's own features (<see cref="SharedSpaceView{T}"/>). The scheduled sends save each change as
+    /// its messages' rows here; a snooze is one row, written whatever the space's key (a row keyed by conversation
+    /// never decides the space, <see cref="SharedSpace"/>). A delete of a row that is not live is skipped, and a batch
+    /// with nothing left to write commits no row (its <paramref name="retire"/> ids are still retired). Returns the
+    /// commit's rev, or 0 when there was none. Each key must be a fixed-row-less shared key
+    /// (<see cref="SharedCategories.Match"/> with no row), or a category's one row filed under
+    /// <paramref name="filedUnder"/>. At most <see cref="SharedLimits.PageRows"/> rows, so one commit is always one
+    /// page of <c>state.sync</c>.
     /// </summary>
-    /// <param name="filedUnder">The profile a category's one row is filed under (the labels' book): only that row of it is kept.</param>
-    /// <param name="ifRevs">Beside each write, the rev it holds only at, as a put's <c>ifRev</c> (0: only while there is no live row; null: always). One that does
-    /// not hold keeps nothing, pins nothing and throws <see cref="SharedRowMovedException"/>; the look and the commit are under one hold of the store's gate.</param>
-    /// <param name="pin">The first row kept in a space pins the key it is filed under, before it is kept, as a client's put does (a message scheduled or a send recorded names that key in its own
-    /// digest, and a key that later changed would orphan it); a pin that does not hold keeps nothing and answers the space unavailable.</param>
-    /// <param name="retire">Ids that stop being usable for good with this commit (see <see cref="IsRetiredAsync"/>).</param>
-    /// <param name="makes">Ids this commit makes a row for. If any is retired the commit keeps nothing and throws <see cref="RetiredIdException"/>; the look and the commit are one transaction,
-    /// so nothing can retire an id between them.</param>
-    /// <param name="asClient">The server writing a client's row as a client's put would (the Marketplace label): private reading's defaults follow it as they follow a
-    /// put. The server's own rows (the schedule, its records) never gave them, and still do not.</param>
+    /// <param name="filedUnder">The profile a category's one row is filed under (the labels' book): only that row of it
+    /// is kept.</param>
+    /// <param name="ifRevs">Beside each write, the rev it holds only at, as a put's <c>ifRev</c> (0: only while there
+    /// is no live row; null: always). One that does not hold keeps nothing, pins nothing and throws
+    /// <see cref="SharedRowMovedException"/>; the look and the commit are under one hold of the store's gate.</param>
+    /// <param name="pin">The first row kept in a space pins the key it is filed under, before it is kept, as a client's
+    /// put does (a message scheduled or a send recorded names that key in its own digest, and a key that later changed
+    /// would orphan it); a pin that does not hold keeps nothing and answers the space unavailable.</param>
+    /// <param name="retire">Ids that stop being usable for good with this commit (see
+    /// <see cref="IsRetiredAsync"/>).</param>
+    /// <param name="makes">Ids this commit makes a row for. If any is retired the commit keeps nothing and throws
+    /// <see cref="RetiredIdException"/>; the look and the commit are one transaction, so nothing can retire an id
+    /// between them.</param>
+    /// <param name="asClient">The server writing a client's row as a client's put would (the Marketplace label):
+    /// private reading's defaults follow it as they follow a put. The server's own rows (the schedule, its records)
+    /// never give them.</param>
     internal async Task<long> WriteOwnBatchAsync(IReadOnlyList<(string Key, byte[]? Value)> writes, bool pin = false, IReadOnlyList<string>? retire = null, IReadOnlyList<string>? makes = null,
         CancellationToken cancellationToken = default, string? filedUnder = null, IReadOnlyList<long?>? ifRevs = null, bool asClient = false)
     {
@@ -603,11 +661,13 @@ public sealed class SharedStateStore : ISharedState
         var sealedValues = new byte[]?[writes.Count];
         for (var i = 0; i < writes.Count; i++)
             if (writes[i].Value is { } value) sealedValues[i] = await protector.ProtectAsync(value).ConfigureAwait(false);
-        // Read before the gate: the identity may read a file. Only a write that keeps a row has a key to pin; a category's one row is also judged under it.
+        // Read before the gate: the identity may read a file. Only a write that keeps a row has a key to pin; a
+        // category's one row is also judged under it.
         var fixedRow = categories.Any(category => category.Row is not null);
         var filing = pin && writes.Any(write => write.Value is not null) || fixedRow ? await FilingAsync("own", cancellationToken).ConfigureAwait(false) : null;
-        // A category's one row is kept only under the profile the space files under now, as a put judges it: a writer that read the profile before the space was
-        // pinned under another (a move) is refused rather than keep a row no client reads.
+        // A category's one row is kept only under the profile the space files under now, as a put judges it: a writer
+        // that read the profile before the space was pinned under another (a move) is refused rather than keep a row no
+        // client reads.
         if (fixedRow && !string.Equals(filing?.Profile, filedUnder, StringComparison.Ordinal))
         {
             log?.Invoke("shared own write refused reason=key");
@@ -617,8 +677,9 @@ public sealed class SharedStateStore : ISharedState
         try
         {
             await ImportsAsync().ConfigureAwait(false);
-            // A write held to a rev, as a put's ifRev: 0 creates only, any other holds only while the row (live or deleted) is at that rev. Looked at before the pin, so
-            // a write that does not hold pins nothing, as a put's; under the gate, so nothing moves the row before the commit.
+            // A write held to a rev, as a put's ifRev: 0 creates only, any other holds only while the row (live or
+            // deleted) is at that rev. Looked at before the pin, so a write that does not hold pins nothing, as a
+            // put's; under the gate, so nothing moves the row before the commit.
             if (ifRevs is not null)
             {
                 var moved = await Task.Run(() =>
@@ -634,7 +695,8 @@ public sealed class SharedStateStore : ISharedState
                 }, CancellationToken.None).ConfigureAwait(false);
                 if (moved) throw new SharedRowMovedException();
             }
-            // The key the rows are filed under is pinned before the first of them is kept; one that does not hold keeps nothing.
+            // The key the rows are filed under is pinned before the first of them is kept; one that does not hold keeps
+            // nothing.
             if (filing?.Unpinned is { } unpinned && await Space.PinAsync(unpinned, "write", cancellationToken).ConfigureAwait(false) == SpacePin.Refused)
             {
                 log?.Invoke("shared own write refused reason=space");
@@ -657,8 +719,9 @@ public sealed class SharedStateStore : ISharedState
                         continue;
                     kept.Add(new Kept(writes[i].Key, writes[i].Value, sealedValues[i], categories[i].Since));
                 }
-                // The ids the commit retires (the messages it removes), in the same transaction: a removal and its tombstone are one fact, kept past any journal window.
-                // Retired also when there was no row to remove: a dismissal that comes before its record is published must still keep that record from appearing.
+                // The ids the commit retires (the messages it removes), in the same transaction: a removal and its
+                // tombstone are one fact, kept past any journal window. Retired also when there was no row to remove: a
+                // dismissal that comes before its record is published must still keep that record from appearing.
                 if (retire is { Count: > 0 })
                 {
                     Execute(connection, transaction, RetiredTable);
@@ -674,11 +737,13 @@ public sealed class SharedStateStore : ISharedState
         finally { gate.Release(); }
     }
 
-    // retired: the digest of every id a server has let go of for good (a scheduled message cancelled, taken back, sent or interrupted), with when. Not the journal, whose entries go
-    // after a day: an id that came back from a client a day later must still be refused. Made where missing, without a new user_version, like the imports.
+    // retired: the digest of every id a server has let go of for good (a scheduled message cancelled, taken back, sent
+    // or interrupted), with when. Not the journal, whose entries go after a day: an id that came back from a client a
+    // day later must still be refused. Made where missing, without a new user_version, like the imports.
     private const string RetiredTable = "CREATE TABLE IF NOT EXISTS retired (id TEXT PRIMARY KEY, at INTEGER NOT NULL)";
 
-    /// <summary>Whether <paramref name="id"/> was let go of by a commit that retired it (<see cref="WriteOwnBatchAsync"/>), however long ago.</summary>
+    /// <summary>Whether <paramref name="id"/> was let go of by a commit that retired it
+    /// (<see cref="WriteOwnBatchAsync"/>), however long ago.</summary>
     internal async Task<bool> IsRetiredAsync(string id, CancellationToken cancellationToken = default)
     {
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -696,9 +761,11 @@ public sealed class SharedStateStore : ISharedState
         finally { gate.Release(); }
     }
 
-    // Never pruned: a retirement is a 64-character hash and a number, and no age is long enough to prove that no client still holds the id (a device kept away for
-    // two years holds its stand-in as long, and the id coming back into use would send the message a second time).
-    /// <summary>Retires ids with no row to remove: a message that was never made here and, once this returns, never will be (a create for it is refused).</summary>
+    // Never pruned: a retirement is a 64-character hash and a number, and no age is long enough to prove that no client
+    // still holds the id (a device kept away for two years holds its stand-in as long, and the id coming back into use
+    // would send the message a second time).
+    /// <summary>Retires ids with no row to remove: a message that was never made here and, once this returns, never
+    /// will be (a create for it is refused).</summary>
     internal async Task RetireAsync(IReadOnlyList<string> ids, CancellationToken cancellationToken = default)
     {
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -723,7 +790,8 @@ public sealed class SharedStateStore : ISharedState
     public async Task<StateSyncResult> SyncAsync(StateSyncParams request, int protocol = ProtocolVersion.Current, CancellationToken cancellationToken = default)
     {
         var limit = Math.Clamp(request.Limit ?? SharedLimits.PageRows, 1, SharedLimits.PageRows);
-        // Rows of a space whose key cannot be served are not handed out: a client would keep them under a key the server is not filing under.
+        // Rows of a space whose key cannot be served are not handed out: a client would keep them under a key the
+        // server is not filing under.
         if (spaced) await FilingAsync("sync", cancellationToken).ConfigureAwait(false);
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -734,16 +802,19 @@ public sealed class SharedStateStore : ISharedState
                 using var connection = Open();
                 var meta = ReadMeta(connection);
                 var since = request.Since;
-                // Another file, a position this file never reached, or one older than the deletes it still remembers: a snapshot. A client still reading a
-                // snapshot holds nothing older than it, so the horizon is no reason to start it again.
+                // Another file, a position this file never reached, or one older than the deletes it still remembers: a
+                // snapshot. A client still reading a snapshot holds nothing older than it, so the horizon is no reason
+                // to start it again.
                 var reset = since is null || !string.Equals(since.Epoch, meta.Epoch, StringComparison.Ordinal) || since.Rev > meta.Rev || since.Rev < 0
                     || !request.Snapshot && since.Rev < meta.Horizon;
                 var (page, more) = ReadPage(connection, reset ? 0 : since!.Rev, onlyLive: reset, limit);
                 return (meta, reset, page, more);
             }, cancellationToken).ConfigureAwait(false);
-            // Rows of a category the caller's version does not know are left out, after the page is cut, so the positions are the same for every caller.
+            // Rows of a category the caller's version does not know are left out, after the page is cut, so the
+            // positions are the same for every caller.
             var rows = await RowsAsync([.. page.Where(row => row.Since <= protocol)], SharedLimits.PageBytes, SharedLimits.InlineBytes, firstAlways: false).ConfigureAwait(false);
-            // A page that stops early ends on a whole commit, so the client holds everything up to its last rev; a last page brings it to the latest.
+            // A page that stops early ends on a whole commit, so the client holds everything up to its last rev; a last
+            // page brings it to the latest.
             return new StateSyncResult(meta.Epoch, more ? page[^1].Rev : meta.Rev, reset, rows, more);
         }
         finally { gate.Release(); }
@@ -799,7 +870,8 @@ public sealed class SharedStateStore : ISharedState
                     rows.AddRange(Query(connection, "SELECT key, payload, rev, deleted, size, since FROM rows WHERE key = $key", ("$key", key)));
                 return rows;
             }, cancellationToken).ConfigureAwait(false);
-            // The first value always comes, whatever its size, so a client that asks again for what came by size gets further each time.
+            // The first value always comes, whatever its size, so a client that asks again for what came by size gets
+            // further each time.
             return new StateGetResult(await RowsAsync([.. found.Where(row => row.Since <= protocol)], SharedLimits.PageBytes, SharedLimits.ValueBytes, firstAlways: true)
                 .ConfigureAwait(false));
         }
@@ -826,7 +898,7 @@ public sealed class SharedStateStore : ISharedState
         {
             // Ahead of any write, so an import adds only where nobody has written since.
             await ImportsAsync().ConfigureAwait(false);
-            // First, so an answer past its week no longer answers for its id.
+            // First, so an answer past its week stops answering for its id.
             await PruneAsync().ConfigureAwait(false);
             var earlier = await Task.Run(() =>
             {
@@ -835,8 +907,8 @@ public sealed class SharedStateStore : ISharedState
                     ("$id", request.ClientOpId));
                 return found.Count == 0 ? ((string Fingerprint, byte[] Result)?)null : found[0];
             }, CancellationToken.None).ConfigureAwait(false);
-            // A repeat: its first answer, and nothing written again. Looked for before the keys are judged, so a batch the server took is answered as it was
-            // even if what is shared has changed since.
+            // A repeat: its first answer, and nothing written again. Looked for before the keys are judged, so a batch
+            // the server took is answered as it was even if what is shared has changed since.
             if (earlier is { } first)
             {
                 if (!string.Equals(first.Fingerprint, fingerprint, StringComparison.Ordinal)) throw Refused("put", "reused");
@@ -844,9 +916,10 @@ public sealed class SharedStateStore : ISharedState
                 return JsonSerializer.Deserialize<StatePutResult>(await protector.UnprotectAsync(first.Result).ConfigureAwait(false), ProtocolJson.Options)
                     ?? throw new InvalidDataException("An applied answer could not be read.");
             }
-            // What the caller's version shares under the profile the server files keys under now. Any other key is refused by itself and never stored, so a
-            // client can tell "the server will never keep this" from a failure worth trying again. A row only the server writes (the scheduled sends) is one of
-            // those: a put is never a way to schedule, change or fire a message.
+            // What the caller's version shares under the profile the server files keys under now. Any other key is
+            // refused by itself and never stored, so a client can tell "the server will never keep this" from a failure
+            // worth trying again. A row only the server writes (the scheduled sends) is one of those: a put is never a
+            // way to schedule, change or fire a message.
             var categories = writes.Select(write => SharedCategories.Match(write.Key, filedUnder, protocol) is { HostOwned: false } category ? category : null).ToArray();
             if (categories.Any(category => category is null)) log?.Invoke($"shared put refused reason=key n={categories.Count(category => category is null)}");
 
@@ -863,7 +936,8 @@ public sealed class SharedStateStore : ISharedState
             var written = new List<int>();
             var results = new SharedWriteResult[writes.Count];
             var rev = meta.Rev + 1;
-            // Revs start again in a space made anew, so a condition made in another space can hold by chance for a different row: it never holds.
+            // Revs start again in a space made anew, so a condition made in another space can hold by chance for a
+            // different row: it never holds.
             var foreignEpoch = request.Epoch is { } known && !string.Equals(known, meta.Epoch, StringComparison.Ordinal);
             for (var i = 0; i < writes.Count; i++)
             {
@@ -885,8 +959,9 @@ public sealed class SharedStateStore : ISharedState
                     results[i] = new SharedWriteResult(write.Key, SharedWriteStatus.Written, rev);
                 }
             }
-            // The first row kept in a space pins the key it was judged under, before it is kept. A pin that does not hold (another key was pinned since the
-            // filing was read) keeps nothing, and the client sends the same operation again later.
+            // The first row kept in a space pins the key it was judged under, before it is kept. A pin that does not
+            // hold (another key was pinned since the filing was read) keeps nothing, and the client sends the same
+            // operation again later.
             if (written.Count > 0 && filing.Unpinned is { } unpinned && await Space.PinAsync(unpinned, "write", cancellationToken).ConfigureAwait(false) == SpacePin.Refused)
             {
                 log?.Invoke("shared put refused reason=space");
@@ -900,13 +975,15 @@ public sealed class SharedStateStore : ISharedState
             var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
             await CommitAsync(now, (connection, transaction, current) =>
             {
-                // The results name rev before the transaction; nothing else commits under the gate, so the file still stands where it was read.
+                // The results name rev before the transaction; nothing else commits under the gate, so the file still
+                // stands where it was read.
                 if (current.Rev != meta.Rev) throw new InvalidOperationException("The shared state moved outside its gate.");
                 Execute(connection, transaction, "INSERT INTO applied(client_op_id, fingerprint, rev, result, at) VALUES($id, $fingerprint, $rev, $result, $now)",
                     ("$id", request.ClientOpId), ("$fingerprint", fingerprint), ("$rev", result.Rev), ("$result", sealedResult), ("$now", now));
                 return (written.Select(i => new Kept(writes[i].Key, values[i], payloads[i], categories[i]!.Since)).ToList(), 0);
             }).ConfigureAwait(false);
-            // A row kept means the space is pinned under this profile: private reading's defaults, after this put's own commit and event.
+            // A row kept means the space is pinned under this profile: private reading's defaults, after this put's own
+            // commit and event.
             if (written.Count > 0 && readingDefaults && !readingDefaultsLooked && spaced && filedUnder is not null) await ReadingDefaultsAsync(filedUnder).ConfigureAwait(false);
             return result;
         }
@@ -919,7 +996,8 @@ public sealed class SharedStateStore : ISharedState
         return new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, "The server does not keep that."));
     }
 
-    // At most once an hour, under the gate: answers past their week (or past the count), and tombstones past their 90 days, which raise the horizon.
+    // At most once an hour, under the gate: answers past their week (or past the count), and tombstones past their 90
+    // days, which raise the horizon.
     private async Task PruneAsync()
     {
         var now = clock.GetUtcNow();
@@ -948,8 +1026,9 @@ public sealed class SharedStateStore : ISharedState
 
     // ---- The space's rows ----
 
-    // How many rows the file holds (tombstones too: their keys were made under a profile as well), how many are one fixed row of a profile and so can say
-    // which profile they were made under, and how many of those were made under `filedUnder`. A missing file is no rows, and is not made by asking.
+    // How many rows the file holds (tombstones too: their keys were made under a profile as well), how many are one
+    // fixed row of a profile and so can say which profile they were made under, and how many of those were made under
+    // `filedUnder`. A missing file is no rows, and is not made by asking.
     private async Task<(int Rows, int Checkable, int Matching)> RowsUnderAsync(string? filedUnder)
     {
         if (!File.Exists(path)) return (0, 0, 0);
@@ -959,8 +1038,9 @@ public sealed class SharedStateStore : ISharedState
             return Query(connection, "SELECT key FROM rows", r => r.GetString(0));
         }).ConfigureAwait(false);
         int checkable = 0, matching = 0;
-        // Every fixed row of a category is a candidate (the quick replies and the pinned order share "preferences"), so a key matches when it is any of them
-        // under the profile; the first category alone would never match the pinned order.
+        // Every fixed row of a category is a candidate (the quick replies and the pinned order share "preferences"), so
+        // a key matches when it is any of them under the profile; the first category alone would never match the pinned
+        // order.
         var fixedRows = SharedCategories.All.Where(category => category.Row is not null).ToArray();
         HashSet<string> under = filedUnder is null ? [] : fixedRows.Select(category => SharedCategories.KeyOf(filedUnder, category.Category, category.Row!)).ToHashSet(StringComparer.Ordinal);
         foreach (var key in keys)
@@ -973,9 +1053,10 @@ public sealed class SharedStateStore : ISharedState
     }
 
     /// <summary>
-    /// How many scheduled messages (<c>scheduled:</c>) and sends that may not have gone through (<c>refused:</c>) a data folder's <c>Server\shared.db</c> holds live, read without
-    /// making or changing anything (a file that is not there holds none). Null when the file is there and cannot be read. For <c>--reset-space</c>, which must never throw
-    /// away a message a person asked the server to send.
+    /// How many scheduled messages (<c>scheduled:</c>) and sends that may not have gone through (<c>refused:</c>) a
+    /// data folder's <c>Server\shared.db</c> holds live, read without making or changing anything (a file that is not
+    /// there holds none). Null when the file is there and cannot be read. For <c>--reset-space</c>, which must never
+    /// throw away a message a person asked the server to send.
     /// </summary>
     public static (int Scheduled, int Unsettled)? LiveSends(string dataRoot)
     {
@@ -986,7 +1067,8 @@ public sealed class SharedStateStore : ISharedState
             using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = file, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
             connection.Open();
             using var command = connection.CreateCommand();
-            // outbox: as well: a folder this build has not opened yet still files its refused sends under the name they had before protocol 35 (RenameRefused).
+            // outbox: as well: a folder this build has not opened yet still files its refused sends under the name they
+            // had before protocol 35 (RenameRefused).
             command.CommandText = "SELECT COALESCE(SUM(substr(key, 1, 10) = 'scheduled:'), 0), COALESCE(SUM(substr(key, 1, 8) = 'refused:' OR substr(key, 1, 7) = 'outbox:'), 0) FROM rows WHERE deleted = 0";
             using var reader = command.ExecuteReader();
             return reader.Read() ? ((int)reader.GetInt64(0), (int)reader.GetInt64(1)) : (0, 0);
@@ -995,9 +1077,11 @@ public sealed class SharedStateStore : ISharedState
     }
 
     /// <summary>
-    /// The retired ids (their digests, with when) of a data folder's <c>Server\shared.db</c>, read without changing what it holds; none when the file or the table is not there, null
-    /// when the file is there and cannot be read, or its write-ahead log cannot be emptied into it. For <c>--reset-space</c>, which starts the space again but must not let a message
-    /// go out a second time (<see cref="CreateFresh"/>), and which then deletes the <c>-wal</c>: emptied first, so a reset that stops after deleting it has lost no commit, retired ids included.
+    /// The retired ids (their digests, with when) of a data folder's <c>Server\shared.db</c>, read without changing
+    /// what it holds; none when the file or the table is not there, null when the file is there and cannot be read, or
+    /// its write-ahead log cannot be emptied into it. For <c>--reset-space</c>, which starts the space again but must
+    /// not let a message go out a second time (<see cref="CreateFresh"/>), and which then deletes the <c>-wal</c>:
+    /// emptied first, so a reset that stops after deleting it has lost no commit, retired ids included.
     /// </summary>
     public static IReadOnlyList<(string Id, long At)>? RetiredRows(string dataRoot)
     {
@@ -1016,9 +1100,11 @@ public sealed class SharedStateStore : ISharedState
     }
 
     /// <summary>
-    /// Makes a shared state file with no rows, a new epoch and the given retired ids, replacing whatever is at <paramref name="file"/>. Complete when it returns, so it can be
-    /// moved over a database in one step: a reset that stops half way leaves either the old file or this one, never rows without their retired record.
-    /// <paramref name="keepPrivate"/>: a space started anew (<c>--reset-space</c>) is never given private reading's defaults (<see cref="GiveReadingDefaults"/>).
+    /// Makes a shared state file with no rows, a new epoch and the given retired ids, replacing whatever is at
+    /// <paramref name="file"/>. Complete when it returns, so it can be moved over a database in one step: a reset that
+    /// stops half way leaves either the old file or this one, never rows without their retired record.
+    /// <paramref name="keepPrivate"/>: a space started anew (<c>--reset-space</c>) is never given private reading's
+    /// defaults (<see cref="GiveReadingDefaults"/>).
     /// </summary>
     public static void CreateFresh(string file, IEnumerable<(string Id, long At)> retired, bool keepPrivate = false)
     {
@@ -1033,12 +1119,14 @@ public sealed class SharedStateStore : ISharedState
         transaction.Commit();
     }
 
-    /// <summary>A live row as the file keeps it (its value still sealed), with the protocol version its category came in.</summary>
+    /// <summary>A live row as the file keeps it (its value still sealed), with the protocol version its category came
+    /// in.</summary>
     internal sealed record SealedRow(string Key, byte[] Sealed, int Since);
 
     /// <summary>
-    /// Every live row of a shared state file (tombstones are left: the file a restore makes is a new epoch, which every client takes whole) and its retired ids, read in one
-    /// transaction without changing anything, for the server's backup. Nothing when the file is not there.
+    /// Every live row of a shared state file (tombstones are left: the file a restore makes is a new epoch, which every
+    /// client takes whole) and its retired ids, read in one transaction without changing anything, for the server's
+    /// backup. Nothing when the file is not there.
     /// </summary>
     internal static (IReadOnlyList<SealedRow> Rows, IReadOnlyList<(string Id, long At)> Retired) ReadSealed(string file, CancellationToken cancellationToken = default)
     {
@@ -1055,19 +1143,21 @@ public sealed class SharedStateStore : ISharedState
     }
 
     /// <summary>
-    /// Makes a shared state file holding <paramref name="rows"/> (sealed by the caller, with the server's own protector), all under one first commit, and
-    /// <paramref name="retired"/>, under a new epoch (<see cref="CreateFresh"/>), replacing whatever is at <paramref name="file"/>. What a restore puts in place.
+    /// Makes a shared state file holding <paramref name="rows"/> (sealed by the caller, with the server's own
+    /// protector), all under one first commit, and <paramref name="retired"/>, under a new epoch
+    /// (<see cref="CreateFresh"/>), replacing whatever is at <paramref name="file"/>. What a restore puts in place.
     /// </summary>
     internal static void CreateRestored(string file, IEnumerable<SealedRow> rows, Func<SealedRow, int> size, IEnumerable<(string Id, long At)> retired, DateTimeOffset now)
     {
         foreach (var leftover in new[] { file + "-wal", file + "-shm", file + "-journal" }) if (File.Exists(leftover)) File.Delete(leftover);
-        // Never given private reading's defaults: a backup carries live rows only, so one taken of a space started anew (or with its choices deleted) would
-        // otherwise come back as a space nobody had chosen in.
+        // Never given private reading's defaults: a backup carries live rows only, so one taken of a space started anew
+        // (or with its choices deleted) would otherwise come back as a space nobody had chosen in.
         CreateFresh(file, retired, keepPrivate: true);
         using var connection = OpenFile(file, null);
         using var transaction = connection.BeginTransaction();
-        // A rev for every SharedLimits.PutWrites rows, as AddAbsentAsync gives them: a commit is never split across state.sync pages, so one rev for every row
-        // made the first sync after a restore a single page past the row bound and, with enough rows, past the frame limit.
+        // A rev for every SharedLimits.PutWrites rows, as AddAbsentAsync gives them: a commit is never split across
+        // state.sync pages, so one rev for every row would make the first sync after a restore a single page past the
+        // row bound and, with enough rows, past the frame limit.
         var count = 0;
         foreach (var row in rows)
         {
@@ -1084,15 +1174,18 @@ public sealed class SharedStateStore : ISharedState
 
     private SqliteConnection Open() => OpenFile(path, log);
 
-    // The files whose refused sends have been renamed in this process (RenameRefused), so each is looked at once a run rather than at every open.
+    // The files whose refused sends have been renamed in this process (RenameRefused), so each is looked at once a run
+    // rather than at every open.
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> Renamed = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The refused sends were filed as <c>outbox:</c> until protocol 35 (owner, 2026-11-28: "outbox" is a client's sends on their way). Their rows, tombstones included, take the
-    /// new name in one transaction, the same rev, value and digest, so every client's position still holds: a client below 35 is handed them under the old name as before
-    /// (SharedCategories.ToWire) and one of 35 meets them as it renamed its own copy. Nothing else here holds the name: the retired table keeps digests of ids that are not keys
-    /// (ServerUnsettledSends.RetirementId). Running again finds nothing to rename; an interrupted run commits nothing. A row a rolled-back build wrote under the old name after a
-    /// rename replaces the renamed one, being the later write.
+    /// Before protocol 35 the refused sends were filed as <c>outbox:</c>, a name that means a client's sends on their
+    /// way. Their rows, tombstones included, take the new name in one transaction, the same rev, value and digest, so
+    /// every client's position still holds: a client below 35 is handed them under the old name
+    /// (SharedCategories.ToWire) and one of 35 meets them as it renamed its own copy. Nothing else here holds the name:
+    /// the retired table keeps digests of ids that are not keys (ServerUnsettledSends.RetirementId). Running again
+    /// finds nothing to rename; an interrupted run commits nothing. A row a rolled-back build wrote under the old name
+    /// after a rename replaces the renamed one, being the later write.
     /// </summary>
     internal static void RenameRefused(SqliteConnection connection, Action<string>? log)
     {
@@ -1128,12 +1221,14 @@ public sealed class SharedStateStore : ISharedState
                         "CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY CHECK (id = 1), epoch TEXT NOT NULL, rev INTEGER NOT NULL, horizon INTEGER NOT NULL);" +
                         "CREATE TABLE IF NOT EXISTS applied (client_op_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, rev INTEGER NOT NULL, result BLOB NOT NULL, at INTEGER NOT NULL);" +
                         "CREATE INDEX IF NOT EXISTS applied_at ON applied(at);" +
-                        // What was taken in once from elsewhere (ImportOnce). Made again where missing by the import itself, without a new user_version, for a
-                        // file from before protocol 3, which the build that made it still opens.
+                        // What was taken in once from elsewhere (ImportOnce). Made again where missing by the import
+                        // itself, without a new user_version, for a file from before protocol 3, which the build that
+                        // made it still opens.
                         ImportsTable + ";" +
                         "INSERT INTO meta(id, epoch, rev, horizon) VALUES(1, $epoch, 0, 0);" +
                         "PRAGMA user_version=1;";
-                    // The epoch is made only here, with the file: every position a client holds from another file is then from another epoch.
+                    // The epoch is made only here, with the file: every position a client holds from another file is
+                    // then from another epoch.
                     command.Parameters.AddWithValue("$epoch", Guid.NewGuid().ToString("N"));
                     command.ExecuteNonQuery();
                     log?.Invoke("shared store created");
@@ -1153,8 +1248,9 @@ public sealed class SharedStateStore : ISharedState
     private static Meta ReadMeta(SqliteConnection connection) =>
         Query(connection, "SELECT epoch, rev, horizon FROM meta WHERE id = 1", r => new Meta(r.GetString(0), r.GetInt64(1), r.GetInt64(2))).Single();
 
-    // The rows as they go out: a value no larger than `largest` and within the budget comes with its row, the rest by their size. With `firstAlways` the
-    // first value comes whatever its size, so a reader that asks again for what came by size always gets further.
+    // The rows as they go out: a value no larger than `largest` and within the budget comes with its row, the rest by
+    // their size. With `firstAlways` the first value comes whatever its size, so a reader that asks again for what came
+    // by size always gets further.
     private async Task<IReadOnlyList<SharedRow>> RowsAsync(IReadOnlyList<Stored> rows, int budget, int largest, bool firstAlways)
     {
         var result = new List<SharedRow>(rows.Count);
@@ -1208,8 +1304,10 @@ public sealed class SharedStateStore : ISharedState
     }
 }
 
-/// <summary>A commit would have made a row for an id the server has retired for good; it kept nothing (<see cref="SharedStateStore.WriteOwnBatchAsync"/>).</summary>
-/// <summary>A server write held to a rev found the row at another one (<see cref="SharedStateStore.WriteOwnBatchAsync"/>): nothing was kept.</summary>
+/// <summary>A commit would have made a row for an id the server has retired for good; it kept nothing
+/// (<see cref="SharedStateStore.WriteOwnBatchAsync"/>).</summary>
+/// <summary>A server write held to a rev found the row at another one
+/// (<see cref="SharedStateStore.WriteOwnBatchAsync"/>): nothing was kept.</summary>
 internal sealed class SharedRowMovedException() : InvalidOperationException("The row changed since it was read.");
 
 internal sealed class RetiredIdException(IReadOnlyList<string> ids) : InvalidOperationException("That message has already gone from the server.")

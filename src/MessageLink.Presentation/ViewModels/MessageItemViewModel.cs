@@ -7,8 +7,8 @@ namespace MessageLink.Presentation.ViewModels;
 /// <summary>One emoji's reactions on a message: who gave it, by name for the tooltip, and how many for the count beside it.</summary>
 public sealed record ReactionChip(string Emoji, string People, int Count)
 {
-    // By id, so a photo set's chips are joined person by person. The count was taken by splitting People on ", ", which
-    // counted a contact saved as "Doe, Jane" twice, and joined two people who share a name as one.
+    // By id, so a photo set's chips are joined person by person. Splitting People on ", " would
+    // count a contact saved as "Doe, Jane" twice, and join two people who share a name as one.
     internal IReadOnlyList<(string Id, string Name)> Reactors { get; private init; } = [];
     internal static ReactionChip Of(string emoji, IEnumerable<(string Id, string Name)> reactors)
     {
@@ -61,7 +61,7 @@ public sealed class MessageItemViewModel : CommunityToolkit.Mvvm.ComponentModel.
         (Message.IsDeleted || Message.IsHidden || !SharedLinkPresentation.CardReplacesText(Message.Text, Message.Attachments)) ||
         AnswerInBubble;
     // A service's own note arrives as markup: Google's "Link previews are off.<br />Learn more or turn on in <u>Settings</u>."
-    // showed its tags. Read as text, the way a bubble reads its body, without the links a note has no use for.
+    // would show its tags. Read as text, the way a bubble reads its body, without the links a note has no use for.
     public string SystemBody => IsScheduledPrompt ? HermesThreads.ScheduledLabel(Message.Text)
         : IsSystem ? EncryptionLineText(MessageText.PlainText(Body)) : "";
     // The line Google adds when a conversation becomes end-to-end encrypted. Its text is the phone's, the same as the
@@ -82,7 +82,7 @@ public sealed class MessageItemViewModel : CommunityToolkit.Mvvm.ComponentModel.
     // "New messages" above the first message that was unread when the conversation was opened (ConversationViewModel.UnreadDivider).
     public bool ShowUnreadDivider => row.ShowUnreadDivider;
     // Teams-style line above a message: the sender's name in a group chat when the sender changes, and the time only after
-    // a gap of TimeGap or on a new day. A time over every turn read as clutter, five in three minutes;
+    // a gap of TimeGap or on a new day. A time over every turn is clutter (five in three minutes);
     // each message's own time stays on hover.
     public bool ShowHeader => row.ShowHeader;
     public bool ShowTime => row.ShowTime;

@@ -573,7 +573,7 @@ func TestLinkPreviewsAreNotQueuedByRestoreOrHistory(t *testing.T) {
 	}
 }
 
-// Facebook's card for a pasted Instagram profile does not carry the words' address (2026-11-01: the words had a ?xtok=
+// Facebook's card for a pasted Instagram profile does not carry the words' address (the words can have a ?xtok=
 // share code), so the two compare as different links. Its card is still the message's one card, in either order.
 func TestLinkPreviewServiceCardWithAnotherAddressIsTheCard(t *testing.T) {
 	const words = "https://www.instagram.com/synthetic?xtok=c3ludGhldGlj"

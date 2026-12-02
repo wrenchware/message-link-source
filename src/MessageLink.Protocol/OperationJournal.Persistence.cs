@@ -7,14 +7,14 @@ namespace MessageLink.Protocol;
 // Keeping the journal across a server restart.
 //
 // The blob, before the store protects it:
-//   {"v":1,"since":<unix ms>,"entries":[{"id":..,"fp":..,"state":"running|done|failed","at":<unix ms>,"result":<json>,"error":{"code":..,
-//     "transient":true,"outcomeUnknown":true,"done":true}}]}
-// `since` is RemembersFrom's own moment. A blob without it (written before it was kept) is trusted from its load only: entries may have been dropped for room before.
-// A failure keeps its code and never its sentence: some sentences name a contact ("You and <name> have no Instagram conversation
-// yet"). After a restart the code is answered with a fixed sentence.
-// `at` is when a running entry started and when a finished one finished; finished entries come first, oldest first. An entry never
-// holds the request: only its fingerprint (a hash), the state and the answer. A result is kept only when it is plain ids or a number
-// (KeepsResult), because the answers of some mutations carry a chat with its latest message and its people.
+// {"v":1,"since":<unix ms>,"entries":[{"id":..,"fp":..,"state":"running|done|failed","at":<unix ms>,"result":<json>,"error":{"code":..,
+// "transient":true,"outcomeUnknown":true,"done":true}}]} `since` is RemembersFrom's own moment. A blob without it (the
+// format's first form) is trusted from its load only: entries may have been dropped for room before. A failure keeps
+// its code and never its sentence: some sentences name a contact ("You and <name> have no Instagram conversation yet").
+// After a restart the code is answered with a fixed sentence. `at` is when a running entry started and when a finished
+// one finished; finished entries come first, oldest first. An entry never holds the request: only its fingerprint (a
+// hash), the state and the answer. A result is kept only when it is plain ids or a number (KeepsResult), because the
+// answers of some mutations carry a chat with its latest message and its people.
 public sealed partial class OperationJournal
 {
     private const int FormatVersion = 1;
@@ -25,28 +25,30 @@ public sealed partial class OperationJournal
     private readonly IOperationJournalStore? store;
     private readonly SemaphoreSlim writer = new(1, 1);
     private readonly CancellationTokenSource stop = new();
-    // `version` counts changes and is read under the gate; `flushed` is the version the last good write held and is touched only under `writer`.
+    // `version` counts changes and is read under the gate; `flushed` is the version the last good write held and is
+    // touched only under `writer`.
     private long version, flushed;
     private int scheduled;
 
-    /// <summary>How long after an operation finishes the journal is written. Several that finish together share one write.</summary>
+    /// <summary>How long after an operation finishes the journal is written. Several that finish together share one
+    /// write.</summary>
     public TimeSpan FlushDelay { get; set; } = TimeSpan.FromMilliseconds(200);
 
     // The flush policy. Two moments matter, and they are not equally urgent.
-    //  - An operation STARTING is written before it is asked of the provider, and the caller waits for it. If the process dies after
-    //    that, the entry reloads as outcome_unknown, which is the truth. If it were written late, the same crash would leave no record, a
-    //    reconnecting client would be told "unknown id" and could not tell "never started" from "started". A send is already a network
-    //    round trip of hundreds of milliseconds; one small file replace in front of it is not noticed, and a start that arrives while
-    //    another write is under way is covered by that write or the next, so a burst does not queue one write each.
-    //  - An operation FINISHING is written after FlushDelay, off the caller's thread, and bursts coalesce. If the process dies in that
-    //    window the entry reloads as still running, hence outcome_unknown: a finished send reported as unknown, never the other way, and
-    //    unknown is never resent.
-    // A write that fails is logged and the operation goes on: the journal in memory still makes it happen at most once in this process.
-    // Dispose writes what is left.
+    // - An operation STARTING is written before it is asked of the provider, and the caller waits for it. If the
+    //   process dies after that, the entry reloads as outcome_unknown, which is the truth. If it were written late, the
+    //   same crash would leave no record, a reconnecting client would be told "unknown id" and could not tell "never
+    //   started" from "started". A send is already a network round trip of hundreds of milliseconds; one small file
+    //   replace in front of it is not noticed, and a start that arrives while another write is under way is covered by
+    //   that write or the next, so a burst does not queue one write each.
+    // - An operation FINISHING is written after FlushDelay, off the caller's thread, and bursts coalesce. If the
+    //   process dies in that window the entry reloads as still running, hence outcome_unknown: a finished send reported
+    //   as unknown, never the other way, and unknown is never resent. A write that fails is logged and the operation
+    //   goes on: the journal in memory still makes it happen at most once in this process. Dispose writes what is left.
 
     /// <summary>
-    /// Writes the journal if anything changed since the last good write. Never throws. Returns the change the journal on disk holds now (every change up to it), which
-    /// counts everything when there is no store to write to.
+    /// Writes the journal if anything changed since the last good write. Never throws. Returns the change the journal
+    /// on disk holds now (every change up to it), which counts everything when there is no store to write to.
     /// </summary>
     public async Task<long> FlushAsync()
     {
@@ -144,10 +146,11 @@ public sealed partial class OperationJournal
         json.WriteEndObject();
     }
 
-    // A result is written only when it is a number, a flag or an object of nothing but ids (a send's receipt, the empty answer of a
-    // mutation that returns nothing). Others, a chat above all, hold the text of the latest message and the people in it, and the
-    // journal's rule is that no message text and no contact lands on disk. The operation is still recorded as done; what it answered is
-    // not, so ops.status says "done" without a result and a repeat says so in words rather than inventing one.
+    // A result is written only when it is a number, a flag or an object of nothing but ids (a send's receipt, the empty
+    // answer of a mutation that returns nothing). Others, a chat above all, hold the text of the latest message and the
+    // people in it, and the journal's rule is that no message text and no contact lands on disk. The operation is still
+    // recorded as done; what it answered is not, so ops.status says "done" without a result and a repeat says so in
+    // words rather than inventing one.
     private static readonly HashSet<string> IdMembers = new(StringComparer.Ordinal) { "chatId", "pendingMessageId", "pendingMessageIds" };
 
     private static bool KeepsResult(byte[] result)
@@ -176,14 +179,16 @@ public sealed partial class OperationJournal
         catch (JsonException) { return false; }
     }
 
-    // textLost is this filter's own (ScheduledAnswer.TextLost): a loaded answer comes through here again at the next write, so it must pass as written.
+    // textLost is this filter's own (ScheduledAnswer.TextLost): a loaded answer comes through here again at the next
+    // write, so it must pass as written.
     private static readonly HashSet<string> ScheduledAnswerMembers = new(StringComparer.Ordinal) { "status", "id", "rev", "message", "text", "textLost" };
     private static readonly HashSet<string> ScheduledStatusWords = new(StringComparer.Ordinal)
         { ScheduledStatuses.Done, ScheduledStatuses.Conflict, ScheduledStatuses.AlreadySending, ScheduledStatuses.Refused, ScheduledStatuses.Retired };
 
-    // A scheduled command's answer, kept as its status word, id and rev without its sentence or words: dropped whole, a `refused` create whose answer was lost
-    // read after a restart as done without a result, which a phone takes as kept and clears the draft for. Words dropped from a done edit leave
-    // textLost: without it, a stand-in's discard that took back a message the server made read as one that closed an id it never made, and a phone asked for all of the
+    // A scheduled command's answer, kept as its status word, id and rev without its sentence or words: dropped whole, a
+    // `refused` create whose answer was lost read after a restart as done without a result, which a phone takes as kept
+    // and clears the draft for. Words dropped from a done edit leave textLost: without it, a stand-in's discard that
+    // took back a message the server made read as one that closed an id it never made, and a phone asked for all of the
     // message again, sending twice what another device had already sent. Null for anything else.
     private static byte[]? ScheduledOutcome(byte[] result)
     {
@@ -211,12 +216,13 @@ public sealed partial class OperationJournal
         catch (Exception failure) when (failure is JsonException or FormatException) { return null; }
     }
 
-    // Reads the stored journal into the empty one. An entry that was running when the process died has no outcome anyone knows, so it
-    // becomes outcome_unknown, exactly as one cancelled after it started does.
+    // Reads the stored journal into the empty one. An entry that was running when the process died has no outcome
+    // anyone knows, so it becomes outcome_unknown, exactly as one cancelled after it started does.
     private void Load()
     {
         byte[]? plain;
-        // The store may be asynchronous all the way down; run it off the caller's context so waiting here cannot deadlock one.
+        // The store may be asynchronous all the way down; run it off the caller's context so waiting here cannot
+        // deadlock one.
         try { plain = Task.Run(store!.ReadAsync).GetAwaiter().GetResult(); }
         catch (Exception)
         {
@@ -247,7 +253,8 @@ public sealed partial class OperationJournal
         lock (gate)
         {
             var now = clock.GetUtcNow();
-            // Kept even when later than now: a clock set back since the blob was written must not trust it from before a drop it made.
+            // Kept even when later than now: a clock set back since the blob was written must not trust it from before
+            // a drop it made.
             if (kept is { } from) since = from;
             foreach (var entry in restored.Where(e => e.State != OpState.Running).OrderBy(e => e.Finished))
                 Adopt(entry);
@@ -265,7 +272,8 @@ public sealed partial class OperationJournal
             if (interrupted > 0 || after != before || kept is null) version++;
         }
         log?.Invoke($"journal loaded entries={after} interrupted={interrupted}");
-        // What was changed by loading is written now, so a second restart sees the same thing and not a fresh 24 hours; a blob that kept no since gets this load's.
+        // What was changed by loading is written now, so a second restart sees the same thing and not a fresh 24 hours;
+        // a blob that kept no since gets this load's.
         if (interrupted > 0 || after != before || kept is null) Task.Run(FlushAsync).GetAwaiter().GetResult();
 
         void Adopt(Entry entry)

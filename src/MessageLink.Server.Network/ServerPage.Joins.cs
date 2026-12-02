@@ -7,14 +7,16 @@ using MessageLink.Protocol;
 
 namespace MessageLink.Server.Network;
 
-// A device asking to join, seen wherever the owner is on the page: every signed-in page carries a line of its own that asks the server what waits, so nothing has to be reloaded and a form
-// being filled in is left alone. The words only ever go in as text.
+// A device asking to join, seen wherever the server's owner is on the page: every signed-in page carries a line of its
+// own that asks the server what waits, so nothing has to be reloaded and a form being filled in is left alone. The
+// words only ever go in as text.
 internal sealed partial class ServerPage
 {
     /// <summary>The requests waiting, as JSON, for <see cref="JoinScript"/>.</summary>
     public const string JoinWatchPath = "/joins/watch";
 
-    /// <summary>Where the PC sends its browser as it asks to join: the one request waiting, or the front page when there is none yet or several.</summary>
+    /// <summary>Where the PC sends its browser as it asks to join: the one request waiting, or the front page when
+    /// there is none yet or several.</summary>
     public const string JoinReviewPath = "/joins/review";
 
     private static IEnumerable<Route> JoinRoutes =>
@@ -26,7 +28,8 @@ internal sealed partial class ServerPage
             return Task.CompletedTask;
         }),
         new("/joins/approve", Verbs.Both, (page, call) => page.ApproveJoinAsync(call.Context, call.Field("id"), call.Form, call.Token)),
-        // Turning a device away gives nothing to anyone, so the sign-in is enough; letting one in asks for the password again.
+        // Turning a device away gives nothing to anyone, so the sign-in is enough; letting one in asks for the password
+        // again.
         new("/joins/deny", Verbs.Post, (page, call) =>
         {
             Redirect(call.Response, page.joins.Deny(call.Form!["id"].ToString(), "page").Denied ? "/?done=declined" : "/?done=join_gone");
@@ -46,7 +49,8 @@ internal sealed partial class ServerPage
 
     private const string JoinSection = "join";
 
-    /// <summary>Set by the server: whether a device has a connection open now. One that has is another device of the same name, never an old entry of the one asking.</summary>
+    /// <summary>Set by the server: whether a device has a connection open now. One that has is another device of the
+    /// same name, never an old entry of the one asking.</summary>
     internal Func<string, bool>? DeviceOnline => parts.DeviceOnline;
 
     private const string JoinAskBox = "<div id=\"join-ask\" class=\"box\" hidden></div>";
@@ -78,8 +82,10 @@ internal sealed partial class ServerPage
     }
 
     /// <summary>
-    /// On every signed-in page: looks every 3 seconds while the tab is in view, one question at a time and later and later while it gets no answer, and shows each request the page does not already
-    /// link to, with their number in the tab's title. It draws again only when the answer changed, so focus stays where it was. Also the finish code's Copy button. Nothing is sent anywhere but this page's own server.
+    /// On every signed-in page: looks every 3 seconds while the tab is in view, one question at a time and later and
+    /// later while it gets no answer, and shows each request the page does not already link to, with their number in
+    /// the tab's title. It draws again only when the answer changed, so focus stays where it was. Also the finish
+    /// code's Copy button. Nothing is sent anywhere but this page's own server.
     /// </summary>
     internal const string JoinScript = """
 (function(){

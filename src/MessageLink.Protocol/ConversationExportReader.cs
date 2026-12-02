@@ -3,24 +3,28 @@ using MessageLink.Core.Messaging;
 namespace MessageLink.Protocol;
 
 /// <summary>
-/// What Export conversation writes: a conversation's messages as the server holds them (protocol 33, <see cref="HistoryOlderParams.HeldOnly"/>), and, when
-/// asked, older ones read from the service a page at a time. The held read asks no service anything past the newest page an open would read; the read
-/// further back is one request at a time, a pause between, bounded in messages, and never Instagram's, every page of which is a request on the real
+/// What Export conversation writes: a conversation's messages as the server holds them (protocol 33,
+/// <see cref="HistoryOlderParams.HeldOnly"/>), and, when asked, older ones read from the service a page at a time. The
+/// held read asks no service anything past the newest page an open would read; the read further back is one request at
+/// a time, a pause between, bounded in messages, and never Instagram's, every page of which is a request on the real
 /// account. Nothing here is kept by the client.
 /// </summary>
 public sealed class ConversationExportReader(ProtocolClient client)
 {
     /// <summary>The most messages read further back from one service's conversation.</summary>
     public int MaxOlderMessages { get; init; } = 20_000;
-    /// <summary>The pause between two reads further back, so an export is never a burst on a service. Settable for the checks.</summary>
+    /// <summary>The pause between two reads further back, so an export is never a burst on a service. Settable for the
+    /// checks.</summary>
     public TimeSpan OlderPause { get; init; } = TimeSpan.FromMilliseconds(300);
 
-    /// <summary>Whether the server can answer from its copy alone; below 33 the export writes what the window has loaded.</summary>
+    /// <summary>Whether the server can answer from its copy alone; below 33 the export writes what the window has
+    /// loaded.</summary>
     public bool Available => client.Version >= ProtocolVersion.HeldHistory;
 
     public static bool MayReadOlder(string chatId) => !chatId.StartsWith("instagram:", StringComparison.Ordinal);
 
-    /// <summary>One conversation as the server holds it: its messages oldest first, and whether the service has anything older.</summary>
+    /// <summary>One conversation as the server holds it: its messages oldest first, and whether the service has
+    /// anything older.</summary>
     public sealed record Held(string ChatId, IReadOnlyList<ChatMessage> Messages, bool Complete);
 
     public async Task<Held> ReadHeldAsync(string chatId, CancellationToken cancellationToken = default)
@@ -46,8 +50,9 @@ public sealed class ConversationExportReader(ProtocolClient client)
     }
 
     /// <summary>
-    /// Older messages than <paramref name="oldest"/> from the service, read on until it has no more, <see cref="MaxOlderMessages"/> are read, or the read is
-    /// stopped; <paramref name="progress"/> gets the count so far. Returns them oldest first and whether the beginning was reached.
+    /// Older messages than <paramref name="oldest"/> from the service, read on until it has no more,
+    /// <see cref="MaxOlderMessages"/> are read, or the read is stopped; <paramref name="progress"/> gets the count so
+    /// far. Returns them oldest first and whether the beginning was reached.
     /// </summary>
     public async Task<(IReadOnlyList<ChatMessage> Messages, bool Complete)> ReadOlderAsync(string chatId, ChatMessage oldest, IProgress<int>? progress,
         CancellationToken stop, CancellationToken cancellationToken = default)

@@ -7,8 +7,9 @@ namespace MessageLink.Storage;
 public static class SqliteKeys
 {
     /// <summary>
-    /// The payload of each of <paramref name="keys"/> that <paramref name="table"/> holds, in one statement: the keys go over as one JSON array rather than a
-    /// parameter each, so a list of two thousand conversations is one read. <paramref name="where"/> narrows the rows further (a condition and <c>AND</c>, or empty).
+    /// The payload of each of <paramref name="keys"/> that <paramref name="table"/> holds, in one statement: the keys
+    /// go over as one JSON array rather than a parameter each, so a list of two thousand conversations is one read.
+    /// <paramref name="where"/> narrows the rows further (a condition and <c>AND</c>, or empty).
     /// </summary>
     public static Dictionary<string, byte[]> Payloads(SqliteConnection connection, string table, string where, IReadOnlyList<string> keys)
     {

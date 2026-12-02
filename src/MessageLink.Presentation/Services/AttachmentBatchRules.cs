@@ -31,21 +31,19 @@ public static class AttachmentBatchRules
         return null;
     }
 
-    // Staged as a JPEG instead. Google Messages for Web sent a HEIC as an unreadable .bin, and a JPEG
+    // Staged as a JPEG instead. Google Messages for Web sends a HEIC as an unreadable .bin, and a JPEG
     // is the one photo format every service and phone takes.
     public static bool ConvertsToJpeg(string mimeType) =>
         mimeType.Equals("image/heic", StringComparison.OrdinalIgnoreCase) || mimeType.Equals("image/heif", StringComparison.OrdinalIgnoreCase);
 
     // Every submitted attachment leaves the draft: an unknown result may already be visible to the other person and must never remain
-    // in the draft to be sent again, and a refused one stays on its own row with Retry (it used to go back to the
-    // draft, and the row said to choose it again). That row is where a refusal is reported, so only an uncertain result also gets a notice.
+    // in the draft to be sent again, and a refused one stays on its own row with Retry. That row is where a refusal is reported, so only an uncertain result also gets a notice.
     public static bool NoticeAfter(OutgoingState state) => state != OutgoingState.Rejected;
     public static bool ContinueBatch(OutgoingState state) => state is not (OutgoingState.Rejected or OutgoingState.Unknown);
 
     // A file or video on its way, drawn as its confirmed copy will be: its card or play button, with any
-    // caption as the message's words above it, the way a captioned photo has been drawn since 2026-09-24. It was a text
-    // bubble ("Video", "Attachment" and the caption) that became a card when the send was confirmed, and the row changed
-    // shape. The kind follows the providers' own mapping (video/, audio/, anything else a file), so the confirmed row
+    // caption as the message's words above it, the way a captioned photo is drawn, so the row keeps its shape when the
+    // send is confirmed. The kind follows the providers' own mapping (video/, audio/, anything else a file), so the confirmed row
     // draws the same control; sourceUrl is the local copy, so its card can be saved while it is still sending.
     public static MessageAttachment PendingFile(string id, string? name, string mimeType, long size, string? sourceUrl, string? caption = null) =>
         new(string.IsNullOrWhiteSpace(name) ? "Attachment" : name, PendingKind(mimeType), mimeType, size, false, false, false, id, sourceUrl,
@@ -54,11 +52,11 @@ public static class AttachmentBatchRules
         mimeType.StartsWith("video/", StringComparison.OrdinalIgnoreCase) ? "video"
         : mimeType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) ? "audio" : "file";
 
-    // Enter while an attachment uploads in this conversation. It used to do nothing until every photo was
-    // accepted. Now plain words are queued behind the upload (Outbox.SendAfter): out of the box at once, sent after the
-    // attachments and anything already queued, and never before them, and given back unsent if one of them is not
-    // accepted. A reply is not queued (a queued send carries none) and is said instead; an edit is saved as before; and
-    // another conversation's upload leaves Enter as it was. Staged photos here mean Send is for them, as before.
+    // Enter while an attachment uploads in this conversation. Plain words are queued behind the upload
+    // (Outbox.SendAfter): out of the box at once, sent after the attachments and anything already queued, and never
+    // before them, and given back unsent if one of them is not accepted. A reply is not queued (a queued send carries
+    // none) and is said instead; an edit is saved as usual; and another conversation's upload leaves Enter as it is.
+    // Staged photos here mean Send is for them.
     public enum UploadEnter { NotUploading, Queue, ReplyWaits, Ignore }
     public static UploadEnter WhileUploading(bool uploadingHere, bool busy, bool hasStagedPhoto, bool editing, bool hasReply, string text) =>
         !busy ? UploadEnter.NotUploading

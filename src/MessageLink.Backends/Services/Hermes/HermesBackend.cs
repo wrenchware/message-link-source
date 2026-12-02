@@ -9,24 +9,28 @@ using MessageLink.Core.Services;
 namespace MessageLink.App.Services.Hermes;
 
 /// <summary>
-/// Hermes Agent: one thread a profile, over Hermes's API server (<see cref="HermesClient"/>). Plain HTTP, no helper process. Each
-/// thread keeps one Hermes session and sends only the new turn, as a run (HermesBackend.Runs); Hermes holds the conversation and
-/// compacts it in place under the same id, so the thread's whole scrollback lives here and in the server's history, as for every
-/// service. The reply streams in: the thread shows it as it fills, and the typing line says what Hermes is doing while it works.
+/// Hermes Agent: one thread a profile, over Hermes's API server (<see cref="HermesClient"/>). Plain HTTP, no helper
+/// process. Each thread keeps one Hermes session and sends only the new turn, as a run (HermesBackend.Runs); Hermes
+/// holds the conversation and compacts it in place under the same id, so the thread's whole scrollback lives here and
+/// in the server's history, as for every service. The reply streams in: the thread shows it as it fills, and the typing
+/// line says what Hermes is doing while it works.
 /// </summary>
 /// <remarks>
-/// The owner's privacy line: Hermes gets only what is typed or sent in its own thread. This backend is reached only
-/// through the routers for <c>hermes:</c> ids, takes text and any file (pictures in the turn, other files by link), and offers Hermes nothing to call back through. Replying,
-/// reacting, editing, deleting and every directory, group and settings action are refused by name in the routers.
+/// The privacy line: Hermes gets only what is typed or sent in its own thread. This backend is reached only through the
+/// routers for <c>hermes:</c> ids, takes text and any file (pictures in the turn, other files by link), and offers
+/// Hermes nothing to call back through. Replying, reacting, editing, deleting and every directory, group and settings
+/// action are refused by name in the routers.
 /// </remarks>
 internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessageSender, IReadStateWriter, IAttachmentBackend, ITypingService,
     IHermesAccount, IHermesPrompts, IDisposable
 {
-    /// <summary>The longest a send waits for Hermes to accept the turn before it answers anyway and lets the reply come when it comes.</summary>
+    /// <summary>The longest a send waits for Hermes to accept the turn before it answers anyway and lets the reply come
+    /// when it comes.</summary>
     internal TimeSpan AcceptWait { get; init; } = TimeSpan.FromSeconds(15);
     /// <summary>How often a reply that is filling in is shown again.</summary>
     internal TimeSpan FillEvery { get; init; } = TimeSpan.FromMilliseconds(300);
-    /// <summary>Checks of a profile that answered; one that did not is asked again on <see cref="RetrySteps"/>, never faster.</summary>
+    /// <summary>Checks of a profile that answered; one that did not is asked again on <see cref="RetrySteps"/>, never
+    /// faster.</summary>
     internal TimeSpan CheckEvery { get; init; } = TimeSpan.FromMinutes(15);
     internal IReadOnlyList<TimeSpan> RetrySteps { get; init; } =
         [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(30)];
@@ -40,7 +44,8 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
     private readonly HermesClient client;
     private readonly TimeProvider clock;
     private readonly Action<string> log;
-    // The threads, and the gate every change to them, the settings and the report access is made under: a thread changes only through it.
+    // The threads, and the gate every change to them, the settings and the report access is made under: a thread
+    // changes only through it.
     private readonly HermesThreadCommit threads;
     internal HermesThreadCommit Threads => threads;
     private readonly RealtimeBuffer realtime;
@@ -51,18 +56,19 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
     private Task? loaded;
     private HermesSettings settings = HermesSettings.Empty;
     private int turnsRunning;
-    /// <summary>Whether a turn is still running: what a check waits on to see how a turn ended, instead of a time.</summary>
+    /// <summary>Whether a turn is still running: what a check waits on to see how a turn ended, instead of a
+    /// time.</summary>
     internal bool Turning => Volatile.Read(ref turnsRunning) > 0;
-    // Moves on each save of the settings, so an answer to a check or a turn made with the settings before it never says how the new ones stand
-    // (an old key's 401 arriving after a new key was saved would otherwise block the new one).
+    // Moves on each save of the settings, so an answer to a check or a turn made with the settings before it never says
+    // how the new ones stand (an old key's 401 arriving after a new key was saved would otherwise block the new one).
     private int generation;
     private CancellationTokenSource? checking;
     internal TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromSeconds(20);
 
     private sealed record Status(string Word, string? Title, DateTimeOffset NextCheck, int Failures);
 
-    /// <param name="connect">Opens each connection to Hermes: the server's, which reaches a Hermes at a tailnet address through its own tailnet door
-    /// (<c>TailnetOutbound</c>). Without it, a plain socket.</param>
+    /// <param name="connect">Opens each connection to Hermes: the server's, which reaches a Hermes at a tailnet address
+    /// through its own tailnet door (<c>TailnetOutbound</c>). Without it, a plain socket.</param>
     public HermesBackend(IStateProtector protector, HermesStore? store = null, HttpClient? http = null, TimeProvider? clock = null, Action<string>? log = null,
         Func<System.Net.DnsEndPoint, CancellationToken, ValueTask<Stream>>? connect = null)
     {
@@ -76,15 +82,17 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         threads = new(this.store, Has, NewThread, change => realtime.TryWrite(change), this.clock, this.log);
     }
 
-    /// <summary>The client Hermes is reached with, each connection opened by <paramref name="connect"/> when one is given.</summary>
+    /// <summary>The client Hermes is reached with, each connection opened by <paramref name="connect"/> when one is
+    /// given.</summary>
     internal static HttpClient Http(Func<System.Net.DnsEndPoint, CancellationToken, ValueTask<Stream>>? connect)
     {
-        // No redirects: a 307 would carry the turn and its pictures to another host. A buffered answer (models, approvals, errors, the session read)
-        // is a few kilobytes; the cap keeps an address that answers without end from filling the server's memory.
+        // No redirects: a 307 would carry the turn and its pictures to another host. A buffered answer (models,
+        // approvals, errors, the session read) is a few kilobytes; the cap keeps an address that answers without end
+        // from filling the server's memory.
         var handler = new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(10), PooledConnectionLifetime = TimeSpan.FromMinutes(10), AllowAutoRedirect = false };
-        // With its own way to connect, a tailnet Hermes is never reached through a proxy: the callback would be handed the proxy's address instead of
-        // Hermes's, so its requests, key included, would go to the proxy, not through the door. Any other address keeps the
-        // machine's proxy, as before.
+        // With its own way to connect, a tailnet Hermes is never reached through a proxy: the callback would be handed
+        // the proxy's address instead of Hermes's, so its requests, key included, would go to the proxy, not through
+        // the door. Any other address keeps the machine's proxy.
         if (connect is not null)
         {
             handler.Proxy = new TailnetBypass();
@@ -116,16 +124,17 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         CanConfigure: true);
 
     private readonly object loading = new();
-    // The settings or the report tokens a load found there but couldn't read (HermesStore holds the file): read as none,
-    // and the load counted as done, Hermes stayed unconfigured, or every report token unknown, until the process restarted.
-    // The next caller once the wait is over loads what is still missing again; the wait doubles while it stays held.
+    // The settings or the report tokens a load found there but couldn't read (HermesStore holds the file). Counted as
+    // done, such a load would leave Hermes unconfigured, or every report token unknown, until the process restarted:
+    // the next caller once the wait is over loads what is still missing again; the wait doubles while it stays held.
     private bool settingsPending = true, reportsPending = true;
     private DateTimeOffset loadRetryAt;
     private TimeSpan loadRetryWait;
     internal TimeSpan LoadRetryDelay { get; set; } = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan LoadRetryMost = TimeSpan.FromMinutes(2);
 
-    // A load that faulted is run again by the next caller: kept, it failed every Hermes call until the process restarted.
+    // A load that faulted is run again by the next caller: kept, it would fail every Hermes call until the process
+    // restarted.
     public Task LoadAsync()
     {
         lock (loading)
@@ -139,7 +148,8 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
 
     private async Task LoadCoreAsync()
     {
-        // Settings that loaded are not read again: what this run has changed since is in memory and saved, and the threads were read with them.
+        // Settings that loaded are not read again: what this run has changed since is in memory and saved, and the
+        // threads were read with them.
         var read = settingsPending ? await store.ReadSettingsAsync().ConfigureAwait(false) : null;
         var closed = new List<string>();
         var resumes = new List<(string Profile, string MessageId)>();
@@ -174,9 +184,10 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         ConfigureAsync(_ => (address, profiles), null, null, cancellationToken);
 
     /// <summary>
-    /// Saves what <paramref name="build"/> makes of the settings as they are once the gate is held, so a change made meanwhile (another assistant added in one
-    /// command) is built on, never undone. <paramref name="still"/>, asked under the gate first, can call it off (false answered, nothing changed);
-    /// <paramref name="committed"/> runs under the setup lock as the new settings take effect, so a setup code's state and the settings never disagree.
+    /// Saves what <paramref name="build"/> makes of the settings as they are once the gate is held, so a change made
+    /// meanwhile (another assistant added in one command) is built on, never undone. <paramref name="still"/>, asked
+    /// under the gate first, can call it off (false answered, nothing changed); <paramref name="committed"/> runs under
+    /// the setup lock as the new settings take effect, so a setup code's state and the settings never disagree.
     /// </summary>
     private async Task<bool> ConfigureAsync(Func<HermesSettings, (string? Address, IReadOnlyList<HermesProfileInput> Profiles)> build, Func<bool>? still, Action? committed,
         CancellationToken cancellationToken)
@@ -200,8 +211,9 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
                 var key = input.Key?.Trim() is { Length: > 0 } typed ? typed : settings.Profiles.FirstOrDefault(p => p.Name == name)?.Key;
                 if (string.IsNullOrEmpty(key)) throw new ArgumentException("Enter the API key for each profile.");
                 if (key.Any(char.IsControl) || key.Length > 512) throw new ArgumentException("That API key can't be used.");
-                // Like the key, a name of null keeps the saved one (the app's settings card and older clients send none) and a blank one clears it.
-                // The default name typed out is kept as no name, so the field shows blank again and the thread follows the default.
+                // Like the key, a name of null keeps the saved one (the app's settings card and older clients send
+                // none) and a blank one clears it. The default name typed out is kept as no name, so the field shows
+                // blank again and the thread follows the default.
                 var title = input.Title is null ? settings.Profiles.FirstOrDefault(p => p.Name == name)?.Title
                     : input.Title.Trim() is { Length: > 0 } named && named != DefaultTitle(name) ? named : null;
                 if (title is not null && (title.Any(char.IsControl) || title.Length > MaxTitleLength))
@@ -209,7 +221,8 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
                 kept.Add(new(name, key, title));
             }
             var next = settings with { Address = parsed?.ToString(), Profiles = kept };
-            // Moved before anything changes: an answer made with the old settings that lands meanwhile (during the save) is not taken for the new ones.
+            // Moved before anything changes: an answer made with the old settings that lands meanwhile (during the
+            // save) is not taken for the new ones.
             Interlocked.Increment(ref generation);
             var addressChanged = settings.Address != next.Address;
             string[] removed = [.. settings.Profiles.Select(p => p.Name).Except(kept.Select(p => p.Name))];
@@ -218,8 +231,8 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
             foreach (var profile in kept)
                 if (addressChanged || settings.Profiles.FirstOrDefault(p => p.Name == profile.Name)?.Key != profile.Key) statuses.TryRemove(profile.Name, out _);
             foreach (var gone in removed) statuses.TryRemove(gone, out _);
-            // A removed profile's report token, codes and limits go with it, the token saved first (load drops any row whose profile is gone, too). A changed
-            // address or key keeps them: the token is the profile's.
+            // A removed profile's report token, codes and limits go with it, the token saved first (load drops any row
+            // whose profile is gone, too). A changed address or key keeps them: the token is the profile's.
             await access.ProfilesGoneAsync(removed).ConfigureAwait(false);
             await store.SaveSettingsAsync(next).ConfigureAwait(false);
             var titled = kept.Where(p => settings.Profiles.Any(old => old.Name == p.Name) && (settings.Profiles.First(old => old.Name == p.Name).Title ?? DefaultTitle(p.Name))
@@ -229,15 +242,17 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
                 committed?.Invoke();
                 settings = next;
             });
-            // Hermes's messages carry the thread's name as their sender, and the server's history keeps them: a rename names each of them again, or the copy
-            // there would keep the old name, its conversation not having moved since.
+            // Hermes's messages carry the thread's name as their sender, and the server's history keeps them: a rename
+            // names each of them again, or the copy there would keep the old name, its conversation not having moved
+            // since.
             foreach (var name in titled)
                 if (book.Find(name) is { } thread)
                     renamed.Add((HermesIds.Chat(name), [.. thread.Messages.Where(m => !m.Outgoing).Select(m => m.Id)]));
             try { Volatile.Read(ref checking)?.Cancel(); } catch (ObjectDisposedException) { }
             foreach (var name in added)
             {
-                // Added back while its thread was still here: the runs it left open when it was removed are followed again.
+                // Added back while its thread was still here: the runs it left open when it was removed are followed
+                // again.
                 if (book.Find(name) is { } thread)
                 {
                     resumes.AddRange(thread.Messages.Where(m => m.Run?.Id is { } id && !following.ContainsKey(id)).Select(m => (name, m.Id)));
@@ -253,7 +268,8 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         log($"hermes configured profiles={kept.Count} added={added.Length} removed={removed.Length}");
         if (removed.Length > 0) realtime.TryWrite(new(RealtimeKind.ChatDeleted, null, [.. removed.Select(HermesIds.Chat)], null, clock.GetUtcNow()));
         if (kept.Count > 0) realtime.TryWrite(new(RealtimeKind.ChatChanged, null, [.. kept.Select(p => HermesIds.Chat(p.Name))], null, clock.GetUtcNow()));
-        // In batches of 64, the most ids the server's history takes from one event (HistoryCopy.MaxEventIds) before reading the conversation again.
+        // In batches of 64, the most ids the server's history takes from one event (HistoryCopy.MaxEventIds) before
+        // reading the conversation again.
         foreach (var (chatId, ids) in renamed)
             foreach (var batch in ids.Chunk(64)) realtime.TryWrite(new(RealtimeKind.MessageChanged, chatId, batch, false, clock.GetUtcNow()));
         Raise();
@@ -266,8 +282,9 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         var profile = Profile(chatId);
         await LoadAsync().ConfigureAwait(false);
         await ReadHeldThreadAsync(profile, cancellationToken).ConfigureAwait(false);
-        // A thread whose file couldn't be read refuses the save, and the commit changes nothing then: the thread in memory once took the new session, note,
-        // read mark and cleared handoff while the save was refused, and the next turn ran on a session the saved thread never had.
+        // A thread whose file couldn't be read refuses the save, and the commit changes nothing then: otherwise the
+        // thread in memory would take the new session, note, read mark and cleared handoff while the save was refused,
+        // and the next turn would run on a session the saved thread never had.
         await threads.ChangeAsync(profile, thread =>
         {
             var note = new HermesStoredMessage(NewMessageId(profile), clock.GetUtcNow(), false, NewConversationNote, Kind: "note", State: HermesMessageState.Done);
@@ -360,8 +377,9 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         return Permission(chatId);
     }
 
-    // A thread whose file is there but couldn't be read is read again when it is next asked for (a send, its permission, a new
-    // conversation), so a file that was only locked or briefly out of reach comes back without a restart of the server.
+    // A thread whose file is there but couldn't be read is read again when it is next asked for (a send, its
+    // permission, a new conversation), so a file that was only locked or briefly out of reach comes back without a
+    // restart of the server.
     private async Task ReadHeldThreadAsync(string profile, CancellationToken cancellationToken)
     {
         if (!threads.Unreadable(profile)) return;
@@ -379,9 +397,10 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         Raise();
     }
 
-    // A thread read back after the load (a profile added, a file that couldn't be read before), settled as it opens. Its file reads, so nothing marks it to be
-    // read again: a settling that can't be saved leaves it held as read, its open runs followed all the same, and the rest settled at the next start (code
-    // review of #260). The load lets the failure through instead, and runs again.
+    // A thread read back after the load (a profile added, a file that couldn't be read before), settled as it opens.
+    // Its file reads, so nothing marks it to be read again: a settling that can't be saved leaves it held as read, its
+    // open runs followed all the same, and the rest settled at the next start. The load lets the failure through
+    // instead, and runs again.
     private async Task<HermesThread?> OpenSettledAsync(HermesThreadCommit.Book book, string profile, List<(string Profile, string MessageId)> resumes)
     {
         try { return await book.OpenAsync(profile, read => Opened(read, [], resumes)).ConfigureAwait(false); }
@@ -396,7 +415,8 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
     {
         var profile = HermesIds.ProfileOf(chatId);
         if (profile is null || !Has(profile)) return new(false, "This Hermes profile isn't set up. Add it in Settings.");
-        // Its saved file is there but couldn't be read: a send would start the thread over on top of it. Read again on the next try.
+        // Its saved file is there but couldn't be read: a send would start the thread over on top of it. Read again on
+        // the next try.
         if (threads.Unreadable(profile)) return new(false, "This conversation's history couldn't be opened. Try again later.", MaxTextLength);
         return Word(profile) switch
         {
@@ -426,8 +446,9 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         var setting = settings.Profiles.First(p => p.Name == profile);
         var address = HermesClient.ParseBase(settings.Address) ?? throw new SendException(false, "Hermes isn't set up. Add its address in Settings.");
         if (sending.Count > 0) await EnsureFilesAsync(cancellationToken).ConfigureAwait(false);
-        // Kept only once every check has passed and nothing left can be cancelled before the message names them. A file the message never ends up naming
-        // (no room for the next one, the save failing, Hermes refusing before the send answers) is removed by the thread commit.
+        // Kept only once every check has passed and nothing left can be cancelled before the message names them. A file
+        // the message never ends up naming (no room for the next one, the save failing, Hermes refusing before the send
+        // answers) is removed by the thread commit.
         await using var keeping = threads.Keep(profile);
         var kept = new List<HermesStoredFile>();
         foreach (var file in sending)
@@ -439,15 +460,18 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         var (sessionId, turn) = await threads.HoldAsync(book =>
         {
             var thread = book.Thread(profile);
-            // The unanswered reports go to Hermes with this message, and the files by link; the thread keeps only what the owner typed (HermesTurnReports).
+            // The unanswered reports go to Hermes with this message, and the files by link; the thread keeps only what
+            // the user typed (HermesTurnReports).
             return (thread.SessionId, Carry(thread, kind, TurnText(string.IsNullOrEmpty(text) ? null : text, kept)));
         }, kept.Count == 0 ? cancellationToken : CancellationToken.None).ConfigureAwait(false);
-        // With a run not yet started from its first save: a server that stops before the run's own save finds it uncertain, never sent and silent.
+        // With a run not yet started from its first save: a server that stops before the run's own save finds it
+        // uncertain, never sent and silent.
         var outgoing = new HermesStoredMessage(NewMessageId(profile), clock.GetUtcNow(), true, string.IsNullOrEmpty(text) ? null : text, kind, HermesMessageState.Sent,
             kept.Count > 0 ? kept : null, Run: new(null, NewMessageId(profile), Session: sessionId));
         var accepted = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        // In the thread from the start, so the receipt resolves at once; taken out again if Hermes refuses before the send answers. Not told for being added:
-        // clients hear of it once Hermes takes the turn (HermesThreadCommit). Its files are listed on the page once it is saved.
+        // In the thread from the start, so the receipt resolves at once; taken out again if Hermes refuses before the
+        // send answers. Not told for being added: clients hear of it once Hermes takes the turn (HermesThreadCommit).
+        // Its files are listed on the page once it is saved.
         await threads.ChangeAsync(profile, thread => thread with { Messages = [.. thread.Messages, outgoing] }).ConfigureAwait(false);
         // The turn outlives the caller: the reply streams in after the send has answered.
         var generation = Volatile.Read(ref this.generation);
@@ -467,17 +491,18 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         return new(chatId, outgoing.Id);
     }
 
-    // Hermes's run ended in another session than the one sent: it moved the conversation, so the next turn follows it. Not when the thread started
-    // over while this turn ran: the new conversation's id wins.
+    // Hermes's run ended in another session than the one sent: it moved the conversation, so the next turn follows it.
+    // Not when the thread started over while this turn ran: the new conversation's id wins.
     private async Task MovedAsync(string profile, string sent, string echoed)
     {
         if (await threads.ChangeAsync(profile, thread => thread.SessionId == sent ? thread with { SessionId = echoed } : null).ConfigureAwait(false) is not null)
             log($"hermes session_moved profile={Tag(profile)}");
     }
 
-    // Applies how a turn ended and closes its run, in one save: the reply, the prompt's state, the line said, what the turn carried answered, and the run
-    // gone. A server that stops before it follows the run again; one that stops after finds it settled whole. `replyId`: the id the reply takes, which
-    // already names the reply when one showed as it filled in. The prompt's state is set on the message as it is now: the run's own saves are on it.
+    // Applies how a turn ended and closes its run, in one save: the reply, the prompt's state, the line said, what the
+    // turn carried answered, and the run gone. A server that stops before it follows the run again; one that stops
+    // after finds it settled whole. `replyId`: the id the reply takes, which already names the reply when one showed as
+    // it filled in. The prompt's state is set on the message as it is now: the run's own saves are on it.
     private async Task EndTurnAsync(string profile, string outgoingId, TurnReports turn, string? replyId, TurnOutcome outcome)
     {
         await threads.HoldAsync(async book =>
@@ -495,7 +520,8 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
             }
             // A reply shown as it filled whose run ended with no words to keep: it stays as far as it got.
             else if (shown >= 0 && list[shown].State == HermesMessageState.Streaming) list[shown] = list[shown] with { State = HermesMessageState.Interrupted };
-            // A start Hermes refused before the send answered leaves the message as it is, its run unstarted and so not told: the send takes it out.
+            // A start Hermes refused before the send answered leaves the message as it is, its run unstarted and so not
+            // told: the send takes it out.
             if (at >= 0 && !(outcome.Prompt is null && list[at].Run is { Id: null })) list[at] = list[at] with { Run = null, State = outcome.Prompt ?? list[at].State };
             if (outcome.Note is { } words) list.Add(new(NewMessageId(profile), clock.GetUtcNow(), false, words, Kind: "note", State: HermesMessageState.Done));
             var next = thread with { Messages = list };
@@ -526,7 +552,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
 
     // ---- files ----
 
-    /// <summary>A file the owner sends Hermes, before it is kept: its name (cleaned), type and bytes.</summary>
+    /// <summary>A file the user sends Hermes, before it is kept: its name (cleaned), type and bytes.</summary>
     private sealed record OutgoingFile(string Name, string MimeType, byte[] Bytes);
 
     internal const string NoRoom = "There's no room left for Hermes files. Delete some on the server's page to make room.";
@@ -536,8 +562,9 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         if (!await threads.FilesReadyAsync(cancellationToken).ConfigureAwait(false)) throw new SendException(false, "Hermes files can't be kept right now. Try again later.");
     }
 
-    /// <summary>How a conversation draws a file: a picture the apps can show as a tile (the types and size Hermes takes as pictures: a tile reads the
-    /// whole file, and a larger picture from Hermes is drawn as a file), a clip, a recording, else a file's card.</summary>
+    /// <summary>How a conversation draws a file: a picture the apps can show as a tile (the types and size Hermes takes
+    /// as pictures: a tile reads the whole file, and a larger picture from Hermes is drawn as a file), a clip, a
+    /// recording, else a file's card.</summary>
     internal static string AttachmentKind(HermesStoredFile file) => AttachmentKind(file.MimeType, file.Size);
 
     private static string AttachmentKind(string mimeType, long size) =>
@@ -545,7 +572,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         : mimeType.StartsWith("video/", StringComparison.OrdinalIgnoreCase) ? "video"
         : mimeType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) ? "audio" : "file";
 
-    // ---- files the owner sends ----
+    // ---- files the user sends ----
 
     public Task<SendPermission> GetPermissionAsync(string chatId, CancellationToken cancellationToken = default) => GetSendPermissionAsync(chatId, cancellationToken);
 
@@ -557,8 +584,9 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
 
     internal const string NeedsReports = "To send Hermes this file, turn on Can message you first for this assistant on the server's Hermes page.";
 
-    // Any file up to the reports' size, the reason it can't go otherwise: a picture Hermes's model sees goes in the turn, and anything else as a
-    // link Hermes fetches over the reports door (ml-report --get), which needs reports on. A voice message stays out: on Android a refused recording is lost.
+    // Any file up to the reports' size, the reason it can't go otherwise: a picture Hermes's model sees goes in the
+    // turn, and anything else as a link Hermes fetches over the reports door (ml-report --get), which needs reports on.
+    // A voice message stays out: on Android a refused recording is lost.
     private SendPermission? FilePermission(string profile, string mimeType, long length, bool voiceNote)
     {
         if (voiceNote) return new(false, "Hermes can't take voice messages.");
@@ -646,7 +674,8 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         }
     }
 
-    /// <summary>Checks every profile once, now. The sample server does this before it opens, so its first clients see settled rows.</summary>
+    /// <summary>Checks every profile once, now. The sample server does this before it opens, so its first clients see
+    /// settled rows.</summary>
     internal async Task CheckAllAsync(CancellationToken cancellationToken = default)
     {
         await LoadAsync().ConfigureAwait(false);
@@ -659,8 +688,9 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         }
     }
 
-    // Each profile is asked at /v1/models when it was never checked, every CheckEvery while it answers, and on RetrySteps while it
-    // does not. A refused key or a missing profile is not asked again until its settings change: the answer would be the same.
+    // Each profile is asked at /v1/models when it was never checked, every CheckEvery while it answers, and on
+    // RetrySteps while it does not. A refused key or a missing profile is not asked again until its settings change:
+    // the answer would be the same.
     private async Task CheckLoopAsync(CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested)
@@ -672,8 +702,9 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
             var due = address is null ? [] : settings.Profiles.Where(p => !statuses.TryGetValue(p.Name, out var s) || s.Word is not ("key_rejected" or "no_profile") && s.NextCheck <= now).ToArray();
             foreach (var profile in due)
             {
-                // One check at a time, each bounded: a Hermes that never answers is unreachable, not a stall for every check after it. Saving new
-                // settings cancels the one in flight (Superseded), so the new ones are checked at once.
+                // One check at a time, each bounded: a Hermes that never answers is unreachable, not a stall for every
+                // check after it. Saving new settings cancels the one in flight (Superseded), so the new ones are
+                // checked at once.
                 using var pass = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 pass.CancelAfter(ProbeTimeout);
                 Volatile.Write(ref checking, pass);
@@ -720,26 +751,29 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         log($"hermes profile state={word} profile={Tag(profile)} was={before?.Word ?? "unchecked"}");
         var chatId = HermesIds.Chat(profile);
         if (word == "connected") _ = GreetAsync(profile, generation >= 0 ? generation : Volatile.Read(ref this.generation));
-        // No Connected, Disconnected or AuthenticationRequired event: a client reads those as a service connection (a sign-in banner, a phone's full
-        // re-read on catch-up). How a profile stands travels in the server's state (HermesAccountState) and, when a turn fails, as a line in its thread.
+        // No Connected, Disconnected or AuthenticationRequired event: a client reads those as a service connection (a
+        // sign-in banner, a phone's full re-read on catch-up). How a profile stands travels in the server's state
+        // (HermesAccountState) and, when a turn fails, as a line in its thread.
         realtime.TryWrite(new(RealtimeKind.ChatChanged, null, [chatId], null, clock.GetUtcNow()));
         Raise();
     }
 
-    // A profile's first answer, while its thread is still empty, leaves a line of ours there, so the conversation has an activity and comes to the top of every
-    // client's list (owner, 2026-11-15: an empty one sorted last, found only by filtering). Saved in the thread, so it happens once: a restart's first check finds
-    // the line, and a send or a new conversation fills the thread first. No Hermes turn is spent on it.
+    // A profile's first answer, while its thread is still empty, leaves a line of ours there, so the conversation has
+    // an activity and comes to the top of every client's list (an empty one sorts last, found only by filtering). Saved
+    // in the thread, so it happens once: a restart's first check finds the line, and a send or a new conversation fills
+    // the thread first. No Hermes turn is spent on it.
     internal const string Greeting = "Connected to Hermes.";
 
-    // Settings saved since the answer (a new key or address, never yet answered) make it not this profile's first answer any more: checked again under the
-    // gate, which a save holds.
+    // Settings saved since the answer (a new key or address, never yet answered) make it not this profile's first
+    // answer any more: checked again under the gate, which a save holds.
     private async Task GreetAsync(string profile, int generation)
     {
         try
         {
             var greeted = await threads.HoldAsync(async book =>
             {
-                // A thread whose file couldn't be read looks empty here, and a greeting saved over it took everything it held.
+                // A thread whose file couldn't be read looks empty here, and a greeting saved over it would take
+                // everything it held.
                 if (generation != Volatile.Read(ref this.generation) || !Has(profile) || book.Unreadable(profile)) return null;
                 return await book.ChangeAsync(profile, thread =>
                 {
@@ -763,18 +797,20 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
 
     private HermesThread NewThread(string profile) => new(profile, NewSessionId(), []);
 
-    /// <summary>A session id in Hermes's own shape (<c>YYYYMMDD_HHMMSS_&lt;8 hex&gt;</c>), made here so the thread owns it from its first turn.</summary>
+    /// <summary>A session id in Hermes's own shape (<c>YYYYMMDD_HHMMSS_&lt;8 hex&gt;</c>), made here so the thread owns
+    /// it from its first turn.</summary>
     private string NewSessionId() => clock.GetUtcNow().UtcDateTime.ToString("yyyyMMdd_HHmmss") + "_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4));
     private static string NewMessageId(string profile) => HermesIds.Chat(profile) + ":" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
     private static string AgentId(string profile) => HermesIds.Chat(profile) + ":agent";
     private static string SelfId(string profile) => HermesIds.Chat(profile) + ":me";
 
-    // The profile's own name as a conversation's, "Hermes" for the default (HermesThreads.DefaultTitle), which a person can rename here. The model Hermes
-    // reports stays out of it; a model id read like a code, not a conversation.
+    // The profile's own name as a conversation's, "Hermes" for the default (HermesThreads.DefaultTitle), which a person
+    // can rename here. The model Hermes reports stays out of it; a model id read like a code, not a conversation.
     public static string DefaultTitle(string profile) => MessageLink.Presentation.Services.HermesThreads.DefaultTitle(profile);
 
-    // The name the owner gave the profile on the server's page, else the default (owner, 2026-11-15: a profile name is lowercase with no spaces, which
-    // reads poorly as a conversation's). It names the thread and Hermes's side of it, so a rename reaches the messages already there.
+    // The name the server's owner gave the profile on the server's page, else the default (a profile name is lowercase
+    // with no spaces, which reads poorly as a conversation's). It names the thread and Hermes's side of it, so a rename
+    // reaches the messages already there.
     private string Title(string profile) => settings.Profiles.FirstOrDefault(p => p.Name == profile)?.Title ?? DefaultTitle(profile);
 
     private static string Profile(string chatId) => HermesIds.ProfileOf(chatId) is { } profile && HermesClient.ValidProfile(profile) ? profile
@@ -814,7 +850,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
             new MessageDelivery(sendState, null, null, null, new Dictionary<string, bool?>()), Approval: message.Kind == "approval" ? message.Approval : null);
     }
 
-    // A picture sent before files had names: named by when it was sent, as a camera names one.
+    // A picture saved without a name, as earlier versions saved them: named by when it was sent, as a camera names one.
     internal static string PictureName(string mimeType, DateTimeOffset at) =>
         "picture-" + at.UtcDateTime.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture) + mimeType switch
         {
@@ -830,8 +866,8 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         for (var i = 0; i < 20 && Volatile.Read(ref turnsRunning) > 0; i++) await Task.Delay(50).ConfigureAwait(false);
         await threads.HoldAsync(async book =>
         {
-            // Saved as they stand, what a reply filled in included: a run still open is followed again at the next start, from its cursor, and its reply goes
-            // on from what showed.
+            // Saved as they stand, what a reply filled in included: a run still open is followed again at the next
+            // start, from its cursor, and its reply goes on from what showed.
             foreach (var thread in book.All)
                 if (thread.Messages.Any(m => m.State == HermesMessageState.Streaming || m.Run is not null) && !book.Unreadable(thread.Profile))
                 {

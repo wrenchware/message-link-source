@@ -13,7 +13,7 @@ public static class PartialChatPages
         try { return await read(); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         // A service that needs signing in or pairing again is said once, by the connection notice. Saying here too that
-        // it could not refresh made two banners for one cause, and told the user to reconnect when that cannot help.
+        // it could not refresh would make two banners for one cause, and tell the user to reconnect when that cannot help.
         catch (MessageLink.Core.Backend.BackendException ex) when (ex.Failure == MessageLink.Core.Backend.BackendFailure.AuthenticationRequired)
         {
             return new([], retryCursor is not null, retryCursor, null, UnavailableScopes: [scope]);

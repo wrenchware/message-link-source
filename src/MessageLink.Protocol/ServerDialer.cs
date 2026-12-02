@@ -6,17 +6,20 @@ using System.Security.Cryptography.X509Certificates;
 namespace MessageLink.Protocol;
 
 /// <summary>
-/// One way to reach a server: <see cref="Connect"/> opens a plain stream to its port, over which TLS then runs end to end. <see cref="Kind"/> is a log word:
-/// <c>home</c> (straight to its address) or <c>tailnet</c> (through the tailnet node's door, <see cref="TailnetDial"/>).
+/// One way to reach a server: <see cref="Connect"/> opens a plain stream to its port, over which TLS then runs end to
+/// end. <see cref="Kind"/> is a log word: <c>home</c> (straight to its address) or <c>tailnet</c> (through the tailnet
+/// node's door, <see cref="TailnetDial"/>).
 /// </summary>
 public sealed record ServerRoute(string Kind, Func<CancellationToken, Task<Stream>> Connect);
 
-/// <summary>Why one route did not reach the server, as a log word: <c>timeout</c>, <c>refused</c>, <c>certificate</c>, <c>door_&lt;answer&gt;</c> or <c>unreachable</c>.</summary>
+/// <summary>Why one route did not reach the server, as a log word: <c>timeout</c>, <c>refused</c>, <c>certificate</c>,
+/// <c>door_&lt;answer&gt;</c> or <c>unreachable</c>.</summary>
 public sealed record RouteFailure(string Route, string Reason, Exception Error);
 
 /// <summary>
-/// No route reached the server with a certificate it trusts. <see cref="Exception.InnerException"/> is the failure that says the most (a tailnet door that
-/// answered something other than "off" or "no such device" over a home address that simply did not answer); <see cref="Failures"/> has each route's.
+/// No route reached the server with a certificate it trusts. <see cref="Exception.InnerException"/> is the failure that
+/// says the most (a tailnet door that answered something other than "off" or "no such device" over a home address that
+/// simply did not answer); <see cref="Failures"/> has each route's.
 /// </summary>
 public sealed class ServerUnreachableException(IReadOnlyList<RouteFailure> failures, Exception? inner = null)
     : IOException("The server could not be reached.", inner)
@@ -25,10 +28,12 @@ public sealed class ServerUnreachableException(IReadOnlyList<RouteFailure> failu
 }
 
 /// <summary>
-/// Opens the TLS connection to a server over whichever of its routes answers first (happy eyeballs): the route that won last time first, then the others in
-/// the order given, each started when the one before it fails or after <see cref="HeadStart"/>, whichever comes first. The first that finishes TLS with a
-/// certificate <c>trust</c> accepts wins, and every other attempt is cancelled and its connection closed. A wrong certificate on one route never stops
-/// another from being tried: at home the address may answer with something else, and away it may be any device on another network.
+/// Opens the TLS connection to a server over whichever of its routes answers first (happy eyeballs): the route that won
+/// last time first, then the others in the order given, each started when the one before it fails or after
+/// <see cref="HeadStart"/>, whichever comes first. The first that finishes TLS with a certificate <c>trust</c> accepts
+/// wins, and every other attempt is cancelled and its connection closed. A wrong certificate on one route never stops
+/// another from being tried: at home the address may answer with something else, and away it may be any device on
+/// another network.
 /// </summary>
 public sealed class ServerDialer
 {
@@ -56,9 +61,11 @@ public sealed class ServerDialer
     public string? LastRoute { get; private set; }
 
     /// <summary>
-    /// The connection, TLS done with <paramref name="host"/> as the name, and the route that carried it. Throws <see cref="CertificateMismatchException"/> when
-    /// every route answered with a certificate <paramref name="trust"/> refused, <see cref="ServerUnreachableException"/> (an <see cref="IOException"/>) when
-    /// none opened otherwise or <paramref name="timeout"/> ran out first, and <see cref="OperationCanceledException"/> when <paramref name="cancellationToken"/> was cancelled.
+    /// The connection, TLS done with <paramref name="host"/> as the name, and the route that carried it. Throws
+    /// <see cref="CertificateMismatchException"/> when every route answered with a certificate <paramref name="trust"/>
+    /// refused, <see cref="ServerUnreachableException"/> (an <see cref="IOException"/>) when none opened otherwise or
+    /// <paramref name="timeout"/> ran out first, and <see cref="OperationCanceledException"/> when
+    /// <paramref name="cancellationToken"/> was cancelled.
     /// </summary>
     public async Task<(Stream Stream, string Route)> OpenAsync(string host, Func<X509Certificate?, bool> trust, CancellationToken cancellationToken, TimeSpan? timeout = null)
     {
@@ -116,7 +123,8 @@ public sealed class ServerDialer
         finally
         {
             race.Cancel();
-            // A loser that finished TLS after the winner (or after the caller gave up) is closed: only one connection is ever handed out.
+            // A loser that finished TLS after the winner (or after the caller gave up) is closed: only one connection
+            // is ever handed out.
             foreach (var loser in running)
                 _ = loser.ContinueWith(static task => { if (task.IsCompletedSuccessfully) task.Result.Stream?.Dispose(); },
                     CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
@@ -127,8 +135,9 @@ public sealed class ServerDialer
     }
 
     /// <summary>
-    /// Whether the server with the certificate <paramref name="pin"/> answers on any of this dialer's routes: the TLS handshake only, closed straight after,
-    /// so nothing (no request, no token) is written to whatever answers. False for another certificate or no answer.
+    /// Whether the server with the certificate <paramref name="pin"/> answers on any of this dialer's routes: the TLS
+    /// handshake only, closed straight after, so nothing (no request, no token) is written to whatever answers. False
+    /// for another certificate or no answer.
     /// </summary>
     public async Task<bool> ProbeAsync(string host, byte[] pin, CancellationToken cancellationToken)
     {
@@ -143,8 +152,9 @@ public sealed class ServerDialer
     }
 
     /// <summary>
-    /// Whether the server with the certificate <paramref name="pin"/> answers on <paramref name="route"/>: the TLS handshake only, closed straight after,
-    /// so nothing (no request, no token) is written to whatever answers. False for another certificate or no answer; how the server is found on the tailnet.
+    /// Whether the server with the certificate <paramref name="pin"/> answers on <paramref name="route"/>: the TLS
+    /// handshake only, closed straight after, so nothing (no request, no token) is written to whatever answers. False
+    /// for another certificate or no answer; how the server is found on the tailnet.
     /// </summary>
     public static async Task<bool> ProbeAsync(ServerRoute route, string host, byte[] pin, CancellationToken cancellationToken)
     {
@@ -176,8 +186,9 @@ public sealed class ServerDialer
         return [.. routes.Where(route => route.Kind == preferred), .. routes.Where(route => route.Kind != preferred)];
     }
 
-    // What says the most about why the server could not be reached: a door that found the node signed out, the device busy or another device in its place
-    // tells the person what to do, where a home address that did not answer away from home says only that they are away.
+    // What says the most about why the server could not be reached: a door that found the node signed out, the device
+    // busy or another device in its place tells the person what to do, where a home address that did not answer away
+    // from home says only that they are away.
     private static Exception? Telling(List<RouteFailure> failures) =>
         failures.OrderBy(failure => failure.Error switch
         {
@@ -201,7 +212,8 @@ public sealed class ServerDialer
 
     private sealed record Attempt(ServerRoute Route, Stream? Stream, Exception? Error);
 
-    // One route: its connection, then TLS over it. Never throws, so a loser that fails after the race is decided leaves no unobserved exception.
+    // One route: its connection, then TLS over it. Never throws, so a loser that fails after the race is decided leaves
+    // no unobserved exception.
     private static async Task<Attempt> AttemptAsync(ServerRoute route, string host, Func<X509Certificate?, bool> trust, CancellationToken cancellationToken)
     {
         Stream? raw = null;
@@ -214,7 +226,8 @@ public sealed class ServerDialer
             await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
             {
                 TargetHost = host.Trim('[', ']'),
-                // The pin is the whole of the trust, as on the direct connection: chain and name errors are expected for a self-signed certificate.
+                // The pin is the whole of the trust, as on the direct connection: chain and name errors are expected
+                // for a self-signed certificate.
                 RemoteCertificateValidationCallback = (_, certificate, _, _) =>
                 {
                     if (trust(certificate)) return true;

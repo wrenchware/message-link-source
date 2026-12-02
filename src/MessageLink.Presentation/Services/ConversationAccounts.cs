@@ -18,7 +18,7 @@ public static class ConversationAccounts
         {
             var people = MergeSuggestions.Counterparts(chat).ToArray();
             // Google already fills Phone only for its visible/listed counterparts. Hidden RCS rows can include this
-            // account without IsSelf, so reading their ids back as numbers exposes our own number as another account.
+            // account without IsSelf, so reading their ids back as numbers shows the account's own number as another account.
             if (chat.Network.Equals("Google Messages", StringComparison.OrdinalIgnoreCase))
                 people = people.Where(p => Phone(p.Phone) is not null).ToArray();
             if (people.Length == 0)

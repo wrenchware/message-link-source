@@ -5,12 +5,13 @@ namespace MessageLink.Protocol;
 
 /// <summary>
 /// What the typing router is to the window. <c>CanReceive</c> and <c>CanSend</c> are the server's flags from its pushed
-/// state. Starting and stopping typing cross as <c>typing.set</c>; the plain call is not admitted, and the private-reading gate over this
-/// proxy passes the admission it decided (<see cref="IAdmittedTypingService"/>). The typing of others comes down the connection's event
-/// feed as <c>typing</c> frames: every <see cref="WatchAsync"/> hears them from the moment it subscribes, newest snapshot per
-/// conversation, with nothing replayed (a connection that is lost and comes back misses what changed meanwhile, and what was showing
-/// expires by its own <c>ExpiresAt</c>). Typing is sent only to a feed that asked for it, which <see cref="RealtimeFeedProxy"/> does when
-/// it has a state cache.
+/// state. Starting and stopping typing cross as <c>typing.set</c>; the plain call is not admitted, and the
+/// private-reading gate over this proxy passes the admission it decided (<see cref="IAdmittedTypingService"/>). The
+/// typing of others comes down the connection's event feed as <c>typing</c> frames: every <see cref="WatchAsync"/>
+/// hears them from the moment it subscribes, newest snapshot per conversation, with nothing replayed (a connection that
+/// is lost and comes back misses what changed meanwhile, and what was showing expires by its own <c>ExpiresAt</c>).
+/// Typing is sent only to a feed that asked for it, which <see cref="RealtimeFeedProxy"/> does when it has a state
+/// cache.
 /// </summary>
 public sealed class TypingProxy(ProtocolClient client, ServerStateCache state) : IAdmittedTypingService
 {

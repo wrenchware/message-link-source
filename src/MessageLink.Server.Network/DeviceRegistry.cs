@@ -6,34 +6,40 @@ using MessageLink.Protocol;
 namespace MessageLink.Server.Network;
 
 /// <summary>
-/// The devices paired with a network server. A device's token is 32 random bytes made at pairing and handed over once; the server keeps
-/// only its SHA-256, with the device's name, when it paired and when it was last seen, in <c>&lt;data&gt;/devices.json</c>, sealed through the server's
-/// <see cref="IStateProtector"/>. A token is checked against every device in fixed time. Revoking a device removes it at once, so its token is refused from the
-/// next upgrade on, and raises <see cref="Revoked"/> for the server to close its connections. A file that cannot be read stops the server rather than being
-/// replaced: an empty list would print a pairing code and then overwrite every pairing.
+/// The devices paired with a network server. A device's token is 32 random bytes made at pairing and handed over once;
+/// the server keeps only its SHA-256, with the device's name, when it paired and when it was last seen, in
+/// <c>&lt;data&gt;/devices.json</c>, sealed through the server's <see cref="IStateProtector"/>. A token is checked
+/// against every device in fixed time. Revoking a device removes it at once, so its token is refused from the next
+/// upgrade on, and raises <see cref="Revoked"/> for the server to close its connections. A file that cannot be read
+/// stops the server rather than being replaced: an empty list would print a pairing code and then overwrite every
+/// pairing.
 /// <para>
-/// Every write numbers the list (a generation, sealed inside it) and, when the server has a keys folder apart from its data (the Linux server's <c>/keys</c>),
-/// records that number there too (<see cref="GenerationFile"/>). An older list put back over the newer one, such as a backup of the data restored, would
-/// bring back the devices revoked since; it is refused at start (<c>server devices rolled_back action=refused</c>) rather than trusted. Deleting the list
-/// is still the way to unpair everything: no list means no devices, whatever the number says. A list ahead of the number (a stop between the two writes)
-/// is taken. A restored copy of the keys volume rolls the number back with it, so the README also tells the owner to revoke again after a restore.
+/// Every write numbers the list (a generation, sealed inside it) and, when the server has a keys folder apart from its
+/// data (the Linux server's <c>/keys</c>), records that number there too (<see cref="GenerationFile"/>). An older list
+/// put back over the newer one, such as a backup of the data restored, would bring back the devices revoked since; it
+/// is refused at start (<c>server devices rolled_back action=refused</c>) rather than trusted. Deleting the list is
+/// still the way to unpair everything: no list means no devices, whatever the number says. A list ahead of the number
+/// (a stop between the two writes) is taken. A restored copy of the keys volume rolls the number back with it, so the
+/// README also tells the server's owner to revoke again after a restore.
 /// </para>
 /// </summary>
 internal sealed class DeviceRegistry
 {
     public const string FileName = "devices.json";
-    /// <summary>The generation of the newest list written, in the keys folder: a decimal number, nothing secret, private all the same.</summary>
+    /// <summary>The generation of the newest list written, in the keys folder: a decimal number, nothing secret,
+    /// private all the same.</summary>
     public const string GenerationFile = "devices.generation";
     /// <summary>The most devices a server keeps; a pairing past it is refused.</summary>
     public const int MaxDevices = 32;
 
     private sealed record Device(string Id, string Name, DateTimeOffset Created, DateTimeOffset? LastSeen, byte[] Hash, DeviceSystem? System = null);
     private sealed record StoredDevice(string Id, string Name, DateTimeOffset Created, DateTimeOffset? LastSeen, string Hash, DeviceSystem? System = null);
-    // The list as written since generations: a list from before them was a bare array, read as generation 0.
+    // The list with its generation: an earlier list without one is a bare array, read as generation 0.
     private sealed record StoredList(long Generation, List<StoredDevice> Devices);
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    // A device seen again within this is not written again: a reconnecting client must not turn into a stream of writes.
+    // A device seen again within this is not written again: a reconnecting client must not turn into a stream of
+    // writes.
     private static readonly TimeSpan SeenGranularity = TimeSpan.FromMinutes(1);
 
     private readonly string path;
@@ -53,12 +59,14 @@ internal sealed class DeviceRegistry
         this.generationPath = generationPath; this.generation = generation;
     }
 
-    /// <summary>The record of the restore this server was made from, when it was: an unknown token may then be a device from after the backup.</summary>
+    /// <summary>The record of the restore this server was made from, when it was: an unknown token may then be a device
+    /// from after the backup.</summary>
     internal MessageLink.Server.Backup.RestoredMark? Restored { get; set; }
 
     /// <summary>
-    /// Whether a token no device holds is answered as a device from before a restore (<see cref="MessageLink.Server.Backup.RestoredMark"/>): the server was restored from a
-    /// backup, recently enough, and the token is not one removed since.
+    /// Whether a token no device holds is answered as a device from before a restore
+    /// (<see cref="MessageLink.Server.Backup.RestoredMark"/>): the server was restored from a backup, recently enough,
+    /// and the token is not one removed since.
     /// </summary>
     public bool RefusesAsRestored(byte[]? presented) =>
         presented is { Length: ClientToken.Length } && Restored is { } mark && mark.RefusesAsRestored(SHA256.HashData(presented), time.GetUtcNow());
@@ -80,8 +88,9 @@ internal sealed class DeviceRegistry
     }
 
     /// <summary>
-    /// Reads the devices kept in <paramref name="folder"/>; none when there is no file. Throws <see cref="InvalidDataException"/> for a file that cannot be
-    /// read back, or that is older than the generation recorded in <paramref name="keysFolder"/> (when one is given).
+    /// Reads the devices kept in <paramref name="folder"/>; none when there is no file. Throws
+    /// <see cref="InvalidDataException"/> for a file that cannot be read back, or that is older than the generation
+    /// recorded in <paramref name="keysFolder"/> (when one is given).
     /// </summary>
     public static async Task<DeviceRegistry> LoadAsync(string folder, IStateProtector protector, TimeProvider time, Action<string> log, string? keysFolder = null)
     {
@@ -131,7 +140,8 @@ internal sealed class DeviceRegistry
         return new DeviceRegistry(path, protector, time, log, devices, generationPath, Math.Max(generation, recorded));
     }
 
-    // The recorded generation; 0 when there is none yet (a first start, or a server from before generations). One that cannot be read is not guessed at.
+    // The recorded generation; 0 when there is none yet (a first start, or an earlier list without one). One that
+    // cannot be read is not guessed at.
     private static long ReadGeneration(string? path, Action<string> log)
     {
         if (path is null || !File.Exists(path)) return 0;
@@ -145,7 +155,8 @@ internal sealed class DeviceRegistry
         throw new InvalidDataException("The record of the paired devices' generation cannot be read.");
     }
 
-    /// <summary>The id of the device whose token <paramref name="presented"/> is, or null. Every device is compared, in fixed time, whatever matched first.</summary>
+    /// <summary>The id of the device whose token <paramref name="presented"/> is, or null. Every device is compared, in
+    /// fixed time, whatever matched first.</summary>
     public string? Authenticate(byte[]? presented)
     {
         if (presented is not { Length: ClientToken.Length }) return null;
@@ -168,7 +179,8 @@ internal sealed class DeviceRegistry
         lock (gate) return [.. devices.Select(device => new PairedDevice(device.Id, device.Name, device.Created, device.LastSeen, device.Id == current))];
     }
 
-    /// <summary>A new device and its token, kept before this returns; null when <see cref="MaxDevices"/> are paired already. The token is in nothing this keeps.</summary>
+    /// <summary>A new device and its token, kept before this returns; null when <see cref="MaxDevices"/> are paired
+    /// already. The token is in nothing this keeps.</summary>
     public async Task<(string Id, byte[] Token)?> AddAsync(string name)
     {
         var token = RandomNumberGenerator.GetBytes(ClientToken.Length);
@@ -219,9 +231,9 @@ internal sealed class DeviceRegistry
     }
 
     /// <summary>
-    /// Removes the device, keeps the list, then raises <see cref="Revoked"/>. False when there was no such device. A list that cannot be written fails the
-    /// revoke and puts the device back where it was: a revoke kept only in memory would quietly come undone at the next start, so the owner is told
-    /// instead and can try again.
+    /// Removes the device, keeps the list, then raises <see cref="Revoked"/>. False when there was no such device. A
+    /// list that cannot be written fails the revoke and puts the device back where it was: a revoke kept only in memory
+    /// would quietly come undone at the next start, so the server's owner is told instead and can try again.
     /// </summary>
     public async Task<bool> RevokeAsync(string id)
     {
@@ -258,8 +270,9 @@ internal sealed class DeviceRegistry
     }
 
     /// <summary>
-    /// Gives the device a new name (cleaned as a name given at pairing is) and keeps the list. Null when there was no such device. A list that cannot be written fails
-    /// the rename and puts the old name back, as a revoke does: a name kept only in memory would quietly come undone at the next start.
+    /// Gives the device a new name (cleaned as a name given at pairing is) and keeps the list. Null when there was no
+    /// such device. A list that cannot be written fails the rename and puts the old name back, as a revoke does: a name
+    /// kept only in memory would quietly come undone at the next start.
     /// </summary>
     public async Task<string?> RenameAsync(string id, string name)
     {
@@ -295,13 +308,15 @@ internal sealed class DeviceRegistry
         return clean;
     }
 
-    /// <summary>What the device said it runs, and where it last connected from; null until it has connected since this was kept.</summary>
+    /// <summary>What the device said it runs, and where it last connected from; null until it has connected since this
+    /// was kept.</summary>
     public DeviceSystem? SystemOf(string id)
     {
         lock (gate) return devices.FirstOrDefault(device => device.Id == id)?.System;
     }
 
-    /// <summary>Notes what the device runs and where it connected from, as its hello said; written in the background, and only when something changed.</summary>
+    /// <summary>Notes what the device runs and where it connected from, as its hello said; written in the background,
+    /// and only when something changed.</summary>
     public void Describe(string id, DeviceSystem system)
     {
         system = system.Cleaned();
@@ -339,7 +354,8 @@ internal sealed class DeviceRegistry
         });
     }
 
-    // The whole list, written to a temporary file (the owner's alone off Windows) and moved over the old one. One write at a time, each of the latest list.
+    // The whole list, written to a temporary file (private to the server's account off Windows) and moved over the old
+    // one. One write at a time, each of the latest list.
     private async Task SaveAsync()
     {
         await writing.WaitAsync().ConfigureAwait(false);
@@ -349,7 +365,8 @@ internal sealed class DeviceRegistry
             lock (gate) snapshot = [.. devices.Select(device => new StoredDevice(device.Id, device.Name, device.Created, device.LastSeen, Convert.ToBase64String(device.Hash), device.System))];
             var next = Generation + 1;
             var sealedBytes = await protector.ProtectAsync(JsonSerializer.SerializeToUtf8Bytes(new StoredList(next, snapshot), Json)).ConfigureAwait(false);
-            // The list first, then its number: a stop between them leaves a list ahead of the number, which a start takes; never the other way round.
+            // The list first, then its number: a stop between them leaves a list ahead of the number, which a start
+            // takes; never the other way round.
             await WritePrivateAsync(path, sealedBytes).ConfigureAwait(false);
             Interlocked.Exchange(ref generation, next);
             if (generationPath is not null)
@@ -358,7 +375,7 @@ internal sealed class DeviceRegistry
         finally { writing.Release(); }
     }
 
-    // Written to a temporary file (the owner's alone off Windows), flushed, and moved over the old one.
+    // Written to a temporary file (private to the server's account off Windows), flushed, and moved over the old one.
     private static async Task WritePrivateAsync(string target, byte[] bytes)
     {
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);
@@ -373,10 +390,12 @@ internal sealed class DeviceRegistry
         File.Move(temporary, target, true);
     }
 
-    // What a device calls itself, as a list shows it: trimmed, no control characters, cut to the longest kept, and never empty.
+    // What a device calls itself, as a list shows it: trimmed, no control characters, cut to the longest kept, and
+    // never empty.
     internal static string CleanName(string? name)
     {
-        // Format characters too (a right-to-left override, a zero-width joiner): a name asking to join is anyone's on the home network, and is read at the moment of approving it.
+        // Format characters too (a right-to-left override, a zero-width joiner): a name asking to join is anyone's on
+        // the home network, and is read at the moment of approving it.
         var clean = new string([.. (name ?? "").Where(c => !char.IsControl(c) && char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.Format)]).Trim();
         if (clean.Length > NetworkPairing.MaxDeviceName) clean = clean[..NetworkPairing.MaxDeviceName].TrimEnd();
         if (char.IsHighSurrogate(clean.LastOrDefault())) clean = clean[..^1];
@@ -385,8 +404,8 @@ internal sealed class DeviceRegistry
 }
 
 /// <summary>
-/// What a paired device runs, as its hello said (<see cref="HelloFrame.Os"/>), and the address it last connected from, for the server page only. Words the
-/// device chose, so each is cleaned as a name is and the page shows them as text.
+/// What a paired device runs, as its hello said (<see cref="HelloFrame.Os"/>), and the address it last connected from,
+/// for the server page only. Words the device chose, so each is cleaned as a name is and the page shows them as text.
 /// </summary>
 internal sealed record DeviceSystem(string? Client, string? App, string? Os, string? OsVersion, string? Model, string? Address, bool ViaTailnet)
 {

@@ -49,8 +49,8 @@ internal static class GooglePairingFailure
         "pair_cancelled" => "Pairing was canceled on your phone.",
         "pair_timeout" => "Your phone didn't confirm in time. Try again, and tap the emoji when Google Messages asks.",
         // Client attestation (codes 32, 33, 35): the phone's Google Messages checks the pairing app in a way this app cannot
-        // pass yet (mautrix/gmessages#91). Retrying cannot help, and nothing here is the user's doing. The library reports
-        // these as an unknown error, which read as "did not finish connecting... try again" until 0.1.306.
+        // pass yet (https://github.com/mautrix/gmessages/issues/91). Retrying cannot help, and nothing here is the user's doing. The library reports
+        // these as an unknown error, which would read as "did not finish connecting... try again".
         _ when code.StartsWith("pair_attestation_", StringComparison.Ordinal) =>
             $"Google Messages on your phone now asks for a check Message Link can't pass (code {code[(code.LastIndexOf('_') + 1)..]}), so a new pairing can't finish.",
         // The phone's own timeouts (codes 2, 3 and 6): the emoji step ran out or arrived late.
@@ -68,7 +68,7 @@ internal static class GooglePairingFailure
 // is filed under.
 internal static class GooglePairingIdentity
 {
-    // The device id as the session file writes it (its raw JSON text, which the profile has always hashed), and the
+    // The device id as the session file writes it (its raw JSON text, which the profile hashes), and the
     // Google account it belongs to.
     public static (string? Device, string? Account) Identity(JsonElement session)
     {

@@ -38,12 +38,12 @@ public sealed record ChatSummary(string Id, string AccountId, string Title, stri
     // LocalPreferenceChatReader folds it into IsMuted and MutedUntil. Appended.
     ServiceMute? ServiceMute = null,
     // A Marketplace buyer and seller's chat (Messenger says so by the chat's own kind). Appended, and written only when
-    // true, so every saved row
-    // and wire copy of any other conversation reads exactly as before.
+    // true, so no saved row or wire copy of any other conversation carries it.
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     bool IsMarketplace = false);
 // A mute the service reports. Until: when it ends; null for a mute until turned off. Key: how a mute set aside on this
-// PC names the one it set aside, so a newer mute from the service shows again (LocalChatPreferences.ServiceMuteSetAside).
+// PC names the one it set aside, so a newer mute from the service shows again
+// (LocalChatPreferences.ServiceMuteSetAside).
 public sealed record ServiceMute(DateTimeOffset? Until)
 {
     public long Key => Until?.ToUnixTimeMilliseconds() ?? -1;
@@ -54,17 +54,18 @@ public sealed record ServiceMute(DateTimeOffset? Until)
 // back to cover the rest. Null means only the switch line itself is known.
 public sealed record SavedEncryptionSwitch(bool Encrypted, DateTimeOffset At, DateTimeOffset? SavedThrough = null);
 public sealed record ChatParticipant(string Id, string DisplayName, string? AvatarUrl = null, bool? IsSelf = null,
-    // A provider-supplied phone number for display and contact matching. Appended because participants are built positionally.
+    // A provider-supplied phone number for display and contact matching. Appended because participants are built
+    // positionally.
     string? Phone = null,
     // A provider-supplied handle, never an opaque person id. Appended for saved/positional compatibility.
     string? Username = null,
-    // The service says this person is one of the account's saved contacts (Google Messages: the phone gives a first name
-    // only for those). Null where the service does not say, which is never read as yes. Appended.
+    // The service says this person is one of the account's saved contacts (Google Messages: the phone gives a first
+    // name only for those). Null where the service does not say, which is never read as yes. Appended.
     bool? IsContact = null);
 
-// Unknown capability values remain unknown; flags alone never enable an unimplemented action.
-// RenameGroup, AddMembers, RemoveMembers: changes to an existing group, each seen by everybody in it, offered only where
-// the provider has said this account may make them for this conversation (Messenger's ordinary groups). Appended.
+// Unknown capability values remain unknown; flags alone never enable an unimplemented action. RenameGroup, AddMembers,
+// RemoveMembers: changes to an existing group, each seen by everybody in it, offered only where the provider has said
+// this account may make them for this conversation (Messenger's ordinary groups). Appended.
 public sealed record ChatCapabilities(int? Reply, int? Edit, int? Delete, int? Reaction,
     bool? ReadReceipts, bool? TypingNotifications, int? MaxTextLength = null,
     bool? RenameGroup = null, bool? AddMembers = null, bool? RemoveMembers = null)
@@ -85,27 +86,31 @@ public sealed record ChatMessage(string Id, string ChatId, string SenderId, stri
     // The network reports that this message itself went end-to-end encrypted (Google Messages marks each one). Null is
     // unknown, never "not encrypted". Appended: built positionally.
     bool? IsEncrypted = null,
-    // Our own message's copy as the provider returns it can carry the id the send's receipt named it by — Google Messages'
-    // transaction id, which is not the message's id. It is how a still-pending send knows its copy has arrived, exactly
-    // and not by guessing from the time. Null for a provider that answers a receipt with the message's own id. Appended.
+    // The copy of a message this account sent, as the provider returns it, can carry the id the send's receipt named it
+    // by — Google Messages' transaction id, which is not the message's id. It is how a still-pending send knows its
+    // copy has arrived, exactly and not by guessing from the time. Null for a provider that answers a receipt with the
+    // message's own id. Appended.
     string? PendingId = null,
-    // A button a service's own line carries, as its app draws one: Messenger's "View buyer profile" after a Marketplace buyer's
-    // first line. On a message's bubble, a link under it: "Answer in Messenger" under a Marketplace Assistant question, whose
-    // buttons only Messenger can press. Written only when there is one, so every other saved row reads as before. Appended.
+    // A button a service's own line carries, as its app draws one: Messenger's "View buyer profile" after a Marketplace
+    // buyer's first line. On a message's bubble, a link under it: "Answer in Messenger" under a Marketplace Assistant
+    // question, whose buttons only Messenger can press. Written only when there is one, so no other saved row carries
+    // it. Appended.
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     NoticeAction? Action = null,
-    // An agent asking to run something, answered in the thread with Approve or Deny (Hermes: a terminal command its approvals hold). Only on such a
-    // message (Type "approval"), and written only then. Appended.
+    // An agent asking to run something, answered in the thread with Approve or Deny (Hermes: a terminal command its
+    // approvals hold). Only on such a message (Type "approval"), and written only then. Appended.
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     AgentApproval? Approval = null);
 /// <summary>A button on a service's own line: its words, and the https address it opens in the browser.</summary>
 public sealed record NoticeAction(string Title, string Url);
 
 /// <summary>
-/// What an agent asks to run and how the request stands. <paramref name="Command"/> is the agent's own text with its secrets already removed by the agent;
-/// <paramref name="Description"/> is why it was held. <paramref name="State"/> is one fixed word (<see cref="AgentApprovalStates"/>); <paramref name="Expires"/>
-/// is when the agent stops waiting and refuses it itself (null: the agent didn't say). <paramref name="Advised"/>: the agent's own safety check advised against it.
-/// <paramref name="Cut"/>: the command was too long to keep whole, so what is shown isn't all of it and it can only be denied here.
+/// What an agent asks to run and how the request stands. <paramref name="Command"/> is the agent's own text with its
+/// secrets already removed by the agent; <paramref name="Description"/> is why it was held. <paramref name="State"/> is
+/// one fixed word (<see cref="AgentApprovalStates"/>); <paramref name="Expires"/> is when the agent stops waiting and
+/// refuses it itself (null: the agent didn't say). <paramref name="Advised"/>: the agent's own safety check advised
+/// against it. <paramref name="Cut"/>: the command was too long to keep whole, so what is shown isn't all of it and it
+/// can only be denied here.
 /// </summary>
 public sealed record AgentApproval(string Command, string? Description, string State, DateTimeOffset? Expires = null, bool Advised = false, bool Cut = false)
 {
@@ -118,19 +123,21 @@ public static class AgentApprovalStates
 {
     /// <summary>Waiting for an answer.</summary>
     public const string Pending = "pending";
-    /// <summary>An answer was sent and its outcome is not known: still answerable while the agent waits, since a second answer to a settled request is refused.</summary>
+    /// <summary>An answer was sent and its outcome is not known: still answerable while the agent waits, since a second
+    /// answer to a settled request is refused.</summary>
     public const string Unknown = "unknown";
     public const string Approved = "approved";
     public const string Denied = "denied";
     /// <summary>Nobody answered in time: the agent refused it.</summary>
     public const string Expired = "expired";
-    /// <summary>The agent stopped waiting for another reason: its turn ended, the server restarted, or it was answered elsewhere.</summary>
+    /// <summary>The agent stopped waiting for another reason: its turn ended, the server restarted, or it was answered
+    /// elsewhere.</summary>
     public const string Closed = "closed";
 }
 public sealed record MessageAttachment(string? Name, string Type, string? MimeType, long? Size,
     bool IsVoiceNote, bool IsGif, bool IsSticker, string? Id = null, string? SourceUrl = null, double? Width = null, double? Height = null,
-    // null, "preview" (full size requested from the phone), "downloading" / "manual" / "failed" while the phone has not downloaded the
-    // media, or AttachmentAvailability.Deleted.
+    // null, "preview" (full size requested from the phone), "downloading" / "manual" / "failed" while the phone has not
+    // downloaded the media, or AttachmentAvailability.Deleted.
     string? Availability = null,
     // Where a shared reel, post or link leads. Appended rather than inserted: these are positional everywhere they are
     // built, so a new field in the middle silently rebinds the ones after it.
@@ -143,13 +150,15 @@ public sealed record MessageAttachment(string? Name, string Type, string? MimeTy
     string? Caption = null,
     // How long a recording runs, when the network says so before it is downloaded (a Google Voice voicemail). Appended.
     double? DurationSeconds = null,
-    // What the service's button on a shared card says ("View listing"), in its words. The card itself is what opens. Appended.
+    // What the service's button on a shared card says ("View listing"), in its words. The card itself is what opens.
+    // Appended.
     string? ActionTitle = null);
 public static class AttachmentAvailability
 {
     /// <summary>
-    /// The file was deleted from the server's file store (a Hermes file deleted on the server's page). The message keeps the
-    /// attachment, with its name and nothing to fetch it by, and its card says so: nothing on it opens or saves.
+    /// The file was deleted from the server's file store (a Hermes file deleted on the server's page). The message
+    /// keeps the attachment, with its name and nothing to fetch it by, and its card says so: nothing on it opens or
+    /// saves.
     /// </summary>
     public const string Deleted = "deleted";
     public static bool IsDeleted(MessageAttachment attachment) => attachment.Availability == Deleted;
@@ -162,8 +171,9 @@ public sealed record MessageDelivery(string? SendState, int? DeliveredParticipan
     IReadOnlyList<string>? ReadMark = null)
 {
     /// <summary>
-    /// A send of this PC's that has not settled into the service's copy (Outbox), drawn as a row of its own: its state as the app
-    /// knows it. Never set on a service's message and never on the wire, where SendState stays the wire's word.
+    /// A send of this PC's that has not settled into the service's copy (Outbox), drawn as a row of its own: its state
+    /// as the app knows it. Never set on a service's message and never on the wire, where SendState stays the wire's
+    /// word.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore] public LocalSend? Local { get; init; }
 }
@@ -171,5 +181,6 @@ public sealed record MessageDelivery(string? SendState, int? DeliveredParticipan
 /// <summary>Where a send of this PC's is, as its row shows it.</summary>
 public enum LocalSendState { Sending, Held, Pending, Unconfirmed, Unknown, Rejected, AttachmentRejected }
 
-/// <summary>A send of this PC's as its row shows it: the state, the service's reason when it refused, and whether it can be sent again from the row.</summary>
+/// <summary>A send of this PC's as its row shows it: the state, the service's reason when it refused, and whether it
+/// can be sent again from the row.</summary>
 public sealed record LocalSend(LocalSendState State, string? Explanation = null, bool CanRetry = false);

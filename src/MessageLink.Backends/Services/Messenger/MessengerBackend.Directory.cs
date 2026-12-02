@@ -19,8 +19,9 @@ internal sealed partial class MessengerBackend : IContactBackend, IDirectChatLoo
         if (accountId != Models.Account || helper is not { } started)
             throw new BackendException(BackendFailure.Unavailable, "Connect Messenger in Settings first.");
         if (string.IsNullOrWhiteSpace(query) || query.Length > 1000) return [];
-        // The search rules of the window (three characters, 900 ms apart, answers kept five minutes) are held here, for whoever asks: see PacedDirectorySearch.
-        // Answers are kept per connection (a new sign-in is a new helper), so a person who signs in as somebody else is never shown the last one's results.
+        // The search rules of the window (three characters, 900 ms apart, answers kept five minutes) are held here, for
+        // whoever asks: see PacedDirectorySearch. Answers are kept per connection (a new sign-in is a new helper), so a
+        // person who signs in as somebody else is never shown the last one's results.
         return await directorySearch.SearchAsync(accountId + "#" + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(started), query, async text =>
         {
             try
@@ -52,8 +53,8 @@ internal sealed partial class MessengerBackend : IContactBackend, IDirectChatLoo
         return found is null ? null : Models.Map(found);
     }
 
-    // A conversation of the list as last read, without asking the helper: how a server with no window's catalogue presents a
-    // kept search's conversations (MessengerKeptHistory's liveChat).
+    // A conversation of the list as last read, without asking the helper: how a server with no window's catalogue
+    // presents a kept search's conversations (MessengerKeptHistory's liveChat).
     internal ChatSummary? KnownChat(string chatId)
     {
         if (!Models.Owns(chatId)) return null;
@@ -87,8 +88,8 @@ internal sealed partial class MessengerBackend : IContactBackend, IDirectChatLoo
                 _ => "Messenger may have started the conversation. Refresh chats before trying again."
             });
         }
-        // The helper refuses these before asking Facebook anything, so nothing was made: a plain failure. Reported as an
-        // unknown outcome it closed New chat to that person for good.
+        // The helper refuses these before asking Facebook anything, so nothing was made: a plain failure. Reported as
+        // an unknown outcome, it would close New chat to that person for good.
         catch (InvalidOperationException ex) when (ex.Message is "invalid_input" or "login_required" or "not_connected")
         {
             throw new SendException(false, ex.Message is "invalid_input"

@@ -74,8 +74,8 @@ func TestNeedsLink(t *testing.T) {
 	}
 }
 
-// The page names the owner's Messages phones by their node names, with each key's expiry, and counts the people on the tailnet: a server, another
-// person's phone named like ours, and tagged devices are never listed as the owner's phones.
+// The page names the owner's Message Link phones by their node names, with each key's expiry, and counts the people on the tailnet: a server,
+// another person's phone named like a Message Link one, and tagged devices are never listed as the owner's phones.
 func TestPhones(t *testing.T) {
 	expires := time.Date(2027, 4, 1, 0, 0, 0, 0, time.UTC)
 	tagged := views.SliceOf([]string{"tag:server"})

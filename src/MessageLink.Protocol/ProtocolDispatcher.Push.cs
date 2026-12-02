@@ -12,8 +12,8 @@ public sealed partial class ProtocolDispatcher
             await port.RegisterAsync(registration, ct).ConfigureAwait(false);
             return new Done();
         });
-        // Protocol 27: served only to a connection that negotiated it; any device may ask either (a test is answered by the phone it went to, and the status
-        // names only what devices.list already gives every device).
+        // Protocol 27: served only to a connection that negotiated it; any device may ask either (a test is answered by
+        // the phone it went to, and the status names only what devices.list already gives every device).
         routes[ProtocolMethods.PushTestShown] = new(typeof(PushTestShownParams), typeof(Done), null, Own: async (connection, request, _, ct) =>
         {
             var port = connection.PushTestPort();

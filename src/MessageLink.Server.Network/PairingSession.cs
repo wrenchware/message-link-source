@@ -5,10 +5,12 @@ using MessageLink.Protocol;
 namespace MessageLink.Server.Network;
 
 /// <summary>
-/// A connection that came in with the pairing code (<see cref="NetworkPairing"/>): it may say hello and make one <c>pair.claim</c>, and then it is closed. It
-/// never reaches a dispatcher, so nothing else of the protocol is served to it: any other request is answered <c>forbidden</c> and ends it, and so does a
-/// claim that names a code other than the one the connection was let in with. It has <see cref="Deadline"/> in all. Logs only
-/// <c>server pairing refused reason=code|full|method</c> and the registry's <c>server device paired id=</c>; never the code, the name or the token.
+/// A connection that came in with the pairing code (<see cref="NetworkPairing"/>): it may say hello and make one
+/// <c>pair.claim</c>, and then it is closed. It never reaches a dispatcher, so nothing else of the protocol is served
+/// to it: any other request is answered <c>forbidden</c> and ends it, and so does a claim that names a code other than
+/// the one the connection was let in with. It has <see cref="Deadline"/> in all. Logs only
+/// <c>server pairing refused reason=code|full|method</c> and the registry's <c>server device paired id=</c>; never the
+/// code, the name or the token.
 /// </summary>
 internal static class PairingSession
 {
@@ -81,7 +83,8 @@ internal static class PairingSession
         try { await channel.SendAsync(Frames.Serialize(ResponseFrame.Success(request.Id, new PairClaimed(device.Id, ClientToken.Encode(device.Token)))), cancellationToken).ConfigureAwait(false); }
         catch (Exception)
         {
-            // Its token never left: kept, it would take one of the slots as a device nobody holds, "Never connected" until the owner revoked it. The code stays spent.
+            // Its token never left: kept, it would take one of the slots as a device nobody holds, "Never connected"
+            // until the server's owner revoked it. The code stays spent.
             log("server pairing undone reason=send");
             try { await devices.RevokeAsync(device.Id).ConfigureAwait(false); }
             catch (Exception ex) { log($"server pairing undo failed type={ex.GetType().Name}"); }

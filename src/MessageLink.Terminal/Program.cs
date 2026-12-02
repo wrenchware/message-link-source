@@ -87,7 +87,7 @@ switch (command)
         return await JoinCommand.LeaveAsync(context);
 }
 
-// The console: the session and the terminal live on one thread, as the window's console lived on the interface thread.
+// The console: the session and the terminal live on one thread, as a window's views live on its interface thread.
 return TerminalLoop.Run(async () =>
 {
     var link = await ServerConnector.ConnectAsync(context, quit.Token);

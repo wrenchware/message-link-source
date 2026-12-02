@@ -148,7 +148,7 @@ func expectAnswer(t *testing.T, step string, result any, code, outcome, conversa
 	}
 }
 
-// The owner's minute: a send checks the phone's description of the conversation from the last minute
+// A send checks the phone's description of the conversation from the last minute
 // rather than asking the phone first, and asks it again once the description is a minute old.
 func TestSendTrustsTheConversationForAMinute(t *testing.T) {
 	a, relay, phone, clock := sendingAdapter(t, true)

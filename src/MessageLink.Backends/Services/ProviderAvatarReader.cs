@@ -15,23 +15,23 @@ public sealed class ProviderAvatarReader(IChatReader chats, IMediaReader media, 
     public event EventHandler<string>? Changed;
     // Which providers keep a picture worth putting on disk, and which need their identifier carried, are both declared
     // once in ProviderMedia rather than listed again here. A provider missing from that table downloads every avatar
-    // at every launch, which is what Instagram did until it was added.
+    // at every launch.
     private static bool Cacheable(string source) => ProviderMedia.AvatarIsCacheable(source);
     private static string CacheKey(string source) => "provider-avatar:" + source;
     // The last picture a conversation showed, under the conversation's own id, which is the same in every session.
-    // Google Messages names an avatar differently in every helper session, so its pictures were never found on disk
-    // again, and a row whose saved summary carries no source had to wait for its service to connect before asking
-    // which picture to show — nine seconds for Messenger at one launch. Both drew initials first and then popped a
-    // photo in. The kept picture is shown at once and checked against the provider a little later.
+    // Google Messages names an avatar differently in every helper session, so a picture kept by that name is never
+    // found on disk again, and a row whose saved summary carries no source would wait for its service to connect before
+    // asking which picture to show (nine seconds for Messenger at one measured launch), drawing initials first and then
+    // popping a photo in. The kept picture is shown at once and checked against the provider a little later.
     private static string ChatKey(string chatId) => "chat-avatar:" + chatId;
     private static MessageAttachment AvatarSource(string source) => new(null, "img", null, null, false, false, false,
         ProviderMedia.AvatarCarriesItsId(source) ? source : null, source);
     // The picture already on disk, without asking any service. Separate so a row whose picture is kept is never queued
-    // behind rows waiting on a provider that has not connected yet (ChatAvatar keeps the two apart).
-    // keepAs: the stable identity a picture is kept under when it is not a conversation's own — a group member's face,
-    // under the member's id, because Google renames the face itself every session. Defaults to the conversation.
-    // check: whether a kept picture is compared with the provider's a little later, as a row's is. Off for a notification's
-    // photo, which must never cause a service to be asked anything.
+    // behind rows waiting on a provider that has not connected yet (ChatAvatar keeps the two apart). keepAs: the stable
+    // identity a picture is kept under when it is not a conversation's own — a group member's face, under the member's
+    // id, because Google renames the face itself every session. Defaults to the conversation. check: whether a kept
+    // picture is compared with the provider's a little later, as a row's is. Off for a notification's photo, which must
+    // never cause a service to be asked anything.
     public async Task<byte[]?> ReadKeptAsync(string? chatId, string? supplied, CancellationToken token, string? keepAs = null, bool check = true)
     {
         var at = await ProfileEpochs.ReadAsync(tokens, token);
@@ -41,9 +41,9 @@ public sealed class ProviderAvatarReader(IChatReader chats, IMediaReader media, 
     public async Task<byte[]?> ReadAsync(string? chatId, string? supplied, CancellationToken token, string? keepAs = null) =>
         (await ReadOrWaitAsync(chatId, supplied, token, keepAs)).Bytes;
 
-    // What a read found. WaitingFor names the service (AvatarConnectRetry.Service) a source could not be asked of because
-    // it had not connected yet, when nothing else answered: that is no answer about the picture, and the avatar asks again
-    // once that service connects rather than taking it as "no picture" (ChatAvatar).
+    // What a read found. WaitingFor names the service (AvatarConnectRetry.Service) a source could not be asked of
+    // because it had not connected yet, when nothing else answered: that is no answer about the picture, and the avatar
+    // asks again once that service connects rather than taking it as "no picture" (ChatAvatar).
     public readonly record struct AvatarRead(byte[]? Bytes, string? WaitingFor);
 
     public async Task<AvatarRead> ReadOrWaitAsync(string? chatId, string? supplied, CancellationToken token, string? keepAs = null)
@@ -152,8 +152,8 @@ public sealed class ProviderAvatarReader(IChatReader chats, IMediaReader media, 
 
     // The kept picture is checked once the providers have had time to connect. A different picture replaces it and is
     // announced under the conversation id; the same one, or no answer at all, leaves what is on screen alone. A service
-    // that answers that there is no picture any more takes the kept one away: kept forever, it was the face of whoever
-    // the conversation used to be.
+    // that answers that there is no picture any more takes the kept one away: kept forever, it would be the face of
+    // whoever the conversation was before.
     private void QueueChatRefresh(ProfileEpoch at, string keep, string? chatId, string? supplied, byte[] kept)
     {
         if (at.Profile is not { } profile) return;
@@ -187,8 +187,8 @@ public sealed class ProviderAvatarReader(IChatReader chats, IMediaReader media, 
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // Keep the kept face; the next session checks again. Named, because this catch once hid every failure
-                // to redraw a changed picture (ChatAvatar.ProviderAvatarChanged).
+                // Keep the kept face; the next session checks again. Logged by name, because a silent catch here would
+                // hide every failure to redraw a changed picture (ChatAvatar.ProviderAvatarChanged).
                 AppLog.Write($"avatar kept check failed error={ex.GetType().Name}");
             }
             catch { /* Closing. */ }
@@ -201,10 +201,10 @@ public sealed class ProviderAvatarReader(IChatReader chats, IMediaReader media, 
         source?.StartsWith("google-avatar:", StringComparison.Ordinal) == true ? "google" : ProviderMedia.DiagnosticFor(source);
 
     // Puts a fetched picture on disk and says whether it was the one already kept. The same bytes only renew the entry
-    // they came from: a rewrite would protect, purge, insert and commit on its own under the media cache's one gate, and
-    // after every launch nearly every kept avatar comes back unchanged, all of them in one burst that the open
+    // they came from: a rewrite would protect, purge, insert and commit on its own under the media cache's one gate,
+    // and after every launch nearly every kept avatar comes back unchanged, all of them in one burst that the open
     // conversation's photos wait behind. Renewals are batched with the cache's read marks. A different picture, or a
-    // fetch with nothing kept to compare against, is written as before.
+    // fetch with nothing kept to compare against, is written.
     private async Task<bool> KeepAsync(string profile, string id, byte[] bytes, byte[]? keptHash, CancellationToken token)
     {
         if (keptHash is not null && SHA256.HashData(bytes).AsSpan().SequenceEqual(keptHash))
@@ -258,9 +258,9 @@ public sealed class ProviderAvatarReader(IChatReader chats, IMediaReader media, 
         });
     }
 
-    // After their kept pictures were deleted: each id is announced, so a picture already decoded or drawn for it is dropped
-    // and asked for again. The sources remembered per conversation need nothing: they are read from the conversation's
-    // current summary and expire within minutes.
+    // After their kept pictures were deleted: each id is announced, so a picture already decoded or drawn for it is
+    // dropped and asked for again. The sources remembered per conversation need nothing: they are read from the
+    // conversation's current summary and expire within minutes.
     public void Forget(IEnumerable<string> ids)
     {
         foreach (var id in ids.Distinct(StringComparer.Ordinal)) Changed?.Invoke(this, id);

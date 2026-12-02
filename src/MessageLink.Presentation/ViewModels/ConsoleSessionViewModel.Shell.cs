@@ -271,7 +271,7 @@ public sealed partial class ConsoleSessionViewModel
     {
         get
         {
-            // Read from the host until it has some: they load from disk in the background as Messages starts the console.
+            // Read from the host until it has some: they load from disk in the background as Message Link starts the console.
             if (aliases is null || aliases.Count == 0 && !aliasesChanged)
             {
                 var read = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

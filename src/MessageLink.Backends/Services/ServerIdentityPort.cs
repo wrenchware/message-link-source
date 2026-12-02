@@ -7,12 +7,12 @@ using MessageLink.Presentation.Services;
 
 namespace MessageLink.App.Services;
 
-// The identities a client keys what it keeps by, computed from the backends and the Google session files. These are the rules the window
-// used on its own (App.SavedMessages, ProfileAsync, GoogleSessionProfile.HasSavedSession), moved to the server so that a client of another
-// process reads the same answer from the pushed state.
+// The identities a client keys what it keeps by, computed from the backends and the Google session files. The window's
+// rules (App.SavedMessages, ProfileAsync, GoogleSessionProfile.HasSavedSession), kept on the server so that a client of
+// another process reads the same answer from the pushed state.
 //
-// Provider aliases are not account identities: Messenger and Google both reuse their alias after sign-out. Resolve the current owner before
-// exposing any saved content from that alias.
+// Provider aliases are not account identities: Messenger and Google both reuse their alias after sign-out. Resolve the
+// current account before exposing any saved content from that alias.
 internal sealed class ServerIdentityPort : IServerIdentity
 {
     private readonly IAccessTokenStore tokens;
@@ -26,8 +26,8 @@ internal sealed class ServerIdentityPort : IServerIdentity
     private volatile bool keyUnreadable;
 
     /// <param name="followsFiles">
-    /// True for the host's own port: a host that is not told of every sign-in (the window used to say so with <c>Invalidate</c>) looks at the
-    /// files the key is read from and reads it again when they changed. The window's own port is left exactly as it was.
+    /// True for the host's own port: a host that is not told of every sign-in looks at the
+    /// files the key is read from and reads it again when they changed. The window's own port does not.
     /// </param>
     public ServerIdentityPort(IAccessTokenStore tokens, Func<bool> paired, Func<string?> messengerScope, Func<IReadOnlyList<string>> voiceKeys,
         Func<CancellationToken, Task<IReadOnlyList<string>>> instagramAccounts, bool followsFiles = false)
@@ -42,7 +42,8 @@ internal sealed class ServerIdentityPort : IServerIdentity
 
     public bool GooglePaired => paired();
 
-    // The window refreshes itself, as it always did, and the server follows its files; nothing here changes by itself that a listener must hear.
+    // The window refreshes itself, and the server follows its files; nothing here changes by itself that a listener
+    // must hear.
     public event EventHandler? Changed { add { } remove { } }
 
     public Task RefreshAsync(CancellationToken cancellationToken = default)
@@ -55,8 +56,9 @@ internal sealed class ServerIdentityPort : IServerIdentity
     {
         if (followsFiles) FollowFiles();
         var scopes = new List<AccountScope>();
-        // Whether a pairing is saved is a file check of its own, as the window made it: a key that cannot be read does not unpair Google
-        // (Settings would offer a first pairing over a saved one) and does not take the other accounts' scopes with it.
+        // Whether a pairing is saved is a file check of its own, as the window makes it: a key that cannot be read does
+        // not unpair Google (Settings would offer a first pairing over a saved one) and does not take the other
+        // accounts' scopes with it.
         var isPaired = paired();
         string? key = null;
         try { key = await tokens.GetAsync(cancellationToken); keyUnreadable = false; }
@@ -81,7 +83,8 @@ internal sealed class ServerIdentityPort : IServerIdentity
         var now = GoogleSessionProfile.IdentityStamp();
         lock (gate)
         {
-            // Only when what the key is derived from changed, not on every rewrite of the session (GoogleSessionProfile.IdentityStamp).
+            // Only when what the key is derived from changed, not on every rewrite of the session
+            // (GoogleSessionProfile.IdentityStamp).
             if (stamp is not null && !string.Equals(stamp, now, StringComparison.Ordinal)) profile.Refresh();
             stamp = now;
         }

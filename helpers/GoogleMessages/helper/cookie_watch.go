@@ -14,12 +14,10 @@ import (
 // Every nine minutes the helper says which cookies that added, changed or removed since it last looked, by name, and
 // hands the session to the app to save when anything did.
 //
-// Until 0.1.307 the helper also called accounts.google.com/RotateCookies on this schedule, as Chrome does to renew its
-// short-lived __Secure-1PSIDTS. For this client Google answered 200 and only ever changed the SIDCC cookies, which its
-// ordinary answers change anyway (`cookies merged` and `rotate=sidcc_only` side by side, every nine minutes, on
-// 2026-09-25), and a sign-in was refused two hours after it was made regardless. Upstream (mautrix-gmessages, whose
-// bridge Beeper runs) has never made the call. What renews the sign-in is the app's refresh from its kept browser
-// profile (MainWindow.GoogleRecovery).
+// The helper does not call accounts.google.com/RotateCookies, as Chrome does to renew its short-lived __Secure-1PSIDTS:
+// for this client Google answers 200 and only ever changes the SIDCC cookies, which its ordinary answers change anyway,
+// and a sign-in is refused two hours after it was made regardless. Upstream (mautrix-gmessages) never makes the call.
+// What renews the sign-in is the app's refresh from its kept browser profile (MainWindow.GoogleRecovery).
 const cookieWatchFirst = 2 * time.Minute
 const cookieWatchEvery = 9 * time.Minute
 

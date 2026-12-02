@@ -67,11 +67,13 @@ internal static class NativeAuthenticationWire
     }
 }
 
-// What a Connect click got: a sign-in started, one already open (the page says so rather than that it failed), or refused. An account refusal while
-// choosing the account is thrown instead (AccountRefusedException), for the page to say.
+// What a Connect click got: a sign-in started, one already open (the page says so rather than that it failed), or
+// refused. An account refusal while choosing the account is thrown instead (AccountRefusedException), for the page to
+// say.
 internal enum NativeAuthenticationStart { Started, Busy, Refused }
 
-// A page authorization owns exactly one authentication attempt. No normal client protocol or inbox is exposed by this pipe.
+// A page authorization owns exactly one authentication attempt. No normal client protocol or inbox is exposed by this
+// pipe.
 internal sealed class NativeAuthenticationHandoff(string root, IStateProtector protector, Func<string, bool> launch, Action<string> log, CancellationToken lifetime)
 {
     private readonly SemaphoreSlim gate = new(1);
@@ -125,8 +127,9 @@ internal sealed class NativeAuthenticationHandoff(string root, IStateProtector p
             if (path is not null) try { File.Delete(path); } catch (Exception deleting) when (deleting is IOException or UnauthorizedAccessException) { }
             gate.Release();
             log("server desktop sign_in outcome=not_started step=" + step);
-            // The account chosen refused it (an older Google pairing with no identity can't take another account): the page says the refusal's sentence, where
-            // Refused would tell the person to open Message Link from Start, which can't help.
+            // The account chosen refused it (an older Google pairing with no identity can't take another account): the
+            // page says the refusal's sentence, where Refused would tell the person to open Message Link from Start,
+            // which can't help.
             if (failure is AccountRefusedException) throw;
             return NativeAuthenticationStart.Refused;
         }

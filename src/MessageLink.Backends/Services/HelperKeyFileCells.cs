@@ -23,10 +23,11 @@ public sealed class HelperKeyFileCells : IHelperCellUnprotector
     public byte[]? Open(byte[] cell)
     {
         if (cell.Length < Prefix.Length + NonceLength + TagLength) return null;
-        // Only this seal: the helper's before 2026-11-28 (MSP 2) was sealed again on every store before #130 removed it.
+        // Only this seal: the helper's earlier seal (MSP 2) was sealed again on every store, so none is left to read.
         if (!cell.AsSpan().StartsWith(Prefix)) return null;
         byte[] key;
-        // A key that cannot be read opens nothing, as a cell under another key does: the search then answers without it.
+        // A key that cannot be read opens nothing, as a cell under another key does: the search then answers without
+        // it.
         try { key = FileKeyStateProtector.ReadKey(keyPath); }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
         var body = cell.AsSpan(Prefix.Length);

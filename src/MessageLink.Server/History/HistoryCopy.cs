@@ -13,26 +13,30 @@ using Position = MessageLink.Protocol.HistoryPosition;
 namespace MessageLink.Server;
 
 /// <summary>
-/// The kept copy of every conversation: each held from its newest message down to a floor with no gap between, filled from the
-/// service's newest page, joined to it on each read, kept up from the events' own reads, and written so that every change takes the next number of one
-/// sequence (<see cref="HistoryDatabase"/>) and is announced in the event log. It also holds the conversations waiting for a background read
-/// (<see cref="Queue"/>), which the walker takes.
+/// The kept copy of every conversation: each held from its newest message down to a floor with no gap between, filled
+/// from the service's newest page, joined to it on each read, kept up from the events' own reads, and written so that
+/// every change takes the next number of one sequence (<see cref="HistoryDatabase"/>) and is announced in the event
+/// log. It also holds the conversations waiting for a background read (<see cref="Queue"/>), which the walker takes.
 /// </summary>
 /// <remarks>
-/// A conversation's state changes only once what it says is written: a read cancelled or failed half way leaves it as it was. What it holds is known whole up
-/// to <see cref="HeldState.Verified"/>, which only a page read, or an event while nothing was missed, moves. After a provider reconnects (or an event's messages
-/// could not all be read) its conversations are suspect: events still write, but only a read of the newest page that reaches back to the verified position
-/// (within <see cref="MaxCatchUpPages"/> pages) makes it whole again; one that cannot starts the conversation over, which tells every copy of it to replace
-/// itself. A held message missing from inside a page that spans it went on the service (an Instagram unsend made elsewhere shows only so). Each
-/// conversation's reads and writes run in order on a chain of its own, and a resolve asked meanwhile waits for the same read.
+/// A conversation's state changes only once what it says is written: a read cancelled or failed half way leaves it as
+/// it was. What it holds is known whole up to <see cref="HeldState.Verified"/>, which only a page read, or an event
+/// while nothing was missed, moves. After a provider reconnects (or an event's messages could not all be read) its
+/// conversations are suspect: events still write, but only a read of the newest page that reaches back to the verified
+/// position (within <see cref="MaxCatchUpPages"/> pages) makes it whole again; one that cannot starts the conversation
+/// over, which tells every copy of it to replace itself. A held message missing from inside a page that spans it went
+/// on the service (an Instagram unsend made elsewhere shows only so). Each conversation's reads and writes run in order
+/// on a chain of its own, and a resolve asked meanwhile waits for the same read.
 /// </remarks>
 internal sealed class HistoryCopy
 {
-    /// <summary>The most pages a refresh reads back looking for what it holds before it starts the conversation over.</summary>
+    /// <summary>The most pages a refresh reads back looking for what it holds before it starts the conversation
+    /// over.</summary>
     public const int MaxCatchUpPages = 10;
     /// <summary>The most pages a read further back than the floor takes from the service for one answer.</summary>
     public const int MaxOlderPages = 8;
-    /// <summary>The most messages one event is read for; an event naming more makes the conversation read again whole.</summary>
+    /// <summary>The most messages one event is read for; an event naming more makes the conversation read again
+    /// whole.</summary>
     public const int MaxEventIds = 64;
 
     private readonly HistoryDatabase db;
@@ -63,7 +67,8 @@ internal sealed class HistoryCopy
     /// <summary>A conversation's list row is to be built again: its last message is the copy's.</summary>
     public Action<string>? RowChanged { get; set; }
 
-    /// <summary>Opens the store and takes what it holds. False when it could not be opened: then nothing is held, and every read goes on to the services.</summary>
+    /// <summary>Opens the store and takes what it holds. False when it could not be opened: then nothing is held, and
+    /// every read goes on to the services.</summary>
     public async Task<bool> OpenAsync()
     {
         var clock = Stopwatch.GetTimestamp();
@@ -77,7 +82,7 @@ internal sealed class HistoryCopy
         }
         catch (Exception failure)
         {
-            // Served without a history: every read goes on to the services, as before the server kept whole histories.
+            // Served without a history: every read goes on to the services.
             log($"history store open failed error={failure.GetType().Name}");
             ready.TrySetException(failure);
             return false;
@@ -96,20 +101,23 @@ internal sealed class HistoryCopy
     /// <summary>The store's newest number and its size on disk, for the walk's log line.</summary>
     public (long Seq, long Bytes) Size => (db.Seq, db.Bytes);
 
-    // ---- Reads at a revision (protocols 24 and 25). The numbers, the resets and the epoch they are read against stay here. ----
+    // ---- Reads at a revision (protocols 24 and 25). The numbers, the resets and the epoch they are read against stay
+    // here. ----
 
-    /// <summary>Called after a patch's changes are read and before it is checked for a reset that crossed them (for the checks, which make one there).</summary>
+    /// <summary>Called after a patch's changes are read and before it is checked for a reset that crossed them (for the
+    /// checks, which make one there).</summary>
     internal Action<HeldChat>? AfterChangesRead { get; set; }
 
     /// <summary>
-    /// What a copy of the conversation held at <paramref name="since"/> needs: the changes after it, or, when it can't be patched (no revision, another
-    /// epoch, one from before the conversation's last reset, too many changes, or a reset written while they were read), the newest
-    /// <paramref name="limit"/> messages to start over from.
+    /// What a copy of the conversation held at <paramref name="since"/> needs: the changes after it, or, when it can't
+    /// be patched (no revision, another epoch, one from before the conversation's last reset, too many changes, or a
+    /// reset written while they were read), the newest <paramref name="limit"/> messages to start over from.
     /// </summary>
     public async Task<HistorySyncResult> SinceAsync(HeldChat chat, string? since, int limit, CancellationToken cancellationToken)
     {
-        // The numbers come first, so what is read after them is at least that new: a change written meanwhile comes again from that revision in the feed, and a
-        // reset meanwhile arrives as a reset, which a copy cannot patch and so asks again.
+        // The numbers come first, so what is read after them is at least that new: a change written meanwhile comes
+        // again from that revision in the feed, and a reset meanwhile arrives as a reset, which a copy cannot patch and
+        // so asks again.
         long seq, resetSeq;
         lock (chat.Numbers) (seq, resetSeq) = (chat.Seq, chat.ResetSeq);
         var state = chat.State;
@@ -119,8 +127,8 @@ internal sealed class HistoryCopy
             AfterChangesRead?.Invoke(chat);
             if (changed.Count <= WholeHistoryLimits.MaxChanges)
             {
-                // A reset written while these were read took the messages it replaced away with no row to say so: what was read is no patch then, and the
-                // answer starts the copy over instead.
+                // A reset written while these were read took the messages it replaced away with no row to say so: what
+                // was read is no patch then, and the answer starts the copy over instead.
                 bool crossed;
                 lock (chat.Numbers) crossed = chat.ResetSeq != resetSeq;
                 if (!crossed)
@@ -135,20 +143,22 @@ internal sealed class HistoryCopy
         return new(Revision(seq), true, newest.Messages, [], newest.More, state.Complete);
     }
 
-    /// <summary>The conversations changed after <paramref name="since"/>, each at its own revision; a start-over when there is no such revision here or too many changed.</summary>
+    /// <summary>The conversations changed after <paramref name="since"/>, each at its own revision; a start-over when
+    /// there is no such revision here or too many changed.</summary>
     public async Task<HistoryChangesResult> ChangedChatsAsync(string? since, CancellationToken cancellationToken)
     {
         await ready.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         if (Parse(since) is not { } from || from > db.Seq) return new(Revision(db.Seq), true, []);
-        // The store's number and the conversations' numbers read together, so the revision handed out never passes a change it does not name.
+        // The store's number and the conversations' numbers read together, so the revision handed out never passes a
+        // change it does not name.
         var (seq, changed) = await db.ReadChangedChatsAsync(from, WholeHistoryLimits.MaxChangedChats + 1, cancellationToken).ConfigureAwait(false);
         if (changed.Count > WholeHistoryLimits.MaxChangedChats) return new(Revision(seq), true, []);
         return new(Revision(seq), false, changed.Select(row => new HistoryChatRevision(row.ChatId, Revision(row.Seq))).ToArray());
     }
 
     /// <summary>
-    /// Whether a copy matches what is held over its span: the same, different, behind (the conversation moved past its revision, before or while it was read), or
-    /// unknown (not held whole, another epoch, or reaching below the floor).
+    /// Whether a copy matches what is held over its span: the same, different, behind (the conversation moved past its
+    /// revision, before or while it was read), or unknown (not held whole, another epoch, or reaching below the floor).
     /// </summary>
     public async Task<HistoryCopyCheck> CompareAsync(HistoryCopyDigest copy, CancellationToken cancellationToken)
     {
@@ -202,8 +212,9 @@ internal sealed class HistoryCopy
     // ---- Waiting on what is under way ----
 
     /// <summary>
-    /// Waits, at most <see cref="HistoryTimings.SettleWait"/>, for what the conversation's events have already set going to be written, so a read served just
-    /// after an event holds its messages: the event has gone on to the client before them, and a copy read without them a moment earlier was kept as current.
+    /// Waits, at most <see cref="HistoryTimings.SettleWait"/>, for what the conversation's events have already set
+    /// going to be written, so a read served just after an event holds its messages: the event has gone on to the
+    /// client before them, and a copy read without them a moment earlier was kept as current.
     /// </summary>
     public async Task SettledAsync(HeldChat chat, CancellationToken cancellationToken)
     {
@@ -214,7 +225,8 @@ internal sealed class HistoryCopy
         catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested) { }
     }
 
-    /// <summary>A message an event's read is bringing right now, waited for (at most <see cref="HistoryTimings.ResolveWait"/>); null when none is on its way.</summary>
+    /// <summary>A message an event's read is bringing right now, waited for (at most
+    /// <see cref="HistoryTimings.ResolveWait"/>); null when none is on its way.</summary>
     public async Task<ChatMessage?> PendingAsync(string chatId, string messageId, CancellationToken cancellationToken)
     {
         if (!resolving.TryGetValue(Key(chatId, messageId), out var pending)) return null;
@@ -222,12 +234,13 @@ internal sealed class HistoryCopy
         catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested) { return null; }
     }
 
-    // What is read here is never written from here: an answer can be a partial copy (Instagram's list words), and the copy takes messages only from pages
-    // and the events' own reads.
+    // What is read here is never written from here: an answer can be a partial copy (Instagram's list words), and the
+    // copy takes messages only from pages and the events' own reads.
     public async Task<ChatMessage> ResolveAsync(string chatId, string messageId, CancellationToken cancellationToken)
     {
-        // The event that named it is being read for the copy: wait for that read rather than read the service twice or answer the copy from before it, but
-        // never long (a push is waiting behind this): past ResolveWait the service is asked itself.
+        // The event that named it is being read for the copy: wait for that read rather than read the service twice or
+        // answer the copy from before it, but never long (a push is waiting behind this): past ResolveWait the service
+        // is asked itself.
         if (resolving.TryGetValue(Key(chatId, messageId), out var pending))
         {
             try
@@ -250,15 +263,17 @@ internal sealed class HistoryCopy
 
     // ---- Events' and this server's own changes, each conversation's in order beside the feed ----
 
-    // A conversation's own work in the order it was asked for, beside the feed. Each step catches its own failures, so one never stops the chain.
+    // A conversation's own work in the order it was asked for, beside the feed. Each step catches its own failures, so
+    // one never stops the chain.
     private static void Chain(HeldChat chat, Func<Task> step)
     {
         lock (chat.ChainLock) chat.Tail = chat.Tail.ContinueWith(_ => step(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
     }
 
     /// <summary>
-    /// Reads the named messages from the service at once, together, and writes them in the conversation's own order. The reads are not held behind anything
-    /// (a push waits on them through <see cref="ResolveAsync"/>, whose wait is in place before the event goes on); only the writes wait their turn.
+    /// Reads the named messages from the service at once, together, and writes them in the conversation's own order.
+    /// The reads are not held behind anything (a push waits on them through <see cref="ResolveAsync"/>, whose wait is
+    /// in place before the event goes on); only the writes wait their turn.
     /// </summary>
     public void ReadInto(HeldChat chat, IReadOnlyList<string> ids, HistoryReason reason)
     {
@@ -275,8 +290,9 @@ internal sealed class HistoryCopy
             {
                 var found = (await all.ConfigureAwait(false)).OfType<ChatMessage>().ToArray();
                 var missed = found.Length < reads.Length;
-                // A service whose event names only the newest of what arrived (Instagram's, between two of its polls: server-mirror-paths.md) never says
-                // by it that the copy is whole up to it, and the conversation is read again, within the budget.
+                // A service whose event names only the newest of what arrived (Instagram's, between two of its polls:
+                // server-mirror-paths.md) never says by it that the copy is whole up to it, and the conversation is
+                // read again, within the budget.
                 var partial = reason == HistoryReason.Event && !facts.FactsOf(chat.ChatId).EventsNameEveryArrival;
                 if (found.Length > 0) await KeepAsync(chat, found, whole: !missed && !partial).ConfigureAwait(false);
                 // Something the event named is not in the copy: until a page is read, nothing above it is known whole.
@@ -297,8 +313,8 @@ internal sealed class HistoryCopy
         Enqueue(chat.ChatId, HistoryWork.Refresh);
     }
 
-    // A message as whole as a page would give it, or none. Where a service holds some messages only in part (Instagram's list words for a photo), only a copy its
-    // whole memory stands behind is taken.
+    // A message as whole as a page would give it, or none. Where a service holds some messages only in part
+    // (Instagram's list words for a photo), only a copy its whole memory stands behind is taken.
     private async Task<ChatMessage?> ReadWholeAsync(string chatId, string messageId)
     {
         try
@@ -313,7 +329,8 @@ internal sealed class HistoryCopy
         }
     }
 
-    /// <summary>A change made through this server, read back after each of <see cref="HistoryTimings.ConfirmAfter"/> in case its service sends no event for it.</summary>
+    /// <summary>A change made through this server, read back after each of <see cref="HistoryTimings.ConfirmAfter"/> in
+    /// case its service sends no event for it.</summary>
     public void Confirm(string chatId, string messageId)
     {
         if (Whole(chatId) is not { } chat) return;
@@ -328,7 +345,8 @@ internal sealed class HistoryCopy
         });
     }
 
-    /// <summary>An edit done on the service: the copy says so at once, and the service's own copy replaces this when it is read back.</summary>
+    /// <summary>An edit done on the service: the copy says so at once, and the service's own copy replaces this when it
+    /// is read back.</summary>
     public void Edited(string chatId, string messageId, string text)
     {
         if (Whole(chatId) is not { } chat) return;
@@ -339,8 +357,8 @@ internal sealed class HistoryCopy
         });
     }
 
-    /// <summary>Messages gone (an event's delete, or one removed here for this account alone): gone from every copy, in the conversation's order. False
-    /// when the conversation is not held whole, and nothing was asked.</summary>
+    /// <summary>Messages gone (an event's delete, or one removed here for this account alone): gone from every copy, in
+    /// the conversation's order. False when the conversation is not held whole, and nothing was asked.</summary>
     public bool Removed(string chatId, IReadOnlyList<string> ids)
     {
         if (Whole(chatId) is not { } chat) return false;
@@ -348,18 +366,21 @@ internal sealed class HistoryCopy
         return true;
     }
 
-    /// <summary>Lets the conversations go, each under its gate; returns how many of their messages the store dropped.</summary>
+    /// <summary>Lets the conversations go, each under its gate; returns how many of their messages the store
+    /// dropped.</summary>
     public Task<int> ForgetWhereAsync(Func<string, bool> matches) => ForgetAsync([.. held.Keys.Where(matches)]);
 
-    /// <param name="due">Asked once each conversation's gate is held: false leaves it as it is (a refused conversation its service answered for meanwhile).</param>
+    /// <param name="due">Asked once each conversation's gate is held: false leaves it as it is (a refused conversation
+    /// its service answered for meanwhile).</param>
     public async Task<int> ForgetAsync(IReadOnlyList<string> chatIds, Func<bool>? due = null)
     {
         var forgotten = 0;
         foreach (var id in chatIds)
         {
             if (!held.TryGetValue(id, out var chat)) continue;
-            // Under its gate, so a write in flight finishes first and none after it reaches the store; and its rows go before it leaves the map, so a
-            // conversation made again under the same id (an event after this) fills afresh and is never deleted by this.
+            // Under its gate, so a write in flight finishes first and none after it reaches the store; and its rows go
+            // before it leaves the map, so a conversation made again under the same id (an event after this) fills
+            // afresh and is never deleted by this.
             await chat.Gate.WaitAsync().ConfigureAwait(false);
             try
             {
@@ -375,7 +396,8 @@ internal sealed class HistoryCopy
 
     // ---- Staleness ----
 
-    /// <summary>The service of this scope connected again (or asked for a resync): every conversation in it read before now is stale.</summary>
+    /// <summary>The service of this scope connected again (or asked for a resync): every conversation in it read before
+    /// now is stale.</summary>
     public void Resynced(string? scope) => scopeResyncs[scope ?? ""] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
     public bool Stale(HeldChat chat)
@@ -388,8 +410,8 @@ internal sealed class HistoryCopy
     // ---- Filling and catching up ----
 
     /// <summary>
-    /// The conversation when it is already filled, for a held read (protocol 33's older, 34's sync): one not filled is refused as still loading, and nothing
-    /// is read from the service for it, nor added.
+    /// The conversation when it is already filled, for a held read (protocol 33's older, 34's sync): one not filled is
+    /// refused as still loading, and nothing is read from the service for it, nor added.
     /// </summary>
     public async Task<HeldChat> HeldFilledAsync(string chatId, CancellationToken cancellationToken)
     {
@@ -409,9 +431,10 @@ internal sealed class HistoryCopy
     }
 
     /// <summary>
-    /// Reads the service's newest page and joins it to what is held (or fills the conversation with it), reading further back until the two meet. Returns the
-    /// service's own page, and whether the read was taken: false when it was put off (a page still loading or partial, a further page the budget did not
-    /// allow), which changes nothing held. <paramref name="mayReadMore"/>, for a read nobody asked for, is asked before each further page.
+    /// Reads the service's newest page and joins it to what is held (or fills the conversation with it), reading
+    /// further back until the two meet. Returns the service's own page, and whether the read was taken: false when it
+    /// was put off (a page still loading or partial, a further page the budget did not allow), which changes nothing
+    /// held. <paramref name="mayReadMore"/>, for a read nobody asked for, is asked before each further page.
     /// </summary>
     public async Task<(Page<ChatMessage>? Page, bool Taken)> RefreshAsync(HeldChat chat, HistoryReason reason, CancellationToken cancellationToken, Func<bool>? mayReadMore = null)
     {
@@ -437,23 +460,27 @@ internal sealed class HistoryCopy
             {
                 var newest = gathered.Count > 0 ? Position.Of(gathered[^1]) : (Position?)null;
                 var filled = new HeldState(true, !more, more ? cursor : null, gathered.Count > 0 ? Position.Of(gathered[0]) : null, newest, newest);
-                // Not announced: no copy of it can be held yet, and a first fill of every conversation would push real events out of the log's ring. It clears
-                // whatever was kept of the conversation before it was whole, so nothing stray sits under the floor.
+                // Not announced: no copy of it can be held yet, and a first fill of every conversation would push real
+                // events out of the log's ring. It clears whatever was kept of the conversation before it was whole, so
+                // nothing stray sits under the floor.
                 await WriteAsync(chat, gathered, [], filled, reset: true, announce: false).ConfigureAwait(false);
                 Settle(chat, suspicions);
                 log($"history fill chat={Tag(chat.ChatId)} reason={Name(reason)} outcome=filled rows={gathered.Count} complete={(filled.Complete ? 1 : 0)} ms={Ms(clock)}");
                 return (page, true);
             }
-            // A held conversation the service now calls empty is not taken at its word yet: read again later, nothing changed.
+            // A held conversation the service now calls empty is not taken at its word yet: read again later, nothing
+            // changed.
             if (gathered.Count == 0 && state.Newest is not null)
             {
                 log($"history fill chat={Tag(chat.ChatId)} reason={Name(reason)} outcome=empty ms={Ms(clock)}");
                 return (page, false);
             }
             var pages = 1;
-            // One kept on this server is read to its oldest and compared whole, so a change whose event never reached the copy is taken.
+            // One kept on this server is read to its oldest and compared whole, so a change whose event never reached
+            // the copy is taken.
             var whole = facts.FactsOf(chat.ChatId).KeptOnServer;
-            // Its pages are gathered, then sorted once: sorted again at each page, a long thread cost the square of its length.
+            // Its pages are gathered, then sorted once: sorted again at each page, a long thread would cost the square
+            // of its length.
             var earlier = whole ? new List<ChatMessage>() : null;
             while ((whole || !Meets(state, gathered)) && more && cursor is not null && (whole || pages < MaxCatchUpPages))
             {
@@ -464,7 +491,8 @@ internal sealed class HistoryCopy
                 }
                 var older = await chats.GetMessagesAsync(chat.ChatId, cursor, cancellationToken).ConfigureAwait(false);
                 pages++;
-                // A page that says nothing yet is no reason to start over: the read is tried again later, and nothing changes now.
+                // A page that says nothing yet is no reason to start over: the read is tried again later, and nothing
+                // changes now.
                 if (!Usable(older) || older.Items.Count == 0 && older.HasMore)
                 {
                     log($"history fill chat={Tag(chat.ChatId)} reason={Name(reason)} outcome=partial pages={pages} ms={Ms(clock)}");
@@ -478,7 +506,8 @@ internal sealed class HistoryCopy
             if (earlier is { Count: > 0 }) gathered = Sorted([.. earlier, .. gathered]);
             if (!Meets(state, gathered))
             {
-                // What the service has now does not reach what is known whole: start the conversation over from this, and every copy of it does the same.
+                // What the service has now does not reach what is known whole: start the conversation over from this,
+                // and every copy of it does the same.
                 var newest = gathered.Count > 0 ? Position.Of(gathered[^1]) : (Position?)null;
                 var restarted = new HeldState(true, !more, more ? cursor : null, gathered.Count > 0 ? Position.Of(gathered[0]) : null, newest, newest);
                 await WriteAsync(chat, gathered, [], restarted, reset: true, found: true).ConfigureAwait(false);
@@ -493,15 +522,17 @@ internal sealed class HistoryCopy
             var reached = true;
             if (gathered.Count > 0)
             {
-                // Known whole up to what was read, and no further: messages events wrote above the page's newest (a service answering from a copy a moment
-                // old) were not checked by it, and the conversation stays suspect until a read reaches them.
+                // Known whole up to what was read, and no further: messages events wrote above the page's newest (a
+                // service answering from a copy a moment old) were not checked by it, and the conversation stays
+                // suspect until a read reaches them.
                 var seen = Position.Of(gathered[^1]);
                 var top = Max(state.Newest, seen);
                 var verified = Max(state.Verified, seen);
                 reached = verified.Equals(top);
                 joined = joined with { Newest = top, Verified = verified };
-                // Read further back than the floor while finding where the two meet: the floor moves down with it. One filled while it held nothing (a
-                // Messenger encrypted conversation this device has no messages of) takes its floor, and whether there is more, from this read.
+                // Read further back than the floor while finding where the two meet: the floor moves down with it. One
+                // filled while it held nothing (a Messenger encrypted conversation this device has no messages of)
+                // takes its floor, and whether there is more, from this read.
                 if (state.Floor is not { } floor || Position.Of(gathered[0]).CompareTo(floor) < 0)
                     joined = joined with { Floor = Position.Of(gathered[0]), Cursor = more ? cursor : null, Complete = !more };
             }
@@ -513,7 +544,8 @@ internal sealed class HistoryCopy
         finally { chat.Gate.Release(); }
     }
 
-    // A whole read of the newest page: the conversation is whole again, and was read just now, unless something was suspected of it since the read began.
+    // A whole read of the newest page: the conversation is whole again, and was read just now, unless something was
+    // suspected of it since the read began.
     private static void Settle(HeldChat chat, long suspicions)
     {
         chat.Settle(suspicions);
@@ -526,9 +558,10 @@ internal sealed class HistoryCopy
     private static bool Meets(HeldState state, IReadOnlyList<ChatMessage> gathered) =>
         state.Verified is not { } verified || gathered.Count == 0 || Position.Of(gathered[0]).CompareTo(verified) <= 0;
 
-    // A run of pages against what is held over its span. Absent: the held messages it spans (strictly inside its oldest and newest, older than the grace) that
-    // it does not have, gone on the service. Missing: those it has that are not held. Changed: those held otherwise (HistoryDigest.Mark: times, edit marks,
-    // reactions; never words). The last two only count, for the mirror check: the write that follows takes the service's.
+    // A run of pages against what is held over its span. Absent: the held messages it spans (strictly inside its oldest
+    // and newest, older than the grace) that it does not have, gone on the service. Missing: those it has that are not
+    // held. Changed: those held otherwise (HistoryDigest.Mark: times, edit marks, reactions; never words). The last two
+    // only count, for the mirror check: the write that follows takes the service's.
     private async Task<(IReadOnlyList<string> Absent, int Missing, int Changed)> CompareAsync(string chatId, IReadOnlyList<ChatMessage> gathered, Position? floor,
         CancellationToken cancellationToken)
     {
@@ -555,8 +588,10 @@ internal sealed class HistoryCopy
 
     // ---- Reads of the copy ----
 
-    /// <summary>Messages strictly before a position, from the copy, reading further back from the service while the copy runs out before <paramref name="limit"/>.</summary>
-    /// <summary>The page before a position, whether there is more, and whether the conversation is whole, as the state the page was answered under says.</summary>
+    /// <summary>Messages strictly before a position, from the copy, reading further back from the service while the
+    /// copy runs out before <paramref name="limit"/>.</summary>
+    /// <summary>The page before a position, whether there is more, and whether the conversation is whole, as the state
+    /// the page was answered under says.</summary>
     public async Task<(IReadOnlyList<ChatMessage> Messages, bool More, bool Complete)> OlderPageAsync(HeldChat chat, Position before, int limit, CancellationToken cancellationToken)
     {
         var pages = 0;
@@ -566,13 +601,14 @@ internal sealed class HistoryCopy
             var rows = await HeldBeforeAsync(chat.ChatId, state, before, limit + 1, cancellationToken).ConfigureAwait(false);
             if (rows.Count > limit) return (rows.TakeLast(limit).ToArray(), true, state.Complete);
             if (state.Complete || pages >= MaxOlderPages) return (rows, !state.Complete, state.Complete);
-            // A read that had the conversation's turn first (a whole read, another page's) may have moved the floor while this one waited for it: what is held
-            // is read again then. Answered from the read before it, a page asked during a whole read came back empty and said there was nothing older.
-            // Only what bounds what is held below: a newer message arriving meanwhile is no reason to ask the service again.
+            // A read that had the conversation's turn first (a whole read, another page's) may have moved the floor
+            // while this one waited for it: what is held is read again then. Answered from the read before it, a page
+            // asked during a whole read would come back empty and say there was nothing older. Only what bounds what is
+            // held below: a newer message arriving meanwhile is no reason to ask the service again.
             if (!await ExtendAsync(chat, cancellationToken).ConfigureAwait(false))
             {
-                // Forgotten while it waited (deleted on the service, its account signed out): what it read before is gone from the store, and none of it is
-                // served.
+                // Forgotten while it waited (deleted on the service, its account signed out): what it read before is
+                // gone from the store, and none of it is served.
                 if (chat.Forgotten) return ([], false, false);
                 if (Below(chat.State) == Below(state)) return (rows, !state.Complete, state.Complete);
             }
@@ -582,8 +618,9 @@ internal sealed class HistoryCopy
 
     private static (Position? Floor, string? Cursor, bool Complete) Below(HeldState state) => (state.Floor, state.Cursor, state.Complete);
 
-    // One page older than the floor from the service, kept, and the floor moved down to it once written. False when nothing more could be read now (it
-    // changes nothing then: a page the service has not loaded is read again on the next ask).
+    // One page older than the floor from the service, kept, and the floor moved down to it once written. False when
+    // nothing more could be read now (it changes nothing then: a page the service has not loaded is read again on the
+    // next ask).
     private async Task<bool> ExtendAsync(HeldChat chat, CancellationToken cancellationToken)
     {
         await chat.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -600,14 +637,16 @@ internal sealed class HistoryCopy
             }
             catch (Exception failure) when (failure is not OperationCanceledException && state.Cursor is not null)
             {
-                // The service's position from an earlier run may mean nothing to it now: find the floor again from its newest page.
+                // The service's position from an earlier run may mean nothing to it now: find the floor again from its
+                // newest page.
                 log($"history older cursor failed chat={Tag(chat.ChatId)} error={failure.GetType().Name}");
                 page = await RecoverOlderAsync(chat.ChatId, state, cancellationToken).ConfigureAwait(false);
             }
             if (page is null || !Usable(page)) return false;
             var items = Sorted(page.Items);
             var below = state.Floor is { } floor ? items.Where(message => Position.Of(message).CompareTo(floor) < 0).ToArray() : items.ToArray();
-            // Complete only on the service's word; a page that says more but brings nothing is read again on the next ask.
+            // Complete only on the service's word; a page that says more but brings nothing is read again on the next
+            // ask.
             if (items.Count == 0 && page.HasMore) return false;
             var next = state with
             {
@@ -622,8 +661,9 @@ internal sealed class HistoryCopy
         finally { chat.Gate.Release(); }
     }
 
-    // Pages back from the service's newest until a page reaches below the floor, and returns that page (it holds the floor's neighbours below it). Null
-    // when it was not found within the pages allowed: fewer where every page is a request out of the account's budget (Instagram's).
+    // Pages back from the service's newest until a page reaches below the floor, and returns that page (it holds the
+    // floor's neighbours below it). Null when it was not found within the pages allowed: fewer where every page is a
+    // request out of the account's budget (Instagram's).
     private async Task<Page<ChatMessage>?> RecoverOlderAsync(string chatId, HeldState state, CancellationToken cancellationToken)
     {
         var limit = facts.FactsOf(chatId).ReadsCostBudget ? 4 : MaxCatchUpPages * 2;
@@ -639,7 +679,8 @@ internal sealed class HistoryCopy
         }
     }
 
-    /// <summary>The held messages strictly before a position (and not below the floor), oldest first, at most <paramref name="limit"/>.</summary>
+    /// <summary>The held messages strictly before a position (and not below the floor), oldest first, at most
+    /// <paramref name="limit"/>.</summary>
     public async Task<IReadOnlyList<ChatMessage>> HeldBeforeAsync(string chatId, HeldState state, Position before, int limit, CancellationToken cancellationToken,
         bool wholeMoments = false)
     {
@@ -654,7 +695,8 @@ internal sealed class HistoryCopy
         return (messages.TakeLast(limit).ToArray(), messages.Count > limit || !state.Complete);
     }
 
-    // The held messages at or after a moment, oldest first: the first `limit`, or with `newestFirst` the newest that many.
+    // The held messages at or after a moment, oldest first: the first `limit`, or with `newestFirst` the newest that
+    // many.
     private async Task<(IReadOnlyList<ChatMessage> Messages, bool More)> NewerAsync(string chatId, HeldState state, DateTimeOffset at, int limit, CancellationToken cancellationToken,
         bool newestFirst = false)
     {
@@ -669,7 +711,8 @@ internal sealed class HistoryCopy
         return (selected, messages.Count > selected.Count);
     }
 
-    /// <summary>A window around a moment from the copy, when it holds the conversation whole down past that moment; null otherwise.</summary>
+    /// <summary>A window around a moment from the copy, when it holds the conversation whole down past that moment;
+    /// null otherwise.</summary>
     public async Task<HistoryWindow?> WindowAsync(string chatId, DateTimeOffset at, int older, int newer, CancellationToken cancellationToken)
     {
         if (!await IsReadyAsync(cancellationToken).ConfigureAwait(false) || Whole(chatId) is not { } chat) return null;
@@ -682,15 +725,16 @@ internal sealed class HistoryCopy
         return new HistoryWindow([.. selected, .. after.Messages], moreOlder, after.More);
     }
 
-    /// <summary>The newest held after a moment, and whether they are all there are; null when the conversation is not held.</summary>
+    /// <summary>The newest held after a moment, and whether they are all there are; null when the conversation is not
+    /// held.</summary>
     public async Task<HeldHistory?> HeldAfterAsync(string chatId, DateTimeOffset after, int limit, CancellationToken cancellationToken)
     {
         if (!await IsReadyAsync(cancellationToken).ConfigureAwait(false) || Whole(chatId) is not { } chat || limit <= 0) return null;
         await SettledAsync(chat, cancellationToken).ConfigureAwait(false);
         var state = chat.State;
         var rows = await NewerAsync(chatId, state, after.AddTicks(1), limit, cancellationToken, newestFirst: true).ConfigureAwait(false);
-        // Everything after the moment is here when the copy is known whole, reaches back past it (or to the conversation's start), and the newest asked
-        // for cover it all.
+        // Everything after the moment is here when the copy is known whole, reaches back past it (or to the
+        // conversation's start), and the newest asked for cover it all.
         var reaches = state.Floor is null || state.Complete || state.Floor.Value.Ticks <= after.UtcTicks;
         return new HeldHistory(rows.Messages, reaches && !rows.More && !chat.Suspect);
     }
@@ -703,8 +747,9 @@ internal sealed class HistoryCopy
         var lookedBeyond = false;
         while ((messages.Count < limit || wholeMoments && !lookedBeyond) && from <= to)
         {
-            // SQL knows only milliseconds, not the encrypted within-millisecond order. Finish each boundary group before
-            // choosing a page. If the cursor/floor excludes that group, continue at the next millisecond, not a fixed allowance.
+            // SQL knows only milliseconds, not the encrypted within-millisecond order. Finish each boundary group
+            // before choosing a page. If the cursor/floor excludes that group, continue at the next millisecond, not a
+            // fixed allowance.
             if (messages.Count >= limit) lookedBeyond = true;
             var rows = await db.ReadTimeSliceAsync(chatId, from, to, newestFirst, Math.Max(1, limit - messages.Count), cancellationToken).ConfigureAwait(false);
             if (rows.Count == 0) break;
@@ -743,8 +788,8 @@ internal sealed class HistoryCopy
 
     // ---- Writing ----
 
-    // Messages an event (or a change made here) brought, under the conversation's gate. They move the newest held; they move what is known whole only when
-    // nothing was missed before them and none of them is missing (`whole`).
+    // Messages an event (or a change made here) brought, under the conversation's gate. They move the newest held; they
+    // move what is known whole only when nothing was missed before them and none of them is missing (`whole`).
     private async Task KeepAsync(HeldChat chat, IReadOnlyList<ChatMessage> messages, bool whole)
     {
         await Gated(chat, async () =>
@@ -755,7 +800,8 @@ internal sealed class HistoryCopy
             if (kept.Length == 0) return;
             var top = Max(state.Newest, kept.Select(Position.Of).Max());
             var verified = whole && !chat.Suspect ? Max(state.Verified, top) : state.Verified;
-            // Written while something may be missing below it: read the newest page soon, rather than leave it suspect until it is next opened.
+            // Written while something may be missing below it: read the newest page soon, rather than leave it suspect
+            // until it is next opened.
             if (chat.Suspect) Enqueue(chat.ChatId, HistoryWork.Refresh);
             await WriteAsync(chat, kept, [], state with { Newest = top, Verified = verified }).ConfigureAwait(false);
         }).ConfigureAwait(false);
@@ -785,14 +831,16 @@ internal sealed class HistoryCopy
     }
 
     /// <summary>
-    /// Writes a change to one conversation (the caller holds its gate) with the state it leaves the conversation in, and only once that is written takes the
-    /// state and puts what changed in the event sequence. The write itself is never cancelled: a service's page in hand is kept, or nothing changes.
+    /// Writes a change to one conversation (the caller holds its gate) with the state it leaves the conversation in,
+    /// and only once that is written takes the state and puts what changed in the event sequence. The write itself is
+    /// never cancelled: a service's page in hand is kept, or nothing changes.
     /// </summary>
     /// <remarks>
-    /// <paramref name="found"/>: the write is a read of the service's pages (a join or a fresh start), not an event's own messages. What it put and removed is then
-    /// said as realtime events too, history-marked so no one notifies for it: a client that keeps its own copy and ignores history changes (the PC, every client
-    /// below 24) learns of a message no event announced, as a provider's event would have told it. A Google Voice text the PC had read a moment before its event
-    /// reached the copy stayed missing there for good.
+    /// <paramref name="found"/>: the write is a read of the service's pages (a join or a fresh start), not an event's
+    /// own messages. What it put and removed is then said as realtime events too, history-marked so no one notifies for
+    /// it: a client that keeps its own copy and ignores history changes (the PC, every client below 24) learns of a
+    /// message no event announced, as a provider's event would have told it. Otherwise a Google Voice text the PC read
+    /// a moment before its event reached the copy stays missing there for good.
     /// </remarks>
     private async Task<HistoryWritten> WriteAsync(HeldChat chat, IReadOnlyList<ChatMessage> puts, IReadOnlyList<string> removes, HeldState next, bool reset = false, bool announce = true,
         bool found = false)
@@ -833,8 +881,8 @@ internal sealed class HistoryCopy
         }
         // The row's last message is the copy's: built again from it.
         if (next.Filled) RowChanged?.Invoke(chat.ChatId);
-        // Every message held went while older ones lie before them: nothing is left to serve a newest page from, so it is read again from the service's
-        // newest (the server's own copy emptied by removals, ROADMAP.md).
+        // Every message held went while older ones lie before them: nothing is left to serve a newest page from, so it
+        // is read again from the service's newest (the server's own copy emptied by removals).
         if (written.Removed.Count > 0 && next.Filled && !next.Complete && await db.CountAsync(chat.ChatId, CancellationToken.None).ConfigureAwait(false) == 0)
         {
             chat.MarkSuspect();
@@ -849,8 +897,9 @@ internal sealed class HistoryCopy
 }
 
 /// <summary>
-/// A conversation as the copy holds it: whether it is filled, whether the service said it has nothing older, the service's cursor below the floor, the
-/// oldest held (the floor), the newest held, and how far up from the floor it is known whole. Replaced whole, and only once what it says is written.
+/// A conversation as the copy holds it: whether it is filled, whether the service said it has nothing older, the
+/// service's cursor below the floor, the oldest held (the floor), the newest held, and how far up from the floor it is
+/// known whole. Replaced whole, and only once what it says is written.
 /// </summary>
 internal sealed record HeldState(bool Filled = false, bool Complete = false, string? Cursor = null, Position? Floor = null, Position? Newest = null,
     Position? Verified = null)
@@ -858,7 +907,8 @@ internal sealed record HeldState(bool Filled = false, bool Complete = false, str
     public static HeldState Empty { get; } = new();
 }
 
-/// <summary>One conversation's place in the copy. Its state is replaced only under its gate (or before anyone can see it); reads take it as it stands.</summary>
+/// <summary>One conversation's place in the copy. Its state is replaced only under its gate (or before anyone can see
+/// it); reads take it as it stands.</summary>
 internal sealed class HeldChat(string chatId)
 {
     public string ChatId { get; } = chatId;
@@ -868,13 +918,16 @@ internal sealed class HeldChat(string chatId)
     public volatile HeldState State = HeldState.Empty;
     public long Seq;
     public long ResetSeq;
-    // Seq and ResetSeq change together under this, so a sync reads them as one pair without waiting on Gate (held across a read of the service).
+    // Seq and ResetSeq change together under this, so a sync reads them as one pair without waiting on Gate (held
+    // across a read of the service).
     public object Numbers { get; } = new();
     public long RefreshedAt;
-    // The list's newest activity when it was last checked against what is held (in memory: a restart checks each once more).
+    // The list's newest activity when it was last checked against what is held (in memory: a restart checks each once
+    // more).
     public long SeenActivity;
-    // Something may be missing above what is known whole (a provider reconnected, an event's message could not be read, the server restarted): until its
-    // newest page is read again, events still write but nothing is called whole past the verified position.
+    // Something may be missing above what is known whole (a provider reconnected, an event's message could not be read,
+    // the server restarted): until its newest page is read again, events still write but nothing is called whole past
+    // the verified position.
     public volatile bool Suspect = true;
     // How many times it was made suspect: a read clears the suspicion only if none came while it read.
     public long Suspicions;
@@ -892,10 +945,12 @@ internal sealed class HeldChat(string chatId)
 
     public long SuspicionsNow { get { lock (suspectLock) return Suspicions; } }
     public volatile bool Forgotten;
-    // What its last read of the service found against what was held (for the mirror check); null when that read was not taken.
+    // What its last read of the service found against what was held (for the mirror check); null when that read was not
+    // taken.
     public MirrorDifference? LastDifference;
 
-    /// <summary>Whether the list moved past what is held, newly: then it is taken as seen, and the caller reads the conversation once for it.</summary>
+    /// <summary>Whether the list moved past what is held, newly: then it is taken as seen, and the caller reads the
+    /// conversation once for it.</summary>
     public bool MovedPast(DateTimeOffset last)
     {
         if (last.UtcTicks <= SeenActivity || State.Newest is { } newest && last.UtcTicks <= newest.Ticks + TimeSpan.TicksPerSecond * 2) return false;

@@ -8,8 +8,8 @@ namespace MessageLink.App.Services.GoogleVoice;
 internal sealed record VoiceContact(string Number, string Name, string? Avatar = null, string? AvatarUrl = null);
 
 // New chat for Google Voice: the account's Google contacts, people from its recent conversations, or a typed number.
-// Starting a conversation asks nothing of Google. A one-to-one Voice conversation is "t." and the other person's number,
-// and Google creates it when the first message is sent to it; until then it opens empty.
+// Starting a conversation asks nothing of Google. A one-to-one Voice conversation is "t." and the other person's
+// number, and Google creates it when the first message is sent to it; until then it opens empty.
 internal sealed partial class GoogleVoiceBackend : IDirectChatLookup
 {
     private static readonly TimeSpan ContactsFresh = TimeSpan.FromMinutes(30);

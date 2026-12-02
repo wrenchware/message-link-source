@@ -9,20 +9,23 @@ using static MessageLink.Server.HistoryParts;
 namespace MessageLink.Server;
 
 /// <summary>
-/// The conversations a connected service keeps saying it doesn't have, and when one is forgotten for it: refused (<see cref="NoSuchChatException"/>,
-/// never an outage or a failed lookup) on at least <see cref="Days"/> separate UTC days, the first at least <see cref="Span"/> days before, with no lookup
-/// answered since the first. Counting days rather than lookups keeps a burst of restarts or reconnects from counting five times; asking for both keeps a
-/// two-week outage, or five refusals in an hour, from forgetting anything. A lookup the service answers, or the conversation in a list
-/// the service read, clears the record. A page of messages does not: a service may answer one for a conversation it doesn't have with an empty page.
+/// The conversations a connected service keeps saying it doesn't have, and when one is forgotten for it: refused
+/// (<see cref="NoSuchChatException"/>, never an outage or a failed lookup) on at least <see cref="Days"/> separate UTC
+/// days, the first at least <see cref="Span"/> days before, with no lookup answered since the first. Counting days
+/// rather than lookups keeps a burst of restarts or reconnects from counting five times; asking for both keeps a
+/// two-week outage, or five refusals in an hour, from forgetting anything. A lookup the service answers, or the
+/// conversation in a list the service read, clears the record. A page of messages does not: a service may answer one
+/// for a conversation it doesn't have with an empty page.
 /// </summary>
 /// <remarks>
-/// A refusal is not taken as a deletion at once: Messenger's helper also refuses a stand-in a pairing renumbered (4d4dcb04, taken back 2026-11-28), so time
-/// and repetition are the proof. What forgetting does is the history's (<see cref="ConversationHistory"/>): exactly what a deletion the service announces does.
-/// The records are a sealed note in the history store, so they outlive the restarts two weeks hold and the file names no conversation; a record stays until
-/// its forget has finished, so a stop part-way forgets it again at the next refusal. Logs carry tags, counts and dates only.
+/// A refusal is not taken as a deletion at once: Messenger's helper also refuses a stand-in a pairing renumbered, so
+/// time and repetition are the proof. What forgetting does is the history's (<see cref="ConversationHistory"/>):
+/// exactly what a deletion the service announces does. The records are a sealed note in the history store, so they
+/// outlive the restarts two weeks hold and the file names no conversation; a record stays until its forget has
+/// finished, so a stop part-way forgets it again at the next refusal. Logs carry tags, counts and dates only.
 /// </remarks>
-/// <param name="forget">Forgets the conversation, asking the second argument whether it is still due (no lookup answered since) before each step that can't be
-/// taken back; false when it didn't finish.</param>
+/// <param name="forget">Forgets the conversation, asking the second argument whether it is still due (no lookup
+/// answered since) before each step that can't be taken back; false when it didn't finish.</param>
 internal sealed class RefusalLedger(HistoryDatabase db, HistoryTimings timings, Func<string, Func<bool>, Task<bool>> forget, Action<string> log)
 {
     public const int Days = 5;
@@ -32,7 +35,8 @@ internal sealed class RefusalLedger(HistoryDatabase db, HistoryTimings timings, 
     private sealed record Refusal(DateOnly First, DateOnly Last, int Days);
 
     private readonly object sync = new();
-    // One write at a time, each of the records as they are when it runs, so an older state never lands after a newer one.
+    // One write at a time, each of the records as they are when it runs, so an older state never lands after a newer
+    // one.
     private readonly SemaphoreSlim writes = new(1, 1);
     // Null until read from the store (or for good when it never opens).
     private Dictionary<string, Refusal>? records;
@@ -43,7 +47,8 @@ internal sealed class RefusalLedger(HistoryDatabase db, HistoryTimings timings, 
     private readonly TaskCompletionSource loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Task counting = Task.CompletedTask;
 
-    /// <summary>The service as lookups through it count: each refusal toward forgetting the conversation, each answer clearing its record.</summary>
+    /// <summary>The service as lookups through it count: each refusal toward forgetting the conversation, each answer
+    /// clearing its record.</summary>
     public IChatReader Over(IChatReader service) => new Watched(this, service);
 
     /// <summary>Reads the records, once the store has opened (the history's start). Refusals wait for it.</summary>
@@ -61,12 +66,14 @@ internal sealed class RefusalLedger(HistoryDatabase db, HistoryTimings timings, 
     /// <summary>The store never opened: nothing is counted.</summary>
     public void Abandon() => loaded.TrySetResult();
 
-    /// <summary>Every lookup reported so far has been counted and kept, and its conversation forgotten where the rule held.</summary>
+    /// <summary>Every lookup reported so far has been counted and kept, and its conversation forgotten where the rule
+    /// held.</summary>
     internal Task Counted { get { lock (sync) return counting; } }
 
     /// <summary>
-    /// The service answered for these conversations. A forget under way stops at once; the record is cleared in turn with the refusals reported before the
-    /// answer, so one counted after it can't count toward the rule. Nothing is queued for a conversation with no record and no refusal waiting, the usual case.
+    /// The service answered for these conversations. A forget under way stops at once; the record is cleared in turn
+    /// with the refusals reported before the answer, so one counted after it can't count toward the rule. Nothing is
+    /// queued for a conversation with no record and no refusal waiting, the usual case.
     /// </summary>
     internal void Answered(IEnumerable<string> chatIds)
     {
@@ -90,8 +97,9 @@ internal sealed class RefusalLedger(HistoryDatabase db, HistoryTimings timings, 
     }
 
     /// <summary>
-    /// The connected service said it has no such conversation. Counted behind the lookup, never waited for by it: a lookup can be made under a lock the forget
-    /// takes (the list rows'), and before the store has opened. Counted on the day it was said, however long it waits.
+    /// The connected service said it has no such conversation. Counted behind the lookup, never waited for by it: a
+    /// lookup can be made under a lock the forget takes (the list rows'), and before the store has opened. Counted on
+    /// the day it was said, however long it waits.
     /// </summary>
     internal void Refused(string chatId)
     {
@@ -100,7 +108,8 @@ internal sealed class RefusalLedger(HistoryDatabase db, HistoryTimings timings, 
         Behind(() => RefusedAsync(chatId, day));
     }
 
-    // One after another, in the order the lookups were reported. Each step catches its own failures, so one never stops the next.
+    // One after another, in the order the lookups were reported. Each step catches its own failures, so one never stops
+    // the next.
     private void Behind(Func<Task> step)
     {
         lock (sync) counting = counting.ContinueWith(_ => step(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
@@ -116,7 +125,8 @@ internal sealed class RefusalLedger(HistoryDatabase db, HistoryTimings timings, 
             else pending[chatId]--;
             if (records is null) return;
             var held = records.GetValueOrDefault(chatId);
-            // A second refusal the same day (or with the clock set back) adds nothing, unless an earlier forget didn't finish.
+            // A second refusal the same day (or with the clock set back) adds nothing, unless an earlier forget didn't
+            // finish.
             if (held is not null && held.Last >= day && !Due(held, day)) return;
             now = held is null ? new Refusal(day, day, 1) : held.Last >= day ? held : held with { Last = day, Days = held.Days + 1 };
             records[chatId] = now;
@@ -129,7 +139,8 @@ internal sealed class RefusalLedger(HistoryDatabase db, HistoryTimings timings, 
         catch (Exception failure) { log($"history refusals failed step=forget error={failure.GetType().Name}"); }
         lock (sync)
         {
-            // An answer meanwhile has taken it out (and clears the record in turn); a forget that didn't finish keeps the record, to be done again.
+            // An answer meanwhile has taken it out (and clears the record in turn); a forget that didn't finish keeps
+            // the record, to be done again.
             if (!forgetting.Remove(chatId) || !done) return;
             records.Remove(chatId);
         }
@@ -156,7 +167,8 @@ internal sealed class RefusalLedger(HistoryDatabase db, HistoryTimings timings, 
         finally { writes.Release(); }
     }
 
-    // Kept as { chat: [first, last, days] }. One that can't be read starts over: what it loses is at most two weeks of counting.
+    // Kept as { chat: [first, last, days] }. One that can't be read starts over: what it loses is at most two weeks of
+    // counting.
     private Dictionary<string, Refusal> Parse(string? text)
     {
         var read = new Dictionary<string, Refusal>(StringComparer.Ordinal);

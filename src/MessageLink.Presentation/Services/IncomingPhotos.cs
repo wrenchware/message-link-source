@@ -10,7 +10,7 @@ namespace MessageLink.Presentation.Services;
 // One worker leaves the other visible-image download slots free. Old reconnect history is not a prefetch backlog, except
 // what a provider's catch-up names: the messages that came while the app was closed, in the few conversations it caught
 // up (OfferCaughtUp). A shared reel or post is prepared as a photo is: its card's picture is the tallest thing in its
-// conversation, and it was the one left to arrive after the conversation had opened. Stickers and the still
+// conversation, and unprepared it is the one left to arrive after the conversation opens. Stickers and the still
 // drawn for a video are pictures like any other; a GIF clip's bytes are kept ahead on disk (prepareClip), bounded by the
 // caller, never decoded here and never a whole video.
 //
@@ -107,8 +107,7 @@ public sealed class IncomingPhotos(IMessagePeek messages, Func<MessageAttachment
                         var clip = IsClip(photo);
                         var picture = clip ? ClipStill(photo) : Eligible(photo, hasStill) ? photo : null;
                         if (picture is null && !(clip && prepareClip is not null)) continue;
-                        // Only a photo or a card stands in for the card a share's words would otherwise be asked for, as
-                        // before stickers, stills and clips were prepared too.
+                        // Only a photo or a card stands in for the card a share's words would otherwise be asked for.
                         prepared |= PhotoOrCard(photo);
                         // A slow or unavailable provider must not hold the background queue forever. No download retry:
                         // another metadata arrival or the ordinary visible loader can try again later.
@@ -157,7 +156,7 @@ public sealed class IncomingPhotos(IMessagePeek messages, Func<MessageAttachment
         Identified(photo) && photo.Availability is null or "preview" && !photo.IsGif &&
         (PhotoPresentation.IsPhoto(photo) && (photo.Link is not null || !photo.Play) || IsVideo(photo) && hasStill?.Invoke(photo) == true);
 
-    // What was prepared before stickers and stills were: a photo, or a card's picture.
+    // A photo, or a card's picture: not a sticker, a video's still or a clip.
     private static bool PhotoOrCard(MessageAttachment photo) => Eligible(photo) && !photo.IsSticker;
 
     private static bool Identified(MessageAttachment photo) => !string.IsNullOrEmpty(photo.Id) || !string.IsNullOrEmpty(photo.SourceUrl);
@@ -180,7 +179,7 @@ public sealed class IncomingPhotos(IMessagePeek messages, Func<MessageAttachment
     // for itself once asked (an encrypted Messenger conversation carries only the words). Only those two services' own
     // addresses: preparing a card fetches the page it names, and any other address someone sends is theirs to follow.
     // A card of words alone (no picture: Messenger's shareCardWords, MessengerModels.Pictureless) still wants one: the
-    // card made from the page takes its place, and left to the opening it drew its picture in late.
+    // card made from the page takes its place, and left to the opening it would draw its picture in late.
     public static bool WantsCard(ChatMessage message) => !message.Attachments.Any(item => item.Link is not null && Identified(item)) &&
         LinksIn(message).Any(uri => SharedLinkPresentation.FacebookKind(uri) is not null || SharedLinkPresentation.InstagramKind(uri) is not null);
 

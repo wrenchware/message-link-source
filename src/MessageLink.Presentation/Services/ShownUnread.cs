@@ -8,7 +8,7 @@ namespace MessageLink.Presentation.Services;
 /// Android app keeps the same rule (<c>live/ShownUnread.kt</c>), held to the same table of cases (<c>Fixtures/shown-unread-cases.json</c>).
 /// </summary>
 /// <param name="Count">The unread count shown: the service's, none once a read here or a read in flight covers the newest activity or the newest message
-/// is the owner's own, and at least one while marked unread.</param>
+/// is this account's own, and at least one while marked unread.</param>
 /// <param name="Marked">Marked unread (by the service, or by the person on a device).</param>
 /// <param name="Counted">Counted among the unread conversations: something shown unread that is not a call record with nothing to do, nor spam unless
 /// the view counts spam (mlink counts everything). Muted and archived conversations count.</param>
@@ -32,7 +32,7 @@ public readonly record struct ShownUnread(int Count, bool Marked, bool Counted, 
         // Each read covers everything up to the newest activity it was made at; anything newer is unread as usual. An activity not known is not covered.
         var read = Covers(chat.LastActivity, readHere) || Covers(chat.LastActivity, readLocally);
         var unread = read ? 0 : Math.Max(0, chat.UnreadCount);
-        // The owner's own newest message shows the row read, but a service that still says unread (Instagram can) keeps its pending repeat, as it did.
+        // This account's own newest message shows the row read, but a service that still says unread (Instagram can) keeps its pending repeat.
         var shown = chat.Preview?.IsOutgoing == true ? 0 : unread;
         // Marked unread counts as one unread conversation everywhere until it is read, whatever the service or the newest message says.
         var count = chat.IsMarkedUnread ? Math.Max(1, shown) : shown;
@@ -42,7 +42,7 @@ public readonly record struct ShownUnread(int Count, bool Marked, bool Counted, 
 
     /// <summary>
     /// Whether a row as shown (<see cref="Present"/>'s, or a merged conversation's, whose count is its members' together) is counted among the unread
-    /// conversations. Nothing is worked out again: a merged row's newest message can be the owner's own while a member is still unread.
+    /// conversations. Nothing is worked out again: a merged row's newest message can be this account's own while a member is still unread.
     /// </summary>
     public static bool CountsShown(ChatSummary shown, bool countsSpam = false) => Counts(Math.Max(shown.UnreadCount, shown.IsMarkedUnread ? 1 : 0), shown, countsSpam);
 

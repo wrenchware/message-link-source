@@ -18,7 +18,7 @@ public static class MessageText
         "(?<url>https?://[^\\s<>\"']+)|(?:^|[\\s(\\[{:;,!?])(?:(?<mail>[a-z0-9][a-z0-9._%+-]{0,63}@" + Host + ")|(?<url>(?:www\\." + Host + "(?:/[^\\s<>\"']*)?|" + Host + "/[^\\s<>\"']*)))",
         RegexOptions.IgnoreCase | RegexOptions.NonBacktracking);
     // The host must be a name or an address Windows takes too: .NET accepts "http://…:65001" (a model's elided address) with "…" as its
-    // host, Windows' own Uri refuses it, and the Hyperlink given it threw, leaving the rest of a Hermes reply undrawn.
+    // host, Windows' own Uri refuses it, and a Hyperlink given it throws, leaving the rest of a Hermes reply undrawn.
     public static Uri? WebLink(string value) => Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
         uri.Scheme is "http" or "https" && RealHost(uri) && string.IsNullOrEmpty(uri.UserInfo) ? uri : null;
     // IdnHost itself throws on a server IDN refuses.
@@ -88,7 +88,7 @@ public static class MessageText
     }
 
     /// <summary>
-    /// Builds the patterns before a row needs them. They are made, and their matchers built, on first use, which was the first
+    /// Builds the patterns before a row needs them. They are made, and their matchers built, on first use, which would be the first
     /// conversation's first row on the interface thread; the app calls this off it as it starts.
     /// </summary>
     public static void Warm() => _ = Parse("Warm https://example.com/a www.example.com/b example.com/c mail@example.com &amp; <b>x</b>");
@@ -145,7 +145,7 @@ public static class MessageText
         {
             if (match.Groups["mail"] is { Success: true } mail)
             {
-                // Followed by a path it is not an address anyone writes to; it stays plain, as it always was.
+                // Followed by a path it is not an address anyone writes to; it stays plain.
                 if (mail.Index + mail.Length < value.Length && value[mail.Index + mail.Length] == '/') continue;
                 var mailbox = mail.Value.TrimEnd('.');
                 if (mail.Index > position) runs.Add(new(value[position..mail.Index], null, bold, italic, code, strike));

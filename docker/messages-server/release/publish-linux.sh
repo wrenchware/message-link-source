@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The GitHub release of a promoted server image's Linux package, for messages-server-promote.yml (docs/release.md, "Server
-# image channels"; chosen 2026-11-12). The release is on the public source repository, at the commit's src-<12 hex> tag,
+# image channels"). The release is on the public source repository, at the commit's src-<12 hex> tag,
 # so its "latest" address is the newest promotion's package:
 #
 #   https://github.com/<repository>/releases/latest/download/messages-server-linux-x64.tar.gz (and .sha256, install-proxmox.sh and its .sig)

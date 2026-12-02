@@ -6,11 +6,12 @@ using MessageLink.Core.Messaging;
 namespace MessageLink.Protocol;
 
 /// <summary>
-/// One fingerprint of a run of messages, the same on every side: the server compares a service's newest page with its copy by it,
-/// and a client compares its copy with the server's. It covers what makes two copies of a message differ for a person (its id, time, edit mark, removal,
-/// reactions, how many attachments, and how long its words are), never the words. The Android client computes it the same way (<c>HistoryDigest.kt</c>):
-/// a line per message, the lines in the ordinal order of the ids, each field separated by a tab and each line ended by a newline, SHA-256 over the UTF-8,
-/// and the first 16 bytes in lower-case hex.
+/// One fingerprint of a run of messages, the same on every side: the server compares a service's newest page with its
+/// copy by it, and a client compares its copy with the server's. It covers what makes two copies of a message differ
+/// for a person (its id, time, edit mark, removal, reactions, how many attachments, and how long its words are), never
+/// the words. The Android client computes it the same way (<c>HistoryDigest.kt</c>): a line per message, the lines in
+/// the ordinal order of the ids, each field separated by a tab and each line ended by a newline, SHA-256 over the
+/// UTF-8, and the first 16 bytes in lower-case hex.
 /// </summary>
 public static class HistoryDigest
 {
@@ -23,7 +24,8 @@ public static class HistoryDigest
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())).AsSpan(0, 16)).ToLowerInvariant();
     }
 
-    /// <summary>One message's line, for a comparison that wants to say which messages differ rather than whether any does.</summary>
+    /// <summary>One message's line, for a comparison that wants to say which messages differ rather than whether any
+    /// does.</summary>
     public static string Mark(ChatMessage message) => Line(message).Text;
 
     private static (string Id, string Text) Line(ChatMessage message)

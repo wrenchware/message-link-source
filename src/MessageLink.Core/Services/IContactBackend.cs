@@ -23,8 +23,8 @@ public interface IFrequentContacts
 {
     /// <summary>
     /// The ranking, best first, or null when this account's service keeps none or it could not be had. Null and empty
-    /// both mean nothing is shown. An implementation keeps what it was told for the connection, so asking twice does not
-    /// ask the service twice.
+    /// both mean nothing is shown. An implementation keeps what it was told for the connection, so asking twice does
+    /// not ask the service twice.
     /// </summary>
     Task<IReadOnlyList<ContactPerson>?> GetFrequentContactsAsync(string accountId, CancellationToken cancellationToken = default);
 }

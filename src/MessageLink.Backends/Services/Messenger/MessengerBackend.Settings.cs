@@ -26,7 +26,8 @@ internal sealed partial class MessengerBackend : IChatSettingsBackend
         catch (OperationCanceledException) { throw; }
         catch (InvalidOperationException failure)
         {
-            // Nothing here moves the conversation: the helper's copy is what Messenger last said, and the list keeps it.
+            // Nothing here moves the conversation: the helper's copy is what Messenger last said, and the list keeps
+            // it.
             MessengerLog.Write($"archive chat={MessengerLog.Tag(chatId)} archived={value} outcome={MessengerFailure.Code(failure)}");
             throw new SendException(MessengerFailure.IsUpdateUnknown(failure.Message), MessengerFailure.ExplainUpdate(failure.Message));
         }

@@ -12,7 +12,7 @@ namespace MessageLink.Presentation.Services;
 /// <remarks>
 /// A row's key is a one-way digest of its id, so a change from another device names a key and not the conversation. The ids this store has been asked about
 /// are remembered by their key, which is every picture the interface can be showing (it asks before it draws), and only those are announced: a picture nobody
-/// asked for has nothing drawn to redraw. Nothing here reads or writes beyond what the store always did; the in-process app's state shares nothing, so it
+/// asked for has nothing drawn to redraw. Nothing here reads or writes beyond the store's own rows; the in-process app's state shares nothing, so it
 /// subscribes to nothing.
 /// </remarks>
 public sealed class LocalAvatarRows : IDisposable

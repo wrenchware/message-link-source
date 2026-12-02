@@ -20,12 +20,13 @@ public sealed class LoopbackProtocol : IDisposable
     public Task Serving { get; }
     /// <summary>What the caller waited for, per method (<c>protocol calls</c> lines).</summary>
     public ProtocolCallStats Calls { get; }
-    /// <summary>What the host spent inside the port, per method (<c>protocol served</c> lines); the difference from <see cref="Calls"/> is the transport.</summary>
+    /// <summary>What the host spent inside the port, per method (<c>protocol served</c> lines); the difference from
+    /// <see cref="Calls"/> is the transport.</summary>
     public ProtocolCallStats Served { get; }
 
     /// <summary>
-    /// <paramref name="journal"/> is the server's, which outlives this connection: pass the same one to a later connection so it
-    /// finds what this one started. Left out, the connection gets its own.
+    /// <paramref name="journal"/> is the server's, which outlives this connection: pass the same one to a later
+    /// connection so it finds what this one started. Left out, the connection gets its own.
     /// </summary>
     public static LoopbackProtocol Start(ProtocolServices services, string appVersion, Action<string>? log = null, OperationJournal? journal = null,
         ServerStateCache? state = null)
@@ -35,7 +36,8 @@ public sealed class LoopbackProtocol : IDisposable
         var served = new ProtocolCallStats("protocol served", log);
         var dispatcher = new ProtocolDispatcher(serverEnd, services, appVersion, served, log, journal);
         var serving = dispatcher.Start();
-        // `state`: the client's cache, which applies a state the moment its frame is read, ahead of the answer that follows it.
+        // `state`: the client's cache, which applies a state the moment its frame is read, ahead of the answer that
+        // follows it.
         return new LoopbackProtocol(new ProtocolClient(clientEnd, appVersion, stats: calls, log: log, cache: state), dispatcher, serving, calls, served);
     }
 

@@ -5,12 +5,15 @@ using MessageLink.Protocol;
 namespace MessageLink.Server.Network;
 
 /// <summary>
-/// A join connection (<see cref="NetworkPairing.JoinHeader"/>, protocol 21): it may say hello and then ask to join (<see cref="NetworkPairing.JoinStartMethod"/>), send its
-/// nonce (<see cref="NetworkPairing.JoinNonceMethod"/>), wait for the owner (<see cref="NetworkPairing.JoinWaitMethod"/>) and say it kept its token
-/// (<see cref="NetworkPairing.JoinAckMethod"/>), in that order, and nothing else; any other request is answered <c>forbidden</c> and ends it. Each step but the wait has
-/// <see cref="StepDeadline"/> (an honest device takes moments), so a peer cannot sit in one of the door's few places; the wait lasts until the request ends. An approval
-/// pairs the device here and hands it its token on this connection, and the device counts as joined only once it says it kept it: otherwise the device just added is
-/// removed again, so an approval never leaves a device nobody holds the token of. Closing it withdraws the request. Logs nothing of what the device sent.
+/// A join connection (<see cref="NetworkPairing.JoinHeader"/>, protocol 21): it may say hello and then ask to join
+/// (<see cref="NetworkPairing.JoinStartMethod"/>), send its nonce (<see cref="NetworkPairing.JoinNonceMethod"/>), wait
+/// for the server's owner (<see cref="NetworkPairing.JoinWaitMethod"/>) and say it kept its token
+/// (<see cref="NetworkPairing.JoinAckMethod"/>), in that order, and nothing else; any other request is answered
+/// <c>forbidden</c> and ends it. Each step but the wait has <see cref="StepDeadline"/> (an honest device takes
+/// moments), so a peer cannot sit in one of the door's few places; the wait lasts until the request ends. An approval
+/// pairs the device here and hands it its token on this connection, and the device counts as joined only once it says
+/// it kept it: otherwise the device just added is removed again, so an approval never leaves a device nobody holds the
+/// token of. Closing it withdraws the request. Logs nothing of what the device sent.
 /// </summary>
 internal static class JoinSession
 {
@@ -31,7 +34,8 @@ internal static class JoinSession
                     switch (frame)
                     {
                         case HelloFrame hello when step == 0:
-                            // Only a client that knows asking to join gets further; an older one would never have opened this connection.
+                            // Only a client that knows asking to join gets further; an older one would never have
+                            // opened this connection.
                             if (ProtocolVersion.Negotiate(hello.Protocol, hello.MinProtocol) is not { } chosen || chosen < ProtocolVersion.JoinRequests)
                             {
                                 await channel.SendAsync(Frames.Serialize(new HelloFrame(ProtocolVersion.Current, version, Server: HelloFrame.ServerName, MinProtocol: ProtocolVersion.JoinRequests,
@@ -56,7 +60,8 @@ internal static class JoinSession
                             }
                             joins.Match(request, clientNonce, certificateHash);
                             step = 3;
-                            // The wait is asked for at once by a device that means it: the place is not held for one that never does.
+                            // The wait is asked for at once by a device that means it: the place is not held for one
+                            // that never does.
                             limit.CancelAfter(StepDeadline);
                             var left = (int)Math.Max(0, Math.Ceiling((request.Expires - joins.Now).TotalSeconds));
                             await channel.SendAsync(Frames.Serialize(ResponseFrame.Success(nonce.Id, new PairJoinNonce(Convert.ToHexStringLower(request.ServerNonce), left))), limit.Token)
@@ -69,7 +74,8 @@ internal static class JoinSession
                                 return;
                             }
                             joins.Wait(request);
-                            // From now on the connection lasts as long as the request does (and a little more for the answer to cross).
+                            // From now on the connection lasts as long as the request does (and a little more for the
+                            // answer to cross).
                             limit.CancelAfter(JoinRequests.Lifetime + TimeSpan.FromSeconds(30));
                             await WaitAsync(channel, wait, request, joins, devices, log, limit, limit.Token).ConfigureAwait(false);
                             return;
@@ -89,15 +95,17 @@ internal static class JoinSession
         }
     }
 
-    // Waits for the owner, or for the device to leave (its connection closing), whichever comes first; then, approved, pairs it and waits for it to say it kept its token.
-    // A device of protocol 22 is first sent the finish code's proof, and paired only once it asks for its token after its person typed that code.
+    // Waits for the server's owner, or for the device to leave (its connection closing), whichever comes first; then,
+    // approved, pairs it and waits for it to say it kept its token. A device of protocol 22 is first sent the finish
+    // code's proof, and paired only once it asks for its token after its person typed that code.
     private static async Task WaitAsync(IFrameChannel channel, RequestFrame wait, JoinRequests.Request request, JoinRequests joins, DeviceRegistry devices, Action<string> log,
         CancellationTokenSource limit, CancellationToken cancellationToken)
     {
         var decided = request.Decided.Task;
         Task first;
-        // Read and dropped while it waits: a reader's Completion waits for what is queued to be read, so a frame sent now (a cancel) would hide the device leaving. Stopped
-        // before the answer goes, so the device's acknowledgement after it is read below and not here.
+        // Read and dropped while it waits: a reader's Completion waits for what is queued to be read, so a frame sent
+        // now (a cancel) would hide the device leaving. Stopped before the answer goes, so the device's acknowledgement
+        // after it is read below and not here.
         using (var draining = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
         {
             var gone = DrainAsync(channel, draining.Token);
@@ -150,7 +158,8 @@ internal static class JoinSession
         }
         try
         {
-            // The approval stopped waiting while the device was added: the owner was told it did not join, so it does not.
+            // The approval stopped waiting while the device was added: the server's owner was told it did not join, so
+            // it does not.
             if (request.Delivered.Task.IsCompleted)
             {
                 await RemoveAsync("late").ConfigureAwait(false);
@@ -168,7 +177,8 @@ internal static class JoinSession
                     ack = said;
             }
             catch (Exception ex) when (ex is OperationCanceledException or ChannelClosedException or IOException or System.Net.WebSockets.WebSocketException) { }
-            // Not kept (gone, or could not save it), or kept after the approval stopped waiting: nobody is to hold that token, so the device goes again.
+            // Not kept (gone, or could not save it), or kept after the approval stopped waiting: nobody is to hold that
+            // token, so the device goes again.
             if (ack is null)
             {
                 await RemoveAsync("not_kept").ConfigureAwait(false);
@@ -211,8 +221,9 @@ internal static class JoinSession
         }
         finally { devices.DropJoin(device.Id); }
 
-        // The proof in place of the token; the device's own request for the token, or null when it never came (not typed in time, or the device left), and then nothing
-        // is paired. The connection's limit grows by the time a person has to type.
+        // The proof in place of the token; the device's own request for the token, or null when it never came (not
+        // typed in time, or the device left), and then nothing is paired. The connection's limit grows by the time a
+        // person has to type.
         async Task<RequestFrame?> FinishAsync()
         {
             if (request.FinishCode is not { } code || request.CertificateHash is not { } certificate || request.ClientNonce is not { } nonce)

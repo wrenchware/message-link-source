@@ -16,7 +16,8 @@ internal sealed record BackupDestination(string Kind, string? Local = null, stri
 
     public static bool ValidSmb(BackupDestination value) => ValidSignIn(value) && Segment(value.Share) && ValidSubfolder(value.Subfolder);
 
-    /// <summary>Enough to sign in to a file server and list its shares: the server, a username and a password.</summary>
+    /// <summary>Enough to sign in to a file server and list its shares: the server, a username and a
+    /// password.</summary>
     public static bool ValidSignIn(BackupDestination value) => value.Kind == "smb" &&
         value.Server is { Length: > 0 and <= 253 } host && (IPAddress.TryParse(host, out _) ||
             Uri.CheckHostName(host) == UriHostNameType.Dns && host.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-')) &&
@@ -32,10 +33,12 @@ internal sealed class BackupDestinationException(string code, bool fileRefused =
 {
     public string Code { get; } = code;
 
-    /// <summary>The share answered, about the one file it was asked to change (<see cref="SmbBackupDestination.Refusal"/>); never shown, only acted on.</summary>
+    /// <summary>The share answered, about the one file it was asked to change
+    /// (<see cref="SmbBackupDestination.Refusal"/>); never shown, only acted on.</summary>
     public bool FileRefused { get; } = fileRefused;
 
-    /// <summary>The share answered that another program holds the file open or locked: in use, never a share that stopped answering.</summary>
+    /// <summary>The share answered that another program holds the file open or locked: in use, never a share that
+    /// stopped answering.</summary>
     public bool InUse { get; } = inUse;
 }
 
@@ -77,8 +80,9 @@ internal sealed class SmbBackupDestination : IShareSession
         }
     }
 
-    // Connects and signs in, or throws with the reason and leaves nothing connected. Disconnect bounds in-flight requests. A bounded connect runs on its own task
-    // because this library's socket connect is synchronous; a late connection is disposed by that task, never left alive after a timeout.
+    // Connects and signs in, or throws with the reason and leaves nothing connected. Disconnect bounds in-flight
+    // requests. A bounded connect runs on its own task because this library's socket connect is synchronous; a late
+    // connection is disposed by that task, never left alive after a timeout.
     private static CancellationTokenRegistration SignIn(Client client, BackupDestination destination, CancellationToken token, int port)
     {
         var connect = Task.Run(async () =>
@@ -92,7 +96,8 @@ internal sealed class SmbBackupDestination : IShareSession
         {
             if (!connect.WaitAsync(TimeSpan.FromSeconds(8), token).GetAwaiter().GetResult()) throw new BackupDestinationException("unavailable");
             cancellation = token.Register(() => { try { client.Disconnect(); } catch { } });
-            // A refused sign-in, however the server words it: some answer a wrong password with access denied, which would otherwise skip the 30-second hold.
+            // A refused sign-in, however the server words it: some answer a wrong password with access denied, which
+            // would otherwise skip the 30-second hold.
             var login = client.Login(destination.Domain!, destination.User!, destination.Password!, AuthenticationMethod.NTLMv2);
             Check(login is NTStatus.STATUS_ACCESS_DENIED or NTStatus.STATUS_ACCOUNT_RESTRICTION or NTStatus.STATUS_PASSWORD_EXPIRED or NTStatus.STATUS_ACCOUNT_LOCKED_OUT
                 or NTStatus.STATUS_PASSWORD_MUST_CHANGE or NTStatus.STATUS_INVALID_LOGON_HOURS ? NTStatus.STATUS_LOGON_FAILURE : login, token);
@@ -109,8 +114,9 @@ internal sealed class SmbBackupDestination : IShareSession
     }
 
     /// <summary>
-    /// Signs in and lists one place on a file server, for the backup location's browser: its shares when none is named (not the hidden ones ending in $), else
-    /// the folders in the share's subfolder, with the backup files there. Reads only, and keeps nothing.
+    /// Signs in and lists one place on a file server, for the backup location's browser: its shares when none is named
+    /// (not the hidden ones ending in $), else the folders in the share's subfolder, with the backup files there. Reads
+    /// only, and keeps nothing.
     /// </summary>
     public static ShareListing Browse(BackupDestination signIn, CancellationToken token, int port = 445)
     {
@@ -138,8 +144,8 @@ internal sealed class SmbBackupDestination : IShareSession
         }
     }
 
-    /// <summary>Signs in and makes a folder by a plain name in a share's subfolder, which must be there: "made", "exists" when a folder has the name already, or
-    /// "file" when a file has it.</summary>
+    /// <summary>Signs in and makes a folder by a plain name in a share's subfolder, which must be there: "made",
+    /// "exists" when a folder has the name already, or "file" when a file has it.</summary>
     public static string MakeFolder(BackupDestination place, string name, CancellationToken token, int port = 445)
     {
         if (!BackupDestination.Segment(name)) throw new BackupDestinationException("name");
@@ -198,16 +204,19 @@ internal sealed class SmbBackupDestination : IShareSession
     }
 
     /// <summary>
-    /// What a status other than success is thrown as. <see cref="BackupDestinationException.FileRefused"/> marks the share answering about the one file (refused,
-    /// not there, held open by another program, already being deleted), which pruning passes over rather than take as a share that stopped answering;
-    /// <see cref="BackupDestinationException.InUse"/> one another program holds open or locked, which a check says as in use.
+    /// What a status other than success is thrown as. <see cref="BackupDestinationException.FileRefused"/> marks the
+    /// share answering about the one file (refused, not there, held open by another program, already being deleted),
+    /// which pruning passes over rather than take as a share that stopped answering;
+    /// <see cref="BackupDestinationException.InUse"/> one another program holds open or locked, which a check says as
+    /// in use.
     /// </summary>
     internal static BackupDestinationException Refusal(NTStatus status) => new(status switch
     {
         NTStatus.STATUS_LOGON_FAILURE or NTStatus.STATUS_WRONG_PASSWORD or NTStatus.STATUS_ACCOUNT_DISABLED => "auth",
         NTStatus.STATUS_ACCESS_DENIED => "denied",
         NTStatus.STATUS_BAD_NETWORK_NAME => "share",
-        // A file where a folder was asked for is a folder that isn't there, not a server that didn't answer (which would hold the next sign-in).
+        // A file where a folder was asked for is a folder that isn't there, not a server that didn't answer (which
+        // would hold the next sign-in).
         NTStatus.STATUS_OBJECT_NAME_NOT_FOUND or NTStatus.STATUS_OBJECT_PATH_NOT_FOUND or NTStatus.STATUS_NOT_A_DIRECTORY => "missing",
         NTStatus.STATUS_DISK_FULL => "space",
         _ => "unavailable",
@@ -240,8 +249,9 @@ internal sealed class SmbBackupDestination : IShareSession
     }
 
     /// <summary>
-    /// A file in the share's listing, or null for a folder, a name no backup has, or a link. A placeholder the share's host keeps online only can carry the
-    /// reparse-point flag too (a cloud file is one); it is listed as online only rather than dropped, or the check would read an older backup in its place.
+    /// A file in the share's listing, or null for a folder, a name no backup has, or a link. A placeholder the share's
+    /// host keeps online only can carry the reparse-point flag too (a cloud file is one); it is listed as online only
+    /// rather than dropped, or the check would read an older backup in its place.
     /// </summary>
     internal static BackupListing? Listed(FileDirectoryInformation e)
     {

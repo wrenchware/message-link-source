@@ -3,8 +3,8 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Protocol;
 
-// search.query's two sources (ProtocolMethods.KeptHistory.cs): the provider's archive, and the server's kept history. A source this server does
-// not have is not_supported, and one nobody knows is invalid_request.
+// search.query's two sources (ProtocolMethods.KeptHistory.cs): the provider's archive, and the server's kept history. A
+// source this server does not have is not_supported, and one nobody knows is invalid_request.
 public sealed partial class ProtocolDispatcher
 {
     private static Route SearchRoute() => new(typeof(SearchQueryParams), typeof(Page<SearchHit>), async (services, _, request, cancellationToken) =>

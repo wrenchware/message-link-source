@@ -78,8 +78,8 @@ internal sealed record MessengerGroupChange(bool Changed, MessengerChat? Chat);
 /// The helper sends the same Lightspeed tasks the bridge uses — the rename is the one creating a named group already
 /// sends — and only for an ordinary group this account is in; it answers which of the three each conversation takes
 /// (MessengerChat.CanRename and the rest), and an encrypted group takes none of them. Everybody in the group sees each
-/// change. Each is sent once from a choice the person confirmed: never retried here or in the helper, and an answer that
-/// did not arrive is reported as unknown with a pointer to Messenger, never sent again.
+/// change. Each is sent once from a choice the person confirmed: never retried here or in the helper, and an answer
+/// that did not arrive is reported as unknown with a pointer to Messenger, never sent again.
 /// </remarks>
 internal sealed partial class MessengerBackend : IGroupManagement
 {

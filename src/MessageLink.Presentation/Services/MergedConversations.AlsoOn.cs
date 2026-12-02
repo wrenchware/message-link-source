@@ -13,7 +13,7 @@ public sealed partial class MergedConversations
 
     /// <summary>
     /// Loaded one-to-one conversations no merge holds yet, one choice per Voice person's call records. Which conversations
-    /// merges hold is worked out once: asking for each row walked every merge's members for every loaded conversation.
+    /// merges hold is worked out once: asking for each row would walk every merge's members for every loaded conversation.
     /// </summary>
     public IReadOnlyList<ChatSummary> CandidatesFor(IReadOnlyCollection<ChatSummary> anchor, IEnumerable<ChatSummary> loaded)
     {

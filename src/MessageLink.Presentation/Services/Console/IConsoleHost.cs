@@ -74,7 +74,7 @@ public enum ConsoleCheckLevel { Ok, Info, Warn, Fail }
 /// <summary>One line of /diag: a check the server can answer from what it already holds.</summary>
 public sealed record ConsoleCheck(ConsoleCheckLevel Level, string Name, string Detail);
 
-/// <summary>What /whoami, /neofetch and /diag say about this PC and this copy of Messages.</summary>
+/// <summary>What /whoami, /neofetch and /diag say about this PC and this copy of Message Link.</summary>
 /// <param name="Install">"installed" for the per-user installation, "dev" for a build run from the source tree.</param>
 public sealed record ConsoleEnvironment(string Version, string Os, string Architecture, string Runtime, string AppSdk,
     string Machine, string User, string Install, string DataFolder, DateTimeOffset Launched, double Scale = 1);

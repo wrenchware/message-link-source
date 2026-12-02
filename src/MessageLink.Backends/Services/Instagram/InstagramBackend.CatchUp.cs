@@ -5,30 +5,32 @@ namespace MessageLink.App.Services.Instagram;
 
 // What came while nothing was reading Instagram, read before anyone opens it. Instagram announces nothing that arrived
 // while the app was closed — a new connection counts everything it can see as already considered — and the list carries
-// only a message's words, never its picture, so a reel shared while the app was closed was drawn only when its
-// conversation's own read came back: a second after the click, 683 px of reel sliding in. Reading those
-// conversations as the connection starts holds their newest pages (ReadHeldAsync draws them at once) and lets their
-// pictures be prepared (CaughtUp). A photo, video or share arriving while the app runs is read whole the same way before
-// it is announced. Each read is a request on the real account that nobody asked for by opening anything, so they are few,
-// a moment apart and under one hourly ceiling; reading a conversation sends nothing and marks nothing read.
+// only a message's words, never its picture, so a reel shared while the app was closed would be drawn only when its
+// conversation's own read comes back: a second after the click, 683 px of reel sliding in. Reading those conversations
+// as the connection starts holds their newest pages (ReadHeldAsync draws them at once) and lets their pictures be
+// prepared (CaughtUp). A photo, video or share arriving while the app runs is read whole the same way before it is
+// announced. Each read is a request on the real account that nobody asked for by opening anything, so they are few, a
+// moment apart and under one hourly ceiling; reading a conversation sends nothing and marks nothing read.
 internal sealed partial class InstagramBackend
 {
     private const int CatchUpChats = 5, ArrivalReadsPerPoll = 3, OwnReadsPerHour = 30;
-    // After the launch's own opening has had its turn; a moment between reads; and a bound that leaves the conversation to
-    // its opening's own read when Instagram is slow. An arrival's bound is shorter: its announcement waits on it.
+    // After the launch's own opening has had its turn; a moment between reads; and a bound that leaves the conversation
+    // to its opening's own read when Instagram is slow. An arrival's bound is shorter: its announcement waits on it.
     private static readonly TimeSpan CatchUpDelay = TimeSpan.FromSeconds(2), OwnReadGap = TimeSpan.FromMilliseconds(1500),
         CatchUpTimeout = TimeSpan.FromSeconds(15), ArrivalTimeout = TimeSpan.FromSeconds(8);
     private readonly InstagramReadBudget ownReads = new(OwnReadsPerHour);
 
     /// <summary>
-    /// A read the server's whole history makes on its own (filling or catching up a conversation nobody opened), taken from the same
-    /// hourly budget as the catch-up and the arrivals, and only while half of it is left for them: an arrival read late is a notification late.
+    /// A read the server's whole history makes on its own (filling or catching up a conversation nobody opened), taken
+    /// from the same hourly budget as the catch-up and the arrivals, and only while half of it is left for them: an
+    /// arrival read late is a notification late.
     /// </summary>
     internal bool TryTakeHistoryRead(DateTimeOffset now) => ownReads.TryTake(now, leaveFree: OwnReadsPerHour / 2);
 
     /// <summary>
-    /// The messages a connection caught up on in one conversation, by the app's ids: what came while the app was closed,
-    /// now held whole, so their pictures can be prepared before the conversation opens. Raised on a background thread.
+    /// The messages a connection caught up on in one conversation, by the app's ids: what came while the app was
+    /// closed, now held whole, so their pictures can be prepared before the conversation opens. Raised on a background
+    /// thread.
     /// </summary>
     internal event Action<string, IReadOnlyList<string>>? CaughtUp;
 
@@ -70,7 +72,7 @@ internal sealed partial class InstagramBackend
                     messages += newer.Length;
                     if (newer.Length > 0) CaughtUp?.Invoke(chatId, newer);
                 }
-                // Its opening reads it as it always did.
+                // Its opening reads it.
                 catch (Exception) { failed++; }
             }
         }
@@ -82,8 +84,8 @@ internal sealed partial class InstagramBackend
         }
     }
 
-    // The conversations a poll found a photo, a video or a share in, read whole before the poll announces them. One that
-    // cannot be read in time, or is over the ceiling, is announced with the list's words for it, as before.
+    // The conversations a poll found a photo, a video or a share in, read whole before the poll announces them. One
+    // that cannot be read in time, or is over the ceiling, is announced with the list's words for it.
     private async Task ReadArrivalsAsync(HelperConnection started, InstagramIdentity known, string[] partial, CancellationToken cancellationToken)
     {
         int read = 0, failed = 0, refused = 0;
@@ -106,9 +108,9 @@ internal sealed partial class InstagramBackend
     }
 
     /// <summary>
-    /// What came after an opening conversation's saved copy, from the newest page this connection read of it (a catch-up,
-    /// an arrival read whole, or an earlier opening), while the list shows nothing newer than that page. Memory only:
-    /// never a request. Null leaves the opening to wait for its own read, as before.
+    /// What came after an opening conversation's saved copy, from the newest page this connection read of it (a
+    /// catch-up, an arrival read whole, or an earlier opening), while the list shows nothing newer than that page.
+    /// Memory only: never a request. Null leaves the opening to wait for its own read.
     /// </summary>
     public Task<HeldHistory?> ReadHeldAsync(string chatId, DateTimeOffset after, int limit, CancellationToken cancellationToken = default)
     {

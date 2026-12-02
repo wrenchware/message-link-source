@@ -2,7 +2,7 @@ namespace MessageLink.Presentation.Services;
 
 /// <summary>
 /// How well a typed name or number matches somebody, shared by New chat and the console so one input ranks the same
-/// person the same way in both. Moved unchanged from New chat, which is the proof: its checks still pass.
+/// person the same way in both.
 /// </summary>
 public static class NameMatch
 {

@@ -169,8 +169,8 @@ func storedContacts(t *testing.T, ctx context.Context, kept *messageStore) map[i
 	return held
 }
 
-// The memo used to start empty in every helper process, so the first apply after login re-sealed and rewrote every
-// conversation and contact it had just read back unchanged. Restoring now seeds it from what each row holds: the
+// A memo that started empty in every helper process would make the first apply after login re-seal and rewrite every
+// conversation and contact it had just read back unchanged. Restoring seeds it from what each row holds: the
 // first save after a restart writes nothing, and the bytes on disk stay exactly as they were.
 func TestRestoredIdentityIsNotRewrittenByTheFirstSave(t *testing.T) {
 	ctx := context.Background()

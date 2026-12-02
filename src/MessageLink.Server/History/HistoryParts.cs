@@ -10,7 +10,8 @@ using Position = MessageLink.Protocol.HistoryPosition;
 
 namespace MessageLink.Server;
 
-/// <summary>The whole history's small shared parts: how a message is kept as a row and read back, ordering, and what its log lines may say.</summary>
+/// <summary>The whole history's small shared parts: how a message is kept as a row and read back, ordering, and what
+/// its log lines may say.</summary>
 internal static class HistoryParts
 {
     // Under the store's limit for one row, with room for its seal.
@@ -23,7 +24,8 @@ internal static class HistoryParts
             ? message with { Delivery = message.Delivery with { SeenBy = new SortedDictionary<string, bool?>(message.Delivery.SeenBy.ToDictionary(), StringComparer.Ordinal) } }
             : message;
         var bytes = JsonSerializer.SerializeToUtf8Bytes(canonical, ProtocolJson.Options);
-        // Past what a row holds (megabytes of text): kept with its words cut short rather than left out, which would be a hole in the middle of the copy.
+        // Past what a row holds (megabytes of text): kept with its words cut short rather than left out, which would be
+        // a hole in the middle of the copy.
         return bytes.Length <= MaxRowBytes ? bytes
             : JsonSerializer.SerializeToUtf8Bytes(canonical with { Text = canonical.Text?[..Math.Min(canonical.Text.Length, 65_536)] }, ProtocolJson.Options);
     }
@@ -42,8 +44,9 @@ internal static class HistoryParts
     public static Position? Max(Position? a, Position? b) => b is { } other ? Max(a, other) : a;
 
     /// <summary>
-    /// The service a conversation's background reads are paced by and its mirror check is reported under: the prefix of the service that owns it without its
-    /// colon (an added account's ids go with their service's), or for an id no service owns, the text before its first colon as before.
+    /// The service a conversation's background reads are paced by and its mirror check is reported under: the prefix of
+    /// the service that owns it without its colon (an added account's ids go with their service's), or for an id no
+    /// service owns, the text before its first colon.
     /// </summary>
     public static string Service(string chatId) =>
         ServiceTags.Of(chatId) is { } tag ? tag.Prefix.TrimEnd(':') : chatId.IndexOf(':') is > 0 and var colon ? chatId[..colon] : chatId;

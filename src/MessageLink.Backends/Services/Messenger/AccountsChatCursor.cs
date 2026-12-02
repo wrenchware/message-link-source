@@ -4,9 +4,10 @@ using MessageLink.Core.Messaging;
 namespace MessageLink.App.Services.Messenger;
 
 // Where the chat list continues once added accounts page: each source's own position ("legacy" for the first accounts,
-// whose own cursor is CombinedChatCursor, and each added account under its key), and how many pages in a row some source
-// failed to read. A source that fails hands back the position it was asked for, so without the count a failing account made
-// the same cursor again, which the list reads as paging that stopped, and Load more started the list over from the top.
+// whose own cursor is CombinedChatCursor, and each added account under its key), and how many pages in a row some
+// source failed to read. A source that fails hands back the position it was asked for, so without the count a failing
+// account would make the same cursor again, which the list reads as paging that stopped, and Load more would start the
+// list over from the top.
 internal sealed record AccountsChatCursor(IReadOnlyDictionary<string, string?> Positions, int Retry = 0)
 {
     private const string Prefix = "accounts:";
@@ -15,8 +16,8 @@ internal sealed record AccountsChatCursor(IReadOnlyDictionary<string, string?> P
 
     public static bool IsAccounts(string? cursor) => cursor?.StartsWith(Prefix, StringComparison.Ordinal) == true;
 
-    // The cursor after these pages, or null when none has more. A page read in place of a failure (PartialChatPages) names
-    // the scope it could not reach, which moves the count on.
+    // The cursor after these pages, or null when none has more. A page read in place of a failure (PartialChatPages)
+    // names the scope it could not reach, which moves the count on.
     public static string? Next(IEnumerable<(string Key, Page<ChatSummary> Page)> pages, AccountsChatCursor? previous)
     {
         var read = pages.ToArray();

@@ -4,32 +4,33 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Presentation.Services;
 
-// Waiting: its time has not come. Sending: handed to the outbox; if Messages ends now it is an interrupted send, never
+// Waiting: its time has not come. Sending: handed to the outbox; if Message Link ends now it is an interrupted send, never
 // sent again. NotSent: its time came and it was not sent, for Reason; it waits for Send now, Edit or Cancel.
 public enum ScheduledSendState { Waiting, Sending, NotSent }
-// Account (appended): it was scheduled while a different account of its service was signed in.
-// Scheduling (appended): a client's own, never stored or sent to a server: a message drawn as waiting while the server that keeps the schedule has not answered yet.
-// Moved (appended): kept on this PC for a server that fired it itself until the server became one that fires for every client; it is not fired by anyone, and Send now makes it on the server.
-// Unconfirmed (appended): a client asked its server to keep it and never learned whether it did; Send now asks again under the same operation id, so the server makes it once.
+// Reasons are only ever added at the end.
+// Account: it was scheduled while a different account of its service was signed in.
+// Scheduling: a client's own, never stored or sent to a server: a message drawn as waiting while the server that keeps the schedule has not answered yet.
+// Moved: kept on this PC for a server that fired it itself until the server became one that fires for every client; it is not fired by anyone, and Send now makes it on the server.
+// Unconfirmed: a client asked its server to keep it and never learned whether it did; Send now asks again under the same operation id, so the server makes it once.
 public enum ScheduledSendReason { None, Closed, Offline, Refused, Late, Account, Scheduling, Moved, Unconfirmed }
 
-// One message the user asked Messages to send later: the words, the conversation and the message it replies to. Kept in
+// One message the user asked Message Link to send later: the words, the conversation and the message it replies to. Kept in
 // the protected local store (PrivateState), as drafts are; never written to a log.
 public sealed record ScheduledSend(string Id, string ChatId, string Text, DateTimeOffset Due, DateTimeOffset CreatedAt,
     string? ReplyToId = null, string? ReplyPreview = null, ScheduledSendState State = ScheduledSendState.Waiting,
     ScheduledSendReason Reason = ScheduledSendReason.None, DateTimeOffset? SendingAt = null,
     // Which signed-in account it was scheduled from (App.SavedMessageScopeAsync), so it never goes from another one: a
     // Messenger conversation id names no account, and a one-to-one thread with the same person has the same id under
-    // each. Null when that could not be told. Appended: built positionally.
+    // each. Null when that could not be told. Kept after the older fields, since rows are built positionally.
     string? Scope = null,
     // Which hand-over this is: a server that fires for its clients writes n here, in the same save that marks the row Sending, and
     // sends under the fixed id sched:<id>:<n>; a Send now of a not-sent row is attempt n + 1, a different id. 0 where nothing counts (the in-process app), and
-    // then not written at all, so a row there is exactly the bytes it always was.
+    // then not written at all, so a row there carries no such field.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Attempt = 0,
     // The photos and files it carries (protocol 37), kept sealed on the server that keeps the schedule (ScheduledFileStore), read by ScheduledFiles.IdOf. Only a server's
-    // schedule carries any; a row without is exactly the bytes it always was, as are the two below while nothing has gone.
+    // schedule carries any; a row without carries no such field, nor the two below while nothing has gone.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ScheduledFile>? Files = null,
-    // How far a message with files has gone (owner, 2026-11-29: Send now sends only what did not go): the first SentFiles of Files, in order, and whether the words went.
+    // How far a message with files has gone (Send now sends only what did not go): the first SentFiles of Files, in order, and whether the words went.
     // Written in the save that holds a partly sent message as not sent; a file whose send's outcome is unknown counts as gone, since it is never sent again.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int SentFiles = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool TextSent = false,
@@ -163,7 +164,7 @@ public sealed class ScheduledSends : IDisposable
         engine = new ScheduledSendEngine(state is null ? null : new Store(state, profileOf ?? state.ProfileAsync), new Outlet(outbox, sender, actions, interrupted),
             new Conditions(sender, scopeOf), hostLink is null ? ScheduledSendCustody.Local : new SettledCustody(this), clock, dispatcher, log);
         pc = new PcSchedule(engine);
-        // Raised as this object, as it was before the rules moved into the engine.
+        // Raised as this object, not as the engine.
         engine.Changed += (_, chatId) => Raise(chatId);
         if (hostLink is not null)
         {
@@ -427,7 +428,7 @@ public sealed class ScheduledSends : IDisposable
     }
 
     // The server's changes arrive on any thread (the replica's events, a deadline's timer, a command's continuation); the window draws on its own, so they are
-    // raised there, and Idle waits for the delivery. The engine's are raised where it runs, as they always were.
+    // raised there, and Idle waits for the delivery. The engine's are raised where it runs.
     private void RaiseFromServer(string chatId)
     {
         if (dispatcher is null) { Raise(chatId); return; }
@@ -665,7 +666,7 @@ public sealed class ScheduledSends : IDisposable
                 : outbox.SendOperationAsync(chatId, text, ct => sender.SendTextAsync(chatId, text, ct), true, localId: item.Id, retryable: false);
         }
         public OutgoingState? StateOf(string id) => outbox.Find(id)?.State;
-        // Added and removed on the outbox itself, so the engine is called in the order it subscribed, as before.
+        // Added and removed on the outbox itself, so the engine is called in the order it subscribed.
         public event EventHandler<string>? Changed { add => outbox.ItemChanged += value; remove => outbox.ItemChanged -= value; }
         public Task CarryInterruptedAsync(InterruptedSend send) => interrupted is null ? Task.CompletedTask : interrupted.CarryAsync(send);
     }

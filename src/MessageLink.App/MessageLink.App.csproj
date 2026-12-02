@@ -8,23 +8,22 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <UseWinUI>true</UseWinUI>
     <WindowsPackageType>None</WindowsPackageType>
-    <!-- The Windows App Runtime ships inside the app, so a PC needs nothing installed first. Framework-dependent, a
-         clean Windows 11 with .NET but without the runtime package quit at launch with no message at all (0x80670016,
-         Windows Sandbox). Only app notifications use the runtime's OS features, and they need no Singleton
+    <!-- The Windows App Runtime ships inside the app, so a PC needs nothing installed first. Framework-dependent, it
+         quits at launch with no message at all (0x80670016) on a clean Windows 11 with .NET but without the runtime
+         package. Only app notifications use the runtime's OS features, and they need no Singleton
          package, but they do need one file the self-contained layout leaves out (WindowsAppRuntimeInsights below). The
          publish also takes .NET self-contained (installer\Publish-App.ps1). -->
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
-    <!-- Published code is compiled ahead of time, so a launch runs it instead of compiling it first. Measured on this
-         machine: window construction 315–335 ms to 231–269 ms and process start to window 1658–1681 ms to 1539–1566 ms
+    <!-- Published code is compiled ahead of time, so a launch runs it instead of compiling it first. Measured:
+         window construction 315–335 ms to 231–269 ms and process start to window 1658–1681 ms to 1539–1566 ms
          (dev copy), for 18.5 MB more on disk. Applies to publish only; development builds are unchanged. -->
     <PublishReadyToRun>true</PublishReadyToRun>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- The installed app is called Message Link, and so is everything a person can see of it: the program is MessageLink.exe
          (Task Manager's Details tab, Restart Manager), its resource index MessageLink.pri, its data folder (the package's
          LocalState; %LOCALAPPDATA%\Message Link outside a package, AppPaths). Code, namespaces, XAML classes and project names
-         are MessageLink.App; RootNamespace is set so the generated XAML code does not follow the assembly name. Before the
-         name the program was Messages.exe, and launch moves what named it
-         (NotificationRegistration). -->
+         are MessageLink.App; RootNamespace is set so the generated XAML code does not follow the assembly name. An earlier
+         install's program is Messages.exe, and launch moves what named it (NotificationRegistration). -->
     <AssemblyName>MessageLink</AssemblyName>
     <RootNamespace>MessageLink.App</RootNamespace>
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
@@ -81,11 +80,10 @@
     <Content Include="Assets\AppIconUnread.ico;Assets\Badge*.ico" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="..\..\THIRD_PARTY_NOTICES.md" Link="THIRD_PARTY_NOTICES.md" CopyToOutputDirectory="PreserveNewest"/>
   </ItemGroup>
-  <!-- Windows App SDK 2.4.0 self-contained leaves Microsoft.WindowsAppRuntime.Insights.Resource.dll out of the app (it is
-       in no NuGet package's runtimes folder, still so in 2.7.0 despite 2.6.4's note on this file), and without it AppNotificationManager.Register fails with 0x8007007E, so
-       no notification is ever shown. Proved 2026-10-07 with a bare console app: self-contained fails, framework-dependent
-       registers, and self-contained plus this one file registers. Every release from 0.1.362 (the switch to
-       self-contained) to 0.1.381 shipped without notifications. The file is taken from the same SDK's own runtime MSIX,
+  <!-- Windows App SDK self-contained leaves Microsoft.WindowsAppRuntime.Insights.Resource.dll out of the app (it is in
+       no NuGet package's runtimes folder, still so in 2.7.0 despite 2.6.4's note on this file), and without it
+       AppNotificationManager.Register fails with 0x8007007E, so no notification is ever shown. A bare console app shows
+       it: self-contained fails, framework-dependent registers, and self-contained plus this one file registers. The file is taken from the same SDK's own runtime MSIX,
        already restored, so it always matches the runtime the app carries. -->
   <Target Name="WindowsAppRuntimeInsights" BeforeTargets="AssignTargetPaths" Condition="'$(WindowsAppSDKSelfContained)' == 'true'">
     <PropertyGroup>

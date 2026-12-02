@@ -56,7 +56,8 @@ public sealed record StoreCompaction(string Outcome, long Before, long After)
     /// gate around this call, and measures the file either side of it.</summary>
     public static StoreCompaction Run(string path, Func<SqliteConnection> open, string statement) => Run(path, open, statement, owned: true);
 
-    /// <summary><see cref="Run(string, Func{SqliteConnection}, string)"/> on the connection a store keeps open, which stays open.</summary>
+    /// <summary><see cref="Run(string, Func{SqliteConnection}, string)"/> on the connection a store keeps open, which
+    /// stays open.</summary>
     public static StoreCompaction RunHeld(string path, Func<SqliteConnection> held, string statement) => Run(path, held, statement, owned: false);
 
     private static StoreCompaction Run(string path, Func<SqliteConnection> open, string statement, bool owned)
@@ -85,8 +86,8 @@ public sealed record StoreCompaction(string Outcome, long Before, long After)
 }
 
 /// <summary>
-/// A store Settings > Troubleshooting > Storage can compact inside its own gate: the protected state, whichever file holds it (<c>state.db</c> in process,
-/// the replica of a Messages Server's shared state in the client modes).
+/// A store Settings > Troubleshooting > Storage can compact inside its own gate: the protected state, whichever file
+/// holds it (<c>state.db</c> in process, the replica of a server's shared state in the client modes).
 /// </summary>
 public interface ICompactableStore
 {

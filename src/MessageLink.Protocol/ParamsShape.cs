@@ -6,8 +6,8 @@ namespace MessageLink.Protocol;
 /// <summary>
 /// Whether a deserialized params record has every member its declaration says is never null. System.Text.Json leaves a
 /// missing non-nullable string null instead of refusing it, and a backend handed that would fail somewhere deep with an
-/// internal error; the server answers <c>invalid_request</c> at the door instead. Struct members cannot be told apart from
-/// their defaults and are not checked.
+/// internal error; the server answers <c>invalid_request</c> at the door instead. Struct members cannot be told apart
+/// from their defaults and are not checked.
 /// </summary>
 internal static class ParamsShape
 {
@@ -32,9 +32,10 @@ internal static class ParamsShape
     private static readonly ConcurrentDictionary<Type, string[]> RequiredValues = new();
 
     /// <summary>
-    /// Whether <paramref name="parameters"/> (a JSON object) names every non-nullable value-type member of <paramref name="type"/>'s
-    /// constructor that has no default. <see cref="IsComplete"/> cannot see these, because a missing flag or enum reads as its
-    /// default, and for a mutation a flag that silently becomes false asks for something else.
+    /// Whether <paramref name="parameters"/> (a JSON object) names every non-nullable value-type member of
+    /// <paramref name="type"/>'s constructor that has no default. <see cref="IsComplete"/> cannot see these, because a
+    /// missing flag or enum reads as its default, and for a mutation a flag that silently becomes false asks for
+    /// something else.
     /// </summary>
     public static bool HasRequiredValues(Type type, System.Text.Json.JsonElement parameters)
     {

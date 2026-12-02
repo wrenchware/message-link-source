@@ -5,8 +5,9 @@ namespace MessageLink.Protocol;
 
 /// <summary>
 /// The server's kept history for the client's universal search: <c>search.query</c> with the kept source, and a warm-up
-/// that is sent without waiting. The store is read only on the server, so the matches, their order and their number are the server's own; a server
-/// that cannot answer fails the call, which the universal search already treats as no kept results.
+/// that is sent without waiting. The store is read only on the server, so the matches, their order and their number are
+/// the server's own; a server that cannot answer fails the call, which the universal search already treats as no kept
+/// results.
 /// </summary>
 public sealed class KeptHistoryProxy(ProtocolClient client) : IKeptHistorySearch
 {

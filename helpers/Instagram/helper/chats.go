@@ -856,7 +856,7 @@ func (a *readOnlyAdapter) loadChats(ctx context.Context, client historyClient) (
 // The inbox's first page alone: the one request the mailbox query answers with, laid over the list already held.
 // A conversation that gains a message rises to the top of the inbox, so this is where anything new is; what changes
 // below it — a read on the phone, a message taken back in an older conversation — waits for the next whole read.
-// Every poll used to page the whole inbox and the spam folder, ten requests a poll on the real account.
+// Paging the whole inbox and the spam folder on every poll costs about ten requests a poll on a real account.
 func (a *readOnlyAdapter) loadFirstPage(ctx context.Context, client historyClient) (string, bool) {
 	self := client.GetOwnFBID()
 	if self <= 0 {

@@ -29,7 +29,7 @@ public sealed record HelpChapter(string Id, string Title, int Number, IReadOnlyL
 public sealed record HelpSearchResult(HelpChapter Chapter, string? SectionId, string Title, string Snippet, int Score);
 
 /// <summary>
-/// The Messages guide: one Markdown file shipped inside the app (Help/guide.md), read into chapters for the Help window
+/// The Message Link guide: one Markdown file shipped inside the app (Help/guide.md), read into chapters for the Help window
 /// and searched there. The Markdown is a small, strict subset so it reads the same on GitHub and in the app: # title,
 /// ## chapters and ### sections (an explicit {#id} names them), paragraphs, - and 1. lists (one level of nesting),
 /// | tables |, ``` code ```, &gt; **Tip:** asides, and inline **bold**, *italic*, `code`, &lt;kbd&gt;keys&lt;/kbd&gt; and

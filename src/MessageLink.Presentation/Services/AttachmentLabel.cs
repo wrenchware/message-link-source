@@ -6,7 +6,7 @@ public static class AttachmentLabel
 {
     // A name with an extension this knows, or one Windows runs, says what it is by that extension: it is what Windows opens
     // the file by, where the type is only what the sender declared. An .exe that calls itself application/pdf says EXE,
-    // never PDF. Any other extension ("Jane.Doe") leaves it to the type, as before.
+    // never PDF. Any other extension ("Jane.Doe") leaves it to the type.
     public static string Kind(string? name, string? mime)
     {
         if (Runnable(name) is { } runs) return runs.ToUpperInvariant();

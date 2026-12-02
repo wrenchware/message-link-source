@@ -10,7 +10,7 @@ public enum ActivityKind { Message, Edited, Unsent, Reaction, Read, Call, Voicem
 // Where an entry's message came from: memory a backend already held, the list's newest-message copy, nowhere (a fixed
 // "new message" line), the outbox's own confirmation, or a connection or typing state with no message at all.
 public enum ActivitySource { Peek, ListPreview, Generic, Outbox, State,
-    // A message from before this session, read from what this PC keeps for the console's history; never appended. Appended.
+    // A message from before this session, read from what this PC keeps for the console's history; never appended. Last, so the others keep their values.
     History }
 
 /// <summary>
@@ -348,7 +348,7 @@ public sealed class ActivityStream(IMessagePeek peek, IAccessTokenStore tokens, 
         }
         Remember(message);
         // History can fill in reactions, edits and receipts missing from a saved copy. Keep the new baseline, but
-        // observing that state now does not tell us when it changed on the service.
+        // observing that state now does not say when it changed on the service.
         if (change.IsHistory) return;
         // A message from before this session is history, not an arrival, however the event labels it: a reaction, an edit
         // or a link preview on an older message, and every row a history page stores. It is measured as a change instead.
@@ -541,8 +541,8 @@ public sealed class ActivityStream(IMessagePeek peek, IAccessTokenStore tokens, 
         if (change.Kind == RealtimeKind.ResyncRequired) return;
         var scope = change.Scope ?? "";
         var signInOnly = kind == ActivityKind.SignInNeeded && change.SignInOnly;
-        // "Needs its sign-in renewed" becoming "needs pairing again" is the same kind with a different detail, and the
-        // console went on showing the first after the second was known.
+        // "Needs its sign-in renewed" becoming "needs pairing again" is the same kind with a different detail, but the
+        // console must not go on showing the first once the second is known.
         var changed = !connection.TryGetValue(scope, out var previous) || previous != kind ||
             kind == ActivityKind.SignInNeeded && renewOnly.Contains(scope) != signInOnly;
         connection[scope] = kind;

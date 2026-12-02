@@ -5,7 +5,8 @@ namespace MessageLink.App.Services.Messenger;
 /// <summary>What a saved Messenger session looks like from outside, read without keeping anything.</summary>
 internal static class MessengerSessionShape
 {
-    /// <summary>The Facebook id in a Messenger session (<c>{"cookies": {"c_user": ...}}</c>), or null when it names none. Never logged.</summary>
+    /// <summary>The Facebook id in a Messenger session (<c>{"cookies": {"c_user": ...}}</c>), or null when it names
+    /// none. Never logged.</summary>
     public static string? ViewerOf(ReadOnlyMemory<byte> session)
     {
         try

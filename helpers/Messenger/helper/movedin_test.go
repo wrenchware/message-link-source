@@ -10,7 +10,7 @@ import (
 )
 
 // Facebook answering "not found" or "logged out" for the device of an account that arrived by a move must not make the
-// helper register another one by itself (no device is, since 2026-11-18): the state is told as "device gone" and
+// helper register another one by itself (no refused device is): the state is told as "device gone" and
 // nothing is started. No client exists in this test, so nothing can reach Facebook.
 func TestMovedDeviceRefusedByFacebookIsNotRegisteredAgain(t *testing.T) {
 	root := moveRoot(t)

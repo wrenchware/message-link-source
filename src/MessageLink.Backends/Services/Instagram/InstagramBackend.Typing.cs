@@ -33,7 +33,8 @@ internal sealed partial class InstagramBackend : ITypingService
         }
     }
 
-    // Nobody is typing on a connection that has gone; the watchers then say so for every conversation that had somebody.
+    // Nobody is typing on a connection that has gone; the watchers then say so for every conversation that had
+    // somebody.
     private void ForgetTyping()
     {
         lock (typingLock)
@@ -89,8 +90,8 @@ internal sealed partial class InstagramBackend : ITypingService
         if (timer) _ = StopWhenIdleAsync(started, chatId, native);
     }
 
-    /// <summary>An edit in the composer, which puts off the stop for a conversation typing was sent to. Every account hears
-    /// every edit (TypingRouter); each minds only its own conversations.</summary>
+    /// <summary>An edit in the composer, which puts off the stop for a conversation typing was sent to. Every account
+    /// hears every edit (TypingRouter); each minds only its own conversations.</summary>
     public void NoteComposerActivity(string? chatId)
     {
         if (chatId is null || !InstagramIdentity.OwnsAny(chatId) || MessageLink.Core.Messaging.AccountNamespace.KeyOf(chatId) != Slot.Ids.Key) return;
@@ -112,8 +113,8 @@ internal sealed partial class InstagramBackend : ITypingService
             TimeSpan? wait;
             lock (typingLock)
             {
-                // After a recovery the pending stop belongs to the new helper's own start and timer; taking it here would
-                // drop it, since this helper can no longer send it.
+                // After a recovery the pending stop belongs to the new helper's own start and timer; taking it here
+                // would drop it, since this helper cannot send it any more.
                 if (!ReferenceEquals(helper, started)) return;
                 var now = DateTimeOffset.UtcNow;
                 if (typingStops.TakeDue(chatId, now)) break;
@@ -126,8 +127,8 @@ internal sealed partial class InstagramBackend : ITypingService
     }
 
     // The helper answers typing beside its queue within six seconds, and at most one more waits per conversation, so
-    // this allows for one ahead of it. Best effort and never retried: a typing call that fails is simply not shown. Only
-    // a start is skipped when the pipe is busy (a conversation full of pictures can fill it); the next edit brings
+    // this allows for one ahead of it. Best effort and never retried: a typing call that fails is simply not shown.
+    // Only a start is skipped when the pipe is busy (a conversation full of pictures can fill it); the next edit brings
     // another start, but nothing brings another stop.
     private static async Task SendTypingAsync(HelperConnection started, string native, bool typing)
     {

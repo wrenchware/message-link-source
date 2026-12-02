@@ -653,7 +653,7 @@ public sealed partial class ComposerDrafts
 
     // ---- Drafts shared with a server's other clients ----
     //
-    // In a client of a Messages Server the protected state is the replica of the server's, and a chat's draft is one of its shared rows (last writer wins): what
+    // In a client of a Message Link server the protected state is the replica of the server's, and a chat's draft is one of its shared rows (last writer wins): what
     // is typed here reaches the other devices, and what they type reaches the conversations held here. The person typing now wins: an arriving draft never
     // replaces words in a box the caret is in, or that has been changed since it was loaded (the next save here simply overwrites the other device's); a
     // conversation not open here, or open and untouched, takes the newer draft. Staged attachments stay on the device (StagedByConversation).
@@ -798,8 +798,8 @@ public sealed partial class ComposerDrafts
     private void CancelAllPending() { foreach (var id in pending.Keys.ToArray()) CancelPending(id); }
 
     // Only the conversation being edited can hold an unsaved draft, so the pause in typing saves that one. Writing
-    // every draft loaded this session cost one encrypted transaction each, around 8 ms apiece, after every pause: a
-    // session that had visited a few dozen conversations spent most of a second on it and the composer stuttered.
+    // every draft loaded this session costs one encrypted transaction each, around 8 ms apiece, after every pause: a
+    // session that has visited a few dozen conversations would spend most of a second on it and the composer would stutter.
     private async Task DebounceDraftAsync(string id, IDraftBox box, CancellationTokenSource delay)
     {
         var token = delay.Token;
@@ -816,7 +816,7 @@ public sealed partial class ComposerDrafts
 
     /// <summary>
     /// One conversation's draft, for sending or leaving it: clearing the draft of the message just sent needs one encrypted
-    /// write, not one for every conversation that has ever had a draft, which is what held a sent message off screen for a
+    /// write, not one for every conversation that has ever had a draft, which would hold a sent message off screen for a
     /// second. <paramref name="by"/> is told how it went.
     /// </summary>
     internal async Task<bool> FlushAsync(string id, IDraftBox? by)
@@ -825,7 +825,7 @@ public sealed partial class ComposerDrafts
         if (draftProfile is null) return !HoldsWords && !boxes.Any(box => box.Words.Length > 0);
         CancelPending(id);
         // A conversation never loaded here has no draft here, only the one saved on disk: capturing it would read as empty
-        // and the write would erase that saved draft (popping a conversation out from the list menu did).
+        // and the write would erase that saved draft (popping a conversation out from the list menu would).
         if (!Boxed(id) && !loadedDrafts.Contains(id) && !Texts.ContainsKey(id) && !Replies.ContainsKey(id) && !waiting.ContainsKey(id)) return true;
         await EnsureOwnersAsync([id]);
         var draft = CaptureDraft(id);
@@ -908,9 +908,9 @@ public sealed partial class ComposerDrafts
         }
     }
 
-    // How many conversations have text saved on this PC, for Settings to report and to offer to clear. Rows left by
-    // earlier versions, which stored a row for every conversation opened whether or not anything was written in it,
-    // are removed as they are counted: they are not drafts and should never have been kept. A row that could not be read
+    // How many conversations have text saved on this PC, for Settings to report and to offer to clear. Empty rows (an
+    // older format stored a row for every conversation opened whether or not anything was written in it) are removed as
+    // they are counted: they are not drafts. A row that could not be read
     // (no value) is left alone: this runs at every launch, and a read that fails once must not cost someone their draft.
     internal async Task<int> TidySavedAsync()
     {

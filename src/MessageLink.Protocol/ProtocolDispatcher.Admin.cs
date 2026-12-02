@@ -2,10 +2,12 @@ using System.Text.Json;
 
 namespace MessageLink.Protocol;
 
-// host.status, host.accounts, host.removeAccount (ProtocolMethods.Admin.cs) and devices.rename: served only to a connection that negotiated version 20, by a server
-// that has the port. The two reads to any paired device, who reads every conversation anyway; a removal is the page's, and is refused to every device on a server. Who may rename
-// a device is the devices port's rule, as for a revoke. A removal is journaled by its operation id and its answer follows the state it changed. A fixed code word from
-// the server (AccountRemoveWords) reaches the caller as an account_failed error; nothing else of an exception does. Nothing is logged here but a refusal.
+// host.status, host.accounts, host.removeAccount (ProtocolMethods.Admin.cs) and devices.rename: served only to a
+// connection that negotiated version 20, by a server that has the port. The two reads to any paired device, who reads
+// every conversation anyway; a removal is the page's, and is refused to every device on a server. Who may rename a
+// device is the devices port's rule, as for a revoke. A removal is journaled by its operation id and its answer follows
+// the state it changed. A fixed code word from the server (AccountRemoveWords) reaches the caller as an account_failed
+// error; nothing else of an exception does. Nothing is logged here but a refusal.
 public sealed partial class ProtocolDispatcher
 {
     private const string AdminRefusal = "Accounts are connected and removed on the server's page.";
@@ -48,8 +50,9 @@ public sealed partial class ProtocolDispatcher
         return JsonSerializer.SerializeToUtf8Bytes(await port.RenameAsync(parameters.Id, parameters.Name, cancellationToken).ConfigureAwait(false), ProtocolJson.Options);
     }
 
-    // What a server's page does, refused to any device on its door: `what` is the log line's fixed words, `sentence` the refusal's, and `method`, when given, the
-    // route's own name (a constant, never what the peer sent), added to the line. A server with no paired devices has one user, who goes on as before.
+    // What a server's page does, refused to any device on its door: `what` is the log line's fixed words, `sentence`
+    // the refusal's, and `method`, when given, the route's own name (a constant, never what the peer sent), added to
+    // the line. A server with no paired devices has one user, who is served as usual.
     private void RefuseOnServer(string what, string sentence, string? method = null)
     {
         if (services.Devices is null) return;

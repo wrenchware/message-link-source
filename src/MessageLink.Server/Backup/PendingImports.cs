@@ -9,7 +9,8 @@ using MessageLink.Protocol;
 
 namespace MessageLink.Server.Backup;
 
-/// <summary>Messenger as the server's backup reaches it: its connection, the account the helper's store belongs to, and the helper's export and import.</summary>
+/// <summary>Messenger as the server's backup reaches it: its connection, the account the helper's store belongs to, and
+/// the helper's export and import.</summary>
 internal interface IServerBackupMessenger
 {
     IReadOnlyDictionary<string, IServerBackupMessenger> AdditionalAccounts => new Dictionary<string, IServerBackupMessenger>();
@@ -36,15 +37,19 @@ internal sealed class BackendBackupMessenger(MessengerBackend messenger, Message
 }
 
 /// <summary>
-/// What a restore leaves to take in once the accounts it belongs to are signed in again (<c>Restore/pending</c>): Messenger's history pages, through the helper's own
-/// import, which needs Messenger connected; and a PC backup's choices, which are placed under the key the server files its shared state under, which only a signed-in
-/// account gives it. Each is taken in once and then removed; a page already there is skipped by the helper, so taking them in again changes nothing.
+/// What a restore leaves to take in once the accounts it belongs to are signed in again (<c>Restore/pending</c>):
+/// Messenger's history pages, through the helper's own import, which needs Messenger connected; and a PC backup's
+/// choices, which are placed under the key the server files its shared state under, which only a signed-in account
+/// gives it. Each is taken in once and then removed; a page already there is skipped by the helper, so taking them in
+/// again changes nothing.
 /// </summary>
-/// <remarks>Logged as <c>server restore pending kind=... outcome=...</c> with counts; never a name or a value.</remarks>
+/// <remarks>Logged as <c>server restore pending kind=... outcome=...</c> with counts; never a name or a
+/// value.</remarks>
 internal static class PendingImports
 {
     internal sealed record MessengerPending(string Account, int Pages);
-    // Beside a batch the helper refused for good: why (its refusal code) and when. The batch is kept and no longer tried or counted as waiting.
+    // Beside a batch the helper refused for good: why (its refusal code) and when. The batch is kept, and is not tried
+    // again or counted as waiting.
     internal sealed record MessengerRefused(string Outcome, DateTimeOffset At);
 
     public static string Folder(ServerBackupPaths paths) => Path.Combine(paths.Restore, ServerRestore.PendingFolder);
@@ -54,7 +59,8 @@ internal static class PendingImports
     private static string MessengerFolder(ServerBackupPaths paths, string? slot) => slot is null ? Path.Combine(Folder(paths), "messenger") : MessageLink.Core.Messaging.AccountNamespace.ValidKey(slot) ? Path.Combine(Folder(paths), "accounts", slot, "messenger") : throw new ArgumentException("Invalid account slot.");
     public static string PcLocalPath(ServerBackupPaths paths) => Path.Combine(Folder(paths), "pc-local.protected");
 
-    /// <summary>What waits: Messenger's pages (0 for none; a batch marked refused does not wait) and whether a PC's choices do.</summary>
+    /// <summary>What waits: Messenger's pages (0 for none; a batch marked refused does not wait) and whether a PC's
+    /// choices do.</summary>
     public static (int MessengerPages, bool PcLocal) Waiting(ServerBackupPaths paths)
     {
         var pages = 0;
@@ -90,9 +96,10 @@ internal static class PendingImports
     }
 
     /// <summary>
-    /// Takes Messenger's pages in when Messenger is connected as the account they belong to. Returns the outcome word, or null when nothing waits: <c>waiting</c>
-    /// (not connected), <c>other_account</c> (another account is signed in; the pages stay), <c>imported</c>, <c>refused</c> (the helper refused a page for good, now or
-    /// at an earlier look: the batch is kept whole and no longer tried), or <c>failed</c> (tried again at the next poll).
+    /// Takes Messenger's pages in when Messenger is connected as the account they belong to. Returns the outcome word,
+    /// or null when nothing waits: <c>waiting</c> (not connected), <c>other_account</c> (another account is signed in;
+    /// the pages stay), <c>imported</c>, <c>refused</c> (the helper refused a page for good, now or at an earlier look:
+    /// the batch is kept whole and not tried again), or <c>failed</c> (tried again at the next poll).
     /// </summary>
     public static async Task<string?> TryMessengerAsync(ServerBackupPaths paths, IStateProtector protector, IServerBackupMessenger? messenger, Action<string> log,
         CancellationToken cancellationToken = default, string? slot = null)
@@ -121,8 +128,9 @@ internal static class PendingImports
             }
         }
         catch (InvalidOperationException failure) when (failure.Message == "backup_other_account") { Say(log, "messenger", "other_account"); return "other_account"; }
-        // A page refused for good (a retired format, or any other this build does not read) would be refused at every poll. The batch is marked refused and no
-        // longer tried, every file kept: telling a retired page apart is a judgment, and a wrong one must never cost the history. Said once, when it is marked.
+        // A page refused for good (a retired format, or any other this build does not read) would be refused at every
+        // poll. The batch is marked refused and not tried again, every file kept: telling a retired page apart is a
+        // judgment, and a wrong one must never cost the history. Said once, when it is marked.
         catch (InvalidOperationException failure) when (failure.Message is "backup_retired" or "backup_unsupported")
         {
             if (imported > 0) messenger.Imported();
@@ -148,7 +156,8 @@ internal static class PendingImports
             return "failed";
         }
         if (imported > 0) messenger.Imported();
-        // account.json first: once it is gone nothing waits, so a delete of the rest cut short leaves files nothing reads, which the next restore clears with the folder.
+        // account.json first: once it is gone nothing waits, so a delete of the rest cut short leaves files nothing
+        // reads, which the next restore clears with the folder.
         File.Delete(MessengerAccountPath(paths, slot));
         try { Directory.Delete(MessengerFolder(paths, slot), recursive: true); }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { }
@@ -157,10 +166,11 @@ internal static class PendingImports
     }
 
     /// <summary>
-    /// Places a PC backup's choices into the shared state once the server files it under a key (an account is signed in): each row under that key, rekeyed from the
-    /// conversation it named where the PC's key was another (as a PC restore places them, LocalStateBackup), added where the space holds nothing and never replacing.
-    /// Returns the outcome word, or null when nothing waits: <c>waiting</c> (no key yet), <c>imported</c>, <c>refused</c> (the space is filed under another key and the
-    /// rows stay), or <c>failed</c>.
+    /// Places a PC backup's choices into the shared state once the server files it under a key (an account is signed
+    /// in): each row under that key, rekeyed from the conversation it named where the PC's key was another (as a PC
+    /// restore places them, LocalStateBackup), added where the space holds nothing and never replacing. Returns the
+    /// outcome word, or null when nothing waits: <c>waiting</c> (no key yet), <c>imported</c>, <c>refused</c> (the
+    /// space is filed under another key and the rows stay), or <c>failed</c>.
     /// </summary>
     public static async Task<string?> TryPcLocalAsync(ServerBackupPaths paths, IStateProtector protector, Func<CancellationToken, Task<string?>> currentKey,
         Func<MoveBundle, CancellationToken, Task<(string Status, int Added, int Skipped, int Refused)>> import, Action<string> log, CancellationToken cancellationToken = default)
@@ -185,13 +195,16 @@ internal static class PendingImports
         return "imported";
     }
 
-    // The PC's rows as the shared state keeps them for `profile`: placed exactly as a PC restore places them (LocalStateBackup, into stores that hold nothing), then
-    // read back as rows of the shared categories, as a move carries them (the pin, mute, unread and archive files and the names become rows of their own).
-    // unplaced: the rows the placing itself refused (a draft or name in another profile's backup whose conversation it could not name), which never reach the import.
+    // The PC's rows as the shared state keeps them for `profile`: placed exactly as a PC restore places them
+    // (LocalStateBackup, into stores that hold nothing), then read back as rows of the shared categories, as a move
+    // carries them (the pin, mute, unread and archive files and the names become rows of their own). unplaced: the rows
+    // the placing itself refused (a draft or name in another profile's backup whose conversation it could not name),
+    // which never reach the import.
     internal static async Task<(List<(string Key, byte[] Value)> Rows, int Unplaced)> PlaceAsync(LocalStateSnapshot snapshot, string profile, IStateProtector protector, string scratch,
         CancellationToken cancellationToken)
     {
-        // Beside the server's own data, never the system's temporary folder: the names are sealed there with the server's key, as everything else it keeps.
+        // Beside the server's own data, never the system's temporary folder: the names are sealed there with the
+        // server's key, as everything else it keeps.
         if (Directory.Exists(scratch)) Directory.Delete(scratch, recursive: true);
         var state = new MemoryState();
         try

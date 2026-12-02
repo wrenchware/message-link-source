@@ -15,13 +15,13 @@ internal sealed class MediaRouter(ConversationOwners owners,
     : IMediaReader, IAttachmentBackend, IAttachmentBatchBackend, IMediaPreparer
 {
     internal ProviderAccounts? Accounts { get => owners.Accounts; set => owners.Accounts = value; }
-    // Null where the server cannot make a frame from a video: a video that came with no still then draws as it did.
+    // Null where the server cannot make a frame from a video: a video that came with no still then draws without one.
     private readonly VideoStills? stills = frames is null ? null : new(frames, disk, tokens);
 
-    // A saved message's photo has its original kept on this PC (SavedPhotos). Opening it (not inline) reads that first, so
-    // it opens whether or not the cache or the service still has it. Drawn in a conversation, the smaller copy is read as
-    // before, and the kept original stands in only when that read fails: the cache let it go and the service no longer has
-    // it, or the service is not connected.
+    // A saved message's photo has its original kept on this PC (SavedPhotos). Opening it (not inline) reads that first,
+    // so it opens whether or not the cache or the service still has it. Drawn in a conversation, the smaller copy is
+    // read as usual, and the kept original stands in only when that read fails: the cache let it go and the service has
+    // dropped it, or the service is not connected.
     public async Task<byte[]> ReadImageAsync(MessageAttachment attachment, CancellationToken cancellationToken = default, bool inline = false)
     {
         if (DraftMediaStore.TryRead(attachment.SourceUrl, out var draft)) return draft;
@@ -40,14 +40,16 @@ internal sealed class MediaRouter(ConversationOwners owners,
             : KeptAsync(owners.MediaOwner(attachment).ImageKey(attachment, inline),
                 token => owners.OfMedia(attachment).ReadImageAsync(attachment, inline, shelf, token), cancellationToken);
 
-    // A video whose network sent no still (Google Messages often sends none; Google Voice never does) shows a frame made
-    // from the video itself. The video is read the way playing it reads it, so it is in the provider's cache when play is
-    // pressed, and the frame is kept apart from it (VideoStills). Only for the tile that is drawing: not for a copy that is opened.
+    // A video whose network sent no still (Google Messages often sends none; Google Voice never does) shows a frame
+    // made from the video itself. The video is read the way playing it reads it, so it is in the provider's cache when
+    // play is pressed, and the frame is kept apart from it (VideoStills). Only for the tile that is drawing: not for a
+    // copy that is opened.
     private Task<byte[]> ReadDerivedStillAsync(MessageAttachment video, CancellationToken cancellationToken) =>
         stills!.ReadAsync(video, token => owners.OfMedia(video).ReadVideoAsync(video, shelf, token), cancellationToken);
 
-    // How long a picture, clip or recording is kept on disk, and how far each read pushes that out again (MediaDiskCache:
-    // renewed at most once a day), so one somebody keeps looking at is not fetched again thirty days after it was saved.
+    // How long a picture, clip or recording is kept on disk, and how far each read pushes that out again
+    // (MediaDiskCache: renewed at most once a day), so one somebody keeps looking at is not fetched again thirty days
+    // after it was saved.
     private static readonly TimeSpan Kept = TimeSpan.FromDays(30);
 
     // From the disk cache when it holds the bytes, otherwise from the provider and then kept. A failed write costs only
@@ -73,10 +75,10 @@ internal sealed class MediaRouter(ConversationOwners owners,
         public void NoteProviderStill(MessageAttachment video) => router.stills?.NoteProvider(video);
     }
 
-    // A GIF that Facebook or Instagram delivers as a short clip plays every time its message comes on screen, so it is kept
-    // like a photo: without this each scroll past one downloaded it again, a request of the user's real account every
-    // time (Instagram), and after each launch Messenger's were blank until it had connected. Keyed as its service says;
-    // null for a service whose clips are not kept here.
+    // A GIF that Facebook or Instagram delivers as a short clip plays every time its message comes on screen, so it is
+    // kept like a photo: without this each scroll past one would download it again, a request of the user's real
+    // account every time (Instagram), and after each launch Messenger's would be blank until it had connected. Keyed as
+    // its service says; null for a service whose clips are not kept here.
     private string? ClipKey(MessageAttachment attachment) =>
         MessageLink.Presentation.Services.IncomingPhotos.IsClip(attachment) ? owners.MediaOwner(attachment).ClipKey(attachment) : null;
 
@@ -89,10 +91,11 @@ internal sealed class MediaRouter(ConversationOwners owners,
         }, cancellationToken);
 
     /// <summary>
-    /// A GIF clip's bytes kept on disk ahead of its conversation opening (IncomingPhotos), so it plays at once, before its
-    /// provider has reconnected. Only a clip a provider here keeps (ClipKey), only one not already kept, and never more
-    /// than <paramref name="limit"/> bytes: a clip whose size says more is left alone, and one that turns out larger is
-    /// abandoned part way. Never a video: only what a conversation would play by itself. Whether anything was fetched.
+    /// A GIF clip's bytes kept on disk ahead of its conversation opening (IncomingPhotos), so it plays at once, before
+    /// its provider has reconnected. Only a clip a provider here keeps (ClipKey), only one not already kept, and never
+    /// more than <paramref name="limit"/> bytes: a clip whose size says more is left alone, and one that turns out
+    /// larger is abandoned part way. Never a video: only what a conversation would play by itself. Whether anything was
+    /// fetched.
     /// </summary>
     public async Task<bool> PrepareClipAsync(MessageAttachment clip, long limit, CancellationToken cancellationToken = default)
     {
@@ -104,14 +107,15 @@ internal sealed class MediaRouter(ConversationOwners owners,
     }
 
     /// <summary>
-    /// A picture already in a conversation, put in the media cache ahead of its opening (RecentPhotos): the smaller copy a
-    /// conversation draws, read exactly as drawing it reads it. How many bytes were downloaded; 0 when the cache already
-    /// holds it, so nothing was asked; null for a picture not warmed here: Instagram's (every request is the user's real
-    /// account), one sent from this PC, and any whose copy the cache does not keep.
+    /// A picture already in a conversation, put in the media cache ahead of its opening (RecentPhotos): the smaller
+    /// copy a conversation draws, read exactly as drawing it reads it. How many bytes were downloaded; 0 when the cache
+    /// already holds it, so nothing was asked; null for a picture not warmed here: Instagram's (every request is the
+    /// user's real account), one sent from this PC, and any whose copy the cache does not keep.
     /// </summary>
     public async Task<long?> PrepareImageAsync(MessageAttachment picture, CancellationToken cancellationToken = default)
     {
-        // Nor a video that has no still of its own: its frame costs the whole video, which only a tile that is drawing asks for.
+        // Nor a video that has no still of its own: its frame costs the whole video, which only a tile that is drawing
+        // asks for.
         if (DraftMediaStore.TryRead(picture.SourceUrl, out _) || ProviderMedia.DerivesVideoStill(picture)) return null;
         // The key each service's read keeps the picture under (WarmKey); none for a service that is not warmed.
         var key = owners.MediaOwner(picture).WarmKey(picture);

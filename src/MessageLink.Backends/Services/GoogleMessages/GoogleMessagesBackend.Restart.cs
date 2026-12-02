@@ -8,10 +8,12 @@ namespace MessageLink.App.Services.GoogleMessages;
 // It is never a pairing, a renewal or a sign-in, and it is refused while one of those is under way or needed.
 internal sealed partial class GoogleMessagesBackend
 {
-    /// <summary>How this backend starts and greets its helpers, the connection's and a renewal's; a stand-in in the harness.</summary>
+    /// <summary>How this backend starts and greets its helpers, the connection's and a renewal's; a stand-in in the
+    /// harness.</summary>
     internal HelperSupervisor Helpers { get; init; } = new("gmessages-helper", 7, () => new BackendException(BackendFailure.Unsupported, HelperStartFailure.OutOfDateSentence));
 
-    /// <summary>Connection health's Restart for this account. Google's invisible refresh is the keeper's, asked through <paramref name="recovering"/>.</summary>
+    /// <summary>Connection health's Restart for this account. Google's invisible refresh is the keeper's, asked through
+    /// <paramref name="recovering"/>.</summary>
     internal IHelperRestartTarget RestartTarget(Func<bool> recovering) =>
         HelperSupervisor.Target("google_messages", () => helper, () => recovering() ? "signing_in" : RestartRefusal(), RestartAsync);
 
@@ -29,8 +31,8 @@ internal sealed partial class GoogleMessagesBackend
     }
 
     /// <summary>
-    /// Stops the helper and connects again from the saved pairing. Null once reconnected, HelperRestarts.Busy when a send
-    /// began before the helper could be stopped (nothing was stopped), or the fixed code it failed with.
+    /// Stops the helper and connects again from the saved pairing. Null once reconnected, HelperRestarts.Busy when a
+    /// send began before the helper could be stopped (nothing was stopped), or the fixed code it failed with.
     /// </summary>
     internal async Task<string?> RestartAsync(bool force, string? through = null)
     {
@@ -46,7 +48,8 @@ internal sealed partial class GoogleMessagesBackend
             GoogleMessagesLog.Write($"helper restart by=user forced={force}");
         }
         finally { gate.Release(); }
-        // What a helper that stops by itself publishes; the realtime loop says Connected again once it sees the new one.
+        // What a helper that stops by itself publishes; the realtime loop says Connected again once it sees the new
+        // one.
         Publish(new(RealtimeKind.Disconnected));
         ClearPause();
         try

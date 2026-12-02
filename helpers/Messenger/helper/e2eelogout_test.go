@@ -83,7 +83,7 @@ func shortDeleteWait(t *testing.T, wait time.Duration) {
 
 // whatsmeow reports 401 and 406 (and a device_removed stream error) as LoggedOut, never as ConnectFailure. One of them
 // lets go of the client and says device_gone, and that is all: no stored key is deleted by the helper and nothing is
-// registered. It used to clear every stored device and register a new one at once.
+// registered.
 func TestLoggedOutReleasesTheClientAndKeepsTheKeys(t *testing.T) {
 	for _, reason := range []events.ConnectFailureReason{events.ConnectFailureLoggedOut, events.ConnectFailureUnknownLogout} {
 		shortDeleteWait(t, 100*time.Millisecond)
@@ -133,8 +133,8 @@ func TestReleaseLetsTheLibraryFinishDeletingTheSignedOutDevice(t *testing.T) {
 	}
 }
 
-// A refusal that arrives late from a client already given up on cannot touch the one started since: it used to clear
-// a.crypto whatever client it came from.
+// A refusal that arrives late from a client already given up on cannot touch the one started since: it clears
+// a.crypto only when it came from that client.
 func TestLateRefusalFromAReleasedClientLeavesTheReplacement(t *testing.T) {
 	shortDeleteWait(t, 100*time.Millisecond)
 	_, devices, device := logoutStore(t)
@@ -211,8 +211,8 @@ func storedDeviceNumbers(t *testing.T, path string) map[uint16]bool {
 }
 
 // Turning encrypted conversations on after Facebook refused the device is what clears the refused keys, and only
-// those: another device the account holds here is kept, and is the one started. It used to clear every stored device
-// of the account. Without a refusal nothing is cleared.
+// those: another device the account holds here is kept, and is the one started. Without a refusal nothing is
+// cleared.
 func TestExplicitEnableAfterRefusalClearsOnlyTheRefusedDevice(t *testing.T) {
 	for _, refused := range []bool{false, true} {
 		shortDeleteWait(t, 100*time.Millisecond)

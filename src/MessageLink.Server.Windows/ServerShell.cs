@@ -7,21 +7,26 @@ namespace MessageLink.Server.Windows;
 /// <summary>What the shell needs from the server it carries: whether a quit may go ahead, and how to stop.</summary>
 internal interface IServerLifecycle
 {
-    /// <summary>Null when a quit asked for by a tool may go ahead; otherwise the one word that says why not (logged, then the tool waits and stops what is left).</summary>
+    /// <summary>Null when a quit asked for by a tool may go ahead; otherwise the one word that says why not (logged,
+    /// then the tool waits and stops what is left).</summary>
     string? RefuseQuit();
 
-    /// <summary>Stops the server's work, bounded by <paramref name="budget"/>. Called once; it must not throw.</summary>
+    /// <summary>Stops the server's work, bounded by <paramref name="budget"/>. Called once; it must not
+    /// throw.</summary>
     Task StopAsync(string reason, ShutdownBudget budget);
 
-    /// <summary>Windows asked to end the session and the server agreed (the run marker says so until it is cancelled).</summary>
+    /// <summary>Windows asked to end the session and the server agreed (the run marker says so until it is
+    /// cancelled).</summary>
     void SessionQuery();
 
     void SessionCancel();
 
-    /// <summary>Windows is ending the session or closing the package: do not start a replacement server at exit.</summary>
+    /// <summary>Windows is ending the session or closing the package: do not start a replacement server at
+    /// exit.</summary>
     void SessionEnd();
 
-    /// <summary>How many accounts are connected now, for the icon's tooltip; null before the server knows. A count only, never a name.</summary>
+    /// <summary>How many accounts are connected now, for the icon's tooltip; null before the server knows. A count
+    /// only, never a name.</summary>
     int? ConnectedAccounts();
 
     /// <summary>Whether the server's page is up, for the icon's Manage server.</summary>
@@ -29,11 +34,12 @@ internal interface IServerLifecycle
 }
 
 /// <summary>
-/// The server's one STA thread: a Win32 message loop and a top-level window that is never shown. It is the process's address for the things only
-/// a window can receive: <c>MessageLinkServer.exe --quit</c> from another process (a registered message), Restart Manager's close when an installer
-/// replaces the program, and the end of the Windows session. A message-only window would hear none of the last two,
-/// since Windows broadcasts them to top-level windows. The Google renewal's WebView2 controllers live on this thread too: it carries a
-/// DispatcherQueue (<see cref="Sta"/>) that the same loop drains, and a synchronization context that brings awaits back to it.
+/// The server's one STA thread: a Win32 message loop and a top-level window that is never shown. It is the process's
+/// address for the things only a window can receive: <c>MessageLinkServer.exe --quit</c> from another process (a
+/// registered message), Restart Manager's close when an installer replaces the program, and the end of the Windows
+/// session. A message-only window would hear none of the last two, since Windows broadcasts them to top-level windows.
+/// The Google renewal's WebView2 controllers live on this thread too: it carries a DispatcherQueue (<see cref="Sta"/>)
+/// that the same loop drains, and a synchronization context that brings awaits back to it.
 /// </summary>
 internal sealed class ServerShell
 {
@@ -61,13 +67,16 @@ internal sealed class ServerShell
     // Set by the stop itself, so a StoppedMessage that anything else posts to the window is not taken for its end.
     private volatile bool finished;
 
-    /// <param name="showsTray">Whether this server shows its own icon while no Message Link window is open (the real server; the browser's self-test does not).</param>
+    /// <param name="showsTray">Whether this server shows its own icon while no Message Link window is open (the real
+    /// server; the browser's self-test does not).</param>
     public ServerShell(IServerLifecycle lifecycle, Action<string> log, bool showsTray = false) { this.lifecycle = lifecycle; this.log = log; this.showsTray = showsTray; }
 
-    /// <summary>The shell's thread as a queue of work, once <see cref="Run"/> has made it (it is set before <c>started</c> is called). Null before.</summary>
+    /// <summary>The shell's thread as a queue of work, once <see cref="Run"/> has made it (it is set before
+    /// <c>started</c> is called). Null before.</summary>
     public IStaQueue? Sta { get; private set; }
 
-    /// <summary>Creates the window, calls <paramref name="started"/> from the thread that will pump, and pumps until the window is destroyed. Call from an STA thread.</summary>
+    /// <summary>Creates the window, calls <paramref name="started"/> from the thread that will pump, and pumps until
+    /// the window is destroyed. Call from an STA thread.</summary>
     public int Run(Action started)
     {
         current = this;
@@ -85,8 +94,9 @@ internal sealed class ServerShell
         window = Native.CreateWindowExW(0, WindowClassName, WindowTitle, 0, 0, 0, 0, 0, 0, 0, instance, 0);
         if (window == 0) { log("server shell failed step=window"); return 1; }
         step.Took("window");
-        // Before anything can ask for the browser. WebView2's objects belong to the thread that makes them, and without a context of its own
-        // this thread would send every await in the renewal to the pool (WinUI installs one for the app's thread by itself).
+        // Before anything can ask for the browser. WebView2's objects belong to the thread that makes them, and without
+        // a context of its own this thread would send every await in the renewal to the pool (WinUI installs one for
+        // the app's thread by itself).
         try
         {
             var queue = ServerStaQueue.Create();
@@ -109,20 +119,24 @@ internal sealed class ServerShell
         return 0;
     }
 
-    /// <summary>Stops the server from inside (a failed start), as a quit would. Only after <see cref="Run"/> has made the window.</summary>
+    /// <summary>Stops the server from inside (a failed start), as a quit would. Only after <see cref="Run"/> has made
+    /// the window.</summary>
     public void Stop(string reason) => BeginStop(reason, ShutdownBudget.Normal);
 
-    /// <summary>Stops the server on the short session budget (package uninstall or update) and suppresses any restart at exit.</summary>
+    /// <summary>Stops the server on the short session budget (package uninstall or update) and suppresses any restart
+    /// at exit.</summary>
     public void StopForPackage(string reason)
     {
         lifecycle.SessionEnd();
         BeginStop(reason, ShutdownBudget.Session);
     }
 
-    /// <summary>Starts the stop once; whichever path asks first decides the budget, and the others wait on the same task.</summary>
+    /// <summary>Starts the stop once; whichever path asks first decides the budget, and the others wait on the same
+    /// task.</summary>
     private Task BeginStop(string reason, ShutdownBudget budget)
     {
-        // Two paths can ask at once (a quit and the end of the session, or a failed start): the check and the start are one step.
+        // Two paths can ask at once (a quit and the end of the session, or a failed start): the check and the start are
+        // one step.
         lock (stopGate)
         {
             if (stopping is not null) return stopping;
@@ -159,7 +173,8 @@ internal sealed class ServerShell
                 shell.tray = null;
                 Native.PostQuitMessage(0);
                 return 0;
-            // Restart Manager closes a program by asking its windows to close; destroying the window here would end the loop with nothing stopped.
+            // Restart Manager closes a program by asking its windows to close; destroying the window here would end the
+            // loop with nothing stopped.
             case Native.WM_CLOSE:
                 shell.log("server close requested");
                 shell.BeginStop("close", ShutdownBudget.Normal);
@@ -175,13 +190,15 @@ internal sealed class ServerShell
         return Native.DefWindowProcW(handle, message, wParam, lParam);
     }
 
-    // The tray's Quit without anything shown (as the app's MessageLink.exe --quit): where it would have to ask, this refuses and says why in the log.
-    // The window procedure's answer goes back to the process that sent the message (MessageLinkServer.exe --quit), so a refusal is told at once rather
-    // than waited out: QuitTaken when the stop is under way (begun now or earlier), QuitRefused when something is still being sent.
+    // The tray's Quit without anything shown (as the app's MessageLink.exe --quit): where it would have to ask, this
+    // refuses and says why in the log. The window procedure's answer goes back to the process that sent the message
+    // (MessageLinkServer.exe --quit), so a refusal is told at once rather than waited out: QuitTaken when the stop is
+    // under way (begun now or earlier), QuitRefused when something is still being sent.
     public const nint QuitTaken = 1, QuitRefused = 2;
 
-    // Quit Message Link Server in the icon's menu: a person's quit, with nothing on screen to ask from. What the server itself is still sending is waited for
-    // within the bound sends get (as the app's quit waits for its own), and then the stop goes ahead; a send still unanswered after that is reported, never resent.
+    // Quit Message Link Server in the icon's menu: a person's quit, with nothing on screen to ask from. What the server
+    // itself is still sending is waited for within the bound sends get (as the app's quit waits for its own), and then
+    // the stop goes ahead; a send still unanswered after that is reported, never resent.
     private void StopFromTray()
     {
         if (Volatile.Read(ref stopping) is not null) return;
@@ -204,8 +221,9 @@ internal sealed class ServerShell
         return QuitTaken;
     }
 
-    // Windows may end the process the moment this returns, so the close on its short budget is waited for here, as the app's session end waits: with
-    // a reason Windows shows while it waits, and pumping messages, so that anything that needs this thread (a WebView2 renewal in the restore) can finish.
+    // Windows may end the process the moment this returns, so the close on its short budget is waited for here, as the
+    // app's session end waits: with a reason Windows shows while it waits, and pumping messages, so that anything that
+    // needs this thread (a WebView2 renewal in the restore) can finish.
     private void EndSession()
     {
         log("session end closing");
@@ -220,7 +238,8 @@ internal sealed class ServerShell
         var quit = Pump(closing, clock, limit);
         if (blocked) Native.ShutdownBlockReasonDestroy(window);
         if (!closing.IsCompleted) log($"session end unfinished ms={clock.ElapsedMilliseconds}");
-        // The window the stop destroyed asked the loop to end while this one was running; the real loop must see that too.
+        // The window the stop destroyed asked the loop to end while this one was running; the real loop must see that
+        // too.
         if (quit is { } code) Native.PostQuitMessage(code);
     }
 

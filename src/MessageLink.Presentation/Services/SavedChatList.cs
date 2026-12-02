@@ -11,9 +11,9 @@ namespace MessageLink.Presentation.Services;
 /// <remarks>
 /// <para>A save writes only the rows that changed since the last one, with the index when the order or the set moved, all in one batch
 /// (<see cref="PrivateState.WriteBatchAsync"/>), so a crash leaves the rows and the index that names them agreeing. It serializes and compares off the
-/// caller's thread: the list used to be one blob of every conversation, a measured megabyte serialized on the interface thread after every change
-/// (the owner's log, 2026-12-01: <c>save_kb=975</c> per change).</para>
-/// <para>The blob (<c>cache</c>, <c>chats</c>) is read once when no index is there yet, and replaced by the rows in the same batch.</para>
+/// caller's thread: the whole list as one blob measures about a megabyte (<c>save_kb=975</c>), too much to serialize on the interface thread after
+/// every change.</para>
+/// <para>An older build's blob (<c>cache</c>, <c>chats</c>) is read once when no index is there yet, and replaced by the rows in the same batch.</para>
 /// <para>Saves take turns, and the newest list a caller hands over is the one that lands; the list the rows were last saved from is held, by reference
 /// and by digest, to know what changed.</para>
 /// </remarks>

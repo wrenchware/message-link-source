@@ -20,7 +20,7 @@ namespace MessageLink.Presentation.Services;
 /// from before <c>explicit</c>) is therefore treated as automatic; the worst that costs is a receipt asked for by name from such a client,
 /// withheld for a conversation the server reads privately.</para>
 /// <para>A server with no <c>ServerClientState</c> has routers with no private reading of their own, and then nothing here refuses a read; the
-/// client's gate is the only enforcement, as before. A client that sends <c>explicit: true</c> for a conversation the user reads privately can
+/// client's gate is the only enforcement. A client that sends <c>explicit: true</c> for a conversation the user reads privately can
 /// still make the server tell the service; that is the person's authenticated client acting as the person.</para>
 /// </remarks>
 public sealed class PrivateReadingServerReadState(IReadStateWriter reads) : IAdmittedReadStateWriter

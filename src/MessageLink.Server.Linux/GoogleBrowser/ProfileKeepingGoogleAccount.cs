@@ -6,14 +6,15 @@ using MessageLink.Core.Services;
 namespace MessageLink.Server.Linux;
 
 /// <summary>
-/// Google Messages' account on a host whose sign-ins are made in a client's window. The window keeps the browser profile it
-/// signed in with on the client's own PC (<c>GoogleMessagesBrowserProfile.KeepAsync</c>), where this host cannot load it; so once the host has accepted
-/// the sign-in, it seeds a profile of its own from the same cookies and loads it once (<see cref="ChromiumGoogleBrowser.CreateProfileWithReasonAsync"/>).
-/// That profile is what <see cref="GoogleSignInKeeper"/> renews from here, ten minutes before Google's two hours.
+/// Google Messages' account on a host whose sign-ins are made in a client's window. The window keeps the browser
+/// profile it signed in with on the client's own PC (<c>GoogleMessagesBrowserProfile.KeepAsync</c>), where this host
+/// cannot load it; so once the host has accepted the sign-in, it seeds a profile of its own from the same cookies and
+/// loads it once (<see cref="ChromiumGoogleBrowser.CreateProfileWithReasonAsync"/>). That profile is what
+/// <see cref="GoogleSignInKeeper"/> renews from here, ten minutes before Google's two hours.
 /// <para>
-/// The sign-in stands whatever the seeding does: a profile that could not be made is logged as a fixed word, and the keeper then finds no profile
-/// when the two hours come and asks the user to renew, as it does today on a PC whose profile was lost. Nothing here retries against Google.
-/// Everything else is the backend's own port, unchanged.
+/// The sign-in stands whatever the seeding does: a profile that could not be made is logged as a fixed word, and the
+/// keeper then finds no profile when the two hours come and asks the user to renew, as it does on a PC whose profile
+/// was lost. Nothing here retries against Google. Everything else is the backend's own port, unchanged.
 /// </para>
 /// </summary>
 internal sealed class ProfileKeepingGoogleAccount(IGoogleMessagesAccount inner, ChromiumGoogleBrowser browser, SignInGuard? guard = null, bool refuseHandOver = false) : IGoogleMessagesAccount
@@ -34,16 +35,20 @@ internal sealed class ProfileKeepingGoogleAccount(IGoogleMessagesAccount inner, 
         SignInAsync(cookies, pairingEmoji, cancellationToken, asNewDevice, null);
 
     /// <summary>
-    /// With <paramref name="profileCookies"/> (everything the client's sign-in browser held, <see cref="GoogleProfileCookie"/>) the new profile is seeded with all of
-    /// them, as that browser had them; without, with the helper's cookies alone, as before. The backend is given the helper's cookies either way and never sees these.
+    /// With <paramref name="profileCookies"/> (everything the client's sign-in browser held,
+    /// <see cref="GoogleProfileCookie"/>) the new profile is seeded with all of them, as that browser had them;
+    /// without, with the helper's cookies alone. The backend is given the helper's cookies either way and never sees
+    /// these.
     /// </summary>
     public async Task SignInAsync(IReadOnlyDictionary<string, string> cookies, IProgress<string> pairingEmoji, CancellationToken cancellationToken, bool asNewDevice,
         IReadOnlyList<GoogleProfileCookie>? profileCookies)
     {
-        // A server that signs in in its own browser has proven this hand-over unrenewable (Google binds a sign-in to the browser that made it), so it is refused before
-        // anything is done with the cookies; the client uses the remote sign-in there.
+        // A server that signs in in its own browser has proven this hand-over unrenewable (Google binds a sign-in to
+        // the browser that made it), so it is refused before anything is done with the cookies; the client uses the
+        // remote sign-in there.
         if (refusesHandOver) throw new InvalidOperationException("sign_in_use_server");
-        // And no two Google sign-ins interleave: this one holds the guard through the backend's sign-in and the profile it keeps, as a remote one does through its own.
+        // And no two Google sign-ins interleave: this one holds the guard through the backend's sign-in and the profile
+        // it keeps, as a remote one does through its own.
         using var lease = signInGuard?.TryEnter();
         if (signInGuard is not null && lease is null) throw new InvalidOperationException("sign_in_busy");
         // Copied before the backend sees them: the caller's dictionary is the request's, and is cleared with it.

@@ -6,10 +6,11 @@ using MessageLink.WindowsPlatform;
 namespace MessageLink.Server.Windows;
 
 /// <summary>
-/// The server's own Message Link icon: one icon while anything runs. A Message Link window open on this data root owns the icon; while none is,
-/// this one is in the notification area, saying that the server runs and how many accounts are connected, with Open Message Link, Manage server and Quit Message
-/// Link Server. It lives on the shell's thread, whose loop pumps its window. Whether a window is open comes from <see cref="TrayPresence"/>: looked for at the start,
-/// when the app says its window was made, and when the app it watched has ended.
+/// The server's own Message Link icon: one icon while anything runs. A Message Link window open on this data root owns
+/// the icon; while none is, this one is in the notification area, saying that the server runs and how many accounts are
+/// connected, with Open Message Link, Manage server and Quit Message Link Server. It lives on the shell's thread, whose
+/// loop pumps its window. Whether a window is open comes from <see cref="TrayPresence"/>: looked for at the start, when
+/// the app says its window was made, and when the app it watched has ended.
 /// </summary>
 internal sealed class ServerTray : IDisposable
 {
@@ -28,7 +29,8 @@ internal sealed class ServerTray : IDisposable
 
     /// <param name="connectedAccounts">How many accounts are connected now; null before the server knows.</param>
     /// <param name="quit">Quit Message Link Server: the stop a <c>--quit</c> makes.</param>
-    /// <param name="pageReady">Whether the server's page is up: Manage server is offered only then, so it never opens a page that is not there yet.</param>
+    /// <param name="pageReady">Whether the server's page is up: Manage server is offered only then, so it never opens a
+    /// page that is not there yet.</param>
     public ServerTray(IStaQueue sta, Func<int?> connectedAccounts, Func<bool> pageReady, Action quit, Action<string> log)
     {
         this.sta = sta; this.connectedAccounts = connectedAccounts; this.pageReady = pageReady; this.quit = quit; this.log = log;
@@ -45,7 +47,8 @@ internal sealed class ServerTray : IDisposable
         Look("start");
     }
 
-    /// <summary>A Message Link window said it was made (<see cref="TrayPresence.AppArrivedMessage"/>): looked for again, on the shell's thread.</summary>
+    /// <summary>A Message Link window said it was made (<see cref="TrayPresence.AppArrivedMessage"/>): looked for
+    /// again, on the shell's thread.</summary>
     public void AppArrived() => Look("app_arrived");
 
     /// <summary>The server is stopping: the icon goes at once and never comes back in this run.</summary>
@@ -77,8 +80,9 @@ internal sealed class ServerTray : IDisposable
         log($"server tray owner=server reason={reason} added={icon.Added}");
     }
 
-    // The app's process, waited on off this thread; its end brings the look back here. One that cannot be opened leaves the icon to the app until the next
-    // window says it was made: looking again at once could go round for as long as that window stays.
+    // The app's process, waited on off this thread; its end brings the look back here. One that cannot be opened leaves
+    // the icon to the app until the next window says it was made: looking again at once could go round for as long as
+    // that window stays.
     private void Watch(int pid)
     {
         watchedApp = pid;
@@ -87,8 +91,8 @@ internal sealed class ServerTray : IDisposable
         // Ended since its window was found: its window has gone with it, so a look now finds the next one, or none.
         catch (ArgumentException) { sta.TryEnqueue(() => { if (watchedApp == pid) watchedApp = null; Look("app_ended"); }); return; }
         catch (Exception failure) { log($"server tray watch failed type={failure.GetType().Name}"); return; }
-        // Opened after its window was found: if the app ended in between and its id went to another process, its window is gone too, so the window is asked
-        // again now that the process is held (a process held open keeps its id).
+        // Opened after its window was found: if the app ended in between and its id went to another process, its window
+        // is gone too, so the window is asked again now that the process is held (a process held open keeps its id).
         if (TrayPresence.FindApp() != pid)
         {
             process.Dispose();
@@ -137,8 +141,9 @@ internal sealed class ServerTray : IDisposable
     }
 
     /// <summary>
-    /// Message Link beside this program (a development server finds the development app it was started by), with this process's environment, so a development
-    /// copy's data folder is the same one. A running one is brought forward through its own activation; its icon then takes this one's place.
+    /// Message Link beside this program (a development server finds the development app it was started by), with this
+    /// process's environment, so a development copy's data folder is the same one. A running one is brought forward
+    /// through its own activation; its icon then takes this one's place.
     /// </summary>
     private void OpenApp(string? argument, string why)
     {
@@ -155,8 +160,9 @@ internal sealed class ServerTray : IDisposable
     }
 
     /// <summary>
-    /// MessageLink.exe beside this program. A Debug build also takes the app named by <see cref="AppVariable"/> (the development app sets it for the server it starts,
-    /// whose own folder holds no app); a Release build never reads it, so a variable cannot name another program to start.
+    /// MessageLink.exe beside this program. A Debug build also takes the app named by <see cref="AppVariable"/> (the
+    /// development app sets it for the server it starts, whose own folder holds no app); a Release build never reads
+    /// it, so a variable cannot name another program to start.
     /// </summary>
     internal static string? AppExecutable()
     {

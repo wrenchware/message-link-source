@@ -4,10 +4,11 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Server.Network;
 
-// Hermes Agent on the server's page (protocol 31): where its address and each profile's key are set, as every account is set up here rather than from a client
-// (ServerHermesAccount refuses a server's clients). Its line sits after Instagram in Accounts and opens /manage/hermes, which says how each profile stands; the
-// form is a page of its own (/hermes) so the status page can look again by itself without wiping what is being typed. A key is never written back into a page,
-// a log line or an error: a saved one shows only as a placeholder, and a blank key keeps it.
+// Hermes Agent on the server's page (protocol 31): where its address and each profile's key are set, as every account
+// is set up here rather than from a client (ServerHermesAccount refuses a server's clients). Its line sits after
+// Instagram in Accounts and opens /manage/hermes, which says how each profile stands; the form is a page of its own
+// (/hermes) so the status page can look again by itself without wiping what is being typed. A key is never written back
+// into a page, a log line or an error: a saved one shows only as a placeholder, and a blank key keeps it.
 internal sealed partial class ServerPage
 {
     /// <summary>Hermes as this page sets it up (<see cref="NetworkServerOptions.Hermes"/>); null shows none.</summary>
@@ -15,13 +16,15 @@ internal sealed partial class ServerPage
 
     private const string HermesSection = "hermes";
 
-    // The Assistants page's name in the bar and the window: as Files's is, it names the service, since the side list's group isn't in view there.
+    // The Assistants page's name in the bar and the window: as Files's is, it names the service, since the side list's
+    // group isn't in view there.
     private const string AssistantsTitle = "Hermes assistants";
 
     // Where Hermes's pages sit in the side list: its steps and forms under Assistants.
     private const string AssistantsPlace = "/manage/hermes";
 
-    // The form's address, up to twenty profiles with their keys (512 characters each at most) and the password, encoded: well within this.
+    // The form's address, up to twenty profiles with their keys (512 characters each at most) and the password,
+    // encoded: well within this.
     private const int MaxHermesForm = 32 * 1024;
 
     // More rows than a form can usefully hold are not read.
@@ -36,7 +39,8 @@ internal sealed partial class ServerPage
 
     internal const string StopPath = "/hermes/stop", ConnectPath = "/hermes/connect";
 
-    // The replies Hermes is working on and Stop: this page's alone, so the server's Hermes is asked for them as itself, not through a protocol.
+    // The replies Hermes is working on and Stop: this page's alone, so the server's Hermes is asked for them as itself,
+    // not through a protocol.
     private IHermesReplies? Replies => parts.Hermes as IHermesReplies;
 
     // Reports and adding an assistant need both of Hermes's parts.
@@ -49,13 +53,15 @@ internal sealed partial class ServerPage
         // Where Hermes runs and what it runs on, asked on the setup forms (SetupFields).
         "fieldset.where{border:0;padding:0;margin:0 0 14px;min-width:0}fieldset.where legend{font-weight:500;padding:0;margin:0 0 6px}fieldset.where label{font-weight:400;margin:0 0 4px}"
         + "fieldset.where .hint{margin:2px 0 8px 24px;max-width:520px}"
-        // The form: titled cards as the status pages have. Where Hermes runs, with how to set it up by hand folded under it.
+        // The form: titled cards as the status pages have. Where Hermes runs, with how to set it up by hand folded
+        // under it.
         + "form.hermes>.sec{margin:0 0 24px}form.hermes>.lead{color:var(--soft);margin:0 2px 20px}.hf{padding:14px 16px}.hf input{max-width:420px;margin:0}.hf .hint{margin:6px 0 0}"
         + "details.how{margin:0;padding:0 16px}details.how>summary{display:flex;align-items:center;gap:10px;min-height:44px;color:var(--soft);font-size:13px;list-style:none}details.how>summary::-webkit-details-marker{display:none}"
         + "details.how>summary:hover{color:var(--fg)}details.how>summary .chev{transform:rotate(45deg);margin-left:auto}details.how[open]>summary .chev{transform:rotate(135deg)}details.how ol.steps{margin:0 0 14px}"
         // Connect Hermes's folded step: its rows as wide as the box's own, each set off as they are.
         + "details.how>.row{margin:0 -16px;border-top:1px solid var(--hair)}"
-        // The profiles: one line each under the columns' names, the name of a saved one as text (its key is kept under it), a blank line to add one.
+        // The profiles: one line each under the columns' names, the name of a saved one as text (its key is kept under
+        // it), a blank line to add one.
         + ".hgrid{display:grid;grid-template-columns:150px minmax(0,1fr) minmax(0,1fr) 84px;gap:10px;align-items:center;padding:10px 16px}.hgrid.hhead{padding:9px 16px;font-size:12.5px;font-weight:500;color:var(--muted)}"
         + ".hgrid input{max-width:none;margin:0}.hgrid .pn{font-weight:600;overflow-wrap:anywhere}.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;margin:0}"
         // Remove: a checkbox drawn as a quiet button; ticked, it reads as pressed and the line fades until Save.
@@ -64,7 +70,8 @@ internal sealed partial class ServerPage
         + ".hgrid:has(.rm :checked)>:not(.rm){opacity:.4}.hgrid:has(.rm :checked) .pn{text-decoration:line-through}form.hermes{margin-top:0}form.hermes>input[type=password]{margin-bottom:18px}"
         + "@media(max-width:640px){.hgrid{grid-template-columns:minmax(0,1fr) auto;gap:8px 10px;padding:12px 16px}.hgrid.hhead{display:none}.hgrid>.f{grid-column:1/-1}.hgrid>.pn{grid-row:1;grid-column:1}.hgrid>.rm{grid-row:1;grid-column:2}"
         + ".hgrid label.vh{position:static;width:auto;height:auto;overflow:visible;clip:auto;margin:0 0 4px;font-size:13px}}"
-        // A profile's Reports line, set in under the profile's name past its picture; the settings apart from the profiles; a menu's item that posts a form.
+        // A profile's Reports line, set in under the profile's name past its picture; the settings apart from the
+        // profiles; a menu's item that posts a form.
         + ".row.sub{padding-left:54px;min-height:44px}.row.sub .g{font-weight:500}.box.settings{margin-top:20px}"
         + ".pop form{margin:0}button.item{display:block;width:100%;padding:7px 10px;border:0;border-radius:6px;background:none;color:var(--fg);font:inherit;font-size:13px;font-weight:400;line-height:inherit;text-align:left;white-space:nowrap}"
         + "button.item:hover{background:var(--fieldhover);border:0}button.item.danger{color:var(--danger-ink)}";
@@ -81,8 +88,8 @@ internal sealed partial class ServerPage
 
     private static bool HermesWarns(string status) => status is "unreachable" or "key_rejected" or "no_profile";
 
-    // What an assistant is called on the page, as its thread is titled (the name given here, else the profile's own). The profile's name goes under it only
-    // when it was renamed, since the default name is the profile's.
+    // What an assistant is called on the page, as its thread is titled (the name given here, else the profile's own).
+    // The profile's name goes under it only when the two differ, since the default name is the profile's.
     private static (string Name, string? Under) HermesNames(HermesAgentState agent) =>
         HermesGivenTitle(agent) is { Length: > 0 } given ? (given, "Hermes profile " + agent.Name) : (MessageLink.App.Services.Hermes.HermesBackend.DefaultTitle(agent.Name), null);
 
@@ -104,8 +111,9 @@ internal sealed partial class ServerPage
             warn: HermesWarns(worst), id: "row-" + HermesSection));
     }
 
-    // /manage/hermes: each assistant's state, the reply it is working on, and the way to change them. How soon the page looks again by itself: while a profile
-    // is still being checked or a reply is open, so a finished one leaves the page (null: it doesn't).
+    // /manage/hermes: each assistant's state, the reply it is working on, and the way to change them. How soon the page
+    // looks again by itself: while a profile is still being checked or a reply is open, so a finished one leaves the
+    // page (null: it doesn't).
     private async Task<int?> HermesCardAsync(StringBuilder body, string token, CancellationToken cancellationToken)
     {
         var state = Hermes!.State;
@@ -119,8 +127,9 @@ internal sealed partial class ServerPage
             return null;
         }
         var replies = Replies is { } working ? await working.RepliesAsync(cancellationToken).ConfigureAwait(false) : [];
-        // A box for each assistant, its reply in progress and its "can message you first" line set in under it, so with several each one's lines read as its
-        // own; then the rows to change them. The address is only in the form (owner, 2026-11-16: the plumbing stays out of the way).
+        // A box for each assistant, its reply in progress and its "can message you first" line set in under it, so with
+        // several each one's lines read as its own; then the rows to change them. The address is only in the form, so
+        // the plumbing stays out of the way.
         foreach (var agent in state.Agents)
         {
             var (name, under) = HermesNames(agent);
@@ -140,8 +149,8 @@ internal sealed partial class ServerPage
         return replies.Any(reply => reply.Stopping) ? 2 : replies.Count > 0 || state.Agents.Any(agent => agent.Status == "unchecked") ? 5 : null;
     }
 
-    // While Hermes works on a reply: Stop, with no confirmation, then Stopping… until Hermes says it stopped. The form names the run shown, so
-    // a page older than the reply stops nothing else.
+    // While Hermes works on a reply: Stop, with no confirmation, then Stopping… until Hermes says it stopped. The form
+    // names the run shown, so a page older than the reply stops nothing else.
     private void WorkingRow(StringBuilder body, HermesReplyState reply, string name, string token)
     {
         var at = reply.Since.ToLocalTime();
@@ -175,7 +184,8 @@ internal sealed partial class ServerPage
 
     private const string HermesInstallDocs = "https://hermes-agent.nousresearch.com/docs/getting-started/installation";
 
-    // Connect Hermes: the steps from nothing to a conversation, by the server's kind, and the downloads whose only home is this page.
+    // Connect Hermes: the steps from nothing to a conversation, by the server's kind, and the downloads whose only home
+    // is this page.
     private string ConnectBody()
     {
         var where = DesktopTrust
@@ -198,7 +208,8 @@ internal sealed partial class ServerPage
             .Append("</details></div><p><a href=\"/manage/hermes\">Done</a></p></section>").ToString();
     }
 
-    // One profile row of the form as typed or saved: its name, whether a key is saved for it (shown only as a placeholder), and the conversation's name given here.
+    // One profile row of the form as typed or saved: its name, whether a key is saved for it (shown only as a
+    // placeholder), and the conversation's name given here.
     private sealed record HermesRow(string Name, bool Saved, string Title = "");
 
     private string HermesForm(HttpContext context, string token, string? problem, string? address, IReadOnlyList<HermesRow> rows)
@@ -210,7 +221,8 @@ internal sealed partial class ServerPage
             .Append("<section class=\"sec\"><div class=\"sh\"><h2>Where Hermes runs</h2></div><div class=\"box\"><div class=\"hf\">")
             .Append("<label for=\"address\">Address</label><input id=\"address\" name=\"address\" type=\"text\" value=\"").Append(Html(address))
             .Append("\" placeholder=\"http://192.168.1.20:8642\" autocomplete=\"off\" spellcheck=\"false\"><p class=\"hint\">Hermes listens on port 8642 by default.</p></div>")
-            // How to make Hermes reachable by hand: folded, as Add an assistant's command does it (ServerPage.HermesAdd.cs).
+            // How to make Hermes reachable by hand: folded, as Add an assistant's command does it
+            // (ServerPage.HermesAdd.cs).
             .Append("<details class=\"how\"><summary>Set up Hermes yourself<span class=\"chev\" aria-hidden=\"true\"></span></summary>")
             .Append("<ol class=\"steps\"><li>On the machine that runs Hermes, set <span class=\"copy\">API_SERVER_HOST=0.0.0.0</span> so its API server can be reached from your home network.</li>")
             .Append("<li>Give each profile its own key with <span class=\"copy\">API_SERVER_KEY</span>, then start Hermes again.</li></ol></details></div></section>")
@@ -229,8 +241,9 @@ internal sealed partial class ServerPage
             .Append("<button type=\"submit\">Save</button><a class=\"cancel\" href=\"/manage/hermes\">Cancel</a></form>");
         return body.ToString();
 
-        // One line of the table. A saved profile's name is its identity (its key is kept under it), so it shows as text; a typed one that isn't saved stays a field.
-        // On a narrow screen the line stacks and each field's label shows.
+        // One line of the table. A saved profile's name is its identity (its key is kept under it), so it shows as
+        // text; a typed one that isn't saved stays a field. On a narrow screen the line stacks and each field's label
+        // shows.
         void Profile(int i, string name, bool saved, string title, bool existing)
         {
             body.Append("<div class=\"hgrid\">");
@@ -239,7 +252,8 @@ internal sealed partial class ServerPage
             else
                 body.Append("<div class=\"f\"><label class=\"vh\" for=\"name-").Append(i).Append("\">Hermes profile</label><input id=\"name-").Append(i).Append("\" name=\"name-").Append(i)
                     .Append("\" type=\"text\" value=\"").Append(Html(name)).Append('"').Append(existing ? "" : " placeholder=\"Add an assistant\"").Append(" autocomplete=\"off\" spellcheck=\"false\"></div>");
-            // The assistant's name, optional: a profile name is lowercase with no spaces, so the conversation can go by another. Blank keeps the default, shown as the placeholder.
+            // The assistant's name, optional: a profile name is lowercase with no spaces, so the conversation can go by
+            // another. Blank keeps the default, shown as the placeholder.
             body.Append("<div class=\"f\"><label class=\"vh\" for=\"title-").Append(i).Append("\">Name</label><input id=\"title-").Append(i).Append("\" name=\"title-").Append(i)
                 .Append("\" type=\"text\" value=\"").Append(Html(title)).Append("\" maxlength=\"").Append(MessageLink.App.Services.Hermes.HermesBackend.MaxTitleLength)
                 .Append("\" autocomplete=\"off\"");
@@ -272,7 +286,8 @@ internal sealed partial class ServerPage
         var address = form["address"].ToString().Trim();
         var profiles = new List<HermesProfileInput>();
         var nameless = false;
-        // Every name the form had a line for, removed ones too: an assistant added in one command while the form was open had none, and is kept.
+        // Every name the form had a line for, removed ones too: an assistant added in one command while the form was
+        // open had none, and is kept.
         var listed = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < MaxHermesRows && form.ContainsKey("name-" + i); i++)
         {
@@ -286,7 +301,8 @@ internal sealed partial class ServerPage
                 nameless |= key.Trim().Length > 0;
                 continue;
             }
-            // The field always sends its name, blank included, so clearing it goes back to the default rather than keeping the saved one.
+            // The field always sends its name, blank included, so clearing it goes back to the default rather than
+            // keeping the saved one.
             profiles.Add(new(name, string.IsNullOrWhiteSpace(key) ? null : key, given));
         }
         string Ask(string? problem) => HermesForm(context, token, problem, address, [.. profiles.Select(profile => new HermesRow(profile.Name, Saved(profile.Name.ToLowerInvariant()), profile.Title ?? ""))]);

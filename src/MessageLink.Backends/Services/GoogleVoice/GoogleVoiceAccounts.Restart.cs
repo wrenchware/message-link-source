@@ -1,17 +1,19 @@
 namespace MessageLink.App.Services.GoogleVoice;
 
 // Connection health's Restart for one Voice account: what the paced restart does once a helper has stopped by itself,
-// run at once — the saved session started again, and when Google refuses it, the kept browser profile's refresh. It owns
-// the account's recovery throughout, as that restart does, so no other replacement starts beside it; and if it fails,
-// that paced restart takes over, exactly as it would after a crash.
+// run at once — the saved session started again, and when Google refuses it, the kept browser profile's refresh. It
+// owns the account's recovery throughout, as that restart does, so no other replacement starts beside it; and if it
+// fails, that paced restart takes over, exactly as it would after a crash.
 internal sealed partial class GoogleVoiceAccounts
 {
     private GoogleVoiceAccount? Listed(string key) => Accounts.FirstOrDefault(account => account.Key == key);
 
-    /// <summary>How every Voice account starts and greets its own helper, one per account; a stand-in in the harness.</summary>
+    /// <summary>How every Voice account starts and greets its own helper, one per account; a stand-in in the
+    /// harness.</summary>
     internal HelperSupervisor Helpers { get; init; } = new("gvoice-helper", 1, () => new InvalidOperationException("unsupported_protocol"));
 
-    /// <summary>Connection health's Restart for one account. A sign-in the caller says it is running (adding a Voice account) refuses it.</summary>
+    /// <summary>Connection health's Restart for one account. A sign-in the caller says it is running (adding a Voice
+    /// account) refuses it.</summary>
     internal IHelperRestartTarget RestartTarget(string key, bool signingIn) => HelperSupervisor.Target("gvoice", () => Listed(key)?.Helper,
         () => signingIn ? "signing_in" : RestartRefusal(key), (force, through) => RestartAsync(key, force, through));
 
@@ -25,8 +27,8 @@ internal sealed partial class GoogleVoiceAccounts
 
     /// <summary>
     /// Stops the account's helper and starts it again from the saved session. Null once reconnected,
-    /// HelperRestarts.Busy when a send began before the helper could be stopped (nothing was stopped), or the fixed code
-    /// it failed or was refused with.
+    /// HelperRestarts.Busy when a send began before the helper could be stopped (nothing was stopped), or the fixed
+    /// code it failed or was refused with.
     /// </summary>
     internal async Task<string?> RestartAsync(string key, bool force, string? through = null)
     {
@@ -61,7 +63,8 @@ internal sealed partial class GoogleVoiceAccounts
             {
                 var reason = GoogleVoiceLog.Reason(failure);
                 GoogleVoiceLog.Write($"restart account={tag} failed reason={reason} by=user");
-                // The helper is gone and this one did not come back: the paced restart a stopped helper gets takes over.
+                // The helper is gone and this one did not come back: the paced restart a stopped helper gets takes
+                // over.
                 account.Recovery.End();
                 handedOn = true;
                 _ = Restart(account, "user_restart_failed");

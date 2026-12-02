@@ -13,12 +13,11 @@ import (
 )
 
 // Archiving and bringing a conversation back are two different requests in Messenger's own web client (its
-// LSOptimisticRemoveThread and LSOptimisticUnarchiveThread procedures, read 2026-10-17; Texts' Meta client sent the
-// same two): DeleteThreadTask with remove type 1 archives, and a task of its own, label 242 on the unarchive_thread
-// queue, brings one back. Remove type 2, which this helper sent to bring one back until 2026-10-17, is filed under the
-// archive in that client too. That fits what was seen on 2026-10-17: Messenger acknowledged an unarchive sent as type
-// 2 and kept the conversation archived. The archive was seen working on 2026-10-30 (an encrypted chat, group 95):
-// Messenger filed it under Archived chats and said nothing about it to this device. The unarchive has not been seen.
+// LSOptimisticRemoveThread and LSOptimisticUnarchiveThread procedures; Texts' Meta client sends the same two):
+// DeleteThreadTask with remove type 1 archives, and a task of its own, label 242 on the unarchive_thread queue, brings
+// one back. Remove type 2 is filed under the archive in that client too, and Messenger acknowledges an unarchive sent
+// as type 2 while keeping the conversation archived. The archive works on an encrypted chat: Messenger files it under
+// Archived chats and says nothing about it to this device. The unarchive has not been seen working live.
 const archiveRemoveType int64 = 1
 
 const unarchiveThreadLabel = "242"
@@ -224,8 +223,8 @@ func folderStatements(tbl *table.LSTable) map[int64]bool {
 	return stated
 }
 
-// The folder names that mean archived. "archive" is this helper's own word, which saved identities written before
-// 2026-10-17 hold; "archived" and "e2ee_cutover_archived" are Messenger's (the pinned connector's events.go).
+// The folder names that mean archived. "archive" is this helper's own word, which identities saved by an earlier
+// build hold; "archived" and "e2ee_cutover_archived" are Messenger's (the pinned connector's events.go).
 func archivedFolder(folder string) bool {
 	switch strings.ToLower(folder) {
 	case "archive", "archived", "e2ee_cutover_archived":

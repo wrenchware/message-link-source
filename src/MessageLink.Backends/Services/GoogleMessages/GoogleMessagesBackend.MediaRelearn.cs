@@ -4,7 +4,7 @@ namespace MessageLink.App.Services.GoogleMessages;
 
 internal sealed partial class GoogleMessagesBackend
 {
-    // A photo or video the helper no longer holds a reference for is re-learned from the message it came from, as the
+    // A photo or video the helper holds no reference for is re-learned from the message it came from, as the
     // search archive saved it (GoogleArchive.MediaSource): one ordinary page of that conversation, read by the helper,
     // which also bounds how often (media_relearn.go). An attachment with nothing saved asks the helper nothing.
     internal Task<bool> RelearnMediaAsync(string mediaId, CancellationToken token)
@@ -20,7 +20,8 @@ internal sealed partial class GoogleMessagesBackend
             GoogleMessagesLog.Write($"media relearn outcome=missing record=none archive={(archive.IsLoaded ? "loaded" : "loading")} media={media}");
             return false;
         }
-        // self: anchored at the saved message itself, a guess (GoogleMediaSource.Parameters); "missed" says the page did not hold it.
+        // self: anchored at the saved message itself, a guess (GoogleMediaSource.Parameters); "missed" says the page
+        // did not hold it.
         var page = source.Anchor;
         if (read is null)
         {

@@ -4,9 +4,9 @@ namespace MessageLink.Presentation.Services;
 /// Which messages a provider's helper has handed out in its current session, as far as this app has seen it: a page it
 /// read, a message that came live, a conversation a catch-up read. The Instagram, Google Messages and Messenger helpers
 /// resolve a picture's id only once its message has been handed out that way, and answer "unavailable" for anything
-/// else, so the same answer means "not yet" before and "gone" after. Live evidence 2026-10-02: a reel card in the
-/// conversation opened at launch asked while Instagram was still reconnecting, was told "unavailable" in 32 ms, and its
-/// picture stayed hidden for the whole session; a gallery's sixty-six older pictures were all "unavailable" in 1-2 ms.
+/// else, so the same answer means "not yet" before and "gone" after. A reel card in the conversation opened at launch,
+/// asked while Instagram is still reconnecting, is told "unavailable" in 32 ms; taken for gone, its picture would stay
+/// hidden for the whole session. A gallery's sixty-six older pictures were all "unavailable" in 1-2 ms.
 /// A picture is only called gone when its own message had been named here before its read began
 /// (<see cref="NamedBefore"/>). Thread-safe; <see cref="Arrived"/> is raised on whichever thread named the messages.
 /// </summary>

@@ -13,9 +13,8 @@ import (
 )
 
 // A message's MAC covers the bytes that arrived. libsignal through v0.2.2 checked it against its own re-encoding of the
-// fields it knew, so a message carrying one more field failed as "no valid sessions" on every resend: one sender's
-// messages from 2026-11-06, and the owner's own from another device on 11-09. This holds the pin at a version that
-// does not.
+// fields it knew, so a message carrying one more field failed as "no valid sessions" on every resend, from other
+// senders and from the account's own other devices alike. This holds the pin at a version that does not.
 func TestSignalMessageMacCoversFieldsThisBuildDoesNotKnow(t *testing.T) {
 	sender, err := keyhelper.GenerateIdentityKeyPair()
 	if err != nil {

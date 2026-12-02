@@ -2,8 +2,8 @@ namespace MessageLink.GoogleMessages.Spike;
 
 // Fixed cross-boundary vocabulary: known provider refusals must not become generic, uncertain transport failures.
 // Every entry is a string literal in one of this app's own helpers, never upstream text. A code missing here reaches
-// the app as "Helper request failed.", so any branch that matches it is dead: that is how Instagram's first-message
-// prompt (chat_not_started) and Google's lost-pairing handling (pairing_lost) went unreachable until 0.1.301.
+// the app as "Helper request failed.", so any branch that matches it is dead, as Instagram's first-message
+// prompt (chat_not_started) and Google's lost-pairing handling (pairing_lost) would be.
 internal static class HelperErrorCodes
 {
     private static readonly HashSet<string> Known = new(StringComparer.Ordinal)

@@ -6,22 +6,26 @@ using MessageLink.Protocol;
 namespace MessageLink.Server;
 
 /// <summary>
-/// What the server knows of its clients (<c>client.state</c>): whether anybody is looking, whether a dialog is open, which
-/// services are read privately and whether link previews may be fetched. The host's own code reads these here instead of from the window's
-/// objects: <see cref="IAppPresence"/> for Instagram's poll, <see cref="IClientBusy"/> for the Google sign-in keeper, <see cref="Reading"/> for
-/// the routers' private-reading safety net and <see cref="LinkPreviews"/> for the cards the host fetches.
+/// What the server knows of its clients (<c>client.state</c>): whether anybody is looking, whether a dialog is open,
+/// which services are read privately and whether link previews may be fetched. The host's own code reads these here
+/// instead of from the window's objects: <see cref="IAppPresence"/> for Instagram's poll, <see cref="IClientBusy"/> for
+/// the Google sign-in keeper, <see cref="Reading"/> for the routers' private-reading safety net and
+/// <see cref="LinkPreviews"/> for the cards the host fetches.
 /// </summary>
 /// <remarks>
-/// <para><b>Combined, fail closed.</b> Over the connections that have stated something: present and busy if any is; a service is read privately if
-/// any connection says so; link previews are allowed only if every connection allows them. Each rule takes the more restrictive answer, and a
-/// connection that has said nothing yet adds nothing (it cannot be asked), so a client that never states anything never loosens what another said.</para>
-/// <para><b>With no connection.</b> Presence and busy are false: they describe a person at a window, and one who is not connected is not looking, so a
-/// headless server must not poll Instagram as though somebody were (that is more traffic on a real account, never less). The two preferences keep the
-/// last combined answer, and that answer is saved (protected, small, results only) so a headless server that restarts begins from it. Never known:
-/// every service private and link previews off, the most restrictive answers.</para>
-/// <para>Where the client and the server share a process the client states its truth a moment after the server starts. Until then the server is
-/// at the defaults, which only affect a call that skips the client's gate (refused as unadmitted) and a card fetched ahead (not fetched); the gate
-/// and the settings stay the authority on the client.</para>
+/// <para><b>Combined, fail closed.</b> Over the connections that have stated something: present and busy if any is; a
+/// service is read privately if any connection says so; link previews are allowed only if every connection allows them.
+/// Each rule takes the more restrictive answer, and a connection that has said nothing yet adds nothing (it cannot be
+/// asked), so a client that never states anything never loosens what another said.</para>
+/// <para><b>With no connection.</b> Presence and busy are false: they describe a person at a window, and one who is not
+/// connected is not looking, so a headless server must not poll Instagram as though somebody were (that is more traffic
+/// on a real account, never less). The two preferences keep the last combined answer, and that answer is saved
+/// (protected, small, results only) so a headless server that restarts begins from it. Never known: every service
+/// private and link previews off, the most restrictive answers.</para>
+/// <para>Where the client and the server share a process the client states its truth a moment after the server starts.
+/// Until then the server is at the defaults, which only affect a call that skips the client's gate (refused as
+/// unadmitted) and a card fetched ahead (not fetched); the gate and the settings stay the authority on the
+/// client.</para>
 /// </remarks>
 public sealed class ServerClientState : IClientStateSink, IAppPresence, IClientBusy
 {
@@ -44,7 +48,8 @@ public sealed class ServerClientState : IClientStateSink, IAppPresence, IClientB
     private Task writing = Task.CompletedTask;
     private bool writeActive;
 
-    /// <param name="memoryPath">Where the last known preferences are kept, protected with <paramref name="protector"/>; null keeps nothing.</param>
+    /// <param name="memoryPath">Where the last known preferences are kept, protected with <paramref name="protector"/>;
+    /// null keeps nothing.</param>
     public ServerClientState(string? memoryPath = null, IStateProtector? protector = null, Action<string>? log = null)
     {
         path = memoryPath; this.protector = protector; this.log = log;
@@ -55,7 +60,8 @@ public sealed class ServerClientState : IClientStateSink, IAppPresence, IClientB
         if (remembered is not null) saved = Describe(Words(reading), linkPreviews);
     }
 
-    /// <summary>The server's private-reading choice, which the routers' safety net reads. Set only from what clients state.</summary>
+    /// <summary>The server's private-reading choice, which the routers' safety net reads. Set only from what clients
+    /// state.</summary>
     public PrivateReading Reading => reading;
 
     public bool Present { get { lock (gate) return present; } }
@@ -65,7 +71,8 @@ public sealed class ServerClientState : IClientStateSink, IAppPresence, IClientB
     /// <summary>How many connections have stated something.</summary>
     public int Clients { get { lock (gate) return clients.Count; } }
 
-    /// <summary>Raised with the new answer, only when it changes. Serialized with every other change, so the order heard is the order made.</summary>
+    /// <summary>Raised with the new answer, only when it changes. Serialized with every other change, so the order
+    /// heard is the order made.</summary>
     public event Action<bool>? Changed;
 
     public void Apply(object connection, ClientStateParams state)
@@ -86,7 +93,8 @@ public sealed class ServerClientState : IClientStateSink, IAppPresence, IClientB
         }
     }
 
-    /// <summary>The combination of what the connections stated, or none when none has: the rule, apart from the server that holds it.</summary>
+    /// <summary>The combination of what the connections stated, or none when none has: the rule, apart from the server
+    /// that holds it.</summary>
     internal static (bool Present, bool Busy, IReadOnlySet<ReadService> Private, bool LinkPreviews)? Combine(IEnumerable<(bool Presence, bool Busy, IReadOnlyCollection<ReadService> Private, bool LinkPreviews)> stated)
     {
         var any = false;
@@ -147,7 +155,8 @@ public sealed class ServerClientState : IClientStateSink, IAppPresence, IClientB
         writing = Task.Run(SaveAsync);
     }
 
-    /// <summary>Completes when what is to be saved has been written (or failed to be). For the harness and a clean stop.</summary>
+    /// <summary>Completes when what is to be saved has been written (or failed to be). For the harness and a clean
+    /// stop.</summary>
     public Task SavedAsync()
     {
         lock (gate) return writing;
@@ -182,7 +191,8 @@ public sealed class ServerClientState : IClientStateSink, IAppPresence, IClientB
     {
         try
         {
-            // The bound is only for a disk that never answers; a server that cannot read its memory starts at the most restrictive answers.
+            // The bound is only for a disk that never answers; a server that cannot read its memory starts at the most
+            // restrictive answers.
             var loading = Task.Run(async () =>
             {
                 if (!File.Exists(path!) || new FileInfo(path!).Length > MaxBytes) return null;

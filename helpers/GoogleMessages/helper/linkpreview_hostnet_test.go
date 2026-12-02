@@ -11,8 +11,8 @@ import (
 
 func noHostNetworks() []netip.Prefix { return nil }
 
-// A global IPv6 address passes every range check and can still be a neighbour on this computer's own network. A name
-// that resolves into one of this computer's networks, or such an address written in the link, is never dialled.
+// A global IPv6 address passes every range check and can still be a neighbor on this computer's own network. A name
+// that resolves into one of this computer's networks, or such an address written in the link, is never dialed.
 func TestLinkPreviewRefusesThisComputersNetworks(t *testing.T) {
 	local := func() []netip.Prefix { return []netip.Prefix{netip.MustParsePrefix("2600:1f18:1:2::/64")} }
 	lookup := func(context.Context, string, string) ([]netip.Addr, error) {
@@ -29,18 +29,18 @@ func TestLinkPreviewRefusesThisComputersNetworks(t *testing.T) {
 		}
 	}
 	if dialled != 0 {
-		t.Fatal("an address on this computer's network was dialled")
+		t.Fatal("an address on this computer's network was dialed")
 	}
-	// The same address elsewhere is dialled as before.
+	// The same address elsewhere is dialed as before.
 	elsewhere := func(context.Context, string, string) ([]netip.Addr, error) {
 		return []netip.Addr{netip.MustParseAddr("2606:4700:4700::1111")}, nil
 	}
 	if _, err := previewPublicDial(elsewhere, local, dial)(context.Background(), "tcp", "public.example:443"); !errors.Is(err, errPreviewRequest) || dialled != 1 {
-		t.Fatalf("a public address off this computer's networks: %v, dialled %d", err, dialled)
+		t.Fatalf("a public address off this computer's networks: %v, dialed %d", err, dialled)
 	}
 }
 
-// An interface address given as /128 still has its neighbours in its /64; IPv4 addresses in IPv6 form keep their own
+// An interface address given as /128 still has its neighbors in its /64; IPv4 addresses in IPv6 form keep their own
 // network length; a length of zero is not taken as a network.
 func TestHostNetworkPrefixesFromInterfaceAddresses(t *testing.T) {
 	prefixes := hostNetworkPrefixes([]net.Addr{

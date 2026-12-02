@@ -4,8 +4,9 @@ using System.Text;
 namespace MessageLink.Protocol;
 
 /// <summary>
-/// <c>host.logs</c> over files: a fixed map from <see cref="ServerLogNames"/> to the server's own log files, given by the server when it is composed. A name not
-/// in the map, or a file that is not there or cannot be read, is <see cref="ServerLogChunk.Missing"/>: the answer never says where a file is or why.
+/// <c>host.logs</c> over files: a fixed map from <see cref="ServerLogNames"/> to the server's own log files, given by
+/// the server when it is composed. A name not in the map, or a file that is not there or cannot be read, is
+/// <see cref="ServerLogChunk.Missing"/>: the answer never says where a file is or why.
 /// </summary>
 public sealed class ServerLogFiles : IServerLogs
 {
@@ -34,7 +35,8 @@ public sealed class ServerLogFiles : IServerLogs
             var bytes = new byte[(int)Math.Min(length - offset, ServerLogChunk.MaxChunk)];
             stream.Seek(offset, SeekOrigin.Begin);
             await stream.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false);
-            // Whole lines only, so a chunk never ends inside a character or a line still being written. A line longer than a whole chunk goes as it is.
+            // Whole lines only, so a chunk never ends inside a character or a line still being written. A line longer
+            // than a whole chunk goes as it is.
             var cut = Array.LastIndexOf(bytes, (byte)'\n') + 1;
             if (cut == 0 && bytes.Length == ServerLogChunk.MaxChunk) cut = bytes.Length;
             return new(true, length, offset + cut, Encoding.UTF8.GetString(bytes, 0, cut), digest);

@@ -26,8 +26,7 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
     // How long a batch is gathered before it is applied. Applying is interface-thread work, and every provider's
     // events arrive here, so this is the one place that can stand out of the way of somebody typing. The ordinary
     // window only coalesces a burst; the typing window trades a little freshness for the composer, which is the
-    // thing being watched. Google Messages already yielded its background indexing this way, but that was asked
-    // only inside the Google backend, so Messenger and Google Voice bursts arrived regardless.
+    // thing being watched. Widening it here rather than inside one backend covers every service's bursts.
     private static readonly TimeSpan TypingBatchWindow = TimeSpan.FromMilliseconds(500),
         // How long after the last keystroke the wider window still applies. Longer than the gap between keystrokes at
         // any ordinary speed, so a burst is not re-narrowed mid-sentence, and short enough that stopping restores the
@@ -40,7 +39,7 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
     // The copies of conversations open in no window, which take each batch once, beside the windows' open ones.
     private readonly KeptCopies? keptCopies = kept;
     // How long a full resync waits after a connection, and the first wait after a failed one (it then doubles, to 30 s).
-    // The offline checks shorten both: every one of them connects at least once and otherwise sat through a second each,
+    // The offline checks shorten both: every one of them connects at least once and would otherwise wait a second each,
     // and the ones that watch a busy conversation see more passes in less time.
     public TimeSpan ResyncDelay { get; init; } = TimeSpan.FromSeconds(1);
     // How much a single apply has to allocate before it is worth a line. Ordinary ones are a few hundred kilobytes.
@@ -120,11 +119,11 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
     /// Google no longer accepts, a Voice sign-in that could not be renewed) and has not connected since. A connection that only dropped is not this.
     /// </summary>
     public bool NeedsSignIn(string scopeOrChatId) => sender is IProviderConnectionState connections && connections.WaitsOnSignIn(scopeOrChatId);
-    // Google Messages that needs pairing again says so: "unavailable" read as something to wait out, and a pairing the
-    // phone had removed was waited on for three quarters of an hour. Other services keep the general notice; Google Voice
-    // in particular recovers its own sign-in, so telling someone to sign in again there would be premature. A Google
-    // Messages sign-in Google stopped accepting, with the phone still paired, is renewed rather than paired again, and on
-    // 2026-09-24 "needs pairing again" sent the user towards a new pairing the phone did not need.
+    // Google Messages that needs pairing again says so: "unavailable" reads as something to wait out, and a pairing the
+    // phone has removed never comes back on its own. Other services keep the general notice; Google Voice in particular
+    // recovers its own sign-in, so telling someone to sign in again there would be premature. A Google Messages sign-in
+    // Google stopped accepting, with the phone still paired, is renewed rather than paired again, so it must not say
+    // "needs pairing again" and send the user towards a new pairing the phone does not need.
     private string PartialWarning(IEnumerable<string> scopes)
     {
         var all = scopes.ToArray();
@@ -182,9 +181,9 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
     private sealed class OpenConversations(SyncViewModel sync, IMessageSender sender, ComposerActivity? typing) : IFeedConversations
     {
         // Events the list has applied but an open conversation has not, because it was busy loading when they arrived,
-        // and whether what it missed was a full resync. They wait for the conversation alone. Asking for a full resync
-        // instead re-read every conversation from every provider once a second for as long as the conversation stayed
-        // busy: a linked conversation waiting on a service that could not connect did that for minutes on end.
+        // and whether what it missed was a full resync. They wait for the conversation alone. A full resync instead
+        // would re-read every conversation from every provider once a second for as long as the conversation stays
+        // busy, which for a linked conversation waiting on a service that cannot connect is minutes on end.
         private List<RealtimeEvent> historyCarried = [];
         private bool historyResync;
         private DateTimeOffset? historyWaitingSince;
@@ -214,9 +213,8 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
         {
             sync.SetLive(false);
             // Only what a service set up here says counts. One that never was (Google Messages never paired,
-            // above all) is not disconnected and needs no authorization: it is not there. A first run said "A
-            // service needs authorization" for it (2026-10-02 clean-PC run). A batch of nothing but such
-            // events leaves the state as it was.
+            // above all) is not disconnected and needs no authorization: it is not there, and a first run must not
+            // say a service needs authorization for it. A batch of nothing but such events leaves the state as it was.
             var counted = batch.Where(sync.IsFromConfigured).ToArray();
             if (batch.Count == 0 || counted.Length > 0)
             {
@@ -230,15 +228,15 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
         public bool TakePass(bool listBusy)
         {
             // A live connection is enough to send. Sends are tracked by the outbox and confirmed by their echo, so
-            // the composer no longer waits for the full resync, which at launch waits behind the initial load.
+            // the composer does not wait for the full resync, which at launch waits behind the initial load.
             sync.SetLive(true);
             // Nothing has been applied yet, so the batch is still whole and worth keeping. The
             // conversation-busy check in ApplyAsync is different: the list has already been applied by then,
             // so the state is half moved and the conversation holds what it missed.
             //
             // A merged conversation waits on the carry path instead. Its id belongs to no service, so the
-            // router answered for it with Google's connection: while Google was connected, opening one held
-            // every service's list updates for as long as it read its members and looked for an earlier route.
+            // router answers for it with Google's connection: while Google is connected, opening one would hold
+            // every service's list updates for as long as it reads its members and looks for an earlier route.
             if (listBusy || sync.Conversations().Any(open => open.History.IsBusy && !open.History.IsMerged &&
                     (Sender is not IProviderConnectionState available || open.History.ActiveChatId is not { } id || available.IsConnected(id))))
             {
@@ -251,18 +249,16 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
         public async Task<bool> ApplyAsync(FeedPass pass, CancellationToken token)
         {
             var batch = pass.Events;
-            // Counted and timed around everything, including the paths that give up part way. Recording the
-            // duration only where the apply succeeded meant a batch that bailed on a busy conversation, or
-            // threw, spent its time on this thread and reported none of it.
+            // Counted and timed around everything, including the paths that give up part way, so a batch that
+            // bails on a busy conversation, or throws, still reports the time it spent on this thread.
             UiActivity.SyncApply();
             var applying = UiActivity.Start();
             try
             {
                 sync.Report(SyncState.Updating, pass.Full ? "Synchronizing…" : "Updating…");
-                // A two-second window holding one synchronization allocates thirty megabytes while sync_ms
-                // reads 32 and every other counter reads zero — so the allocation is not the conversation
-                // render, the list rebuild or the avatars, and nothing that exists says what it is. These
-                // four say. Measured per thread, which is this one: every await here resumes on it.
+                // A two-second window holding one synchronization can allocate thirty megabytes that the
+                // conversation render, list rebuild and avatar counters do not account for. These four say
+                // where it goes. Measured per thread, which is this one: every await here resumes on it.
                 var began = GC.GetAllocatedBytesForCurrentThread();
                 long Since() { var now = GC.GetAllocatedBytesForCurrentThread(); var grew = now - began; began = now; return grew / 1024; }
                 await pass.ListAsync(token);
@@ -281,7 +277,7 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
                 var closedFull = closedCaughtUp ? passResync : historyFull;
                 var keeping = sync.keptCopies is not null && (closed.Count > 0 || closedFull);
                 if (keeping) await sync.keptCopies!.BeforeWindowsAsync(Sender, closed, closedFull, token);
-                // The windows are taken once the first half is done: a window that opened a conversation during its lookups drew a copy a
+                // The windows are taken once the first half is done: a window that opened a conversation during its lookups would draw a copy a
                 // receipt there had not reached yet, which no later batch names again. One opened or closed after this is picked
                 // up by the next batch; one closed is forgotten.
                 var conversations = sync.Conversations();
@@ -317,7 +313,7 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
                     }
                     // Already given what was held, on an earlier pass that then stopped at a busy conversation
                     // further on: only this pass's own events are new to it. Taking the held ones again every
-                    // HistoryRetry re-read a carried resync, an Instagram request each time, for nothing.
+                    // HistoryRetry would re-read a carried resync, an Instagram request each time, for nothing.
                     if (caughtUp.Contains(open))
                     {
                         if (batch.Count > 0 || passResync) await open.ApplyEventsAsync(Sender, batch, passResync, token);

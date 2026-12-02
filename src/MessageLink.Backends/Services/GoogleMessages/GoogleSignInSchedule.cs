@@ -51,7 +51,7 @@ internal sealed class GoogleSignInSchedule
     // The early renewal took new cookies for the sign-in made at `replaced`.
     public void Adopted(DateTimeOffset replaced) => adoptedFrom = replaced;
 
-    // A new interactive sign-in, with a new profile: what the old one kept answering no longer applies.
+    // A new interactive sign-in, with a new profile: what the old one kept answering does not apply to it.
     public void SignedIn() { EarlyOff = false; adoptedFrom = null; }
 
     // How an early try ended, as a fixed word. True when this answer is what stopped early renewal for the run.

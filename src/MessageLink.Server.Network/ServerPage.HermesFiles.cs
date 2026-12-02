@@ -5,21 +5,25 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Server.Network;
 
-// Hermes files on the server's page: a place of its own under Hermes in the side list, a table of every file Hermes and the owner
-// sent each other with a checkbox and a ⋯ menu on each row, sortable columns, filters by kind, assistant, sender and name, and the space they share with its limit.
-// It reads and changes only the one file store (IHermesFiles), so the bar here and an upload's refusal can't disagree. Which files show, in what order and how
-// many is HermesFileQuery's; a filter, a sort, Show more and Details are addresses, so they need no script. The script (FilesScript) adds only what an address
-// can't: the selection's count and size, selecting every file the filter matches, keeping the selection across Show more, Download of several (one browser
-// download each, one after another) and Select in a row's menu.
-// A file is only ever downloaded, never shown on this page's origin: any type is allowed, so nothing Hermes sent may run here.
+// Hermes files on the server's page: a place of its own under Hermes in the side list, a table of every file Hermes and
+// the user sent each other with a checkbox and a ⋯ menu on each row, sortable columns, filters by kind, assistant,
+// sender and name, and the space they share with its limit. It reads and changes only the one file store
+// (IHermesFiles), so the bar here and an upload's refusal can't disagree. Which files show, in what order and how many
+// is HermesFileQuery's; a filter, a sort, Show more and Details are addresses, so they need no script. The script
+// (FilesScript) adds only what an address can't: the selection's count and size, selecting every file the filter
+// matches, keeping the selection across Show more, Download of several (one browser download each, one after another)
+// and Select in a row's menu. A file is only ever downloaded, never shown on this page's origin: any type is allowed,
+// so nothing Hermes sent may run here.
 internal sealed partial class ServerPage
 {
     internal const string FilesPath = HermesFileQuery.Path, FilesDownloadPath = "/hermes/files/download", FilesDeletePath = "/hermes/files/delete", FilesLimitPath = "/hermes/files/limit";
 
-    // The window's and the bar's name: the side list's group isn't in view there, and plain "Files" could be any service's.
+    // The window's and the bar's name: the side list's group isn't in view there, and plain "Files" could be any
+    // service's.
     private const string FilesTitle = "Hermes files";
 
-    // A delete of several carries its ids in one field, 33 characters each: about 31,000 files, far more than the space holds in practice.
+    // A delete of several carries its ids in one field, 33 characters each: about 31,000 files, far more than the space
+    // holds in practice.
     private const int FilesDeleteBody = 1024 * 1024;
 
     private IHermesFiles? HermesFiles => parts.Hermes as IHermesFiles;
@@ -94,8 +98,9 @@ internal sealed partial class ServerPage
         var (matching, shown) = query.Apply(state.Files);
         FileTools(body, query, state.Files);
 
-        // The selection, posted to Delete as one field of ids (FilesScript fills it): an id each as fields of their own would pass ASP.NET's 1,024 form values
-        // with a large selection. Every file the filter matches that isn't on the page yet is named here, for the header's checkbox, which selects them all.
+        // The selection, posted to Delete as one field of ids (FilesScript fills it): an id each as fields of their own
+        // would pass ASP.NET's 1,024 form values with a large selection. Every file the filter matches that isn't on
+        // the page yet is named here, for the header's checkbox, which selects them all.
         body.Append("<form id=\"file-pick\" class=\"fpick\" method=\"post\" action=\"").Append(FilesDeletePath).Append("\" data-download=\"").Append(FilesDownloadPath)
             .Append("?id=\" data-list=\"").Append(Html(query.FiltersOnly.Href())).Append("\" data-shown=\"").Append(query.Shown.ToString(CultureInfo.InvariantCulture)).Append("\" data-count=\"").Append(matching.Count.ToString(CultureInfo.InvariantCulture)).Append("\" data-size=\"")
             .Append(matching.Sum(f => f.Size).ToString(CultureInfo.InvariantCulture)).Append("\" data-rest=\"").Append(Html(string.Join(' ', matching.Skip(shown.Count).Select(f => f.Id))))
@@ -131,8 +136,9 @@ internal sealed partial class ServerPage
             .Append("<a class=\"button quiet\" href=\"").Append(FilesLimitPath).Append("\">Change…</a></div></div>");
     }
 
-    // Above the table: words in the name, the assistant, who sent it (and on a phone the sort, in place of the column headers), then the kinds. A form that
-    // goes to its own address, sent by Enter or, through the script, by choosing in a list.
+    // Above the table: words in the name, the assistant, who sent it (and on a phone the sort, in place of the column
+    // headers), then the kinds. A form that goes to its own address, sent by Enter or, through the script, by choosing
+    // in a list.
     private static void FileTools(StringBuilder body, HermesFileQuery query, IReadOnlyList<HermesFileRow> files)
     {
         body.Append("<div class=\"ftools\" id=\"file-tools\"><form id=\"file-find\" class=\"ffind\" method=\"get\" action=\"").Append(FilesPath).Append("\" role=\"search\">");
@@ -224,8 +230,8 @@ internal sealed partial class ServerPage
             : local.Year == today.Year ? local.ToString("MMM d", CultureInfo.InvariantCulture) : local.ToString("MMM d, yyyy", CultureInfo.InvariantCulture);
     }
 
-    // Always as a download: the type is application/octet-stream whatever the file is, with a sandbox over the page's own policy (which already says nosniff
-    // and no-store), so no browser renders it on this origin.
+    // Always as a download: the type is application/octet-stream whatever the file is, with a sandbox over the page's
+    // own policy (which already says nosniff and no-store), so no browser renders it on this origin.
     private async Task DownloadFileAsync(Call call)
     {
         var id = call.Field("id");
@@ -253,8 +259,9 @@ internal sealed partial class ServerPage
         await response.Body.WriteAsync(file.Bytes, call.Context.RequestAborted).ConfigureAwait(false);
     }
 
-    // Delete, of one file (a row's menu, its details) or of the selection: asks once on a page of its own (it can't be undone), naming exactly the files it will
-    // delete, then deletes those and goes back to the list as it was. Only a POST that says it's sure deletes.
+    // Delete, of one file (a row's menu, its details) or of the selection: asks once on a page of its own (it can't be
+    // undone), naming exactly the files it will delete, then deletes those and goes back to the list as it was. Only a
+    // POST that says it's sure deletes.
     private async Task DeleteFilesAsync(Call call)
     {
         var back = HermesFileQuery.Parse(call.Field).FiltersOnly;
@@ -285,7 +292,8 @@ internal sealed partial class ServerPage
             return;
         }
         HermesFilesDeleted outcome;
-        // Not the request's token: a confirmed delete finishes even if the browser goes away, rather than stopping part-way.
+        // Not the request's token: a confirmed delete finishes even if the browser goes away, rather than stopping
+        // part-way.
         try { outcome = await HermesFiles.DeleteFilesAsync([.. chosen.Select(file => file.Id)], CancellationToken.None).ConfigureAwait(false); }
         // A backend closing under it (the server stopping) fails the delete quickly, and says so.
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException or SendException or ObjectDisposedException)
@@ -299,7 +307,8 @@ internal sealed partial class ServerPage
         Redirect(call.Response, WithDone(back.Href(), failed > 0 ? several ? "files_delete_failed" : "file_delete_failed" : deleted > 0 ? "file_deleted" : several ? "files_gone" : "file_gone"));
     }
 
-    // The space limit in GB, saved with Hermes's settings once the server's password is given again, as the assistants are.
+    // The space limit in GB, saved with Hermes's settings once the server's password is given again, as the assistants
+    // are.
     private async Task FilesLimitAsync(Call call)
     {
         const string title = "Space for Hermes files";
@@ -343,7 +352,8 @@ internal sealed partial class ServerPage
     }
 
     private const string FilesStyle =
-        // The space, then the filters (or, with files selected, what is selected and what can be done with it), then the table.
+        // The space, then the filters (or, with files selected, what is selected and what can be done with it), then
+        // the table.
         "section.files{background:none;border:0;padding:0;container-type:inline-size}.box.fspace{margin:0 0 18px}.ftools{margin:0 0 4px}.ffind{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}"
         + ".ffind input[type=search]{flex:1;min-width:160px;margin:0;font:inherit;color:var(--fg);background:var(--field);border:1px solid var(--fieldline);border-radius:7px;padding:6px 10px}"
         + ".ffind input[type=search]:focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}.ffind select{width:auto;max-width:220px;margin:0}.ffind .fsort{display:none}"
@@ -361,17 +371,20 @@ internal sealed partial class ServerPage
         + ".fc{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:13px}"
         + ".fdet{padding:12px 16px 14px 74px}.fdet dl{margin:0}.fdet .btns{margin-top:12px}a.fmore{display:block;padding:12px;text-align:center;color:var(--soft);text-decoration:none}a.fmore:hover{background:var(--rowhover);color:var(--fg)}"
         + ".pop hr{margin:4px 0;border:0;border-top:1px solid var(--fieldline)}"
-        // Narrow (by the page's own width, so a window just wide enough to keep the side list folds too): the columns fold into the line under the name, and the
-        // sort is a list in place of the headers; the header keeps its checkbox, which alone selects the files not shown yet.
+        // Narrow (by the page's own width, so a window just wide enough to keep the side list folds too): the columns
+        // fold into the line under the name, and the sort is a list in place of the headers; the header keeps its
+        // checkbox, which alone selects the files not shown yet.
         + "@container(max-width:680px){.frow{grid-template-columns:18px 28px minmax(0,1fr) 28px;gap:10px;padding:10px 8px 10px 12px}.fc,.fhead .fh:not(.fname){display:none}"
         + ".fn small{display:block}.ffind .fsort{display:block}.ffind select{flex:1}.fdet{padding-left:12px}}";
 
     /// <summary>
-    /// The Files page's script: choosing in a filter's list sends it; the selection's count and size in the bar that takes the filters' place while anything is
-    /// selected; the header's checkbox, which selects every file the filter matches (those not on the page yet too, named by the form); the selection kept across
-    /// Show more; Delete's one field of ids; Download of the selection as one browser download each, one after another (the door takes two connections from an
-    /// address at a time, and a download holds one throughout: three at once dropped the third); Clear; and a row menu's Select. Allowed by its hash
-    /// (<see cref="FilesScriptHash"/>). Its sizes are ServerStorage.Size's, written again: a sum of the selection is only known here.
+    /// The Files page's script: choosing in a filter's list sends it; the selection's count and size in the bar that
+    /// takes the filters' place while anything is selected; the header's checkbox, which selects every file the filter
+    /// matches (those not on the page yet too, named by the form); the selection kept across Show more; Delete's one
+    /// field of ids; Download of the selection as one browser download each, one after another (the door takes two
+    /// connections from an address at a time, and a download holds one throughout: three at once drop the third);
+    /// Clear; and a row menu's Select. Allowed by its hash (<see cref="FilesScriptHash"/>). Its sizes are
+    /// ServerStorage.Size's, written again: a sum of the selection is only known here.
     /// </summary>
     internal const string FilesScript = """
 (function(){

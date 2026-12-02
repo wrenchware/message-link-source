@@ -80,8 +80,8 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
     // retries or removes it (RefusalSettled).
     private readonly Dictionary<string, string> refusedAs = [];
     // Every name this outbox gave a send this session. Its outcome is shown on the message itself, refused or uncertain, so the
-    // conversation's banner leaves out the server's record of it (owner, 2026-11-19: a refused photo was reported twice, and stayed
-    // reported after its resend went).
+    // conversation's banner leaves out the server's record of it: otherwise a refused photo is reported twice, and stays
+    // reported after its resend went.
     private readonly HashSet<string> namedHere = new(StringComparer.Ordinal);
     /// <summary>The operation id of a refused send this outbox has dealt with (retried, removed or taken back to edit): its server record can go.</summary>
     public event EventHandler<string>? RefusalSettled;
@@ -141,9 +141,9 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
 
     // Undo send. A send made with holdFor (the composer that made it) first waits here for Hold, on this PC only: until it
     // ends nothing has reached the provider, so Undo takes it back whole and hands it to that composer (Undone). When the
-    // wait ends it is sent as any other, once. Quitting used to end every wait by sending at once; it now takes each back
-    // as Undo does (TakeHeld) and the words go to their conversation's saved draft (HeldSends): the wait is
-    // there to take a message back, and quitting inside it is the last moment anyone could. Zero, the default, sends at once.
+    // wait ends it is sent as any other, once. Quitting takes each wait back as Undo does (TakeHeld) rather than sending it,
+    // and the words go to their conversation's saved draft (HeldSends): the wait is there to take a message back, and
+    // quitting inside it is the last moment anyone could. Zero, the default, sends at once.
     public TimeSpan Hold { get; set; }
     private static readonly TimeSpan HoldEndingLimit = TimeSpan.FromSeconds(2);
     private sealed record Holding(CancellationTokenSource Undo, object Owner);
@@ -270,8 +270,8 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
     /// <summary>
     /// Sends chosen photos one at a time, for a provider with no album operation, with every photo drawn the moment Send
     /// is pressed: each is a pending send of its own from the start, in order, and each is then submitted once, never
-    /// retried, and confirmed in place. Drawn one by one as each went, the strip emptied a photo at a time and the photos
-    /// arrived as a procession (2026-10-01 recordings). submit returns null to stop before a photo without submitting it.
+    /// retried, and confirmed in place. Drawn one by one as each went, the strip would empty a photo at a time and the
+    /// photos arrive as a procession. submit returns null to stop before a photo without submitting it.
     /// After a failure the failed photo stays as its send — refused, with Retry on its row, or uncertain — and leaves the
     /// draft either way; the photos after it, never attempted, are withdrawn, and the caller keeps them in its draft.
     /// </summary>
@@ -317,7 +317,7 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
                     OperationId = unknown ? (ex as SendException)?.OperationId : null };
                 Notify(chatId, localId);
                 // The server's answer may have come before the send was marked unknown: what it said is this photo's outcome. A
-                // definite refusal stays on its row with Retry (it used to go back to the draft); a definite send goes on to the
+                // definite refusal stays on its row with Retry; a definite send goes on to the
                 // next photo (its confirmation already started), as a receipt would have. The verdict is taken from what was
                 // applied, not looked up afterwards: a lookup that answers at once confirms the photo and removes it before it
                 // could be read back.
@@ -378,8 +378,8 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
 
     /// <summary>
     /// Takes back, for quitting, every text still waiting for the photos before it (<see cref="SendWhenReady"/>,
-    /// <see cref="SendAfter"/>): none of it has reached the provider, and the end of a Windows session during an upload
-    /// left those words in neither the conversation nor the draft (2026-10-04 cross-lane review). Raises nothing; the
+    /// <see cref="SendAfter"/>): none of it has reached the provider, and otherwise the end of a Windows session during an
+    /// upload would leave those words in neither the conversation nor the draft. Raises nothing; the
     /// caller puts the words back (HeldSends). Oldest first. Synchronous, so nothing can let one go meanwhile.
     /// </summary>
     public IReadOnlyList<UndoneSend> TakeQueued()
@@ -675,7 +675,7 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
         }
         // Any failed lookup is "not yet" for this one message, never sent or failed and never a second send. A helper that has the
         // pairing but not the row answers unknown_message, which arrives as InvalidOperationException (in-process) or ProtocolException
-        // (remote); letting it out failed the whole reconcile pass for every other pending message (seen 2026-10-12, a delivered photo).
+        // (remote); letting it out would fail the whole reconcile pass for every other pending message.
         catch (Exception ex) when (ex is not OperationCanceledException) { }
     }
 

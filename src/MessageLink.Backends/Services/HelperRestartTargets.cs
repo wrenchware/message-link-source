@@ -6,9 +6,9 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services;
 
-// Each service's own restore path behind one shape, for Connection health's Restart. A sign-in the caller says it is running
-// (Messenger's or Instagram's Connect, adding a Voice account) refuses it the same way the backend's own state does; Google's
-// invisible refresh is the keeper's, asked here.
+// Each service's own restore path behind one shape, for Connection health's Restart. A sign-in the caller says it is
+// running (Messenger's or Instagram's Connect, adding a Voice account) refuses it the same way the backend's own state
+// does; Google's invisible refresh is the keeper's, asked here.
 internal static class HelperRestartTargets
 {
     public static IHelperRestartTarget? For(string scope, GoogleMessagesBackend? google, GoogleSignInKeeper keeper,
@@ -25,15 +25,17 @@ internal static class HelperRestartTargets
     }
 }
 
-// Connection health's Restart as the server serves it (IHelperRestarter): the targets above under one HelperRestarts, which keeps
-// the one-at-a-time rule and the restart log across every client of this host. Only the client knows whether a sign-in window of its own
-// is open, so that arrives as a flag; the server's own refusals (the backend's state, the keeper's recovery) are asked as before. The Hold
-// that keeps the client's Connect and Sign out still while a restart runs is the client's to take: its calls reach this server through
-// their own (journaled) methods, and the backend refuses them while it restarts.
+// Connection health's Restart as the server serves it (IHelperRestarter): the targets above under one HelperRestarts,
+// which keeps the one-at-a-time rule and the restart log across every client of this host. Only the client knows
+// whether a sign-in window of its own is open, so that arrives as a flag; the server's own refusals (the backend's
+// state, the keeper's recovery) are asked here. The Hold that keeps the client's Connect and Sign out still while a
+// restart runs is the client's to take: its calls reach this server through their own (journaled) methods, and the
+// backend refuses them while it restarts.
 internal sealed class ServerHelperRestarter(GoogleMessagesBackend? google, GoogleSignInKeeper keeper, MessengerBackend messenger,
     InstagramBackend instagram, GoogleVoiceAccounts voice, HelperRestarts restarts) : IHelperRestarter
 {
-    // The scope is a client's string and goes no further than the table and the running set, so its size is all that is checked.
+    // The scope is a client's string and goes no further than the table and the running set, so its size is all that is
+    // checked.
     internal const int MaxScopeLength = 128;
     internal ProviderAccounts? Accounts { get; set; }
 
@@ -52,7 +54,8 @@ internal sealed class ServerHelperRestarter(GoogleMessagesBackend? google, Googl
             target = HelperRestartTargets.For(native, account.Google ?? google, account.Keeper ?? keeper, account.Messenger ?? messenger, account.Instagram ?? instagram, voice, signingIn);
         }
         else target = scope.Length > MaxScopeLength ? null : HelperRestartTargets.For(scope, google, keeper, messenger, instagram, voice, signingIn);
-        // A scope no helper serves, or Google's backend missing from a server that was composed without it: said as the refusals the window already words.
+        // A scope no helper serves, or Google's backend missing from a server that was composed without it: said as the
+        // refusals the window already words.
         if (target is null) return new("refused", HelperRestartScope.Service(scope) is null ? "unknown_scope" : "not_started", 0);
         return await restarts.RunAsync(scope, target, settle, force, token).ConfigureAwait(false);
     }

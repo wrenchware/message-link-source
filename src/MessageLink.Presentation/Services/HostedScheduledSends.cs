@@ -472,7 +472,7 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Profil
                 await DroppedAsync(id, item.ChatId, at).ConfigureAwait(false);
                 await TookAsync(id, item.ChatId, at).ConfigureAwait(false);
                 return true;
-            // Gone from the server already, and what became of it is not ours to say: the person is told so, not left to wonder why the row went.
+            // Gone from the server already, and what became of it is not this client's to say: the person is told so, not left to wonder why the row went.
             case ScheduledCommandStatus.Retired:
                 await DroppedAsync(id, item.ChatId, at).ConfigureAwait(false);
                 throw new InvalidOperationException(GoneSentence);

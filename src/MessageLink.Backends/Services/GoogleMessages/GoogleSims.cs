@@ -2,7 +2,8 @@ using System.Text.Json;
 
 namespace MessageLink.App.Services.GoogleMessages;
 
-/// <summary>One of a dual-SIM phone's SIMs as the composer's chip names it: "SIM 2 · Carrier", and its colour.</summary>
+/// <summary>One of a dual-SIM phone's SIMs as the composer's chip names it: "SIM 2 · Carrier", and its
+/// colour.</summary>
 internal sealed record GoogleSim(string Label, string? Color)
 {
     /// <summary>What the chip's tooltip and screen readers say.</summary>
@@ -10,14 +11,14 @@ internal sealed record GoogleSim(string Label, string? Color)
 }
 
 /// <summary>
-/// Which SIM each Google Messages conversation sends from, for a phone with more than one. Display only:
-/// the phone decides, and nothing here changes a conversation's SIM.
+/// Which SIM each Google Messages conversation sends from, for a phone with more than one. Display only: the phone
+/// decides, and nothing here changes a conversation's SIM.
 /// </summary>
 /// <remarks>
-/// The helper lists the phone's SIMs once, keyed by each SIM's own participant id (sims.go), and a conversation names its
-/// SIM by that id (GoogleChat.OutgoingId), so a conversation listed before the phone's settings arrived still finds its
-/// SIM. Only a SIM's place, carrier name and colour arrive; never its number. A phone with one SIM sends an empty list,
-/// and an empty list shows nothing. A new pairing may be another phone, so it starts over empty.
+/// The helper lists the phone's SIMs once, keyed by each SIM's own participant id (sims.go), and a conversation names
+/// its SIM by that id (GoogleChat.OutgoingId), so a conversation listed before the phone's settings arrived still finds
+/// its SIM. Only a SIM's place, carrier name and colour arrive; never its number. A phone with one SIM sends an empty
+/// list, and an empty list shows nothing. A new pairing may be another phone, so it starts over empty.
 /// </remarks>
 internal sealed class GoogleSims
 {
@@ -66,7 +67,8 @@ internal sealed class GoogleSims
         }
     }
 
-    /// <summary>"SIM 1", or "SIM 1 · Carrier". A carrier name that looks like a phone number is left out (the helper does too).</summary>
+    /// <summary>"SIM 1", or "SIM 1 · Carrier". A carrier name that looks like a phone number is left out (the helper
+    /// does too).</summary>
     internal static string Label(int slot, string? carrier)
     {
         var name = new string((carrier ?? "").Where(c => !char.IsControl(c)).ToArray()).Trim();

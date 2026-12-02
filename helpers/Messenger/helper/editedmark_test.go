@@ -73,7 +73,7 @@ func TestOrdinaryEditKeepsItsMarkThroughRefreshAndRestart(t *testing.T) {
 }
 
 // A history page captured before an edit brings the message's row with its first words and no edit count. Those words
-// used to replace the corrected ones, under the Edited label kept from the edit. A row naming a later edit still lands.
+// must not replace the corrected ones under the Edited label kept from the edit. A row naming a later edit still lands.
 func TestOlderRowDoesNotUndoAnEdit(t *testing.T) {
 	s := newStore()
 	s.setSelf(1)

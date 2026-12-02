@@ -2,9 +2,10 @@ using System.Text.Json;
 
 namespace MessageLink.Protocol;
 
-// server.backup.* (ProtocolMethods.Backup.cs): served only to a connection that negotiated version 26, by a host that has the port. The status goes to any device;
-// a run and a password are the page's, refused to every device on a server before the port is reached. A password outside the limits is answered invalid_request, and nothing of it is
-// logged here or written to the journal (these routes are not journaled).
+// server.backup.* (ProtocolMethods.Backup.cs): served only to a connection that negotiated version 26, by a host that
+// has the port. The status goes to any device; a run and a password are the page's, refused to every device on a server
+// before the port is reached. A password outside the limits is answered invalid_request, and nothing of it is logged
+// here or written to the journal (these routes are not journaled).
 public sealed partial class ProtocolDispatcher
 {
     private const string BackupRefusal = "Backups are managed on the server's page.";

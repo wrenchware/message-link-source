@@ -1,9 +1,10 @@
 namespace MessageLink.Core.Messaging;
 
 /// <summary>
-/// Names the account a service is signed in as, from its own entries in the conversations already loaded: nothing is asked of the service, and nothing is invented. Google Messages is paired
-/// with a phone rather than signed in to a named account, so it prefers that phone's number; the others carry the name the service itself shows. Null before a conversation has loaded,
-/// or when its own entry carries neither.
+/// Names the account a service is signed in as, from its own entries in the conversations already loaded: nothing is
+/// asked of the service, and nothing is invented. Google Messages is paired with a phone rather than signed in to a
+/// named account, so it prefers that phone's number; the others carry the name the service itself shows. Null before a
+/// conversation has loaded, or when its own entry carries neither.
 /// </summary>
 public static class AccountIdentity
 {

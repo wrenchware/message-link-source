@@ -5,13 +5,14 @@ namespace MessageLink.Server.Network;
 
 /// <summary>
 /// Each paired device's push address: Firebase's token for it and the key and secret its pushes are sealed to. Kept in
-/// <c>push.json</c> beside <c>devices.json</c>, sealed the same way, and forgotten when the device is removed or Firebase says the token is gone. A token is
-/// never logged.
+/// <c>push.json</c> beside <c>devices.json</c>, sealed the same way, and forgotten when the device is removed or
+/// Firebase says the token is gone. A token is never logged.
 /// </summary>
 /// <remarks>
-/// Only a device paired now has a row that counts (<c>paired</c>, the device list's own answer): a row can outlive its device (a <c>push.json</c> put back
-/// from before a revoke, a <c>devices.json</c> the owner removed, a registration that raced its device's removal, a removal whose write failed), so rows of
-/// devices no longer paired are let go at load, a registration from one is refused, and the notifier asks again before each push.
+/// Only a device paired now has a row that counts (<c>paired</c>, the device list's own answer): a row can outlive its
+/// device (a <c>push.json</c> put back from before a revoke, a <c>devices.json</c> the server's owner removed, a
+/// registration that raced its device's removal, a removal whose write failed), so rows of devices not paired now are
+/// let go at load, a registration from one is refused, and the notifier asks again before each push.
 /// </remarks>
 internal sealed class PushRegistry
 {
@@ -21,7 +22,8 @@ internal sealed class PushRegistry
     // A row with an empty token is a phone's report that the project has no app for its package, kept in the same list.
     private sealed record Stored(string DeviceId, string Token, string Package, string PublicKey, string Auth, DateTimeOffset At, bool BackgroundSync = false, bool Heartbeat = false);
 
-    /// <summary>A phone's report that the Firebase project has no app for its <paramref name="Package"/>: shown on the page, never a push target.</summary>
+    /// <summary>A phone's report that the Firebase project has no app for its <paramref name="Package"/>: shown on the
+    /// page, never a push target.</summary>
     public sealed record MissingApp(string DeviceId, string Package, DateTimeOffset At);
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -41,9 +43,9 @@ internal sealed class PushRegistry
     }
 
     /// <summary>
-    /// The registrations kept in <paramref name="folder"/> of devices <paramref name="paired"/> says are paired; none when there is no file, or one that cannot
-    /// be read (each phone registers again when it connects). Rows of other devices, or with a key no push can be sealed to, are let go, and the file written
-    /// without them.
+    /// The registrations kept in <paramref name="folder"/> of devices <paramref name="paired"/> says are paired; none
+    /// when there is no file, or one that cannot be read (each phone registers again when it connects). Rows of other
+    /// devices, or with a key no push can be sealed to, are let go, and the file written without them.
     /// </summary>
     public static async Task<PushRegistry> LoadAsync(string folder, IStateProtector protector, Action<string> log, Func<string, bool> paired)
     {
@@ -64,7 +66,7 @@ internal sealed class PushRegistry
                 log($"push registrations unreadable type={failure.GetType().Name}");
             }
         }
-        // And a key no push can be sealed to, kept before registrations were held to one: every push to it would fail.
+        // And a key no push can be sealed to, which an earlier registration could hold: every push to it would fail.
         var letGo = kept.Values.Where(r => !paired(r.DeviceId) || !WebPushEncryption.Accepts(r.PublicKey)).Select(r => r.DeviceId).ToArray();
         foreach (var id in letGo) kept.Remove(id);
         var reportsGone = reports.Keys.Where(id => !paired(id)).ToArray();
@@ -82,7 +84,8 @@ internal sealed class PushRegistry
     /// <summary>Whether <paramref name="deviceId"/> is paired now: no push goes to any other.</summary>
     public bool Paired(string deviceId) => paired(deviceId);
 
-    /// <summary>Every registration kept; whether its device is still paired is asked as each push goes (<see cref="Paired"/>).</summary>
+    /// <summary>Every registration kept; whether its device is still paired is asked as each push goes
+    /// (<see cref="Paired"/>).</summary>
     public IReadOnlyList<Registration> All()
     {
         lock (gate) return [.. registrations.Values];
@@ -94,7 +97,8 @@ internal sealed class PushRegistry
         lock (gate) return registrations.GetValueOrDefault(deviceId);
     }
 
-    /// <summary>Keeps <paramref name="registration"/>, replacing the device's last; false, keeping nothing, for a device that is not paired.</summary>
+    /// <summary>Keeps <paramref name="registration"/>, replacing the device's last; false, keeping nothing, for a
+    /// device that is not paired.</summary>
     public async Task<bool> SetAsync(Registration registration)
     {
         if (!paired(registration.DeviceId))
@@ -105,11 +109,12 @@ internal sealed class PushRegistry
         int moved;
         lock (gate)
         {
-            // A phone that joined again without being removed first brings the same token under its new id: the old row would send each message twice.
+            // A phone that joined again without being removed first brings the same token under its new id: the old row
+            // would send each message twice.
             var others = registrations.Values.Where(r => r.DeviceId != registration.DeviceId && r.Token == registration.Token).Select(r => r.DeviceId).ToArray();
             foreach (var other in others) registrations.Remove(other);
             moved = others.Length;
-            // Signed up: whatever it reported missing before is no longer so.
+            // Signed up: its earlier report of a missing app is dropped.
             var reported = missing.Remove(registration.DeviceId);
             if (!reported && moved == 0 && registrations.TryGetValue(registration.DeviceId, out var was) && was.Token == registration.Token && was.Package == registration.Package &&
                 was.PublicKey.AsSpan().SequenceEqual(registration.PublicKey) && was.Auth.AsSpan().SequenceEqual(registration.Auth) && was.BackgroundSync == registration.BackgroundSync &&
@@ -123,8 +128,8 @@ internal sealed class PushRegistry
     }
 
     /// <summary>
-    /// Keeps a phone's report that the project has no app for <paramref name="package"/>, beside any registration the device has and never in its place;
-    /// false, keeping nothing, for a device that is not paired.
+    /// Keeps a phone's report that the project has no app for <paramref name="package"/>, beside any registration the
+    /// device has and never in its place; false, keeping nothing, for a device that is not paired.
     /// </summary>
     public async Task<bool> SetMissingAsync(string deviceId, string package, DateTimeOffset at)
     {
@@ -149,7 +154,8 @@ internal sealed class PushRegistry
         lock (gate) return [.. missing.Values.Where(report => paired(report.DeviceId))];
     }
 
-    /// <summary>Forgets every report of a missing app: the files were replaced, and a phone whose app is still missing reports again when it asks for the offer.</summary>
+    /// <summary>Forgets every report of a missing app: the files were replaced, and a phone whose app is still missing
+    /// reports again when it asks for the offer.</summary>
     public Task ClearMissingAsync()
     {
         lock (gate)
@@ -161,8 +167,8 @@ internal sealed class PushRegistry
     }
 
     /// <summary>
-    /// Forgets the device's registration; given <paramref name="token"/>, only while the row still holds that token (one registered since stays). Without one (the
-    /// device removed), its report of a missing app goes too.
+    /// Forgets the device's registration; given <paramref name="token"/>, only while the row still holds that token
+    /// (one registered since stays). Without one (the device removed), its report of a missing app goes too.
     /// </summary>
     public Task RemoveAsync(string deviceId, string why, string? token = null)
     {

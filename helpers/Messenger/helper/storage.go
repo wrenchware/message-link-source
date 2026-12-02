@@ -106,15 +106,14 @@ func existingAccountPath(viewer int64, name string) string {
 }
 
 // A file of this name in an account's folder says that account's device, session and history now live on another
-// machine (the move to or from a Messages Server). The app writes it after a move completes; the helper only looks for
+// machine (the move to or from a server). The app writes it after a move completes; the helper only looks for
 // it. While it is there the helper neither signs in nor starts the encrypted connection for the account, so the same
 // device is never live in two places and an old copy cannot register a replacement.
 const movedAwayName = "moved-away.json"
 
-// A file of this name in an account's folder says the account arrived here by a move: its device is the one this
-// computer's owner had, brought over whole. If Facebook later refuses that device, nothing here registers another on
-// its own — the person is told and decides. Nothing here reads it any more: since 2026-11-18 no refused device is
-// registered again on its own, moved or not. The name stays so the app's and the server's moves keep writing the same file.
+// A file of this name in an account's folder says the account arrived here by a move: its device is the one the other
+// machine had, brought over whole. Nothing here reads it: no refused device is registered again on its own, moved or
+// not, so the person is told and decides. The name stays so the app's and the server's moves write the same file.
 const movedInName = "moved-in.json"
 
 func movedAway(viewer int64) bool {

@@ -26,8 +26,8 @@ type cachedConversation struct {
 const conversationCacheLimit = 2000
 
 // How long a send or a reaction takes the phone's last description of a conversation as it stands, instead of asking the
-// phone again first. Chosen 2026-10-14 ("trust it for a minute"): the lookup was about 250 ms of a 628 ms
-// median send. A conversation the phone changes sends an event, which replaces the description and restarts the minute.
+// phone again first: the lookup was about 250 ms of a 628 ms median send. A conversation the phone changes sends an
+// event, which replaces the description and restarts the minute.
 const conversationTrust = time.Minute
 
 func (cache *conversationCache) clock() time.Time {

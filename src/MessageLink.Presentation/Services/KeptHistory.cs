@@ -13,7 +13,7 @@ namespace MessageLink.Presentation.Services;
 /// <remarks>
 /// Nothing here asks a service anything: rows come from memory a backend already holds, and only whole copies of them
 /// (IMessagePeek.PeekWholeAsync, IHistoryWindowReader.ReadHeldAsync). A message that cannot be had whole is left out and
-/// arrives with the opening's read, as before. Rows taken in this way say nothing of messages no one named between them and
+/// arrives with the opening's read. Rows taken in this way say nothing of messages no one named between them and
 /// the rows before, so the copy remembers where its read rows end (HistorySnapshot.KeptAfter).
 /// </remarks>
 public static class KeptHistory
@@ -125,7 +125,7 @@ public static class KeptHistory
 /// What a connection caught up on in a conversation nobody has open (Instagram's catch-up: what came while the app was
 /// closed), put into that conversation's kept or saved copy, merged or not. The catch-up holds its newest page for the
 /// opening to draw (ReadHeldAsync), but a held page stops answering as soon as anything newer is listed, and the reel
-/// that came while the app was closed then slid in again behind the next text. Written into the copy, what
+/// that came while the app was closed would then slide in again behind the next text. Written into the copy, what
 /// arrives later builds on it. From memory only, through the same held page: no request, no notification.
 /// </summary>
 public sealed class CaughtUpHistory(ConversationCache cache, IHistoryWindowReader held, MergedConversations? merges,
@@ -162,7 +162,7 @@ public sealed class CaughtUpHistory(ConversationCache cache, IHistoryWindowReade
                 var (updated, changed) = KeptHistory.Apply(copy, rows, contiguous: page.Complete, keepCards: linkPreviews?.Invoke() ?? true);
                 return new(updated, changed, 0);
             },
-            // A merge's copy made before the user added a conversation to it opens as it always did (LoadInitialAsync).
+            // A merge's copy made before the user added a conversation to it is left alone and read in full on opening (LoadInitialAsync).
             usable: copy => display == chatId || merges?.AddedSince(display, copy.Chat.MemberChatIds) != true);
         }
         catch (OperationCanceledException) { throw; }

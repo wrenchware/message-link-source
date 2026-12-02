@@ -65,7 +65,7 @@ public static class SharedLinkPresentation
         var instagram = IsInstagram(destination);
         var reel = IsReel(destination);
         // A portrait reel needs its full 9:16 frame above the separate caption.
-        // The old 400px ceiling cropped embedded text near the bottom of the preview.
+        // A 400px ceiling crops embedded text near the bottom of the preview.
         var maximumHeight = reel ? cardWidth * 16 / 9 : instagram ? 400 : 220;
         var known = sourceWidth is > 0 && double.IsFinite(sourceWidth.Value) &&
             sourceHeight is > 0 && double.IsFinite(sourceHeight.Value);
@@ -178,8 +178,8 @@ public static class SharedLinkPresentation
     public static string Detail(DateTimeOffset at, string? service) => service is null ? $"{at.ToLocalTime():g}" : $"{at.ToLocalTime():g} · {service}";
 
     // What the Links tab's square draws for its preview's tile. A picture that is only not there yet (still loading, its
-    // provider connecting, its message not handed out yet) leaves the square empty: drawn with the link symbol, it was a
-    // picture that came a moment later. Once its tile has stopped asking by itself (gone, dormant, failed), the square
+    // provider connecting, its message not handed out yet) leaves the square empty: drawn with the link symbol, it would be a
+    // picture that comes a moment later. Once its tile has stopped asking by itself (gone, dormant, failed), the square
     // says so with the link symbol rather than staying an empty box.
     public static LinkThumbnail Thumbnail(MediaTileKind kind) => kind switch
     {

@@ -1,8 +1,8 @@
 namespace MessageLink.App.Services.GoogleMessages;
 
-// Google Messages numbers its conversations on the phone, and the phone can number them again: leaving the Messages beta
-// and pairing again did. Everything this PC files under those numbers — pins, labels, merges, drafts, kept pictures —
-// then sat on somebody else's conversation. These are the pure rules the reset and its warning share.
+// Google Messages numbers its conversations on the phone, and the phone can number them again (leaving the Messages
+// beta and pairing again does). Everything this PC files under those numbers — pins, labels, merges, drafts, kept
+// pictures — then sits on somebody else's conversation. These are the pure rules the reset and its warning share.
 internal static class GoogleRenumbering
 {
     private const string Prefix = "google-direct:";
@@ -13,9 +13,9 @@ internal static class GoogleRenumbering
 
     public const int SweepCap = 100_000;
 
-    // Stores that keep only a digest of the id cannot be listed, so a reset also clears every number from 0 to twice the
-    // largest seen (at most SweepCap), which finds conversations no longer listed anywhere. Null when any id seen is not
-    // a plain number: then there is no range to walk and only the ids seen are cleared.
+    // Stores that keep only a digest of the id cannot be listed, so a reset also clears every number from 0 to twice
+    // the largest seen (at most SweepCap), which finds conversations not listed anywhere any more. Null when any id
+    // seen is not a plain number: then there is no range to walk and only the ids seen are cleared.
     public static int? SweepLimit(IEnumerable<string> chatIds)
     {
         long largest = -1;

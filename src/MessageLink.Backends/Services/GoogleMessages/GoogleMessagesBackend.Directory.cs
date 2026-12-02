@@ -41,15 +41,17 @@ internal sealed partial class GoogleMessagesBackend : ISearchBackend, ISearchSco
     // The last whole list, for a resync moments later on the same connection (GoogleDirectory.CanReuseList).
     private sealed record ListHeld(int Connection, int Count, long At, string[] Ids, HashSet<string> Known, string? Next);
     private ListHeld? lastList;
-    // The phone's own last whole list, by the count asked for, for the next to say what joined and left it (GoogleDirectory.ListChanges).
+    // The phone's own last whole list, by the count asked for, for the next to say what joined and left it
+    // (GoogleDirectory.ListChanges).
     private (int Count, string[] Ids)? lastListed;
 
     public async Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default)
     {
         await ConnectAsync(cancellationToken);
         var connection = Volatile.Read(ref connectionNumber);
-        // A refresh behind the list holds the gate through the phone's read, about 6 s, which every list after the first then waited out, and with it the other
-        // services' rows: the launch's second caller, each time. The phone is being asked already, and what it says differently goes out as row changes.
+        // A refresh behind the list holds the gate through the phone's read, about 6 s, which every list after the
+        // first would wait out, and with it the other services' rows: the launch's second caller, each time. The phone
+        // is being asked already, and what it says differently goes out as row changes.
         if (olderThan is null && Volatile.Read(ref refreshingList) == 1 && Volatile.Read(ref lastList) is { } during &&
             GoogleDirectory.CanAnswerHeld(false, during.Connection, connection, during.Count, chatLimit, System.Diagnostics.Stopwatch.GetElapsedTime(during.At)))
         {
@@ -72,7 +74,8 @@ internal sealed partial class GoogleMessagesBackend : ISearchBackend, ISearchSco
             {
                 var age = System.Diagnostics.Stopwatch.GetElapsedTime(held.At);
                 var kept = GoogleDirectory.HeldList(held.Ids, chats, held.Known);
-                // Past ListReuse the phone is asked again behind this answer, and what it says differently goes out as row changes.
+                // Past ListReuse the phone is asked again behind this answer, and what it says differently goes out as
+                // row changes.
                 var behind = age >= GoogleDirectory.ListReuse && RefreshListBehind(connection, count);
                 GoogleMessagesLog.Write($"conversations reused visible={kept.Length} age_ms={(long)age.TotalMilliseconds}{(behind ? " refresh=behind" : "")}");
                 return new(kept.Select(Summary).ToArray(), held.Next is not null, held.Next, null);
@@ -84,8 +87,8 @@ internal sealed partial class GoogleMessagesBackend : ISearchBackend, ISearchSco
     }
 
     private int refreshingList;
-    // When each conversation was last written or removed on its own, by Stopwatch timestamp: a whole list asked for before then does not undo it
-    // (GoogleDirectory.KeepNewer).
+    // When each conversation was last written or removed on its own, by Stopwatch timestamp: a whole list asked for
+    // before then does not undo it (GoogleDirectory.KeepNewer).
     private readonly ConcurrentDictionary<string, long> chatWritten = new(StringComparer.Ordinal);
     private void SetChat(GoogleChat chat) { chats[chat.Id] = chat; chatWritten[chat.Id] = System.Diagnostics.Stopwatch.GetTimestamp(); }
     private bool RemoveChat(string id, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out GoogleChat removed)
@@ -94,8 +97,9 @@ internal sealed partial class GoogleMessagesBackend : ISearchBackend, ISearchSco
         return chats.TryRemove(id, out removed);
     }
 
-    // The held list answered (2026-10-19: a phone opening waited 4-6 s on this read every time); the phone is read now, once at a time, and any
-    // conversation whose row it gives differently from the held one, or that is new to it, is announced as a change so clients read it again.
+    // The held list answered (a phone opening otherwise waits 4-6 s on this read every time); the phone is read now,
+    // once at a time, and any conversation whose row it gives differently from the held one, or that is new to it, is
+    // announced as a change so clients read it again.
     private bool RefreshListBehind(int connection, int count)
     {
         if (Interlocked.Exchange(ref refreshingList, 1) == 1) return false;
@@ -125,7 +129,8 @@ internal sealed partial class GoogleMessagesBackend : ISearchBackend, ISearchSco
         return true;
     }
 
-    // Both folders read from the phone, held as the last whole list when they are the newest end of it on the connection they began on. Under directoryGate.
+    // Both folders read from the phone, held as the last whole list when they are the newest end of it on the
+    // connection they began on. Under directoryGate.
     private async Task<(GoogleChat[] List, string? Next)> ReadListLiveAsync(int count, bool firstPage, int connection, CancellationToken cancellationToken)
     {
         {
@@ -135,7 +140,7 @@ internal sealed partial class GoogleMessagesBackend : ISearchBackend, ISearchSco
             GoogleChat[] archivedChats = [];
             var archiveRead = false;
             // Both folders expose expanding prefixes. Advance them together so an inbox with fewer rows than the
-            // requested count cannot make an archive with more than the old 300-row prefix look exhausted.
+            // requested count cannot make an archive with more than a 300-row prefix look exhausted.
             try
             {
                 var folder = await ReadAsync("ui.chatList", new { count, folder = "archive" }, cancellationToken);
@@ -144,8 +149,8 @@ internal sealed partial class GoogleMessagesBackend : ISearchBackend, ISearchSco
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not BackendException { Failure: BackendFailure.AuthenticationRequired })
             { /* The inbox still loads; archived conversations appear on a later refresh. */ }
-            // 2026-11-03: Google filed a stranger's first text as spam 2.6 s after it arrived, and it was in no list from then on.
-            // Not read, what this server already holds as spam stays there rather than leaving the view.
+            // Observed: Google filed a stranger's first text as spam 2.6 s after it arrived, and it was in no list from
+            // then on. Not read, what this server already holds as spam stays there rather than leaving the view.
             GoogleChat[] spamChats = [];
             if (firstPage)
             {
@@ -170,8 +175,9 @@ internal sealed partial class GoogleMessagesBackend : ISearchBackend, ISearchSco
                 foreach (var chat in merged) { chats[chat.Id] = chat; listedChatIds.Add(chat.Id); LiftPlaceholder(chat.Id); }
             }
             GoogleMessagesLog.Write($"conversations inbox={inbox.Length} archived={archivedChats.Length} spam={spamChats.Length} visible={list.Length} requested={count}{(list.Length > merged.Length ? $" unlisted_kept={list.Length - merged.Length}" : "")}");
-            // 2026-10-26: the phone's own list gained a row and lost it again, more than once, and a placeholder thread came back
-            // with it; which conversation it was could not be told. Each whole list says, by tag, what came and went since the last.
+            // Observed: the phone's own list gained a row and lost it again, more than once, and a placeholder thread
+            // came back with it; which conversation it was could not be told. Each whole list says, by tag, what came
+            // and went since the last.
             if (firstPage && archiveRead)
             {
                 if (lastListed is { } before && before.Count == count &&
@@ -208,7 +214,8 @@ internal sealed partial class GoogleMessagesBackend : ISearchBackend, ISearchSco
         return known;
     }
 
-    // The paired phone's number, for the server's page, from the conversations already loaded: the live list, or the archive before it has arrived.
+    // The paired phone's number, for the server's page, from the conversations already loaded: the live list, or the
+    // archive before it has arrived.
     internal string? OwnNumber => OwnIdentity(chats.Values) ?? OwnIdentity(archive.ChatsSnapshot());
 
     private static string? OwnIdentity(IEnumerable<GoogleChat> known) =>

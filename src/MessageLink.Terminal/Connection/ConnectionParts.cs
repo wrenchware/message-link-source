@@ -129,7 +129,7 @@ public static class MlinkProtector
     /// <summary>
     /// The key file in <paramref name="folder"/>, made if it is not there: written whole and flushed under a name of its own (0600 off Windows), then moved into
     /// place without replacing anything, so the key is complete or absent. Another mlink that put its key there first wins, and its key is the one used. An
-    /// empty file (an earlier build stopped between making the file and writing it) never sealed anything, and is made again.
+    /// empty file (left by a process stopped between making the file and writing it) never sealed anything, and is made again.
     /// </summary>
     public static string EnsureKey(string folder)
     {

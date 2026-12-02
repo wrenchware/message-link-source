@@ -12,9 +12,9 @@ public static class ReceiptRules
     // a provider that has not said still shows whatever receipts its messages carry.
     public static bool HasReceipts(ChatSummary chat) => chat.Capabilities.ReadReceipts != false;
 
-    // Builds before these rules declared Google Messages to have no receipts, and nothing read it. Google now declares
-    // them or leaves them unknown, never absent, so a saved Google conversation that says absent is from then and is
-    // read as unknown. Otherwise the saved copy would say Delivered until the network's summary said Read.
+    // Google declares receipts or leaves them unknown, never absent, so a saved Google conversation that says absent was
+    // saved by an older build (which declared none and never read it) and is read as unknown. Otherwise the saved copy
+    // would say Delivered until the network's summary said Read.
     public static ChatSummary FromSaved(ChatSummary chat) =>
         chat.Capabilities.ReadReceipts == false && chat.Id.StartsWith("google-direct:", StringComparison.Ordinal)
             ? chat with { Capabilities = chat.Capabilities with { ReadReceipts = null } } : chat;

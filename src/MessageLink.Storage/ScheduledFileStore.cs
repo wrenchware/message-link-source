@@ -4,13 +4,16 @@ using MessageLink.Core.Services;
 namespace MessageLink.Storage;
 
 /// <summary>
-/// The photos and files of a server's scheduled messages, in a database of their own (scheduled-files.db) beside the server's other protected data.
-/// Each is kept sealed (<see cref="IStateProtector"/>) under its message's id and its place in it, from Schedule until the message leaves the schedule; nothing evicts
-/// them, so a message never goes without a file it was scheduled with. <see cref="Capacity"/> bounds them all together, and a schedule past it is refused.
+/// The photos and files of a server's scheduled messages, in a database of their own (scheduled-files.db) beside the
+/// server's other protected data. Each is kept sealed (<see cref="IStateProtector"/>) under its message's id and its
+/// place in it, from Schedule until the message leaves the schedule; nothing evicts them, so a message never goes
+/// without a file it was scheduled with. <see cref="Capacity"/> bounds them all together, and a schedule past it is
+/// refused.
 /// </summary>
 /// <remarks>
-/// A message's files are put <c>pending</c> before its row is committed, and confirmed after: a server that stopped between the two finds them pending at its start
-/// and keeps those whose message is in its schedule (ServerScheduledSends). Ids are the schedule's own (made from a client's operation id), never a name.
+/// A message's files are put <c>pending</c> before its row is committed, and confirmed after: a server that stopped
+/// between the two finds them pending at its start and keeps those whose message is in its schedule
+/// (ServerScheduledSends). Ids are the schedule's own (made from a client's operation id), never a name.
 /// </remarks>
 public sealed partial class ScheduledFileStore(string path, IStateProtector protector, long capacity = ScheduledFileStore.DefaultCapacity)
 {
@@ -67,7 +70,8 @@ public sealed partial class ScheduledFileStore(string path, IStateProtector prot
             return Convert.ToInt64(command.ExecuteScalar());
         }, token) : Task.FromResult(0L);
 
-    /// <summary>Keeps a message's files, pending until <see cref="ConfirmAsync"/>, in place of any it had. Throws when they could not be kept; then none is.</summary>
+    /// <summary>Keeps a message's files, pending until <see cref="ConfirmAsync"/>, in place of any it had. Throws when
+    /// they could not be kept; then none is.</summary>
     public async Task PutAsync(string id, IReadOnlyList<byte[]> files, CancellationToken token = default)
     {
         var sealedFiles = new List<(byte[] Payload, long Bytes)>(files.Count);
@@ -135,7 +139,8 @@ public sealed partial class ScheduledFileStore(string path, IStateProtector prot
         return true;
     });
 
-    /// <summary>Every message whose files are kept, and whether they are still pending (put, and their message not yet confirmed).</summary>
+    /// <summary>Every message whose files are kept, and whether they are still pending (put, and their message not yet
+    /// confirmed).</summary>
     public Task<IReadOnlyList<(string Id, bool Pending)>> HeldAsync() => !File.Exists(path) ? Task.FromResult<IReadOnlyList<(string, bool)>>([]) : UnderGateAsync<IReadOnlyList<(string, bool)>>(connection =>
     {
         using var command = connection.CreateCommand();

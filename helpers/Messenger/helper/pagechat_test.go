@@ -79,7 +79,7 @@ func TestKeyedConversationGuessesNothingElse(t *testing.T) {
 	}
 }
 
-// A conversation kept before this rule (as the one #93 found) is adopted on the next start from its kept messages.
+// A conversation kept by an earlier build, before this rule, is adopted on the next start from its kept messages.
 func TestKeyedConversationAdoptedAfterRestore(t *testing.T) {
 	s := newStore()
 	s.setSelf(1)

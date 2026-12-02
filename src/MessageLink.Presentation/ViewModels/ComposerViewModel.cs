@@ -54,7 +54,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
     // send path closed until that restore belongs to the current selection and has completed.
     [ObservableProperty] private bool isReady;
     // Read-only leaves WinUI's enabled/focus visuals alone while a conversation-to-conversation switch restores its
-    // draft. Toggling IsEnabled made the composer visibly flash even though the safety lock lasted only a disk write.
+    // draft. Toggling IsEnabled makes the composer visibly flash even though the safety lock lasts only a disk write.
     public bool IsReadOnly => !IsReady || IsSavingEdit;
     partial void OnIsReadyChanged(bool value) => OnPropertyChanged(nameof(IsReadOnly));
     public bool HasDrafts => book.HoldsWords || CurrentDraft.Length > 0;
@@ -95,7 +95,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         if (sends.Any(send => send.OnServer || send.Scheduled))
         {
             var kind = sends.All(send => send.Scheduled) ? "scheduled message" : "message";
-            // A send its service refused went nowhere; saying it may have gone made a plain refusal read as a doubt (owner's screenshot).
+            // A send its service refused went nowhere; saying it may have gone would make a plain refusal read as a doubt.
             if (sends.All(send => send.Refused))
                 return sends.Count == 1
                     ? $"A {kind} sent {SentWhen(sends[0].CreatedAt)} was turned down by its service, so nothing was sent. You can send it again."
@@ -111,7 +111,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
             _ => $"{sends.Count} messages sent before Message Link closed weren't confirmed. Check the conversation before sending them again."
         };
     }
-    // A warning is kept up to a week, so a bare time can point at the wrong day (owner, 2026-10-26: one "sent at 5:19 PM" was days old).
+    // A warning is kept up to a week, so a bare time can point at the wrong day (a "sent at 5:19 PM" can be days old).
     public static string SentWhen(DateTimeOffset at, DateTimeOffset? now = null)
     {
         var local = at.ToLocalTime();
@@ -159,7 +159,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
     /// <summary>
     /// Whether Send may hand over the staged photos and files now, with the box's words as their caption (the window checks the files themselves): as for words, the
     /// conversation is open here with its draft restored, and no edit is in the box. A window letting the conversation go (closing, or opening it in a window of its own)
-    /// is not ready from the start of that: a photo sent while its draft was saved was kept from the hand-off, and stranded in a closed composer when refused.
+    /// is not ready from the start of that: otherwise a photo sent while its draft is saved is kept from the hand-off, and stranded in a closed composer when refused.
     /// </summary>
     public bool CanSendFiles => IsReady && editing is null && chatId is not null;
     // Durations only, for Settings > Troubleshooting.
@@ -218,7 +218,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         HasConversation = id is not null;
         restoringDraft = true;
         // The next conversation's draft goes in now, when it is already known, rather than after the previous one is
-        // written: the box stood empty for that write, and the composer dropped to one line and grew back between two
+        // written: otherwise the box stands empty for that write, and the composer drops to one line and grows back between two
         // multi-line drafts. The write reads the previous draft from drafts, not from the box, since chatId is cleared.
         // What is held for a Messenger conversation is shown only under the account it was written as (the lookup below
         // settles which account is signed in; this is the last one known).
@@ -321,7 +321,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
 
     /// <summary>
     /// Lets go of every conversation of a hand-off (a merged conversation's members), the one open here first, so the box is let go before any wait: with another
-    /// first, a photo could be sent to the open one while that one's draft was saved, and was kept from the hand-off. False when any could not be saved.
+    /// first, a photo could be sent to the open one while that one's draft is saved, and be kept from the hand-off. False when any could not be saved.
     /// </summary>
     public async Task<bool> ReleaseAsync(IReadOnlyCollection<string> ids)
     {
@@ -374,14 +374,14 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         if (message.ReplyToId is not null && !replies.ContainsKey(message.ChatId))
         { replies[message.ChatId] = (message.ReplyToId, "Reply to an earlier message"); NotifyReply(); }
         // This composer's window has closed since: the words go where the conversation's draft is now (another box, or the one
-        // held). Drafts of its own alone kept them in the saved row, where the next composer reads them.
+        // held). Drafts of its own alone keep them in the saved row, where the next composer reads them.
         if (holdsEnded) { if (!alone) book.Restore(this, message.ChatId, message.Text); return; }
         RestoreSubmittedText(message.ChatId, message.Text);
         // At once rather than at the next pause: an Undo as the wait ended may meet its draft being cleared, and the gate puts this write after that one.
         if (!waited && chatId == message.ChatId) _ = FlushDraftAsync(message.ChatId);
     }
     /// <summary>
-    /// Undo send at quit: a message still in its wait when Messages quits goes back to its conversation's
+    /// Undo send at quit: a message still in its wait when Message Link quits goes back to its conversation's
     /// draft rather than being sent (HeldSends). The words follow anything already there, as Restore puts them, with the
     /// message they replied to; then that one draft is written, since nothing after a quit writes it. A conversation this
     /// composer never loaded has its saved draft read first, so the words join it instead of replacing it. False when the
@@ -418,7 +418,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
             refusedOutright = !permission.Allowed && !permission.Pending;
             allowed = permission.Allowed; maxLength = Math.Min(permission.MaxTextLength ?? TextLimit.Default, TextLimit.Default);
             OnPropertyChanged(nameof(LengthHint));
-            // The keyboard hint is for screen readers and the tooltip. In the notice bar it was the same sentence on every
+            // The keyboard hint is for screen readers and the tooltip. In the notice bar it would be the same sentence on every
             // conversation, forever — and a reason the conversation cannot be written to is the opposite case.
             // A caution is the exception: something the user should know before sending here (Google Messages when the
             // phone says it is not the default SMS app), so it is a notice rather than the quiet hint.
@@ -430,7 +430,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         }
         catch (OperationCanceledException) { }
         // A provider still connecting, or renewing its sign-in, is not a refusal: said quietly like a pending answer, and
-        // checked again when it connects. As a notice, "renewing its sign-in" appeared at launch and went seconds later.
+        // checked again when it connects. As a notice, "renewing its sign-in" would appear at launch and go seconds later.
         catch (MessageLink.Core.Backend.BackendException ex) when (ex.Waits) { if (version == generation) Advisory(ex.Message); }
         catch (MessageLink.Core.Backend.BackendException ex) { if (version == generation) Status = ex.Message; }
         catch (Exception) { if (version == generation) Status = "This service is temporarily unavailable. Sending will return when the connection recovers."; }
@@ -454,7 +454,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         if (Status == QueuedReplyChangedStatus) Advisory("Enter to send · Shift+Enter for a new line");
         var target = chatId; var body = Text;
         var reply = replies.TryGetValue(target, out var selectedReply) ? selectedReply : default;
-        // With Undo send on the words stay in the saved draft until the wait ends: a crash in it lost them when the draft was cleared here.
+        // With Undo send on the words stay in the saved draft until the wait ends, so a crash in it cannot lose them.
         var words = outbox.Hold > TimeSpan.Zero ? book.Wait(target, body, reply.Id, reply.Preview) : null;
         if (words is not null) ownWaits.Add(words.LocalId);
         Func<Task<bool>>? holdEnding = words is null ? null : async () => { try { return await book.LetGoOfWaitingAsync(target, words); } finally { Waited(words.LocalId); } };
@@ -517,8 +517,8 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         draftSelection++;
         // What the box holds stays the conversation's draft, for whichever composer opens it next.
         if (chatId is { } open) { var words = CurrentDraft; if (words.Length == 0) drafts.Remove(open); else drafts[open] = words; }
-        // Cleared, not just disposed: a switch arriving during session end cancelled the disposed source and threw before
-        // it had written the draft being left (which also kept Setup's Restart Manager from closing the app).
+        // Cleared, not just disposed: otherwise a switch arriving during session end cancels the disposed source and throws
+        // before writing the draft being left, which also keeps Setup's Restart Manager from closing the app.
         book.CancelPendingOf(this); permissionRequest?.Cancel(); permissionRequest?.Dispose(); permissionRequest = null; SayNoticeAfterCheck();
         outbox.Changed -= OutboxChanged;
         // A send of this composer's still in Undo send's wait can still be undone: its words come back after the window has gone (OutboxUndone).

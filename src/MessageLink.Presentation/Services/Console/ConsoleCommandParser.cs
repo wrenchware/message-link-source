@@ -75,7 +75,7 @@ public static class ConsoleCommandParser
             case "r":
                 return new ConsoleCommand.Reply(rest);
             case "reply":
-                // "/reply m3 text" quotes a message; "/reply text" is /r, as it always was. Only a word shaped like a
+                // "/reply m3 text" quotes a message; "/reply text" is /r. Only a word shaped like a
                 // message reference starts a quote (a bare number does not: "/reply 5 minutes" stays a reply).
                 if (Head(rest) is { First: var quoteRef, After: var quoteText } && IsMessageRef(quoteRef, numbers: false))
                     return quoteText.Length == 0 ? new ConsoleCommand.Invalid($"Type the reply after the message: /reply {quoteRef} text", "reply")

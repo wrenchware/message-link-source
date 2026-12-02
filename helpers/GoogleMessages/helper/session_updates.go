@@ -17,8 +17,8 @@ func (a *adapter) publishSession() {
 }
 
 // The session as the app saves it, encoded now rather than handed back live. The library writes the cookie map from
-// every answer it reads, and snapshot, pair.finish and reauthenticate used to hand back the live session, which was
-// encoded later with no lock: meeting a write there stops the helper with a concurrent map access. AuthData.MarshalJSON
+// every answer it reads, so a live session handed back by snapshot, pair.finish or reauthenticate and encoded later
+// with no lock could meet a write there and stop the helper with a concurrent map access. AuthData.MarshalJSON
 // takes the cookie lock itself, so it must not be held here: a second read lock waits behind a queued writer.
 func sessionJSON(auth *libgm.AuthData) (json.RawMessage, error) {
 	return json.Marshal(auth)

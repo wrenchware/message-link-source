@@ -5,17 +5,20 @@ namespace MessageLink.Protocol;
 
 // The account actions on the wire: what the four account ports do, as methods named accounts.<service>.<verb>.
 //
-//   A mutation changes an account or a session (connect, sign in, restore, sign out, encryption on, a reset, history indexing, forgetting
-//   avatars). Each carries a clientOpId and goes through the server's OperationJournal: at most once, a repeat answered from the journal, an
-//   interrupted one an unknown outcome, never retried. After one the server appends the state it caused before it answers (the dispatcher's
-//   "settle"), so the caller's next read of State is current.
+// A mutation changes an account or a session (connect, sign in, restore, sign out, encryption on, a reset, history
+// indexing, forgetting avatars). Each carries a clientOpId and goes through the server's OperationJournal: at most
+// once, a repeat answered from the journal, an interrupted one an unknown outcome, never retried. After one the server
+// appends the state it caused before it answers (the dispatcher's "settle"), so the caller's next read of State is
+// current.
 //
-//   A read asks a question per call (is a saved session usable, which SIM does this conversation send from, what does the phone's archive
-//   know). Those that can leave a mark in the state (refreshing the encrypted connection) settle the same way.
+// A read asks a question per call (is a saved session usable, which SIM does this conversation send from, what does the
+// phone's archive know). Those that can leave a mark in the state (refreshing the encrypted connection) settle the same
+// way.
 //
-//   Credentials: the cookies of a sign-in, and the pairing result, cross only as the parameters of the connect/sign-in mutation. The
-//   journal keeps a hash of them and the answer, never the parameters; no log, event, state or ops.status answer carries them. The saved
-//   session never leaves the host (a Messenger connect with no cookies means "use the saved one").
+// Credentials: the cookies of a sign-in, and the pairing result, cross only as the parameters of the connect/sign-in
+// mutation. The journal keeps a hash of them and the answer, never the parameters; no log, event, state or ops.status
+// answer carries them. The saved session never leaves the host (a Messenger connect with no cookies means "use the
+// saved one").
 public static partial class ProtocolMethods
 {
     // ---- Messenger (IMessengerAccount) ----
@@ -58,7 +61,8 @@ public static partial class ProtocolMethods
     public const string AttachmentsCanSendBatch = "attachments.canSendBatch";
     public const string SearchScopeDescription = "search.scopeDescription";
 
-    // A method rather than a field initializer: the catalogue (in the other part of this class) reads it while its own initializer runs.
+    // A method rather than a field initializer: the catalogue (in the other part of this class) reads it while its own
+    // initializer runs.
     private static Entry[] AccountEntries() =>
     [
         new(AccountsMessengerHasSavedSession, "IMessengerAccount.HasUsableSavedSessionAsync", null, typeof(bool), ProtocolVersion.Original),
@@ -98,16 +102,18 @@ public static partial class ProtocolMethods
     ];
 }
 
-// Params and results of the account methods. Cookies are the parameters of the sign-in mutation and nothing else: they are never
-// results, never in an event or a state, and never written to a log.
+// Params and results of the account methods. Cookies are the parameters of the sign-in mutation and nothing else: they
+// are never results, never in an event or a state, and never written to a log.
 public sealed record AccountOpParams(string ClientOpId) : MutationParams(ClientOpId);
 
-/// <summary>A new sign-in's cookies, or none: connect with the saved session, which the host reads itself and never sends.</summary>
+/// <summary>A new sign-in's cookies, or none: connect with the saved session, which the host reads itself and never
+/// sends.</summary>
 public sealed record MessengerConnectParams(string ClientOpId, Dictionary<string, string>? Cookies = null) : MutationParams(ClientOpId);
 public sealed record InstagramConnectParams(string ClientOpId, Dictionary<string, string> Cookies) : MutationParams(ClientOpId);
 /// <summary>
-/// A Google sign-in: the cookies the helper reads, and, from a client of a server only, every Google cookie the sign-in browser held (<c>profileCookies</c>, for a
-/// host that seeds a browser profile of its own). The second is an added optional member: an older host ignores it, an older client never sends it.
+/// A Google sign-in: the cookies the helper reads, and, from a client of a server only, every Google cookie the sign-in
+/// browser held (<c>profileCookies</c>, for a host that seeds a browser profile of its own). The second is an added
+/// optional member: an older host ignores it, an older client never sends it.
 /// </summary>
 public sealed record GoogleSignInParams(string ClientOpId, Dictionary<string, string> Cookies, bool AsNewDevice, IReadOnlyList<GoogleProfileCookie>? ProfileCookies = null) : MutationParams(ClientOpId);
 public sealed record GoogleIndexingParams(string ClientOpId, bool Enabled) : MutationParams(ClientOpId);
@@ -115,13 +121,15 @@ public sealed record GoogleResetParams(string ClientOpId, string Profile) : Muta
 public sealed record VoiceAddParams(string ClientOpId, Dictionary<string, string> Cookies, string ProfileId) : MutationParams(ClientOpId);
 public sealed record VoiceSignOutParams(string ClientOpId, string Key) : MutationParams(ClientOpId);
 
-/// <summary>Why turning encrypted conversations on did not work, as a fixed code; absent (an empty object) when it worked.</summary>
+/// <summary>Why turning encrypted conversations on did not work, as a fixed code; absent (an empty object) when it
+/// worked.</summary>
 public sealed record FailureCode(string? Code = null);
 
 public sealed record SimForParams(string? ChatId = null);
 public sealed record AvatarKeysParams(IReadOnlyList<string> NativeIds);
 
-/// <summary>People to look up existing conversations for, in one call. The answer lines up with them, a null where there is none.</summary>
+/// <summary>People to look up existing conversations for, in one call. The answer lines up with them, a null where
+/// there is none.</summary>
 public sealed record FindDirectParams(IReadOnlyList<ContactPerson> Contacts);
 public sealed record FindDirectResult(IReadOnlyList<ChatSummary?> Chats);
 public sealed record CanSendBatchParams(string ChatId, IReadOnlyList<AttachmentMeta> Files);

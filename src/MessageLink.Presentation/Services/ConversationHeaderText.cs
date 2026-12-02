@@ -18,7 +18,7 @@ public static class ConversationHeaderText
     }
 
     // Google's rows for a group include this account, rows the phone never shows and a person again under a second
-    // identity, so counting them said 7 people beside Details' four. Google's size is the people
+    // identity, so counting them would say 7 people beside Details' four. Google's size is the people
     // Details lists, once per number, and this account. Other services keep their count, which can exceed the rows sent.
     private static int GroupSize(ChatSummary chat)
     {
@@ -30,9 +30,9 @@ public static class ConversationHeaderText
 
     // A merged conversation's header: the person's number, an RCS one first, and how many more there
     // are; the link badge beside it counts the linked conversations (LinkedCount). The tooltip says how many conversations
-    // it links and their services by name, and every number when there are several. It used to count distinct networks, so a second
-    // conversation on a service already linked (another account, or the person's other number) was listed in Details but
-    // left the header a number short. A Voice person's texts, calls and voicemail on one account are one conversation
+    // it links and their services by name, and every number when there are several. It counts conversations, not networks, so a
+    // second conversation on a service already linked (another account, or the person's other number) counts here as it
+    // is listed in Details. A Voice person's texts, calls and voicemail on one account are one conversation
     // there and one here.
     public static (string Subtitle, string Detail) Merged(IReadOnlyList<ChatSummary> members, Func<ChatSummary, string> serviceLabel, string? onlyLabel)
     {
@@ -83,12 +83,12 @@ public static class ConversationHeaderText
         network.Equals("Google Messages", StringComparison.OrdinalIgnoreCase) && ComposeTransport.BubbleFamily(transport) is { } route ? route : network;
 
     // The counterpart's number on its own, for copying it. The subtitle joins it with the read-only mark, so reading the
-    // number back out of that string would be parsing our own presentation.
+    // number back out of that string would be parsing the app's own presentation.
     public static string? Number(ChatSummary chat) =>
         chat.MemberChatIds.Count > 0 || chat.Type == "group" ? null : DirectNumber(chat);
 
     // A direct conversation is not always one participant row: Google Messages lists hidden rows and can
-    // repeat a person under a second identity, so requiring exactly one row left an RCS header with no
+    // repeat a person under a second identity, so requiring exactly one row would leave an RCS header with no
     // number at all. A provider-supplied number decides when there is one; the identifier is only a
     // fallback for providers that supply none. Rows that disagree stay unprinted rather than guessed.
     private static string? DirectNumber(ChatSummary chat)

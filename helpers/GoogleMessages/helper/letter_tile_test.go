@@ -76,7 +76,7 @@ func TestLetterTilesAreRecognised(t *testing.T) {
 	if tile, shape := letterTile(encodePNG(t, blank)); !tile {
 		t.Errorf("blank tile missed: %s", shape)
 	}
-	// A pale ground is left as it came: none was seen on the phone, and white or pale is what a headshot's plain
+	// A pale ground is left as it came: Google's tiles are not pale, and white or pale is what a headshot's plain
 	// background is.
 	if tile, shape := letterTile(encodePNG(t, drawTile(tileSide, color.NRGBA{232, 240, 254, 255}, color.NRGBA{25, 103, 210, 255}, false))); tile || !strings.Contains(shape, "ground=pale") {
 		t.Errorf("pale tile: %s", shape)
@@ -112,7 +112,7 @@ func drawHeadshot(random *rand.Rand, side int, radius, wall float64) *image.NRGB
 func TestPhotosStayPhotos(t *testing.T) {
 	random := rand.New(rand.NewSource(7))
 	// At the tile's own size, the hardest case the size rule allows: faces of every size on a white wall, blown out or
-	// not. A cut-out on a flat saturated colour, 94 pixels square, would be taken for a tile; it is tried at the 96
+	// not. A cut-out on a flat saturated color, 94 pixels square, would be taken for a tile; it is tried at the 96
 	// pixels the phone sends photos at.
 	for _, radius := range []float64{13, 19, 25, 34} {
 		for _, wall := range []float64{255, 215} {

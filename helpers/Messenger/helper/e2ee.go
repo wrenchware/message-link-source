@@ -47,8 +47,8 @@ type encrypted struct {
 // could not, as one of the helper's own codes.
 //
 // restore is the app asking for the device it already has, as it does at every start once encrypted conversations are
-// on. It must never register: a lost or never-copied e2ee.db used to be recreated empty here and the computer
-// registered again, silently adding a device to the account. With restore set, no e2ee.db (or one without this
+// on. It must never register: recreating a lost or never-copied e2ee.db empty here and registering the computer again
+// would silently add a device to the account. With restore set, no e2ee.db (or one without this
 // account's device) is "device_missing" and nothing is created or registered. Registration stays what an explicit
 // enable in Settings and a first sign-in ask for (restore false); a device Facebook refused is never replaced on its own.
 func (a *adapter) startEncrypted(ctx context.Context, restore bool) string {
@@ -96,7 +96,7 @@ func (a *adapter) startEncrypted(ctx context.Context, restore bool) string {
 		return "e2ee_store_failed"
 	}
 	// The pool on e2ee.db is closed on every way out except a socket that opened. A later attempt opens its own, and
-	// each abandoned one used to stay open on the same file for the rest of the process.
+	// an abandoned one would otherwise stay open on the same file for the rest of the process.
 	connected := false
 	defer func() {
 		if !connected {
@@ -333,7 +333,7 @@ func (a *adapter) applyEncrypted(evt *events.FBMessage) {
 		return
 	}
 	// Which conversation this belongs to on the ordinary side. Facebook numbers an encrypted conversation
-	// differently there and tells us the pairing; without it the message starts a conversation of its own beside
+	// differently there and names the pairing; without it the message starts a conversation of its own beside
 	// the real one, with no name and nobody in it.
 	// Facebook hands a newly registered device everything waiting for it, and that arrives before the ordinary
 	// connection has said which conversation is which. A message whose pairing is not known yet is kept under the
@@ -474,7 +474,7 @@ func (a *adapter) encryptedAddress(key int64) (waTypes.JID, bool) {
 }
 
 // Sends one text message into an encrypted conversation, quoting another one when replyTo names it. Facebook will not
-// take it on the ordinary connection at all, which is why a reply into one of these used to go nowhere.
+// take it on the ordinary connection at all: a reply sent there into one of these goes nowhere.
 func (a *adapter) sendEncrypted(ctx context.Context, key int64, text, replyTo string) (any, string) {
 	a.mu.Lock()
 	crypto := a.crypto
@@ -643,8 +643,8 @@ func (a *adapter) retireEncrypted(from *encrypted, loggedOut bool) bool {
 	return true
 }
 
-// A client given up on is let go of entirely: its handlers, its socket and its pool on e2ee.db. Each refusal used to
-// leave all three behind for the life of the process. RemoveEventHandlers returns once no event of this client is
+// A client given up on is let go of entirely: its handlers, its socket and its pool on e2ee.db. Otherwise each refusal
+// would leave all three behind for the life of the process. RemoveEventHandlers returns once no event of this client is
 // still being handled, so nothing of it runs after this.
 func (crypto *encrypted) release(loggedOut bool) {
 	if crypto.client != nil {

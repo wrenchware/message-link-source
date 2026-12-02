@@ -9,7 +9,7 @@ public readonly record struct VtCell(string Text, int Width, string Style);
 
 /// <summary>
 /// The console's inks as VT sequences: 24-bit SGR from one <see cref="ConsoleTheme"/>, bold for Strong and Match, Match underlined. Service ink is each
-/// service's tag colour moved only as far as it must be to read on the theme's surface (<see cref="BubbleColours.TagInk"/>), as the window drew it.
+/// service's tag colour moved only as far as it must be to read on the theme's surface (<see cref="BubbleColours.TagInk"/>), as the window draws it.
 /// </summary>
 public sealed class VtPalette
 {

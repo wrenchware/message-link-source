@@ -37,8 +37,8 @@ public static class MediaAnswers
     public static readonly TimeSpan[] NotYetDelays = [TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30)];
 
     // A wait the provider ends by itself: still connecting, or a sign-in being renewed invisibly (BackendException.Waits).
-    // Instagram also answered AuthenticationRequired while it was reconnecting at launch, which put a warning
-    // and Retry on a reel card for the three seconds it took; a refused sign-in looks the same from here, and is shown
+    // Instagram also answers AuthenticationRequired while it reconnects at launch, which would put a warning
+    // and Retry on a reel card for the three seconds it takes; a refused sign-in looks the same from here, and is shown
     // once the bounded waiting is over. Null for anything that is not worth waiting for.
     public static string? WaitReason(Exception failure) => failure switch
     {
@@ -53,15 +53,14 @@ public static class MediaAnswers
         : WaitReason(failure) is not null ? Verdict.Waiting
         : Verdict.Failed;
 
-    // How long the media viewer waits before asking again, or null to show its failure now. The viewer gave up on the first
-    // "unavailable", so a photo opened from a tile whose message the helper had not handed out yet failed where the tile
-    // itself would have waited. It does not know the picture's message, so there is no evidence of having been
+    // How long the media viewer waits before asking again, or null to show its failure now. Giving up on the first
+    // "unavailable" would fail a photo opened from a tile whose message the helper had not handed out yet, where the tile
+    // itself waits. It does not know the picture's message, so there is no evidence of having been
     // handed out: a provider that resolves ids only per session is "not yet" for as many tries as the tiles make.
     public static TimeSpan? ViewerRetryDelay(Exception failure, string? mediaId, int tries) =>
         Judge(failure, mediaId, false) == Verdict.NotYet && tries >= 0 && tries < NotYetDelays.Length ? NotYetDelays[tries] : null;
 
-    // The words for a picture its service no longer holds, naming that service. "Google Messages" stood on every
-    // provider's gone picture, Instagram's and Messenger's included.
+    // The words for a picture its service no longer holds, naming that service.
     public static string GoneText(string? mediaId) =>
         Services.TryGetValue(ProviderMedia.DiagnosticFor(mediaId), out var service)
             ? $"This photo is no longer stored by {service.Name}."

@@ -1,6 +1,7 @@
 namespace MessageLink.Core.Services;
 
-/// <summary>Decodes a photo in any format the platform can read, so it can be written out again as a smaller JPEG.</summary>
+/// <summary>Decodes a photo in any format the platform can read, so it can be written out again as a smaller
+/// JPEG.</summary>
 public interface IPhotoReencoder
 {
     /// <summary>
@@ -16,6 +17,7 @@ public interface IDecodedPhoto : IDisposable
     int Width { get; }
     int Height { get; }
 
-    /// <summary>A JPEG of the photo scaled down so its longer side is <paramref name="longEdge"/> (not scaled up).</summary>
+    /// <summary>A JPEG of the photo scaled down so its longer side is <paramref name="longEdge"/> (not scaled
+    /// up).</summary>
     Task<byte[]> EncodeJpegAsync(int longEdge, float quality);
 }

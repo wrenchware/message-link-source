@@ -1,16 +1,17 @@
 namespace MessageLink.Protocol;
 
 /// <summary>
-/// A client's copy of answers it cannot ask for synchronously. A synchronous port member on a window's thread
-/// must not wait for the server, so it reads what this holds, and a read of something missing or old asks the server in the background
-/// and keeps the answer for the next read. Until an answer arrives the member says the conservative thing (<c>unknown</c>: no SIM, not
-/// in memory, not readable), as an unknown capability is unavailable everywhere else.
+/// A client's copy of answers it cannot ask for synchronously. A synchronous port member on a window's thread must not
+/// wait for the server, so it reads what this holds, and a read of something missing or old asks the server in the
+/// background and keeps the answer for the next read. Until an answer arrives the member says the conservative thing
+/// (<c>unknown</c>: no SIM, not in memory, not readable), as an unknown capability is unavailable everywhere else.
 /// </summary>
 /// <remarks>
-/// <para>An answer is served stale while it is refreshed, so a value never flickers to <c>unknown</c> because it was old. A refresh that
-/// finds a different value calls <c>changed</c> (key, before, after) on a thread-pool thread, so a caller that already acted on the
-/// old answer can read again; a refresh that fails keeps the old value and tries again after the lifetime. Every key is asked once at a
-/// time. The number of keys is bounded: when it is full the oldest are dropped by emptying the table.</para>
+/// <para>An answer is served stale while it is refreshed, so a value never flickers to <c>unknown</c> because it was
+/// old. A refresh that finds a different value calls <c>changed</c> (key, before, after) on a thread-pool thread, so a
+/// caller that already acted on the old answer can read again; a refresh that fails keeps the old value and tries again
+/// after the lifetime. Every key is asked once at a time. The number of keys is bounded: when it is full the oldest are
+/// dropped by emptying the table.</para>
 /// <para>Nothing here blocks, and nothing here throws into a caller.</para>
 /// </remarks>
 internal sealed class Remembered<TKey, TValue> where TKey : notnull
@@ -22,7 +23,8 @@ internal sealed class Remembered<TKey, TValue> where TKey : notnull
         public bool Ever;
         public bool Asking;
         public bool Stale;
-        // Moved by every Put and MarkStale: a refresh asked before either brings an answer older than what they said, which it must not put back.
+        // Moved by every Put and MarkStale: a refresh asked before either brings an answer older than what they said,
+        // which it must not put back.
         public long Version;
     }
 
@@ -43,7 +45,8 @@ internal sealed class Remembered<TKey, TValue> where TKey : notnull
         this.capacity = capacity;
     }
 
-    /// <summary>What is held for <paramref name="key"/>, or the conservative answer when nothing is; a missing or old one is asked for in the background.</summary>
+    /// <summary>What is held for <paramref name="key"/>, or the conservative answer when nothing is; a missing or old
+    /// one is asked for in the background.</summary>
     public TValue Get(TKey key)
     {
         var start = false;
@@ -69,10 +72,12 @@ internal sealed class Remembered<TKey, TValue> where TKey : notnull
         return value;
     }
 
-    /// <summary>Starts asking for <paramref name="key"/> if nothing fresh is held, without reading it: for an answer likely to be wanted soon.</summary>
+    /// <summary>Starts asking for <paramref name="key"/> if nothing fresh is held, without reading it: for an answer
+    /// likely to be wanted soon.</summary>
     public void Warm(TKey key) => _ = Get(key);
 
-    /// <summary>Records an answer the caller got another way (a result it just received), as if it had been asked for now.</summary>
+    /// <summary>Records an answer the caller got another way (a result it just received), as if it had been asked for
+    /// now.</summary>
     public void Put(TKey key, TValue value)
     {
         lock (gate)
@@ -119,9 +124,10 @@ internal sealed class Remembered<TKey, TValue> where TKey : notnull
             // Dropped (the table was emptied) or replaced since: nothing of this answer is kept.
             if (!entries.TryGetValue(key, out var entry) || entry != asked) return;
             entry.Asking = false;
-            // A Put or a MarkStale since the question: the Put's answer is newer, and kept. A MarkStale wants a question asked after it, asked now: a read
-            // made while this one was out got the old answer and started nothing, and may be the last read for a while (the SIM chip reads only when told
-            // of a change, which this question's answer would have been: review).
+            // A Put or a MarkStale since the question: the Put's answer is newer, and kept. A MarkStale wants a
+            // question asked after it, asked now: a read made while this one was out got the old answer and started
+            // nothing, and may be the last read for a while (the SIM chip reads only when told of a change, which this
+            // question's answer would have been).
             if (entry.Version != version)
             {
                 if (!entry.Stale) return;

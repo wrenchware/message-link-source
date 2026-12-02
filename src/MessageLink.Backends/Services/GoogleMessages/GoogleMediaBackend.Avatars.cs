@@ -3,18 +3,17 @@ using MessageLink.Presentation.Services;
 
 namespace MessageLink.App.Services.GoogleMessages;
 
-// Avatars persist in the encrypted media cache: photos for 30 days and "no photo" for 3 days, so a
-// restart shows them without asking the phone. A background check refreshes each chat at most once a
-// day, and failures are remembered for 30 minutes (AvatarCachePolicy). Disk entries per chat:
-// avatar-picture: (photo), avatar-absent: (no photo), avatar-checked: (last successful check), avatar-failed:. A photo
-// was avatar: until 0.1.284 and avatar-photo: until 0.1.286, which kept Google's letter tiles as photos; each is fetched
-// once more so the helper can leave the tiles out (letter_tile.go). "No photo" was
-// avatar-none: until 0.1.282, whose answers came from a helper that never asked for a contact's own picture. A "no photo"
-// is believed only when it carries the current NoPhotoMarker, so answers from a helper that looked in fewer places (0.1.282
-// skipped direct conversations that list their person twice) are asked again instead of shown as initials for days.
-// An empty picture means the phone said there is none. Anything not known throws, so a picture kept elsewhere
-// (ProviderAvatarReader) is dropped only on a real answer. A picture asked for before Google connected throws the waiting
-// failure itself, and is neither a failure nor an answer.
+// Avatars persist in the encrypted media cache: photos for 30 days and "no photo" for 3 days, so a restart shows them
+// without asking the phone. A background check refreshes each chat at most once a day, and failures are remembered for
+// 30 minutes (AvatarCachePolicy). Disk entries per chat: avatar-picture: (photo), avatar-absent: (no photo),
+// avatar-checked: (last successful check), avatar-failed:. A photo under the earlier keys avatar: and avatar-photo:,
+// which kept Google's letter tiles as photos, is fetched once more so the helper can leave the tiles out
+// (letter_tile.go). The earlier "no photo" key avatar-none: holds answers from a helper that never asked for a
+// contact's own picture. A "no photo" is believed only when it carries the current NoPhotoMarker, so answers from a
+// helper that looked in fewer places (one skipped direct conversations that list their person twice) are asked again
+// instead of shown as initials for days. An empty picture means the phone said there is none. Anything not known
+// throws, so a picture kept elsewhere (ProviderAvatarReader) is dropped only on a real answer. A picture asked for
+// before Google connected throws the waiting failure itself, and is neither a failure nor an answer.
 internal sealed partial class GoogleMediaBackend
 {
     private static readonly TimeSpan AvatarFailureBackoff = TimeSpan.FromMinutes(2),
@@ -22,8 +21,9 @@ internal sealed partial class GoogleMediaBackend
     private static readonly byte[] AvatarMarker = [1];
     internal const string NoPhotoKey = "avatar-absent:", PhotoKey = "avatar-picture:";
     private static readonly byte[] NoPhotoMarker = [2];
-    // The helper's account of how it looked for each picture: counts, lengths and field numbers only. The first of a run
-    // are enough to say which request found the photos, and a list scrolled for an hour does not fill the log with them.
+    // The helper's account of how it looked for each picture: counts, lengths and field numbers only. The first of a
+    // run are enough to say which request found the photos, and a list scrolled for an hour does not fill the log with
+    // them.
     private const int ProbeLimit = 80;
     private int probesWritten;
     private static readonly System.Text.RegularExpressions.Regex ProbeText = new("^[a-z0-9_=.,: ]{1,1500}$");
@@ -71,9 +71,9 @@ internal sealed partial class GoogleMediaBackend
         if (at.Profile is not { } profile || string.IsNullOrWhiteSpace(nativeChat)) throw AvatarUnknown();
         var key = profile + "\n" + nativeChat;
         if (TryMemoryAvatar(key, out var remembered)) return remembered ?? throw AvatarUnknown();
-        // Disk is consulted once per chat per session; the outcome is then remembered in memory. Each read opens the cache
-        // under its single gate, so the failure marker is read only when Decide would look at it: after a check within the
-        // day, a saved photo or "no photo" is shown whatever it says.
+        // Disk is consulted once per chat per session; the outcome is then remembered in memory. Each read opens the
+        // cache under its single gate, so the failure marker is read only when Decide would look at it: after a check
+        // within the day, a saved photo or "no photo" is shown whatever it says.
         var photo = await ReadAvatarDiskAsync(profile, PhotoKey + nativeChat, token);
         var noPhoto = photo is null && await ReadAvatarDiskAsync(profile, NoPhotoKey + nativeChat, token) is [2];
         var checkedRecently = await ReadAvatarDiskAsync(profile, "avatar-checked:" + nativeChat, token) is not null;
@@ -155,10 +155,10 @@ internal sealed partial class GoogleMediaBackend
                 if (bytes.Length > 2 * 1024 * 1024) bytes = [];
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-            // Not connected yet, or a sign-in being renewed: the phone was never asked, so nothing is remembered, marked or
-            // counted against the pause, and the caller hears it is waiting rather than that the picture is unknown. It
-            // asks again when Google connects (ChatAvatar). Counted as a failure, a launch's early asks kept initials for
-            // ten minutes and, three at once, paused every avatar for two.
+            // Not connected yet, or a sign-in being renewed: the phone was never asked, so nothing is remembered,
+            // marked or counted against the pause, and the caller hears it is waiting rather than that the picture is
+            // unknown. It asks again when Google connects (ChatAvatar). Counted as a failure, a launch's early asks
+            // would keep initials for ten minutes and, three at once, pause every avatar for two.
             catch (BackendException ex) when (ex.Waits) { Interlocked.Increment(ref avatarNotReady); throw; }
             catch (BackendException ex) { bytes = null; lastAvatarFailure = ex.Failure.ToString(); }
             catch (Exception ex) { bytes = null; lastAvatarFailure = ex.GetType().Name; }

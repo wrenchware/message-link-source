@@ -15,8 +15,8 @@ public sealed class MlinkLog : IDisposable
     public const string FileName = "mlink.log";
     public const string PreviousFileName = "mlink.previous.log";
     private const long Limit = 1 << 20;
-    // No other writer while a run holds its file. A second run used to move it aside (Linux) or empty it and write over its lines, leaving runs of NULs
-    // (Windows). Readers are still let in; on Linux the lock is an advisory one, which readers never ask for.
+    // No other writer while a run holds its file. Otherwise a second run would move it aside (Linux) or empty it and write over its lines, leaving runs
+    // of NULs (Windows). Readers are still let in; on Linux the lock is an advisory one, which readers never ask for.
     private static readonly FileShare Held = OperatingSystem.IsWindows() ? FileShare.Read : FileShare.None;
 
     private readonly BlockingCollection<string> pending = new(4096);
@@ -57,7 +57,7 @@ public sealed class MlinkLog : IDisposable
         static FileStream Open(string at) => new(at, FileMode.Create, FileAccess.Write, Held);
     }
 
-    // Each run started beside another left its own file for good. One a run still holds is never removed: it is opened the
+    // Each run started beside another leaves its own file, which nothing else removes. One a run still holds is never removed: it is opened the
     // way a run holds it first, which fails while that run goes on (Windows would refuse the delete as well, Linux would not).
     private static void Sweep(string folder)
     {

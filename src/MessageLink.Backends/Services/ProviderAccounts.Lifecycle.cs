@@ -88,9 +88,10 @@ internal sealed partial class ProviderAccounts
             owner.Changed += Changed;
             try
             {
-                // Messenger's pumps only pass on what their accounts do, so they go at once: waiting for the restore left an account a client connected
-                // unheard for a whole run whose restore was skipped or held. Google's connects by being run, and Instagram's starts the
-                // inbox poll, which reads Instagram: both wait for the restore (RestoreAsync wakes this once it has ended).
+                // Messenger's pumps only pass on what their accounts do, so they go at once: waiting for the restore
+                // would leave an account a client connected unheard for a whole run whose restore was skipped or held.
+                // Google's connects by being run, and Instagram's starts the inbox poll, which reads Instagram: both
+                // wait for the restore (RestoreAsync wakes this once it has ended).
                 Changed();
                 await foreach (var _ in wake.Reader.ReadAllAsync(stop.Token))
                 {

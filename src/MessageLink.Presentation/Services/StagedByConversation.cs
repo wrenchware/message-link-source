@@ -35,7 +35,7 @@ public sealed class StagedByConversation<T>(DraftOwners? owners)
     }
     // An entry let go by the very list it holds, whichever account is signed in now: what a send took out of the strip is taken
     // out of that list, not out of whatever the lookup finds for the account as it reads at that moment (it may read none, or
-    // another, while the upload runs), which left the photos just sent to be staged again and sent twice.
+    // another, while the upload runs), which would leave the photos just sent to be staged again and sent twice.
     public bool RemoveInstance(T value)
     {
         var found = items.Where(pair => ReferenceEquals(pair.Value, value)).Select(pair => pair.Key).ToArray();

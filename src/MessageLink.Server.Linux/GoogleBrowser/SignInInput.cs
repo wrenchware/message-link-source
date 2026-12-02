@@ -3,10 +3,12 @@ using MessageLink.Protocol;
 namespace MessageLink.Server.Linux;
 
 /// <summary>
-/// What the person did on the server's page, as the DevTools commands that do it in the server's browser. The person may be typing a Google password, so
-/// this is the one place their input is read, and it is read to be handed on and forgotten: nothing here is logged, stored or put in an exception, a bad event is dropped without
-/// saying which, and nothing outside this table reaches the browser. A pointer is kept inside the page, a wheel turn and a click count are bounded, a key is one of a short list
-/// of control keys (characters arrive as text, so a layout or an input method never matters), and a text event is capped.
+/// What the person did on the server's page, as the DevTools commands that do it in the server's browser. The person
+/// may be typing a Google password, so this is the one place their input is read, and it is read to be handed on and
+/// forgotten: nothing here is logged, stored or put in an exception, a bad event is dropped without saying which, and
+/// nothing outside this table reaches the browser. A pointer is kept inside the page, a wheel turn and a click count
+/// are bounded, a key is one of a short list of control keys (characters arrive as text, so a layout or an input method
+/// never matters), and a text event is capped.
 /// </summary>
 internal static class SignInInput
 {
@@ -36,7 +38,8 @@ internal static class SignInInput
 
     private const int Alt = 1, Ctrl = 2, Meta = 4, Shift = 8;
 
-    /// <param name="viewWidth">The page's width in its own pixels, from the newest picture (the default before there is one).</param>
+    /// <param name="viewWidth">The page's width in its own pixels, from the newest picture (the default before there is
+    /// one).</param>
     /// <param name="viewHeight">The same for the height.</param>
     /// <returns>The command, or null for an event that is not one of the above or is out of range.</returns>
     public static Command? Translate(RemoteSignInInput input, int viewWidth, int viewHeight)
@@ -46,8 +49,9 @@ internal static class SignInInput
             case RemoteSignIn.Mouse: return Mouse(input, viewWidth, viewHeight);
             case RemoteSignIn.Key: return KeyEvent(input);
             case RemoteSignIn.Text:
-                // One call inserts the whole run, so an input method's text and a paste arrive as they were made. Control characters (a pasted tab or line break among them)
-                // are not text for a one-line field; they are dropped, never turned into a key.
+                // One call inserts the whole run, so an input method's text and a paste arrive as they were made.
+                // Control characters (a pasted tab or line break among them) are not text for a one-line field; they
+                // are dropped, never turned into a key.
                 if (input.Text is not { Length: > 0 and <= RemoteSignIn.MaxTextCharacters } text) return null;
                 var clean = new string(text.Where(character => character >= ' ' && character != '\u007f' && !(character is >= '\u0080' and <= '\u009f')).ToArray());
                 return clean.Length == 0 ? null : new Command("Input.insertText", new { text = clean });
@@ -91,7 +95,8 @@ internal static class SignInInput
         var type = input.Type is "keyDown" or "keyUp" ? input.Type : null;
         if (type is null || input.Key is not { Length: > 0 } key) return null;
         var modifiers = input.Modifiers & (Alt | Ctrl | Meta | Shift);
-        // Control keys, with Shift where the person held it (Shift+Tab). Ctrl+A is the one chord: select all, as the browser's own command, so a field can be replaced.
+        // Control keys, with Shift where the person held it (Shift+Tab). Ctrl+A is the one chord: select all, as the
+        // browser's own command, so a field can be replaced.
         if (ControlKeys.TryGetValue(key, out var control) && (modifiers & (Ctrl | Alt | Meta)) == 0)
         {
             var parameters = new Dictionary<string, object>

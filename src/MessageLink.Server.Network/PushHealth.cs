@@ -2,19 +2,21 @@ using MessageLink.Protocol;
 
 namespace MessageLink.Server.Network;
 
-/// <summary>What became of the owner's test push, as the server's page says it.</summary>
+/// <summary>What became of the test push sent from the server's page, as the page says it.</summary>
 internal enum PushTestState { Waiting, Shown, TimedOut, Refused, Unreachable, Gone, NotSignedUp }
 
 /// <summary>
-/// The owner's test push to one phone: its id (the push's <c>MessageId</c>, which the phone answers with <c>push.testShown</c>), the phone, when it went, how it
-/// stands, Google's status when Google refused it, and when the phone said it showed it.
+/// The test push from the server's page to one phone: its id (the push's <c>MessageId</c>, which the phone answers with
+/// <c>push.testShown</c>), the phone, when it went, how it stands, Google's status when Google refused it, and when the
+/// phone said it showed it.
 /// </summary>
 internal sealed record PushTest(string Id, string DeviceId, string Name, DateTimeOffset At, PushTestState State, int Status = 0, DateTimeOffset? ShownAt = null);
 
 /// <summary>
-/// How the server's pushes are doing, kept in memory since the start: when one last went, the failures per phone since the last that went to
-/// it with the newest reason, which phones asked for the offer while pushes were on (a PC never does), and the owner's test push. The page's card and
-/// <c>push.status</c> read it. Logged by outcome and counts only: <c>push test sent outcome= status=</c>, <c>push test shown ms=</c>; never a token or a name.
+/// How the server's pushes are doing, kept in memory since the start: when one last went, the failures per phone since
+/// the last that went to it with the newest reason, which phones asked for the offer while pushes were on (a PC never
+/// does), and the latest test push. The page's card and <c>push.status</c> read it. Logged by outcome and counts only:
+/// <c>push test sent outcome= status=</c>, <c>push test shown ms=</c>; never a token or a name.
 /// </summary>
 internal sealed class PushHealth(TimeProvider time, Action<string> log)
 {
@@ -35,7 +37,8 @@ internal sealed class PushHealth(TimeProvider time, Action<string> log)
     /// <summary>A phone asked what the server offers while pushes were on.</summary>
     public void Asked(string deviceId) { lock (gate) asked.Add(deviceId); }
 
-    /// <summary>A push went to <paramref name="deviceId"/>, or failed: its failures start again from a push that went.</summary>
+    /// <summary>A push went to <paramref name="deviceId"/>, or failed: its failures start again from a push that
+    /// went.</summary>
     public void Report(string deviceId, PushResult result)
     {
         lock (gate)
@@ -62,7 +65,8 @@ internal sealed class PushHealth(TimeProvider time, Action<string> log)
         }
     }
 
-    /// <summary>The newest test push as it stands now: one waited on past <see cref="TestWait"/> is <see cref="PushTestState.TimedOut"/>.</summary>
+    /// <summary>The newest test push as it stands now: one waited on past <see cref="TestWait"/> is
+    /// <see cref="PushTestState.TimedOut"/>.</summary>
     public PushTest? Test
     {
         get
@@ -73,9 +77,9 @@ internal sealed class PushHealth(TimeProvider time, Action<string> log)
     }
 
     /// <summary>
-    /// Sends a test push to <paramref name="deviceId"/> through <paramref name="transport"/>, urgent since the phone shows it: kind <c>test</c>, its id as the
-    /// message's. A phone without a registration gets nothing; one Google says is gone is forgotten (it signs up again when it connects). One test at a time:
-    /// a new one replaces the last.
+    /// Sends a test push to <paramref name="deviceId"/> through <paramref name="transport"/>, urgent since the phone
+    /// shows it: kind <c>test</c>, its id as the message's. A phone without a registration gets nothing; one Google
+    /// says is gone is forgotten (it signs up again when it connects). One test at a time: a new one replaces the last.
     /// </summary>
     public async Task<PushTest> SendTestAsync(string deviceId, string name, PushRegistry registry, IPushTransport transport, CancellationToken cancellationToken = default)
     {
@@ -110,7 +114,8 @@ internal sealed class PushHealth(TimeProvider time, Action<string> log)
         lock (gate) return test = made;
     }
 
-    /// <summary>The phone <paramref name="deviceId"/> showed test <paramref name="id"/>: true when that was the test being waited on (even past its wait).</summary>
+    /// <summary>The phone <paramref name="deviceId"/> showed test <paramref name="id"/>: true when that was the test
+    /// being waited on (even past its wait).</summary>
     public bool Shown(string deviceId, string id)
     {
         lock (gate)
@@ -128,8 +133,8 @@ internal sealed class PushHealth(TimeProvider time, Action<string> log)
     }
 
     /// <summary>
-    /// How pushes stand, for the page and <c>push.status</c>: each paired device that signed up (failing or not), reported a missing app, or asked and never signed up,
-    /// by name. A device that never asked (a PC) is left out.
+    /// How pushes stand, for the page and <c>push.status</c>: each paired device that signed up (failing or not),
+    /// reported a missing app, or asked and never signed up, by name. A device that never asked (a PC) is left out.
     /// </summary>
     public PushStatus Status(bool available, PushRegistry registry, IEnumerable<PairedDevice> devices)
     {

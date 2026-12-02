@@ -18,7 +18,7 @@ func keptRows(t *testing.T, kept *messageStore, query string, args ...any) int {
 }
 
 // A deleted conversation's purge, a taken-back message's forget and an import's deletions look rows up by thread and
-// time or by message. Each used to scan its whole table, under the store lock, for every deleted conversation.
+// time or by message. None scans its whole table, under the store lock, for every deleted conversation.
 func TestKeptHistoryLookupsUseAnIndex(t *testing.T) {
 	ctx := context.Background()
 	kept, err := openMessageStore(ctx, t.TempDir()+"/messages.db")

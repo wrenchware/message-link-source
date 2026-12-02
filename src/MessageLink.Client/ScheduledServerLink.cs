@@ -7,20 +7,25 @@ using MessageLink.Protocol;
 namespace MessageLink.Client;
 
 /// <summary>
-/// A client of a Messages Server schedules through this (<see cref="ScheduledSends"/>, the server's schedule): the server's scheduled sends are rows
-/// of the replica (<c>scheduled:&lt;H(profile, id)&gt;</c>, host-written), and the four changes are <c>scheduled.*</c> commands. Whether the server fires them is
-/// its protocol version (<see cref="ProtocolVersion.ServerScheduled"/>): the replica's, which is the connection's while there is one and the last heard otherwise.
+/// A client of a server schedules through this (<see cref="ScheduledSends"/>, the server's schedule): the server's
+/// scheduled sends are rows of the replica (<c>scheduled:&lt;H(profile, id)&gt;</c>, host-written), and the four
+/// changes are <c>scheduled.*</c> commands. Whether the server fires them is its protocol version
+/// (<see cref="ProtocolVersion.ServerScheduled"/>): the replica's, which is the connection's while there is one and the
+/// last heard otherwise.
 /// </summary>
 /// <remarks>
-/// <para><b>Nothing here is ever asked twice.</b> A command is made once, under one operation id. If its connection ended before the answer, the server's journal
-/// is asked what became of that id (<c>ops.status</c>), and what it says is the answer; where it cannot say, the outcome is unknown and the caller is told so, and the
-/// replica, which the server's own event keeps, shows what is true. No command queues for a connection: with none it fails at once, as a send does.</para>
+/// <para><b>Nothing here is ever asked twice.</b> A command is made once, under one operation id. If its connection
+/// ended before the answer, the server's journal is asked what became of that id (<c>ops.status</c>), and what it says
+/// is the answer; where it cannot say, the outcome is unknown and the caller is told so, and the replica, which the
+/// server's own event keeps, shows what is true. No command queues for a connection: with none it fails at once, as a
+/// send does.</para>
 /// <para>Logs carry fixed words only.</para>
 /// </remarks>
 internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
 {
-    // A row counts only under the key its own id gives it under this profile: the in-process schedule's whole-list row, the in-process app's own record of
-    // unsettled sends (refused:<H(profile, "unsettled")>, a list) and another profile's rows are not this server's for this client.
+    // A row counts only under the key its own id gives it under this profile: the in-process schedule's whole-list row,
+    // the in-process app's own record of unsettled sends (refused:<H(profile, "unsettled")>, a list) and another
+    // profile's rows are not this server's for this client.
     private static readonly ReplicaCategory<ScheduledSend> Scheduled = ReplicaCategory<ScheduledSend>.Shared(SharedCategories.Scheduled, Read, item => item.Id);
     private static readonly ReplicaCategory<SharedUnsettledSend> Unsettled = ReplicaCategory<SharedUnsettledSend>.Shared(SharedCategories.Refused, ReadUnsettled, send => send.OperationId);
     public const string OfflineSentence = "Message Link isn't connected to its server, so nothing can be scheduled or changed right now. Try again once it is.";
@@ -43,7 +48,8 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
     public event EventHandler? ServerChanged;
     public event EventHandler? RowsChanged;
     public event EventHandler? UnsettledChanged;
-    /// <summary>Once for a change of the server's rows that touches the scheduled sends, the unsettled ones or both: what a reader of the two together (mlink's /queue) reads again on.</summary>
+    /// <summary>Once for a change of the server's rows that touches the scheduled sends, the unsettled ones or both:
+    /// what a reader of the two together (mlink's /queue) reads again on.</summary>
     public event EventHandler? QueueChanged;
 
     public async ValueTask<bool?> ServerFiresAsync(CancellationToken cancellationToken = default) =>
@@ -70,9 +76,9 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
         profile is null ? [] : [.. (await Scheduled.RowsAsync(replica, profile, cancellationToken).ConfigureAwait(false)).Select(row => new HostedScheduledRow(row.Value, row.Rev))];
 
     /// <summary>
-    /// The scheduled sends and the unsettled ones together, both read under the one profile signed in now (mlink's /queue, which reads them again on
-    /// <see cref="QueueChanged"/>); null when nothing is signed in, and nothing was read. <paramref name="reading"/> is told once the profile is known, as
-    /// the reads under it begin.
+    /// The scheduled sends and the unsettled ones together, both read under the one profile signed in now (mlink's
+    /// /queue, which reads them again on <see cref="QueueChanged"/>); null when nothing is signed in, and nothing was
+    /// read. <paramref name="reading"/> is told once the profile is known, as the reads under it begin.
     /// </summary>
     public async Task<(IReadOnlyList<HostedScheduledRow> Scheduled, IReadOnlyList<SharedUnsettledSend> Unsettled)?> ReadQueueAsync(Action? reading = null,
         CancellationToken cancellationToken = default)
@@ -90,8 +96,9 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
 
     // ---- Stand-ins this device keeps ----
 
-    // A row of this device's replica under a prefix no SharedCategory names, so it is never queued, sent or replaced by a snapshot: the stand-in for a create of unknown outcome,
-    // keyed by the digest of its profile and item id, sealed by the replica like every row in it.
+    // A row of this device's replica under a prefix no SharedCategory names, so it is never queued, sent or replaced by
+    // a snapshot: the stand-in for a create of unknown outcome, keyed by the digest of its profile and item id, sealed
+    // by the replica like every row in it.
     private const string StandInPrefix = "standin:";
 
     private static string StandInKey(string profile, string itemId) => StandInPrefix + NotificationIdentity.Hash(profile + "\n" + itemId);
@@ -128,7 +135,8 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
         catch (JsonException) { return null; }
     }
 
-    // Journaled by an operation id of its own, so a repeat is the first answer; it removes the shared record and asks no provider for anything.
+    // Journaled by an operation id of its own, so a repeat is the first answer; it removes the shared record and asks
+    // no provider for anything.
     public async Task DismissUnsettledAsync(string operationId, CancellationToken cancellationToken = default)
     {
         var request = new RefusedDismissParams(ProtocolClient.NewOperationId(), operationId);
@@ -142,9 +150,9 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
     public async Task<ScheduledCommandResult> CreateAsync(string chatId, string text, DateTimeOffset due, string? replyToId, string? replyPreview, string? operationId = null,
         IReadOnlyList<ScheduledAttachment>? files = null, CancellationToken cancellationToken = default)
     {
-        // The files go up first, and the create names them; nothing is kept or sent until it does. Uploads no create claimed are dropped (best effort: the server expires
-        // them too), except when its outcome is unknown, as the server may hold them then.
-        // A server below 37 would refuse them only after every byte went up.
+        // The files go up first, and the create names them; nothing is kept or sent until it does. Uploads no create
+        // claimed are dropped (best effort: the server expires them too), except when its outcome is unknown, as the
+        // server may hold them then. A server below 37 would refuse them only after every byte went up.
         if (files is { Count: > 0 } && client.Version is { } version && version < ProtocolVersion.ScheduledFiles) throw new InvalidOperationException(ScheduledSends.FilesNeedServerSentence);
         var uploads = files is { Count: > 0 } ? await UploadAsync(files, cancellationToken).ConfigureAwait(false) : null;
         var request = new ScheduledCreateParams(operationId ?? ProtocolClient.NewOperationId(), chatId, text, due, replyToId, replyPreview, uploads);
@@ -181,7 +189,8 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
             log?.Invoke($"scheduled create outcome=upload_failed error={failure.GetType().Name}");
             if (failure is OperationCanceledException) throw;
             if (failure is BackendException { Failure: BackendFailure.Unavailable }) throw new ScheduledOfflineException(OfflineSentence);
-            // The server's own words (it is full) are safe to show, as a send's are; anything else is the fixed sentence.
+            // The server's own words (it is full) are safe to show, as a send's are; anything else is the fixed
+            // sentence.
             if (failure is BackendException { Failure: not BackendFailure.InvalidResponse } backend) throw new InvalidOperationException(backend.Message);
             throw new InvalidOperationException(UploadFailedSentence);
         }
@@ -206,8 +215,9 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
 
     public async Task<ScheduledCommandResult> DiscardUnseenAsync(string id, bool edit, string operationId, CancellationToken cancellationToken = default)
     {
-        // A server below 10 reads a rev of 0 as a row that is not there and answers conflict; it would never close the id, and a client that dropped its stand-in on that would have
-        // left a create that can still make the message. Unknown (0) is let through: with no connection the command fails as offline.
+        // A server below 10 reads a rev of 0 as a row that is not there and answers conflict; it would never close the
+        // id, and a client that dropped its stand-in on that would have left a create that can still make the message.
+        // Unknown (0) is let through: with no connection the command fails as offline.
         var version = await replica.RowsVersionAsync(cancellationToken).ConfigureAwait(false);
         if (version > 0 && version < ProtocolVersion.ScheduledDiscard) throw new InvalidOperationException(DiscardUnsupportedSentence);
         var request = new ScheduledCommandParams(operationId, id, 0);
@@ -217,8 +227,9 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
             var result = Result(answer, _ => answer.Text is { } words
                 ? new ScheduledSend(id, words.ChatId, words.Text, words.Due, DateTimeOffset.UtcNow, words.ReplyToId, words.ReplyPreview,
                 Files: words.Files is { Count: > 0 } left ? [.. left.Select(file => file.File)] : null) : null);
-            // Done with no words: the server says it made the message and its journal kept none (a repeat after a restart), or its journal settled the lost answer, where an
-            // older server says nothing either way. Only an answer that came straight back means the id was never made (Android's replace reads it the same way).
+            // Done with no words: the server says it made the message and its journal kept none (a repeat after a
+            // restart), or its journal settled the lost answer, where an older server says nothing either way. Only an
+            // answer that came straight back means the id was never made (Android's replace reads it the same way).
             return result.Status == ScheduledCommandStatus.Done && answer.Text is null && (answer.TextLost || journaled) ? result with { WordsLost = true } : result;
         }
         return Result(await AskAsync(operationId, () => commands.CancelAsync(request, cancellationToken), cancellationToken).ConfigureAwait(false), _ => null);
@@ -230,8 +241,9 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
         return Result(await AskAsync(request.ClientOpId, () => commands.SendNowAsync(request, cancellationToken), cancellationToken).ConfigureAwait(false), _ => null);
     }
 
-    // The answer of a command, or the throw that tells the caller what it may say. Made once: a connection that ended after the request was handed over asks the
-    // server's journal what became of that operation id, and a journal that cannot say leaves the outcome unknown, never made again.
+    // The answer of a command, or the throw that tells the caller what it may say. Made once: a connection that ended
+    // after the request was handed over asks the server's journal what became of that operation id, and a journal that
+    // cannot say leaves the outcome unknown, never made again.
     private async Task<ScheduledAnswer> AskAsync(string clientOpId, Func<Task<ScheduledAnswer>> call, CancellationToken cancellationToken, string? createdId = null) =>
         (await AskJournaledAsync(clientOpId, call, cancellationToken, createdId).ConfigureAwait(false)).Answer;
 
@@ -246,7 +258,8 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
             log?.Invoke("scheduled command outcome=unknown");
             throw createdId is null ? new ScheduledAnswerLostException(UnknownSentence) : new ScheduledOutcomeUnknownException(UnknownSentence, clientOpId, createdId);
         }
-        // Not connected (or the connection ended before the request was handed over): certainly nothing was done, and nothing is queued.
+        // Not connected (or the connection ended before the request was handed over): certainly nothing was done, and
+        // nothing is queued.
         catch (BackendException failure) when (failure.Failure == BackendFailure.Unavailable)
         {
             log?.Invoke("scheduled command outcome=offline");
@@ -259,7 +272,8 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
         }
     }
 
-    // What the server's journal holds for the operation: a finished command's own answer, or nothing certain. Asked once, and not at all without a connection.
+    // What the server's journal holds for the operation: a finished command's own answer, or nothing certain. Asked
+    // once, and not at all without a connection.
     private async Task<ScheduledAnswer?> SettledAsync(string clientOpId, CancellationToken cancellationToken)
     {
         try
@@ -282,7 +296,8 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
             case ScheduledStatuses.Conflict: return new ScheduledCommandResult(ScheduledCommandStatus.Conflict);
             case ScheduledStatuses.AlreadySending: return new ScheduledCommandResult(ScheduledCommandStatus.AlreadySending);
             case ScheduledStatuses.Retired: return new ScheduledCommandResult(ScheduledCommandStatus.Retired);
-            // The server's sentence is authored to be shown (the engine's own); a word this build does not know says nothing certain.
+            // The server's sentence is authored to be shown (the engine's own); a word this build does not know says
+            // nothing certain.
             case ScheduledStatuses.Refused:
                 throw new InvalidOperationException(answer.Message is { Length: > 0 and <= 300 } message ? message : "The server could not do that.");
             default: throw new ScheduledAnswerLostException(UnknownSentence);

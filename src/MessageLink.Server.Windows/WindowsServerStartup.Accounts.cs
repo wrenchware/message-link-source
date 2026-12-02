@@ -56,8 +56,9 @@ internal sealed partial class WindowsServerStartup
                     if (provider == "google")
                     {
                         var backend = account?.Google ?? Services.GetRequiredService<GoogleMessagesBackend>();
-                        // The page's Sign in again is also how a pairing is made again once the phone has removed this server: this page has no "Pair as a
-                        // new device" of its own. The backend chooses renewing or pairing once the sign-in has its turn (GoogleSignInPlan).
+                        // The page's Sign in again is also how a pairing is made again once the phone has removed this
+                        // server: this page has no "Pair as a new device" of its own. The backend chooses renewing or
+                        // pairing once the sign-in has its turn (GoogleSignInPlan).
                         await backend.SignInAsync(cookies, progress, token, pairIfRenewalCannot: true);
                         if (!Valid()) throw new InvalidOperationException("account_removed");
                         await backend.Files.BrowserProfile.KeepAsync(result);
@@ -78,8 +79,9 @@ internal sealed partial class WindowsServerStartup
                         MessengerAccount = new MessengerAccount(account?.Messenger ?? Services.GetRequiredService<MessengerBackend>()),
                         InstagramAccount = new InstagramAccountLifecycle(account?.Instagram ?? Services.GetRequiredService<InstagramBackend>())
                     };
-                    // The original account's sign-in holds its provider's lifecycle lock across the connect and encryption, as the start's restore and a
-                    // removal on this page do, so neither runs in the middle of it. An added account has its own lease (HoldSignInAsync).
+                    // The original account's sign-in holds its provider's lifecycle lock across the connect and
+                    // encryption, as the start's restore and a removal on this page do, so neither runs in the middle
+                    // of it. An added account has its own lease (HoldSignInAsync).
                     var gate = account is null ? server.LoginGate(provider) : null;
                     if (gate is not null) await gate.WaitAsync(token);
                     try { await RemoteSignInFinish.ConnectAsync(selected, provider, cookies, progress, log, token); }

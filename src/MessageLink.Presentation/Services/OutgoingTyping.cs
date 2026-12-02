@@ -2,13 +2,13 @@ namespace MessageLink.Presentation.Services;
 
 /// <summary>
 /// When to tell the other end this account stopped typing: once, after a pause in editing. Not a fixed time after the
-/// start — that sent a stop five seconds into every burst of typing however long it went on, so the other person's dots
-/// vanished and came back every few seconds while the words were still being written.
+/// start — that would send a stop five seconds into every burst of typing however long it went on, so the other person's
+/// dots would vanish and come back every few seconds while the words were still being written.
 /// </summary>
 /// <remarks>
 /// A stop is pending for a conversation from the start that went out until it is sent or superseded, and every edit in
-/// the meantime pushes it back. Starts stay throttled where they were (<see cref="OutgoingTypingThrottle"/>), so no
-/// more go out than before, and a stop goes out at most once per pause. Not thread-safe: the owner locks.
+/// the meantime pushes it back. Starts stay throttled (<see cref="OutgoingTypingThrottle"/>), and a stop goes out at
+/// most once per pause. Not thread-safe: the caller locks.
 /// </remarks>
 public sealed class OutgoingTyping(TimeSpan idle)
 {

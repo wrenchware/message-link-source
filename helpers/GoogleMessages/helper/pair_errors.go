@@ -10,11 +10,10 @@ import (
 	"go.mau.fi/mautrix-gmessages/pkg/libgm/gmproto"
 )
 
-// Why a pairing did not start or finish, as a fixed code, following upstream's reading (pkg/connector/login.go). Every
-// failure used to be pair_start_failed or pair_finish_failed, which hid the one thing worth knowing: Google's own error
-// numbers. 32, 33 and 35 are client attestation, which a Google Messages beta began requiring in August 2026
-// (mautrix/gmessages#91); seeing one says the phone's app refuses this kind of client, not that anything was mistyped,
-// and that trying again will not help.
+// Why a pairing did not start or finish, as a fixed code, following upstream's reading (pkg/connector/login.go). A
+// generic pair_start_failed or pair_finish_failed would hide the one thing worth knowing: Google's own error numbers.
+// 32, 33 and 35 are client attestation, which Google Messages betas require (mautrix/gmessages#91); seeing one says the
+// phone's app refuses this kind of client, not that anything was mistyped, and that trying again will not help.
 func pairStartCode(err error) string {
 	var request events.RequestError
 	switch {

@@ -7,8 +7,10 @@ public static class RemoteSignInFaces
 }
 
 /// <summary>
-/// One face of a sign-in in the server's own browser: <see cref="Owner"/> holds it (the host takes input from that object alone), <see cref="Face"/> says where the person is, <see cref="View"/> is where
-/// the pictures go, <see cref="Progress"/> where Google's emoji and the connect's stages go, and <see cref="Log"/> takes the connect's fixed lines. Nothing it carries is printed.
+/// One face of a sign-in in the server's own browser: <see cref="Owner"/> holds it (the host takes input from that
+/// object alone), <see cref="Face"/> says where the person is, <see cref="View"/> is where the pictures go,
+/// <see cref="Progress"/> where Google's emoji and the connect's stages go, and <see cref="Log"/> takes the connect's
+/// fixed lines. Nothing it carries is printed.
 /// </summary>
 public sealed class RemoteSignInDriver(object owner, string face, IRemoteSignInOutput view, IProgress<string> progress, Action<string>? log)
 {
@@ -21,21 +23,26 @@ public sealed class RemoteSignInDriver(object owner, string face, IRemoteSignInO
     public override string ToString() => nameof(RemoteSignInDriver);
 }
 
-/// <summary>A sign-in refused because another is open; <see cref="Face"/> says where (<see cref="RemoteSignInFaces"/>). Its message is the fixed word every face already knows.</summary>
+/// <summary>A sign-in refused because another is open; <see cref="Face"/> says where (<see cref="RemoteSignInFaces"/>).
+/// Its message is the fixed word every face already knows.</summary>
 public sealed class RemoteSignInBusyException(string face) : InvalidOperationException("sign_in_busy")
 {
     public string Face { get; } = face;
 }
 
 /// <summary>
-/// The host's sign-ins in its own browser, whichever face drives them: the app's protocol connection and the server page's socket both run a sign-in through
-/// <see cref="RunAsync"/> and send what the person does through <see cref="InputAsync"/>, so the two are one flow and never two copies of it. One at a time across every face: a second start is
-/// refused with <see cref="RemoteSignInBusyException"/>, naming where the open one is, after a short wait for one that is just ending. The host's own browser keeps its own one-at-a-time as well
-/// (it is also held by renewals). Input is taken only from the owner of the open sign-in and goes to the port that sign-in runs on. Nothing a person typed or saw passes through here but on its way.
+/// The host's sign-ins in its own browser, whichever face drives them: the app's protocol connection and the server
+/// page's socket both run a sign-in through <see cref="RunAsync"/> and send what the person does through
+/// <see cref="InputAsync"/>, so the two are one flow and never two copies of it. One at a time across every face: a
+/// second start is refused with <see cref="RemoteSignInBusyException"/>, naming where the open one is, after a short
+/// wait for one that is just ending. The host's own browser keeps its own one-at-a-time as well (it is also held by
+/// renewals). Input is taken only from the owner of the open sign-in and goes to the port that sign-in runs on. Nothing
+/// a person typed or saw passes through here but on its way.
 /// </summary>
 public sealed class RemoteSignInSessions
 {
-    /// <summary>How long a start waits for an open sign-in that is ending (cancelled, its browser closing) before it is refused.</summary>
+    /// <summary>How long a start waits for an open sign-in that is ending (cancelled, its browser closing) before it is
+    /// refused.</summary>
     public TimeSpan EndingGrace { get; set; } = TimeSpan.FromMilliseconds(500);
 
     private readonly object gate = new();
@@ -54,7 +61,8 @@ public sealed class RemoteSignInSessions
         get { lock (gate) return current?.Driver.Face; }
     }
 
-    /// <summary>Whether <paramref name="services"/> sign <paramref name="service"/> in in the host's own browser (and, for Messenger and Instagram, can connect what it signs in).</summary>
+    /// <summary>Whether <paramref name="services"/> sign <paramref name="service"/> in in the host's own browser (and,
+    /// for Messenger and Instagram, can connect what it signs in).</summary>
     public static bool Offers(ProtocolServices services, string? service) => service switch
     {
         RemoteSignInServices.Google => services.RemoteSignIn is not null,
@@ -65,9 +73,11 @@ public sealed class RemoteSignInSessions
     };
 
     /// <summary>
-    /// Runs one sign-in of <paramref name="service"/> to its end for <paramref name="driver"/>: Google's and Voice's on their ports (Google's keeper told afterwards), Messenger's and Instagram's on the
-    /// cookie port and then the connect (<see cref="RemoteSignInFinish"/>). Failures are the ports' and the connect's fixed words, <see cref="RemoteSignInBusyException"/> while another is open, and
-    /// <see cref="NotSupportedException"/> for a service the server does not sign in.
+    /// Runs one sign-in of <paramref name="service"/> to its end for <paramref name="driver"/>: Google's and Voice's on
+    /// their ports (Google's keeper told afterwards), Messenger's and Instagram's on the cookie port and then the
+    /// connect (<see cref="RemoteSignInFinish"/>). Failures are the ports' and the connect's fixed words,
+    /// <see cref="RemoteSignInBusyException"/> while another is open, and <see cref="NotSupportedException"/> for a
+    /// service the server does not sign in.
     /// </summary>
     public async Task<RemoteSignInResult> RunAsync(ProtocolServices services, string service, RemoteSignInDriver driver, string clientOpId, bool asNewDevice, int width, int height,
         CancellationToken cancellationToken, string? accountKey = null)
@@ -93,12 +103,14 @@ public sealed class RemoteSignInSessions
             {
                 case RemoteSignInServices.Google:
                     await services.RemoteSignIn!.SignInAsync(request, driver.View, driver.Progress, cancellationToken).ConfigureAwait(false);
-                    // As accounts.google.signIn does once a sign-in has been accepted: the host's keeper is told, and a failure to tell is never the sign-in's.
+                    // As accounts.google.signIn does once a sign-in has been accepted: the host's keeper is told, and a
+                    // failure to tell is never the sign-in's.
                     try { services.GoogleSignedIn?.Invoke(); }
                     catch (Exception) { }
                     return new RemoteSignInResult();
                 case RemoteSignInServices.Voice:
-                    // Nothing of Messages' keeper is told: it renews Messages, and the server adds the Voice account itself.
+                    // Nothing of Google Messages' keeper is told: it renews Google Messages, and the server adds the
+                    // Voice account itself.
                     await services.VoiceRemoteSignIn!.SignInAsync(request, driver.View, driver.Progress, cancellationToken).ConfigureAwait(false);
                     return new RemoteSignInResult();
                 default:
@@ -109,7 +121,9 @@ public sealed class RemoteSignInSessions
         finally { try { selected.AccountSignInEnded?.Invoke(); } finally { Leave(session); } }
     }
 
-    /// <summary>Delivers what the person did to the sign-in <paramref name="owner"/> holds. Refused (<see cref="InvalidOperationException"/>, <c>no_sign_in</c>) when it holds none; nothing in the events is looked at then.</summary>
+    /// <summary>Delivers what the person did to the sign-in <paramref name="owner"/> holds. Refused
+    /// (<see cref="InvalidOperationException"/>, <c>no_sign_in</c>) when it holds none; nothing in the events is looked
+    /// at then.</summary>
     public Task InputAsync(object owner, IReadOnlyList<RemoteSignInInput> events, CancellationToken cancellationToken)
     {
         Session? session;
@@ -127,7 +141,8 @@ public sealed class RemoteSignInSessions
             if (current is null) return current = session;
             open = current;
         }
-        // One that is ending (its caller cancelled, its browser closing) is given a moment, so starting again right after a cancel is not refused.
+        // One that is ending (its caller cancelled, its browser closing) is given a moment, so starting again right
+        // after a cancel is not refused.
         try { await open.Ended.Task.WaitAsync(EndingGrace, cancellationToken).ConfigureAwait(false); }
         catch (TimeoutException) { }
         lock (gate)

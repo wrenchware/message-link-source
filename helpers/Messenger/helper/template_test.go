@@ -50,8 +50,8 @@ func TestCardTemplateReadsLinesChoicesPictureAndLink(t *testing.T) {
 			t.Fatalf("%q must not read as a card", broken)
 		}
 	}
-	// A line that opens with a parenthesis but is no script stays a line (upstream 45bf9c7); the whole card used to fail
-	// to decode on it.
+	// A line that opens with a parenthesis but is no script stays a line (upstream 45bf9c7), rather than failing
+	// the whole card's decode.
 	parenthesized, ok := parseCardTemplate(syntheticTemplate(t, `{"bk.components.Flexbox":{"children":[
 	{"bk.components.Text":{"text":"Synthetic listing"}},
 	{"bk.components.Text":{"text":"(Synthetic note)"}}]}}`))
@@ -195,7 +195,7 @@ func TestCardTemplateReachesAppAfterLoginAndNamesThePreview(t *testing.T) {
 	}
 }
 
-// Code review, 2026-11-14: each finding, as it would have gone wrong.
+// Malformed and hostile layouts, each as it would go wrong.
 func TestCardTemplateReviewFindings(t *testing.T) {
 	// A null variable entry panicked inside upstream's decoder; it is no card, not a crash.
 	if _, ok := parseCardTemplate(syntheticTemplate(t, `null}, "data": [null], "x": {`)); ok {

@@ -14,8 +14,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// sealWith is protectLocal with a chosen prefix and entropy, so a test can write a cell in a form the helper no longer
-// writes. Synthetic text only.
+// sealWith is protectLocal with a chosen prefix and entropy, so a test can write a cell in a form the helper does not
+// write. Synthetic text only.
 func sealWith(t *testing.T, plain []byte, prefix, entropy []byte) []byte {
 	t.Helper()
 	payload := append([]byte{1}, plain...)

@@ -31,7 +31,7 @@ public sealed partial class ConversationViewModel
     /// <summary>
     /// What reading this merged conversation marks: each linked conversation's newest shown message, and for one with
     /// unread but nothing shown, its newest incoming message from the list, as /read would. Its unread is above the
-    /// loaded page (Mom's missed call from weeks back), and the merged row is read as one conversation.
+    /// loaded page (a missed call from weeks back), and the merged row is read as one conversation.
     /// Each service's own rules still apply when the marker is written: an Instagram request is never marked.
     /// </summary>
     public IReadOnlyList<ChatMessage> MergedReadTargets(IReadOnlyList<ChatSummary> loaded)
@@ -41,8 +41,8 @@ public sealed partial class ConversationViewModel
         if (!IsMerged || ActiveChatId is not { } id) return shown;
         var covered = shown.Select(m => m.ChatId).ToHashSet(StringComparer.Ordinal);
         // The merge's own members, as its row and the console count them: a Voice call record taken in from the calls
-        // stream is one of them without being a list row (Mom's missed call was neither on the page nor in the list, so
-        // nothing read it). The list's copy where it has one, being the newer.
+        // stream is one of them without being a list row (a missed call on neither the page nor the list would otherwise
+        // go unread). The list's copy where it has one, being the newer.
         var listed = new Dictionary<string, ChatSummary>(StringComparer.Ordinal);
         foreach (var row in loaded) listed.TryAdd(row.Id, row);
         IEnumerable<ChatSummary> members = merges?.Members(id) ?? [];
@@ -165,8 +165,8 @@ public sealed partial class ConversationViewModel
     // Reads the open merged conversation again once the user has added to it. Not through the refresh command, which
     // declines while a batch is being applied; this retires that batch instead. The rows already drawn stay, and paging
     // carries on from where it was, now across the added conversation too (HistoryMerge.KeepOlder).
-    // The header and Details name the new membership at once, from the merge itself: they waited for the read to render,
-    // and a read that failed or was overtaken left them counting the members as they were.
+    // The header and Details name the new membership at once, from the merge itself: waiting for the read to render
+    // would leave them counting the members as they were whenever the read fails or is overtaken.
     public Task ReloadMembershipAsync()
     {
         if (!IsMerged) return Task.CompletedTask;

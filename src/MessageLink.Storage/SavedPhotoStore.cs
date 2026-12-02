@@ -5,18 +5,18 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Storage;
 
-// The full-size photos of saved messages, in a database of their own (saved-photos.db) beside the media cache rather than
-// inside it: the cache evicts by use and Clear pictures empties it, and neither may take a photo somebody chose to keep.
-// Bytes are protected as the cache protects them (IStateProtector); keys are digests the caller makes; the owner, the
-// conversation a reference came from, is protected too, and is read back only when an account signs out. 2026-10-04.
+// The full-size photos of saved messages, in a database of their own (saved-photos.db) beside the media cache rather
+// than inside it: the cache evicts by use and Clear pictures empties it, and neither may take a photo somebody chose to
+// keep. Bytes are protected as the cache protects them (IStateProtector); keys are digests the caller makes; the owner,
+// the conversation a reference came from, is protected too, and is read back only when an account signs out.
 public sealed partial class SavedPhotoStore(string path, IStateProtector protector, long capacity = SavedPhotoStore.DefaultCapacity) : ISavedPhotoStore
 {
     public const long DefaultCapacity = 1024L * 1024 * 1024;
     // As the media cache: a photo larger than this is not something a conversation draws either.
     private const int ItemLimit = 50 * 1024 * 1024;
     private readonly SemaphoreSlim gate = new(1);
-    // Every photo key held, read once, so asking whether a photo is kept costs no query: the media reader asks for every
-    // picture it draws. Null until first read; changed only under the gate, after the database has.
+    // Every photo key held, read once, so asking whether a photo is kept costs no query: the media reader asks for
+    // every picture it draws. Null until first read; changed only under the gate, after the database has.
     private HashSet<string>? held;
 
     public long Capacity => capacity;
@@ -325,7 +325,8 @@ public sealed partial class SavedPhotoStore(string path, IStateProtector protect
         return (orphans, bytes);
     }
 
-    // Photos taken out with every reference to them, inside the caller's transaction; how many references went with them.
+    // Photos taken out with every reference to them, inside the caller's transaction; how many references went with
+    // them.
     private static int Remove(SqliteCommand command, IEnumerable<string> photos)
     {
         var references = 0;

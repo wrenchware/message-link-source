@@ -154,7 +154,7 @@ public sealed partial class ConsoleSessionViewModel
         {
             IReadOnlyList<MessageRef> list;
             lock (gate) list = messageRefs;
-            // Too many digits for a number is a number past the end; int.Parse threw, and the command ended with nothing said.
+            // Too many digits for a number is a number past the end, said as such rather than an int.Parse exception.
             if (!int.TryParse(word[1..], NumberStyles.None, CultureInfo.InvariantCulture, out var n)) n = int.MaxValue;
             if (list.Count == 0) { Fail("There are no message numbers yet. /msgs name lists messages as m1, m2 …"); return null; }
             if (n == int.MaxValue) { Fail($"There's no {word}. The last /msgs listed m1 to m{list.Count.ToString(CultureInfo.InvariantCulture)}."); return null; }

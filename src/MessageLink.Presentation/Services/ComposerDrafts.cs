@@ -3,8 +3,8 @@ using System.Text;
 
 namespace MessageLink.Presentation.Services;
 
-// One conversation's saved draft, as the drafts store it in the protected "draft" rows; the stored shape is unchanged from
-// when it was the composer's own.
+// One conversation's saved draft, as the drafts store it in the protected "draft" rows. The stored shape stays as it is,
+// since rows already saved are read back in it.
 internal sealed record SavedDraft(string Text, string? ReplyId, string? ReplyPreview);
 
 /// <summary>
@@ -32,7 +32,7 @@ public sealed partial class ComposerDrafts
     private PrivateState? state;
     private int reloading;
 
-    /// <param name="owners">Which account owns a Messenger conversation's draft; without it every row is read as it always was.</param>
+    /// <param name="owners">Which account owns a Messenger conversation's draft; without it no row is filed by account.</param>
     public ComposerDrafts(DraftOwners? owners = null)
     {
         this.owners = owners;
@@ -84,7 +84,7 @@ public sealed partial class ComposerDrafts
 
     // ---- Drafts another device wrote ----
     //
-    // In a client of a Messages Server the draft rows are shared, so another device's draft changes a line the list shows: the lines it replaces are let go
+    // In a client of a Message Link server the draft rows are shared, so another device's draft changes a line the list shows: the lines it replaces are let go
     // and the rows are read again. Only a store that shares rows (state.Shared) is followed: in the in-process app and the loopback nothing subscribes.
     private ISharedRows? following;
     private int hostReading, hostAgain;

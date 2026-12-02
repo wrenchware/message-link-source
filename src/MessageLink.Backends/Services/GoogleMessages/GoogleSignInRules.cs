@@ -8,16 +8,16 @@ internal static class GoogleSignInRules
     // Where the sign-in ends, and all that silent recovery loads (GoogleBrowserRecovery.Messages).
     public const string RecoveryUrl = "https://messages.google.com/web/config";
     public static readonly string[] RequiredCookies = ["SID","HSID","SSID","OSID","APISID","SAPISID"];
-    // Beyond upstream's six, the __Secure- cookies a signed-in browser also sends. They were taken in 0.1.290 so the helper
-    // could renew __Secure-1PSIDTS as Chrome does; for this client that never renewed it (retired in 0.1.307), and a copied
-    // sign-in is refused two hours after it was made whichever cookies it carries. Kept: Google's answers use them.
+    // Beyond upstream's six, the __Secure- cookies a signed-in browser also sends. They do not let the helper renew
+    // __Secure-1PSIDTS as Chrome does, and a copied sign-in is refused two hours after it was made whichever cookies it
+    // carries. Kept: Google's answers use them.
     public static readonly string[] CookieNames = [..RequiredCookies,"__Secure-1PSIDTS","__Secure-1PSID","__Secure-3PSID",
         "__Secure-3PSIDTS","__Secure-1PAPISID","__Secure-3PAPISID"];
-    // The pairing dialog's first two choices (MainWindow.GoogleSignIn). A pairing the phone removed cannot be renewed, so
-    // renewing is not offered. Every other saved pairing leads with renewing it: pairing as a new device is the one choice
-    // that abandons the pairing the phone has, and a new one may not even be possible (a phone that requires client
-    // attestation refuses it, mautrix/gmessages#91). It led whenever nothing was known about the pairing, which is the
-    // usual state, since every renewal clears what was known. expired is kept for the wording.
+    // The pairing dialog's first two choices (MainWindow.GoogleSignIn). A pairing the phone removed cannot be renewed,
+    // so renewing is not offered. Every other saved pairing leads with renewing it: pairing as a new device is the one
+    // choice that abandons the pairing the phone has, and a new one may not even be possible (a phone that requires
+    // client attestation refuses it, https://github.com/mautrix/gmessages/issues/91). That includes a pairing nothing
+    // is known about, the usual state, since every renewal clears what was known. expired is kept for the wording.
     public static (string Primary, string Secondary) DialogChoices(bool firstPair, bool lost, bool expired) =>
         firstPair ? ("Continue", "")
         : lost ? ("Pair as a new device", "")

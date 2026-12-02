@@ -13,8 +13,8 @@ namespace MessageLink.App.Services.Instagram;
 /// </remarks>
 internal static class InstagramConnectionFailure
 {
-    // Every code login, session and connect can answer with. A code missing here was logged as unknown_helper_error,
-    // which is how a resnapshot, a timeout and a suspended account all read the same in the log.
+    // Every code login, session and connect can answer with. A code missing here is logged as unknown_helper_error,
+    // so a resnapshot, a timeout and a suspended account would all read the same in the log.
     private static readonly HashSet<string> Codes = new(StringComparer.Ordinal)
     {
         "request_timeout", "connection_failed", "resnapshot_required", "login_required",
@@ -49,7 +49,8 @@ internal static class InstagramConnectionFailure
         _ => false,
     };
 
-    /// <summary>Whether an answer means the account needs the user, so nothing reconnects it behind their back.</summary>
+    /// <summary>Whether an answer means the account needs the user, so nothing reconnects it behind their
+    /// back.</summary>
     public static bool NeedsUser(string? code) => code is not null && Settled.Contains(code);
 
     /// <summary>
@@ -61,9 +62,9 @@ internal static class InstagramConnectionFailure
 
     /// <summary>The sentence Settings shows for a code.</summary>
     /// <param name="firstSignIn">
-    /// True when the cookies came from the sign-in window just now. Nothing was saved before then, so an answer about the
-    /// cookies means that sign-in did not finish, not that a saved one expired. A saved one is resumed by Connect again,
-    /// which would only be refused again: the way back is a new sign-in on the server's page.
+    /// True when the cookies came from the sign-in window just now. Nothing was saved before then, so an answer about
+    /// the cookies means that sign-in did not finish, not that a saved one expired. A saved one is resumed by Connect
+    /// again, which would only be refused again: the way back is a new sign-in on the server's page.
     /// </param>
     public static string Sentence(string code, bool firstSignIn = false) => code switch
     {
@@ -75,15 +76,15 @@ internal static class InstagramConnectionFailure
         "session_expired" or "invalid_session" or "identity_mismatch" or "invalid_cookies" or "missing_cookies" =>
             "Instagram has signed Message Link out. Sign in again on your Message Link Server's page.",
         "account_suspended" => "Instagram reports that this account is suspended.",
-        // Messages already reloads once from the saved sign-in when Instagram asks for this, so reaching here means
+        // Message Link already reloads once from the saved sign-in when Instagram asks for this, so reaching here means
         // that reload did not finish either; another launch gets its own.
         "resnapshot_required" => "Instagram asked to load this account again from the start, and that did not finish. Restart Message Link to try again.",
         _ => "Instagram couldn't connect. Try Reconnect again later.",
     };
 
     /// <summary>
-    /// The sentence for a failure. A backend failure's message is the app's own sentence (a helper missing, blocked or from
-    /// another version), never account detail; anything else is said by its fixed code.
+    /// The sentence for a failure. A backend failure's message is the app's own sentence (a helper missing, blocked or
+    /// from another version), never account detail; anything else is said by its fixed code.
     /// </summary>
     public static string SentenceFor(Exception failure, bool firstSignIn = false) =>
         failure is BackendException backend ? backend.Message : Sentence(Code(failure), firstSignIn);
@@ -253,7 +254,7 @@ internal static class InstagramRefusal
 /// </summary>
 /// <remarks>
 /// Only a helper that had connected. One that dies while starting belongs to whoever was starting it — the launch
-/// restore has its own three attempts, and recovering behind it as well multiplied sign-ins against a real account.
+/// restore has its own three attempts, and recovering behind it as well would multiply sign-ins against a real account.
 /// Never while the app is closing, and never once Instagram has refused the session: signing in again is the user's.
 /// Three attempts, and the budget comes back only after a helper stays up two minutes, so a helper that dies soon after
 /// every connection is a loop that ends rather than one that signs in forever. Not thread-safe; the backend's own
@@ -291,7 +292,8 @@ internal sealed class InstagramRecovery
     /// <summary>The same answer, taking nothing: what Connection health checks before it waits for any send.</summary>
     public string? RefuseUser(bool reachedReady, TimeSpan uptime, string? refusedWith) => Decide(reachedReady, uptime, refusedWith, take: false);
 
-    /// <summary>A restart the user asked for that stopped nothing (a send began first) hands its attempt back.</summary>
+    /// <summary>A restart the user asked for that stopped nothing (a send began first) hands its attempt
+    /// back.</summary>
     public void Refund() { if (used > 0) used--; }
 
     private string? Decide(bool reachedReady, TimeSpan uptime, string? refusedWith, bool take)

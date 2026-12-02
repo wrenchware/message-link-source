@@ -11,13 +11,13 @@ namespace MessageLink.App.Services;
 /// <summary>
 /// The one lookup from an id to the account that answers it, for all four routers. An id carries its service's prefix
 /// (ServiceTags), an added account's ids included, and its account key names the account (ProviderAccounts); an id no
-/// service owns is refused and logged by its prefix alone, never handed to Google Messages.
-/// Attachments are found by their media names, and one nothing claims is still Google's: its media ids are not all prefixed.
+/// service owns is refused and logged by its prefix alone, never handed to Google Messages. Attachments are found by
+/// their media names, and one nothing claims is still Google's: its media ids are not all prefixed.
 /// </summary>
 internal sealed class ConversationOwners
 {
     private readonly ConversationService[] services;
-    // Attachments are claimed in the order the routers always asked: a media name is checked on the id and the source, so
+    // Attachments are claimed in the routers' order: a media name is checked on the id and the source, so
     // an attachment could carry two.
     private readonly ConversationService[] mediaOrder;
     private readonly ConversationService mediaFallback;
@@ -32,8 +32,9 @@ internal sealed class ConversationOwners
         (Google, GoogleMedia, Messenger, Voice, Instagram, Hermes) = (google, googleMedia, messenger, voice, instagram, hermes);
         Unowned = new UnownedConversations(log);
         unowned = new(Unowned.Tag, _ => Unowned, _ => Unowned, () => [], _ => false) { ChangesSentMessages = false };
-        // Each account is looked up when asked, so a lookup made before the server has its accounts answers for the first
-        // one. An account a client still names after its removal is refused by ProviderAccounts, in its own words.
+        // Each account is looked up when asked, so a lookup made before the server has its accounts answers for the
+        // first one. An account a client still names after its removal is refused by ProviderAccounts, in its own
+        // words.
         var googleService = new ConversationService(ServiceTags.GoogleMessages, id => Accounts?.Google(id) ?? google,
             id => Accounts?.GoogleMedia(id) ?? googleMedia, () => Accounts?.Googles ?? [google], GoogleMediaBackend.OwnsMedia)
             { SendsTyping = true, WarmKey = GoogleMediaBackend.WarmKey };
@@ -41,8 +42,9 @@ internal sealed class ConversationOwners
             id => Accounts?.Messenger(id) ?? messenger, () => Accounts?.Messengers ?? [messenger], MessengerModels.OwnsMedia)
         {
             SendsTyping = true,
-            // Messenger photos are kept in the same encrypted cache as Google Messages', so a conversation seen before draws them at
-            // once on the next launch, before Messenger has reconnected; link cards' pictures the helper made are among them.
+            // Messenger photos are kept in the same encrypted cache as Google Messages', so a conversation seen before
+            // draws them at once on the next launch, before Messenger has reconnected; link cards' pictures the helper
+            // made are among them.
             ImageKey = MessengerBackend.ImageCacheKey,
             ClipKey = MessengerBackend.ClipCacheKey,
             WarmKey = picture => MessengerBackend.ImageCacheKey(picture, inline: true),
@@ -51,20 +53,23 @@ internal sealed class ConversationOwners
         var voiceService = new ConversationService(ServiceTags.GoogleVoice, _ => voice, _ => voice, () => [voice], GoogleVoiceModels.OwnsMedia)
             { ChangesSentMessages = false, ImageKey = (attachment, _) => attachment.Id, WarmKey = picture => picture.Id };
         // Every read is a request on the real account; Instagram announces only what arrives, and a poll names only the
-        // newest of what arrived since the last. It alone keeps some messages in part: the list's words for a photo or a share.
+        // newest of what arrived since the last. It alone keeps some messages in part: the list's words for a photo or
+        // a share.
         var instagramService = new ConversationService(ServiceTags.Instagram, id => Accounts?.Instagram(id) ?? instagram,
             id => Accounts?.Instagram(id) ?? instagram, () => Accounts?.Instagrams ?? [instagram], InstagramIdentity.OwnsMedia)
         {
             SendsTyping = true,
             HoldsPartialCopies = true,
-            // Kept by the picture's and the clip's own ids, which name the same one in every helper session (Instagram's urls expire):
-            // each one read again is a request of the real account. Never warmed ahead, for the same reason.
+            // Kept by the picture's and the clip's own ids, which name the same one in every helper session
+            // (Instagram's urls expire): each one read again is a request of the real account. Never warmed ahead, for
+            // the same reason.
             ImageKey = InstagramBackend.ImageCacheKey,
             ClipKey = clip => "instagram-clip:" + InstagramIdentity.NativeMedia(clip),
             HistoryFacts = new(ReadsCostBudget: true, EchoesOwnSends: false, EventsNameEveryArrival: false),
         };
-        // Hermes keeps its read state here alone and tells no service, so private reading has nothing to hold back, and it
-        // only ever reports its own working line into its threads. With no Hermes on this server its threads are nobody's.
+        // Hermes keeps its read state here alone and tells no service, so private reading has nothing to hold back, and
+        // it only ever reports its own working line into its threads. With no Hermes on this server its threads are
+        // nobody's.
         var hermesService = new ConversationService(ServiceTags.Hermes, _ => (IConversationService?)hermes ?? Unowned,
             _ => (IMediaService?)hermes ?? Unowned, () => hermes is null ? [] : [hermes], HermesBackend.OwnsMedia)
             { TellsReads = false, ChangesSentMessages = false, HistoryFacts = new(KeptOnServer: true) };
@@ -73,7 +78,8 @@ internal sealed class ConversationOwners
         mediaFallback = googleService;
     }
 
-    /// <summary>The added accounts, once the server has them: each service reads its account's backend from here.</summary>
+    /// <summary>The added accounts, once the server has them: each service reads its account's backend from
+    /// here.</summary>
     internal ProviderAccounts? Accounts { get; set; }
 
     /// <summary>Every service, in ServiceTags.All's order.</summary>
@@ -86,7 +92,8 @@ internal sealed class ConversationOwners
         return unowned;
     }
 
-    /// <summary>The account the id names, in the service whose prefix it carries; the refusal for an id no service owns.</summary>
+    /// <summary>The account the id names, in the service whose prefix it carries; the refusal for an id no service
+    /// owns.</summary>
     internal IConversationService Of(string id) => ServiceOf(id).Account(id);
 
     /// <summary>The media of the account a conversation id names, for an attachment sent there.</summary>
@@ -114,8 +121,8 @@ internal sealed class ConversationOwners
 }
 
 /// <summary>
-/// One service as the routers see it before any account is reached: its tag, the media names it claims, how the server's
-/// whole history reads it, and how an id finds its account. Everything an account answers is its backend's.
+/// One service as the routers see it before any account is reached: its tag, the media names it claims, how the
+/// server's whole history reads it, and how an id finds its account. Everything an account answers is its backend's.
 /// </summary>
 internal sealed class ConversationService(ServiceTag tag, Func<string, IConversationService> account, Func<string, IMediaService> media,
     Func<IEnumerable<IConversationService>> accounts, Func<MessageAttachment, bool> ownsMedia)
@@ -129,23 +136,27 @@ internal sealed class ConversationService(ServiceTag tag, Func<string, IConversa
     public bool AnyConnected => Accounts.Any(each => each.AnyConnected);
     public IEnumerable<ITypingService> TypingSources => Accounts.OfType<ITypingService>();
 
-    /// <summary>What the server's whole history reads and fills by (its budget, its echo of sends, its events).</summary>
+    /// <summary>What the server's whole history reads and fills by (its budget, its echo of sends, its
+    /// events).</summary>
     public HistoryFacts HistoryFacts { get; init; } = HistoryFacts.Plain;
-    /// <summary>Whether its read markers reach a service, so they pass PrivateReadingGate first and ReadDrift after.</summary>
+    /// <summary>Whether its read markers reach a service, so they pass PrivateReadingGate first and ReadDrift
+    /// after.</summary>
     public bool TellsReads { get; init; } = true;
     public bool HoldsPartialCopies { get; init; }
     /// <summary>Whether this account's typing is told to the other end.</summary>
     public bool SendsTyping { get; init; }
     /// <summary>
-    /// Whether the service can edit or remove a sent message at all. One that can has each edit and delete checked against its offer as it
-    /// goes (MessagingRouter); one that cannot refuses both in its own words, which say so better than "no longer".
+    /// Whether the service can edit or remove a sent message at all. One that can has each edit and delete checked
+    /// against its offer as it goes (MessagingRouter); one that cannot refuses both in its own words, which say so
+    /// better than a "too late" refusal.
     /// </summary>
     public bool ChangesSentMessages { get; init; } = true;
 
-    // The disk keys the router's cache keeps this service's media under. Each is the attachment's own and asks no account,
-    // so a picture or clip kept on disk is still drawn, played and saved from there for an added account since removed,
-    // or one not yet reconnected; only a cache miss reaches the account (MediaRouter).
-    /// <summary>A picture kept once read, so it draws at once on the next launch; null for one read fresh each time.</summary>
+    // The disk keys the router's cache keeps this service's media under. Each is the attachment's own and asks no
+    // account, so a picture or clip kept on disk is still drawn, played and saved from there for an added account since
+    // removed, or one not yet reconnected; only a cache miss reaches the account (MediaRouter).
+    /// <summary>A picture kept once read, so it draws at once on the next launch; null for one read fresh each
+    /// time.</summary>
     public Func<MessageAttachment, bool, string?> ImageKey { get; init; } = (_, _) => null;
     /// <summary>A GIF delivered as a clip, so it plays without a download; null where its clips are not kept.</summary>
     public Func<MessageAttachment, string?> ClipKey { get; init; } = _ => null;
@@ -156,7 +167,7 @@ internal sealed class ConversationService(ServiceTag tag, Func<string, IConversa
 /// <summary>
 /// The answer for an id no service owns. An action is refused as unavailable and logged with the id's prefix alone; a
 /// question about it (connected? can it be read here?) is answered no, without a line, since lists ask those often.
-/// Typing goes nowhere, as it always did for such an id.
+/// Typing goes nowhere.
 /// </summary>
 internal sealed class UnownedConversations(Action<string> log) : IConversationService, IMediaService
 {
@@ -204,7 +215,8 @@ internal sealed class UnownedConversations(Action<string> log) : IConversationSe
     public Task<SendReceipt> SendAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken, string? caption) => Fail<SendReceipt>(chatId, "send_file");
     public Task<SendReceipt> SendBatchAsync(string chatId, IReadOnlyList<AttachmentFile> files, CancellationToken cancellationToken) => Fail<SendReceipt>(chatId, "send_batch");
 
-    // Reached only for Hermes' media on a server with no Hermes: any other attachment nothing claims is Google's (ConversationOwners.OfMedia).
+    // Reached only for Hermes' media on a server with no Hermes: any other attachment nothing claims is Google's
+    // (ConversationOwners.OfMedia).
     public Task<byte[]> ReadImageAsync(MessageAttachment attachment, CancellationToken cancellationToken, bool inline) => Fail<byte[]>("", "image");
     public Task CopyToAsync(MessageAttachment attachment, Stream destination, CancellationToken cancellationToken) => Fail("", "copy");
     public bool CanSave(MessageAttachment attachment) => false;

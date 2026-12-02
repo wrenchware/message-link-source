@@ -5,18 +5,21 @@ using MessageLink.Core.Services;
 namespace MessageLink.Protocol;
 
 /// <summary>
-/// The client's copy of the server's pushed state (<see cref="ServerState"/>): what the proxies' synchronous members answer from, so a
-/// client on another machine needs no round trip for them. <see cref="RealtimeFeedProxy"/> feeds it from the event stream.
+/// The client's copy of the server's pushed state (<see cref="ServerState"/>): what the proxies' synchronous members
+/// answer from, so a client on another machine needs no round trip for them. <see cref="RealtimeFeedProxy"/> feeds it
+/// from the event stream.
 /// </summary>
 /// <remarks>
-/// <para><b>Before the first state</b> every answer is the conservative one: nothing connected, nothing configured, no capability, a
-/// limit of zero ("unknown capability means unavailable"). A client that wants no such gap primes the cache with a state it
-/// already holds (<see cref="Apply"/>): the in-process loopback does, from the host's builder, so the window never reads the gap.
-/// A real subscription cannot lack a state for long, because the server follows every resync with one.</para>
-/// <para><b>While the connection to the server is lost</b> (<see cref="MarkLost"/>) nothing is connected either, whatever the last state
-/// said; what the accounts and scopes are configured as stays. The next state, or a resumed subscription, ends it.</para>
-/// <para>Answers are read on any thread, from one immutable snapshot taken at the call. The events are raised on the thread that
-/// applied a state, which is not the interface thread.</para>
+/// <para><b>Before the first state</b> every answer is the conservative one: nothing connected, nothing configured, no
+/// capability, a limit of zero ("unknown capability means unavailable"). A client that wants no such gap primes the
+/// cache with a state it already holds (<see cref="Apply"/>): the in-process loopback does, from the host's builder, so
+/// the window never reads the gap. A real subscription cannot lack a state for long, because the server follows every
+/// resync with one.</para>
+/// <para><b>While the connection to the server is lost</b> (<see cref="MarkLost"/>) nothing is connected either,
+/// whatever the last state said; what the accounts and scopes are configured as stays. The next state, or a resumed
+/// subscription, ends it.</para>
+/// <para>Answers are read on any thread, from one immutable snapshot taken at the call. The events are raised on the
+/// thread that applied a state, which is not the interface thread.</para>
 /// </remarks>
 public sealed class ServerStateCache
 {
@@ -64,7 +67,8 @@ public sealed class ServerStateCache
     /// <summary>A state has been applied since this cache was made.</summary>
     public bool HasState => current is not null;
 
-    /// <summary>The connection to the server is lost: nothing counts as connected until a state or a resumed subscription says otherwise.</summary>
+    /// <summary>The connection to the server is lost: nothing counts as connected until a state or a resumed
+    /// subscription says otherwise.</summary>
     public bool IsLost => lost;
 
     /// <summary>The newest state applied, or none.</summary>
@@ -73,7 +77,8 @@ public sealed class ServerStateCache
     /// <summary>A state that differs from the last was applied (or the connection was lost or came back).</summary>
     public event EventHandler<ServerState>? StateChanged;
 
-    /// <summary>Each account's own change, with the same meaning as that account port's <c>Changed</c>: its snapshot differs, or the host said its conversation list changed.</summary>
+    /// <summary>Each account's own change, with the same meaning as that account port's <c>Changed</c>: its snapshot
+    /// differs, or the host said its conversation list changed.</summary>
     public event EventHandler? MessengerChanged;
     public event EventHandler? InstagramChanged;
     public event EventHandler? HermesChanged;
@@ -81,12 +86,14 @@ public sealed class ServerStateCache
     public event EventHandler? VoiceChanged;
 
     /// <summary>
-    /// The identity the server reported (Google paired, the key local data is filed under, the saved-message scopes) differs from the last one, or is
-    /// the first. Not raised by a state that carries none: the server then said nothing, and what was known stands.
+    /// The identity the server reported (Google paired, the key local data is filed under, the saved-message scopes)
+    /// differs from the last one, or is the first. Not raised by a state that carries none: the server then said
+    /// nothing, and what was known stands.
     /// </summary>
     public event EventHandler<ServerIdentity>? IdentityChanged;
 
-    /// <summary>The facts no state shows, as the server announced them (<see cref="Signal"/>). Raised on the thread that delivered them, which is not the interface thread.</summary>
+    /// <summary>The facts no state shows, as the server announced them (<see cref="Signal"/>). Raised on the thread
+    /// that delivered them, which is not the interface thread.</summary>
     public event EventHandler? SimsChanged;
     public event EventHandler? DefaultSmsAppChanged;
     public event EventHandler? ReconnectAbandoned;
@@ -94,9 +101,9 @@ public sealed class ServerStateCache
 
     /// <summary>
     /// Who is typing in one conversation, as the server sent it. Not part of the state: typing is ephemeral, so nothing
-    /// is kept here, a listener that comes later hears the next change, and a connection that is lost leaves the indicators to expire by
-    /// their own <c>ExpiresAt</c>. Raised on the thread that read the frame, which is not the interface thread; a listener must hand
-    /// the update on without waiting (<see cref="TypingProxy"/> does).
+    /// is kept here, a listener that comes later hears the next change, and a connection that is lost leaves the
+    /// indicators to expire by their own <c>ExpiresAt</c>. Raised on the thread that read the frame, which is not the
+    /// interface thread; a listener must hand the update on without waiting (<see cref="TypingProxy"/> does).
     /// </summary>
     public event EventHandler<TypingUpdate>? TypingArrived;
 
@@ -108,8 +115,9 @@ public sealed class ServerStateCache
     }
 
     /// <summary>
-    /// A provider caught up on messages after connecting, as the server announced it in its feed (<see cref="EventKinds.CaughtUp"/>). Like an
-    /// account signal it is not state: nothing is kept, and a listener that comes later hears the next one. Raised on the thread that delivered it.
+    /// A provider caught up on messages after connecting, as the server announced it in its feed
+    /// (<see cref="EventKinds.CaughtUp"/>). Like an account signal it is not state: nothing is kept, and a listener
+    /// that comes later hears the next one. Raised on the thread that delivered it.
     /// </summary>
     public event EventHandler<CaughtUpNotice>? CaughtUpArrived;
 
@@ -120,13 +128,16 @@ public sealed class ServerStateCache
         catch (Exception) { /* a listener that fails must not fail the feed */ }
     }
 
-    /// <summary>The server's own backup changed how it stands (protocol 26): a listener reads <c>server.backup.status</c> again. Raised on the thread that delivered it.</summary>
+    /// <summary>The server's own backup changed how it stands (protocol 26): a listener reads
+    /// <c>server.backup.status</c> again. Raised on the thread that delivered it.</summary>
     public event EventHandler? BackupChanged;
 
-    /// <summary>Contacts saved through the phone changed (protocol 29): a phone turned the setting on or off, or a request was submitted or answered. Raised on the thread that delivered it.</summary>
+    /// <summary>Contacts saved through the phone changed (protocol 29): a phone turned the setting on or off, or a
+    /// request was submitted or answered. Raised on the thread that delivered it.</summary>
     public event EventHandler? PhoneContactsChanged;
 
-    /// <summary>Raises the event an account signal names. A name this build does not know says nothing it can act on and is ignored.</summary>
+    /// <summary>Raises the event an account signal names. A name this build does not know says nothing it can act on
+    /// and is ignored.</summary>
     public void Signal(AccountSignal signal)
     {
         try
@@ -146,11 +157,12 @@ public sealed class ServerStateCache
     }
 
     /// <summary>
-    /// Takes a state the server pushed (or one a client primes the cache with). One identical to the last changes nothing and raises
-    /// nothing. Ends a lost connection. Returns whether it differed. A state that carries its position (the server's
-    /// <paramref name="epoch"/> and the <paramref name="seq"/> it was recorded at) is ignored when the cache already holds a newer one
-    /// of the same epoch: the client applies a state the moment its frame arrives, ahead of the answer that follows it
-    /// (<see cref="ProtocolClient"/>), and the feed then delivers it again, or older ones, which must not undo it.
+    /// Takes a state the server pushed (or one a client primes the cache with). One identical to the last changes
+    /// nothing and raises nothing. Ends a lost connection. Returns whether it differed. A state that carries its
+    /// position (the server's <paramref name="epoch"/> and the <paramref name="seq"/> it was recorded at) is ignored
+    /// when the cache already holds a newer one of the same epoch: the client applies a state the moment its frame
+    /// arrives, ahead of the answer that follows it (<see cref="ProtocolClient"/>), and the feed then delivers it
+    /// again, or older ones, which must not undo it.
     /// </summary>
     public bool Apply(ServerState state, string? epoch = null, long seq = 0)
     {
@@ -187,7 +199,8 @@ public sealed class ServerStateCache
         return true;
     }
 
-    /// <summary>The connection to the server was lost: what was connected is not any more, until the next state.</summary>
+    /// <summary>The connection to the server was lost: what was connected is not any more, until the next
+    /// state.</summary>
     public void MarkLost()
     {
         ServerState? announce = null;
@@ -201,8 +214,8 @@ public sealed class ServerStateCache
     }
 
     /// <summary>
-    /// A subscription began again. One that resumes (<paramref name="resync"/> false) means no state was missed, so what was last
-    /// known stands; one that starts with a resync is followed by a state, which ends the loss itself.
+    /// A subscription began again. One that resumes (<paramref name="resync"/> false) means no state was missed, so
+    /// what was last known stands; one that starts with a resync is followed by a state, which ends the loss itself.
     /// </summary>
     public void Resubscribed(bool resync)
     {
@@ -234,13 +247,15 @@ public sealed class ServerStateCache
 
     public MessengerAccountState Messenger => current is { } snapshot ? MessengerNow(snapshot) : NoMessenger;
     public InstagramAccountState Instagram => current is { } snapshot ? InstagramNow(snapshot) : NoInstagram;
-    /// <summary>Hermes as the newest state says it (protocol 31); none from an older server or one that does not run it.</summary>
+    /// <summary>Hermes as the newest state says it (protocol 31); none from an older server or one that does not run
+    /// it.</summary>
     public HermesAccountState Hermes => current?.State.Hermes ?? HermesAccountState.None;
     private static string HermesJson(Snapshot snapshot) => System.Text.Json.JsonSerializer.Serialize(snapshot.State.Hermes, ProtocolJson.Options);
     public GoogleMessagesAccountState Google => current is { } snapshot ? GoogleNow(snapshot) : NoGoogle;
     public IReadOnlyList<GoogleVoiceAccountState> VoiceAccounts => current?.Voice ?? [];
     public IReadOnlyList<string> VoiceKnownKeys => current?.VoiceKnownKeys ?? [];
-    /// <summary>The identity in the newest state, or none: before the first state, or from a server that sent none.</summary>
+    /// <summary>The identity in the newest state, or none: before the first state, or from a server that sent
+    /// none.</summary>
     public ServerIdentity? Identity => current?.State.Identity;
     public TypingState Typing => current?.Typing ?? new TypingState();
     public ServerLimits Limits => current?.Limits ?? new ServerLimits();
@@ -253,9 +268,11 @@ public sealed class ServerStateCache
 
     public bool IsScopeConnected(string scope) => !lost && current is { } snapshot && snapshot.Scopes.TryGetValue(scope, out var found) && found.Connected;
 
-    // A scope the server sent a row for answers for itself (Hermes, an added account). Otherwise the routers' rule: a Voice scope is configured when it names a
-    // known account; Messenger's, Instagram's and Hermes's by their own row (an added account's too, so one the server never named is not set up); every other
-    // scope string is Google's. Read by Google's flags, an added Messenger account's Disconnected on a server without Google was dropped as not set up.
+    // A scope the server sent a row for answers for itself (Hermes, an added account). Otherwise the routers' rule: a
+    // Voice scope is configured when it names a known account; Messenger's, Instagram's and Hermes's by their own row
+    // (an added account's too, so one the server never named is not set up); every other scope string is Google's. Read
+    // by Google's flags, an added Messenger account's Disconnected on a server without Google would be dropped as not
+    // set up.
     public bool IsConfigured(string scope)
     {
         if (current is not { } snapshot) return false;
@@ -271,7 +288,8 @@ public sealed class ServerStateCache
         scope.StartsWith(ProviderScopes.Google, StringComparison.Ordinal) && current is { } snapshot
         && snapshot.Scopes.TryGetValue(scope, out var found) && found.NeedsSignInOnly;
 
-    // A scope's own row, or a conversation's by the server's scope for it (an added account's own, not its service's first).
+    // A scope's own row, or a conversation's by the server's scope for it (an added account's own, not its service's
+    // first).
     public bool WaitsOnSignIn(string scopeOrChatId) =>
         (current is { } snapshot && snapshot.Scopes.TryGetValue(scopeOrChatId, out var own) ? own : ScopeOf(scopeOrChatId)) is { WaitsOnSignIn: true };
 
@@ -281,18 +299,20 @@ public sealed class ServerStateCache
 
     public WindowReads WindowReadsFor(string chatId) => ScopeOf(chatId)?.WindowReads ?? WindowReads.Never;
 
-    /// <summary>Whether the attachment's own scope saves it now. A draft this client made itself is the caller's to know. A scheduled message's file is the server's own
-    /// (protocol 37), saved from it whatever its service's scope says.</summary>
+    /// <summary>Whether the attachment's own scope saves it now. A draft this client made itself is the caller's to
+    /// know. A scheduled message's file is the server's own (protocol 37), saved from it whatever its service's scope
+    /// says.</summary>
     public bool CanSave(MessageAttachment attachment) =>
         ScheduledFiles.TryParse(attachment.Id, out _, out _) ? !lost && current is not null
         : !lost && ProviderScopes.OfAttachment(attachment) is { } scope && current is { } snapshot && snapshot.Scopes.TryGetValue(scope, out var found) && found.CanSave;
 
     /// <summary>
-    /// The router's rule for drawing several photos at once: the conversation's scope allows it, and two to the batch limit of the
-    /// files are still pictures (a GIF is not one).
+    /// The router's rule for drawing several photos at once: the conversation's scope allows it, and two to the batch
+    /// limit of the files are still pictures (a GIF is not one).
     /// </summary>
     public bool DrawsPhotosAtOnce(string chatId, IReadOnlyList<AttachmentFile> files) =>
-        // An id that names no scope is Google's for connection questions, but only a conversation that says so is one it draws for.
+        // An id that names no scope is Google's for connection questions, but only a conversation that says so is one
+        // it draws for.
         chatId.StartsWith(ProviderScopes.Google, StringComparison.Ordinal) && ScopeOf(chatId) is { DrawsPhotosAtOnce: true } && current is { } snapshot && files.Count >= 2 && files.Count <= snapshot.Limits.BatchItemLimit
         && files.All(file => file.MimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) && !file.MimeType.Equals("image/gif", StringComparison.OrdinalIgnoreCase));
 

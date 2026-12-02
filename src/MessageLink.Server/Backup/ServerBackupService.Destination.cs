@@ -6,7 +6,8 @@ namespace MessageLink.Server.Backup;
 
 internal sealed partial class ServerBackupService
 {
-    // Where backups go (BackupLocation.cs); null until one is chosen or mapped. The schedule and page read it across threads.
+    // Where backups go (BackupLocation.cs); null until one is chosen or mapped. The schedule and page read it across
+    // threads.
     private volatile BackupLocation? location;
     private bool destinationUnreadable;
     private DateTimeOffset? destinationNotBefore;
@@ -14,13 +15,15 @@ internal sealed partial class ServerBackupService
 
     /// <summary>The file server shares are reached through: SMB, or the harness's own.</summary>
     internal IFileServer FileServer { get; init; } = new SmbFileServer();
-    // Made with the service, before any location: every sign-in to a file server, browsed, chosen or tested, waits on this one.
+    // Made with the service, before any location: every sign-in to a file server, browsed, chosen or tested, waits on
+    // this one.
     private readonly FileServerSignIns signIns;
     public bool DestinationUnreadable => destinationUnreadable;
 
     private BackupLocation Located(BackupDestination saved) => saved.Kind == "smb"
         ? new ShareBackupLocation(saved, () => FileServer, signIns, paths.Backup, time, () => AuthenticationBlocked,
-            // Only while it is still the location in use: a Restore list begun before another was chosen must not pause the new one's backups.
+            // Only while it is still the location in use: a Restore list begun before another was chosen must not pause
+            // the new one's backups.
             refusedBy => { if (ReferenceEquals(location, refusedBy)) RecordFailure("auth"); })
         : new LocalBackupLocation(saved);
 
@@ -56,8 +59,9 @@ internal sealed partial class ServerBackupService
             Subfolder: subfolder.Trim().Replace('/', '\\'), User: user, Domain: domain, Password: password), token);
 
     /// <summary>
-    /// The sign-in of the share in use, for the page to hold while a person browses that file server again without typing its password (ServerPage.BackupBrowse.cs);
-    /// null when the location isn't a share. Never put into a page, an address or a log.
+    /// The sign-in of the share in use, for the page to hold while a person browses that file server again without
+    /// typing its password (ServerPage.BackupBrowse.cs); null when the location isn't a share. Never put into a page,
+    /// an address or a log.
     /// </summary>
     public BackupDestination? SavedShare => location?.Saved is { Kind: "smb" } saved ? saved with { Id = null } : null;
 
@@ -65,8 +69,9 @@ internal sealed partial class ServerBackupService
     public string? LocalFolder => (location as LocalBackupLocation)?.Folder;
 
     /// <summary>
-    /// For the backup location's browser: a file server's shares (no share named) or the folders in a share's subfolder, with "ok" or why not. A sign-in that is
-    /// refused or a server that doesn't answer holds every browse and choice of a share for 30 seconds, as a failed choice of a share does: never a sign-in loop.
+    /// For the backup location's browser: a file server's shares (no share named) or the folders in a share's
+    /// subfolder, with "ok" or why not. A sign-in that is refused or a server that doesn't answer holds every browse
+    /// and choice of a share for 30 seconds, as a failed choice of a share does: never a sign-in loop.
     /// </summary>
     public async Task<ShareListing> BrowseSmbAsync(BackupDestination signIn, CancellationToken token)
     {
@@ -83,8 +88,8 @@ internal sealed partial class ServerBackupService
     }
 
     /// <summary>
-    /// For the browser's New folder on a share: a folder by a plain name in the share's subfolder, with the browser's own sign-in and its 30-second hold. "made",
-    /// "exists", "name", "path", "wait", or why the share refused.
+    /// For the browser's New folder on a share: a folder by a plain name in the share's subfolder, with the browser's
+    /// own sign-in and its 30-second hold. "made", "exists", "name", "path", "wait", or why the share refused.
     /// </summary>
     public async Task<string> MakeSmbFolderAsync(BackupDestination place, string? name, CancellationToken token)
     {
@@ -145,10 +150,11 @@ internal sealed partial class ServerBackupService
     }
 
     /// <summary>
-    /// Test, on the page's Backup location screen: the location in use gets the check a new choice gets (a test file written, read back, renamed and removed),
-    /// with its saved sign-in, and nothing is changed but what the check proves: a share whose refused sign-in paused backups works again, so they resume, and
-    /// one that refuses it now pauses them, as a refused backup would. "ok", "none" (no location), "busy", "wait" (a share's 30-second hold after a refused
-    /// sign-in or a server that didn't answer, which a failure here sets too), or why it failed.
+    /// Test, on the page's Backup location screen: the location in use gets the check a new choice gets (a test file
+    /// written, read back, renamed and removed), with its saved sign-in, and nothing is changed but what the check
+    /// proves: a share whose refused sign-in paused backups works again, so they resume, and one that refuses it now
+    /// pauses them, as a refused backup would. "ok", "none" (no location), "busy", "wait" (a share's 30-second hold
+    /// after a refused sign-in or a server that didn't answer, which a failure here sets too), or why it failed.
     /// </summary>
     public async Task<string> TestDestinationAsync(CancellationToken token)
     {
@@ -163,8 +169,9 @@ internal sealed partial class ServerBackupService
             catch (Exception e)
             {
                 var code = tested.ProbeFailure(e);
-                // The saved sign-in refused: the scheduled backup would only be refused too, so backups wait for it as they do when a backup is refused; a
-                // share that didn't answer holds the backup's next try as a failed backup does.
+                // The saved sign-in refused: the scheduled backup would only be refused too, so backups wait for it as
+                // they do when a backup is refused; a share that didn't answer holds the backup's next try as a failed
+                // backup does.
                 if (code == "auth") RecordFailure("auth");
                 else if (code == "unavailable") tested.Failed();
                 log($"server backup test outcome={code}");

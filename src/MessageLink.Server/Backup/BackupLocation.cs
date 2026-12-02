@@ -10,59 +10,68 @@ internal sealed record WrittenArchive(ServerBackupManifest Manifest, string Path
 internal sealed record StoredBackup(ServerBackupManifest Manifest, string Name, long Bytes, PruneResult Pruned);
 
 /// <summary>
-/// Where the server's backups go, as the backup, its check, the restore, the status and the page's Test use it: a folder the server can open
-/// (<see cref="LocalBackupLocation"/>) or a folder on a file server (<see cref="ShareBackupLocation"/>). Everything that differs between the two is here, so the
-/// service asks the same of either.
+/// Where the server's backups go, as the backup, its check, the restore, the status and the page's Test use it: a
+/// folder the server can open (<see cref="LocalBackupLocation"/>) or a folder on a file server
+/// (<see cref="ShareBackupLocation"/>). Everything that differs between the two is here, so the service asks the same
+/// of either.
 /// </summary>
 internal abstract class BackupLocation(BackupDestination saved)
 {
     protected static readonly TimeSpan TemporaryAge = TimeSpan.FromHours(1);
 
-    /// <summary>The location as <c>destination.protected</c> keeps it, its share's sign-in included: never put into a page, an address or a log.</summary>
+    /// <summary>The location as <c>destination.protected</c> keeps it, its share's sign-in included: never put into a
+    /// page, an address or a log.</summary>
     public BackupDestination Saved { get; } = saved;
 
     /// <summary>The local path, or the share's <c>\\server\share\folder</c>.</summary>
     public string Display => Saved.Display;
 
-    /// <summary>Whether a backup is written here first and then copied over (a share), which the progress shows as a step of its own.</summary>
+    /// <summary>Whether a backup is written here first and then copied over (a share), which the progress shows as a
+    /// step of its own.</summary>
     public abstract bool Copies { get; }
 
-    /// <summary>How many of this install's backups are kept here, for the status: never waits on a network (a share answers with what it held at its last look).</summary>
+    /// <summary>How many of this install's backups are kept here, for the status: never waits on a network (a share
+    /// answers with what it held at its last look).</summary>
     public abstract int Kept(string install);
 
     /// <summary>A test file written, read back, renamed and removed, and the folder listed. Throws why not.</summary>
     public abstract Task ProbeAsync(CancellationToken token);
 
-    /// <summary>Why a probe failed, in the words the page's Test says (<c>write</c> only when the file read back differently).</summary>
+    /// <summary>Why a probe failed, in the words the page's Test says (<c>write</c> only when the file read back
+    /// differently).</summary>
     public abstract string ProbeFailure(Exception failure);
 
     /// <summary>Leftovers of a backup that stopped part way, removed at the schedule's first look: how many.</summary>
     public abstract int SweepAtStart(string install, DateTimeOffset now);
 
     /// <summary>
-    /// A backup: <paramref name="write"/> writes the archive into the folder it is given, and this puts it in place under a free name and prunes this install's
-    /// older ones, keeping what <paramref name="keep"/> names. Throws <see cref="BackupFailedException"/> or <see cref="BackupDestinationException"/>.
+    /// A backup: <paramref name="write"/> writes the archive into the folder it is given, and this puts it in place
+    /// under a free name and prunes this install's older ones, keeping what <paramref name="keep"/> names. Throws
+    /// <see cref="BackupFailedException"/> or <see cref="BackupDestinationException"/>.
     /// </summary>
     public abstract StoredBackup Write(string install, DateTimeOffset now, Func<string, WrittenArchive> write, Func<ServerBackupManifest, string, HashSet<string>> keep,
         ServerBackupProgress? progress, CancellationToken token);
 
-    /// <summary>Reads the newest backup (the one last written when it is still there) back the way a restore would, restoring nothing.</summary>
+    /// <summary>Reads the newest backup (the one last written when it is still there) back the way a restore would,
+    /// restoring nothing.</summary>
     public abstract BackupCheckResult Check(BackupSettings current, string password, CancellationToken token);
 
     /// <summary>The backup files here, newest first, for Restore to list.</summary>
     public abstract IReadOnlyList<BackupListing> Backups(CancellationToken token);
 
-    /// <summary>Copies one backup file out, for a restore to review and apply from a copy nothing else changes.</summary>
+    /// <summary>Copies one backup file out, for a restore to review and apply from a copy nothing else
+    /// changes.</summary>
     public abstract void Download(string name, Stream output, CancellationToken token);
 
-    /// <summary>A backup here failed: a share holds its next sign-in for 30 seconds, as a failed backup there always did.</summary>
+    /// <summary>A backup here failed: a share holds its next sign-in for 30 seconds.</summary>
     public virtual void Failed() { }
 
     /// <summary>The location answered (a Test passed), ending that hold.</summary>
     public virtual void Answered() { }
 }
 
-/// <summary>A folder the server opens itself. It is never made here: one that is not there is a mapping that went missing.</summary>
+/// <summary>A folder the server opens itself. It is never made here: one that is not there is a mapping that went
+/// missing.</summary>
 internal sealed class LocalBackupLocation(BackupDestination saved) : BackupLocation(saved)
 {
     public string Folder => Saved.Local!;
@@ -104,7 +113,8 @@ internal sealed class LocalBackupLocation(BackupDestination saved) : BackupLocat
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return 0; }
     }
 
-    // Under a temporary name beside the final one, then moved into place, as a PC backup is (the archive's writer does both).
+    // Under a temporary name beside the final one, then moved into place, as a PC backup is (the archive's writer does
+    // both).
     public override StoredBackup Write(string install, DateTimeOffset now, Func<string, WrittenArchive> write, Func<ServerBackupManifest, string, HashSet<string>> keep,
         ServerBackupProgress? progress, CancellationToken token)
     {
@@ -139,8 +149,9 @@ internal sealed class LocalBackupLocation(BackupDestination saved) : BackupLocat
 }
 
 /// <summary>
-/// A folder on a file server, reached with the sign-in kept with it. One session per operation (the share drops idle ones), and a sign-in the file server
-/// refuses pauses backups (<paramref name="refused"/>) until a Test or a new choice proves it again (<paramref name="paused"/>): never a sign-in loop.
+/// A folder on a file server, reached with the sign-in kept with it. One session per operation (the share drops idle
+/// ones), and a sign-in the file server refuses pauses backups (<paramref name="refused"/>) until a Test or a new
+/// choice proves it again (<paramref name="paused"/>): never a sign-in loop.
 /// </summary>
 internal sealed class ShareBackupLocation(BackupDestination saved, Func<IFileServer> server, FileServerSignIns signIns, string scratchRoot, TimeProvider time,
     Func<bool> paused, Action<BackupLocation> refused) : BackupLocation(saved)
@@ -154,7 +165,8 @@ internal sealed class ShareBackupLocation(BackupDestination saved, Func<IFileSer
 
     public override async Task ProbeAsync(CancellationToken token)
     {
-        // One sign-in to a file server at a time, held back for 30 seconds after one was refused or not answered, browsed or chosen.
+        // One sign-in to a file server at a time, held back for 30 seconds after one was refused or not answered,
+        // browsed or chosen.
         await signIns.RunAsync(() =>
         {
             using var share = server().Open(Saved, token);
@@ -171,9 +183,10 @@ internal sealed class ShareBackupLocation(BackupDestination saved, Func<IFileSer
     public override StoredBackup Write(string install, DateTimeOffset now, Func<string, WrittenArchive> write, Func<ServerBackupManifest, string, HashSet<string>> keep,
         ServerBackupProgress? progress, CancellationToken token)
     {
-        // A session only to reach the share (so an unreachable one fails before the archive is written) and sweep its leftovers. Then the archive is written
-        // with no session open, and a new one publishes: the client sends no keep-alives, and a share that drops idle sessions (Windows after 15 minutes)
-        // failed every long backup at its publish.
+        // A session only to reach the share (so an unreachable one fails before the archive is written) and sweep its
+        // leftovers. Then the archive is written with no session open, and a new one publishes: the client sends no
+        // keep-alives, and a share that drops idle sessions (Windows after 15 minutes) would fail every long backup at
+        // its publish.
         using (var first = Open(token))
             foreach (var old in first.List().Where(f => BackupFolder.IsOwnTemporaryName(f.Name, install) && now - f.Written > TemporaryAge))
                 first.Delete(old.Name);
@@ -214,11 +227,13 @@ internal sealed class ShareBackupLocation(BackupDestination saved, Func<IFileSer
                 BackupFolder.OrderOwnNames(files.Select(f => f.Name), current.Install!).FirstOrDefault();
             if (name is null) return new(BackupCheckOutcome.Missing);
             var entry = files.Single(f => f.Name == name);
-            // Known from the listing, as a local folder knows it from its own: downloading it to read it would make the share's host fetch it first.
+            // Known from the listing, as a local folder knows it from its own: downloading it to read it would make the
+            // share's host fetch it first.
             if (entry.OnlineOnly) return new(BackupCheckOutcome.OnlineOnly, name);
             var local = Path.Combine(scratch, name);
             try { using var output = File.Create(local); share.Download(name, output); }
-            // The share answered that another program holds it: in use, checked again shortly, and no reason to hold off the share.
+            // The share answered that another program holds it: in use, checked again shortly, and no reason to hold
+            // off the share.
             catch (BackupDestinationException refused) when (refused.InUse) { return new(BackupCheckOutcome.InUse, name); }
             File.SetLastWriteTimeUtc(local, entry.Written.UtcDateTime);
             return BackupReadBack.Run(scratch, current.Install!, name, password, token, current.PasswordSetAt);
@@ -268,15 +283,17 @@ internal sealed class ShareBackupLocation(BackupDestination saved, Func<IFileSer
 
     internal static void RemoveScratch(string scratch)
     {
-        // Contains only ciphertext we created, with no child directories or links.
+        // Contains only ciphertext the server created, with no child directories or links.
         try { foreach (var file in Directory.GetFiles(scratch)) File.Delete(file); Directory.Delete(scratch); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>
-    /// A share's delete for pruning (<see cref="BackupFolder.Prune(IEnumerable{string}, string, Action{string}, IEnumerable{string}?, int)"/>): a file the share
-    /// refuses or no longer has is passed over as a local one is, but once the share stops answering every name left is passed over without asking it again, so
-    /// a session that dropped after the publish costs one timeout and never fails the backup it already holds. The next backup prunes again.
+    /// A share's delete for pruning
+    /// (<see cref="BackupFolder.Prune(IEnumerable{string}, string, Action{string}, IEnumerable{string}?, int)"/>): a
+    /// file the share refuses or does not have is passed over as a local one is, but once the share stops answering
+    /// every name left is passed over without asking it again, so a session that dropped after the publish costs one
+    /// timeout and never fails the backup it already holds. The next backup prunes again.
     /// </summary>
     internal static Action<string> WhileAnswering(Action<string> delete)
     {
@@ -296,15 +313,17 @@ internal sealed class ShareBackupLocation(BackupDestination saved, Func<IFileSer
 }
 
 /// <summary>
-/// The page's sign-ins to file servers (browse, New folder, a choice of a share, Test): one at a time, the hold read after the one before has finished, so two
-/// requests at once can't both get past it; and one that was refused or not answered holds the next for 30 seconds, a local folder never (it signs in to nothing).
+/// The page's sign-ins to file servers (browse, New folder, a choice of a share, Test): one at a time, the hold read
+/// after the one before has finished, so two requests at once can't both get past it; and one that was refused or not
+/// answered holds the next for 30 seconds, a local folder never (it signs in to nothing).
 /// </summary>
 internal sealed class FileServerSignIns(TimeProvider time)
 {
     private readonly SemaphoreSlim one = new(1, 1);
     private DateTimeOffset? notBefore;
 
-    /// <summary>Runs one sign-in. Throws <see cref="BackupDestinationException"/> <c>wait</c> during the hold, without signing in.</summary>
+    /// <summary>Runs one sign-in. Throws <see cref="BackupDestinationException"/> <c>wait</c> during the hold, without
+    /// signing in.</summary>
     public async Task<T> RunAsync<T>(Func<T> signIn, CancellationToken token)
     {
         await one.WaitAsync(token).ConfigureAwait(false);
@@ -324,11 +343,13 @@ internal sealed class FileServerSignIns(TimeProvider time)
 
     public bool Held => notBefore > time.GetUtcNow();
 
-    /// <summary>Holds the next sign-in for 30 seconds: a file server that refused the sign-in or didn't answer.</summary>
+    /// <summary>Holds the next sign-in for 30 seconds: a file server that refused the sign-in or didn't
+    /// answer.</summary>
     public void Hold() => notBefore = time.GetUtcNow() + TimeSpan.FromSeconds(30);
 }
 
-/// <summary>What the server asks of a file server: its shares or a folder's folders, a new folder, and a session in one share's folder.</summary>
+/// <summary>What the server asks of a file server: its shares or a folder's folders, a new folder, and a session in one
+/// share's folder.</summary>
 internal interface IFileServer
 {
     ShareListing Browse(BackupDestination signIn, CancellationToken token);
@@ -346,7 +367,8 @@ internal interface IShareSession : IDisposable
     void Probe();
 }
 
-/// <summary>The file server over SMB (<see cref="SmbBackupDestination"/>); only the isolated fixture changes the port.</summary>
+/// <summary>The file server over SMB (<see cref="SmbBackupDestination"/>); only the isolated fixture changes the
+/// port.</summary>
 internal sealed class SmbFileServer(int port = 445) : IFileServer
 {
     public ShareListing Browse(BackupDestination signIn, CancellationToken token) => SmbBackupDestination.Browse(signIn, token, port);

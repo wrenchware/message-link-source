@@ -4,10 +4,11 @@ using MessageLink.Protocol;
 namespace MessageLink.Server.Windows;
 
 /// <summary>
-/// The server's end of the local transport: one <see cref="PipeServer"/> on the user's pipe, and a <see cref="ProtocolDispatcher"/>
-/// for each client it admits, every one over the same <see cref="ProtocolServices"/> and the same <see cref="OperationJournal"/>. The server's state,
-/// its event log and its journal are therefore one thing however many clients are connected, and a client that comes back finds what it started.
-/// It is plain C# so the harness runs it against a pipe of its own name; the real pipe is opened only by <c>MessageLinkServer.exe</c>.
+/// The server's end of the local transport: one <see cref="PipeServer"/> on the user's pipe, and a
+/// <see cref="ProtocolDispatcher"/> for each client it admits, every one over the same <see cref="ProtocolServices"/>
+/// and the same <see cref="OperationJournal"/>. The server's state, its event log and its journal are therefore one
+/// thing however many clients are connected, and a client that comes back finds what it started. It is plain C# so the
+/// harness runs it against a pipe of its own name; the real pipe is opened only by <c>MessageLinkServer.exe</c>.
 /// </summary>
 internal sealed class ServerPipe(string pipeName, ClientToken token, ProtocolServices services, OperationJournal journal, string version, Action<string> log,
     Func<bool>? stopping = null) : IAsyncDisposable
@@ -18,7 +19,8 @@ internal sealed class ServerPipe(string pipeName, ClientToken token, ProtocolSer
     private int stopped;
     private bool draining;
 
-    /// <summary>The most clients that may be in the door at once, set before <see cref="StartAsync"/> (see <see cref="PipeServer.MaxPending"/>).</summary>
+    /// <summary>The most clients that may be in the door at once, set before <see cref="StartAsync"/> (see
+    /// <see cref="PipeServer.MaxPending"/>).</summary>
     public int MaxPending { get; set; } = 8;
 
     /// <summary>How many admitted clients are connected now.</summary>
@@ -29,7 +31,8 @@ internal sealed class ServerPipe(string pipeName, ClientToken token, ProtocolSer
 
     public PipeServer Host => host ?? throw new InvalidOperationException("The pipe has not started.");
 
-    /// <summary>Makes the client token if there is none and takes the pipe. False when another process has the name; that is logged as <c>server start refused reason=pipe_taken</c> and nothing was left open.</summary>
+    /// <summary>Makes the client token if there is none and takes the pipe. False when another process has the name;
+    /// that is logged as <c>server start refused reason=pipe_taken</c> and nothing was left open.</summary>
     public async Task<bool> StartAsync()
     {
         var listening = new PipeServer(pipeName, token, Serve, log) { MaxPending = MaxPending };
@@ -49,8 +52,9 @@ internal sealed class ServerPipe(string pipeName, ClientToken token, ProtocolSer
     {
         var dispatcher = new ProtocolDispatcher(channel, services, version, served, log, journal);
         dispatchers[dispatcher] = true;
-        // After it is in the set, so that either the stop's snapshot holds it or this sees the stop: a connection accepted around the moment of the stop
-        // is never served. Draining it refuses its requests (unavailable); the connection itself is closed with the others.
+        // After it is in the set, so that either the stop's snapshot holds it or this sees the stop: a connection
+        // accepted around the moment of the stop is never served. Draining it refuses its requests (unavailable); the
+        // connection itself is closed with the others.
         if (Volatile.Read(ref draining) || stopping?.Invoke() == true) dispatcher.BeginDraining();
         // Only a connection that presented the token gets here: PipeServer has logged and closed the others.
         log("protocol connection accepted");
@@ -64,8 +68,9 @@ internal sealed class ServerPipe(string pipeName, ClientToken token, ProtocolSer
     }
 
     /// <summary>
-    /// From now on every connection, the ones open and any accepted later, refuses its requests (<c>unavailable</c>); what each already accepted goes
-    /// on to its answer. The stop begins with this, ahead of waiting for the restore, and <see cref="StopAsync"/> repeats it harmlessly.
+    /// From now on every connection, the ones open and any accepted later, refuses its requests (<c>unavailable</c>);
+    /// what each already accepted goes on to its answer. The stop begins with this, ahead of waiting for the restore,
+    /// and <see cref="StopAsync"/> repeats it harmlessly.
     /// </summary>
     public void BeginDraining()
     {
@@ -75,9 +80,10 @@ internal sealed class ServerPipe(string pipeName, ClientToken token, ProtocolSer
     }
 
     /// <summary>
-    /// Closes the pipe the way a stopping server needs it: no new connection, then each connected client is given up to <paramref name="drain"/> to
-    /// have the answers to what it already asked written (new requests on those connections are refused <c>unavailable</c>), then every connection is
-    /// closed. Safe to call twice and before <see cref="StartAsync"/>.
+    /// Closes the pipe the way a stopping server needs it: no new connection, then each connected client is given up to
+    /// <paramref name="drain"/> to have the answers to what it already asked written (new requests on those connections
+    /// are refused <c>unavailable</c>), then every connection is closed. Safe to call twice and before
+    /// <see cref="StartAsync"/>.
     /// </summary>
     public async Task StopAsync(TimeSpan drain)
     {

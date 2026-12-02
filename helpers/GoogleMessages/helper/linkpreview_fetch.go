@@ -131,7 +131,7 @@ func previewPublicDial(lookup previewLookup, local previewLocalNetworks, dial pr
 		// Reject mixed public/private DNS answers too, then dial a checked IP
 		// directly. The transport retains the URL hostname for Host and TLS.
 		// A global IPv6 address is public by its range and can still be a
-		// neighbour on this computer's own network (the router, a printer), so
+		// neighbor on this computer's own network (the router, a printer), so
 		// anything on a network of this computer's is refused as well.
 		networks := local()
 		for _, ip := range addresses {
@@ -195,7 +195,7 @@ func onHostNetwork(ip netip.Addr, networks []netip.Prefix) bool {
 }
 
 // The networks of this computer's interface addresses, and for a global IPv6 address also the /64 it sits in: an
-// address given as /128 (DHCPv6, a temporary address) still has its neighbours in that /64.
+// address given as /128 (DHCPv6, a temporary address) still has its neighbors in that /64.
 func hostNetworkPrefixes(addresses []net.Addr) []netip.Prefix {
 	prefixes := []netip.Prefix{}
 	for _, address := range addresses {
@@ -214,7 +214,7 @@ func hostNetworkPrefixes(addresses []net.Addr) []netip.Prefix {
 				ones -= 96
 			}
 		}
-		// A length of zero (or a mask that is not one) says nothing about which addresses are neighbours, and taken as a
+		// A length of zero (or a mask that is not one) says nothing about which addresses are neighbors, and taken as a
 		// network it would refuse every address there is.
 		if bits == 0 || ones <= 0 {
 			continue
@@ -294,8 +294,8 @@ func publicPreviewURL(rawURL string) (*url.URL, error) {
 }
 
 // A page longer than limit is cut at limit when prefix is set, and refused otherwise. The tags a preview reads sit in the
-// head, and some pages are far longer than any head: a YouTube watch page is about 1.4 MB, with its og:image near 770 KB
-// (measured 2026-10-08), so refusing it whole lost every YouTube card. A picture is never cut.
+// head, and some pages are far longer than any head: a YouTube watch page measured about 1.4 MB, with its og:image near
+// 770 KB, so refusing it whole would lose every YouTube card. A picture is never cut.
 func (f *previewFetcher) get(ctx context.Context, rawURL, accept string, limit int64, prefix bool) ([]byte, *http.Response, error) {
 	u, err := publicPreviewURL(rawURL)
 	if err != nil {
@@ -498,10 +498,10 @@ func previewDimension(value string) int64 {
 	return n
 }
 
-// Many sites now publish their sharing picture only as WebP (a kayak-tour page shared in a Google conversation; this fetcher is the same file in both helpers),
-// which this fetcher refused, so its card lost its picture and the app said Google no longer stored it. The app is handed
-// JPEG, PNG or GIF whatever codecs Windows has, so a WebP is decoded here and drawn again: JPEG when it is opaque, PNG
-// when it has transparency, which JPEG would turn black. An animated WebP does not decode and stays refused, as before.
+// Many sites publish their sharing picture only as WebP (this fetcher is the same file in both helpers). Refused, the
+// card would lose its picture. The app is handed JPEG, PNG or GIF whatever codecs Windows has, so a WebP is decoded here
+// and drawn again: JPEG when it is opaque, PNG when it has transparency, which JPEG would turn black. An animated WebP
+// does not decode and stays refused.
 func webpAsJPEGOrPNG(body []byte, config image.Config) ([]byte, string, error) {
 	if int64(config.Width)*int64(config.Height) > previewWebPPixelLimit {
 		return nil, "", errPreviewResponse

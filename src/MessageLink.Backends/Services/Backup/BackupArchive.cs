@@ -21,8 +21,8 @@ internal sealed record BackupManifest(string Format, int Version, DateTimeOffset
 
 /// <summary>
 /// The payload inside a PC's backup file: a ZIP of manifest.json, local.json (the local stores) and Messenger's history
-/// pages exactly as the helper exported them, one entry each, in order. The PC no longer writes one (the harness does,
-/// PcBackupFixture); a server still restores one.
+/// pages exactly as the helper exported them, one entry each, in order. An earlier format: the harness writes one
+/// (PcBackupFixture), and a server restores one.
 /// </summary>
 internal static class BackupArchive
 {
@@ -67,8 +67,9 @@ internal sealed class BackupContents : IDisposable
     public LocalStateSnapshot ReadLocal() =>
         Read<LocalStateSnapshot>(zip, BackupArchive.LocalEntry, BackupArchive.MaxLocal) ?? throw new BackupFileException(BackupFileFailure.Unreadable);
 
-    /// <summary>Messenger's pages in the order they were exported, each parsed only when it is reached. A page this build does not read is refused here, at
-    /// the check, the preview and the restore, rather than once Messenger is signed in again: Retired for one in the format's earlier name, Unreadable otherwise.</summary>
+    /// <summary>Messenger's pages in the order they were exported, each parsed only when it is reached. A page this
+    /// build does not read is refused here, at the check, the preview and the restore, rather than once Messenger is
+    /// signed in again: Retired for one in the format's earlier name, Unreadable otherwise.</summary>
     public IEnumerable<JsonElement> ReadPages()
     {
         for (var number = 0; number < (Manifest.Messenger?.Pages ?? 0); number++)

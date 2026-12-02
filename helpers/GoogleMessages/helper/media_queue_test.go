@@ -217,8 +217,8 @@ func heldMediaBytes(a *adapter) int {
 }
 
 // Four originals whose size the message does not give, each 100 MiB, read at once: what is held for readers never
-// passes the budget, and every one is still read in the end (code review, round 3, 2026-10-13: each reserved nothing,
-// so all four ran and were held, 400 MiB against 200).
+// passes the budget, and every one is still read in the end (reserving nothing, all four would run and be held, 400 MiB
+// against 200).
 func TestUnknownSizeDownloadsStayWithinBudget(t *testing.T) {
 	a := &adapter{}
 	video := make([]byte, downloadLimit)

@@ -113,7 +113,7 @@ public interface IScheduledSendConditions
     /// <summary>
     /// Whether a conversation belongs to a service whose account must be known to keep or send a message for it (Messenger: its ids name no account). Where it does and the account
     /// cannot be told, a message is refused instead of being kept with none, since one kept with none is sent from whichever account is signed in later. False by default: the in-process
-    /// app, as it was, keeps one.
+    /// app keeps one.
     /// </summary>
     bool ExpectsAccount(string chatId) => false;
     /// <summary>

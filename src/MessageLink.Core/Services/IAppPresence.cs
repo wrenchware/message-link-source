@@ -1,6 +1,7 @@
 namespace MessageLink.Core.Services;
 
-/// <summary>Whether anybody could be looking at the application, for a provider that can poll less while nobody is.</summary>
+/// <summary>Whether anybody could be looking at the application, for a provider that can poll less while nobody
+/// is.</summary>
 public interface IAppPresence
 {
     bool Present { get; }

@@ -5,20 +5,24 @@ using MessageLink.Core.Services;
 namespace MessageLink.Server.Backup;
 
 /// <summary>
-/// The record a restore leaves (<c>&lt;data&gt;/restored.protected</c>, sealed with the server's own key), so a device that joined after the backup was made is told
-/// what happened rather than only that its token is unknown ("Restore: every case").
+/// The record a restore leaves (<c>&lt;data&gt;/restored.protected</c>, sealed with the server's own key), so a device
+/// that joined after the backup was made is told what happened rather than only that its token is unknown ("Restore:
+/// every case").
 /// </summary>
 /// <remarks>
-/// A device's token is checked against the list the backup brought back. One the list does not know was never in it: the device joined after the backup, or was forgotten
-/// in the restore's review, or was removed before the backup. The server cannot tell those apart (it keeps only the hashes of tokens it holds), and all of them have one
-/// way back, which is to ask to join again; so for <see cref="Window"/> after a restore an unknown token is refused with the word <c>restored</c>. A device removed
-/// after the restore is told only that it was removed: each removal from then on puts its token's hash here (<see cref="NoteRevokedAsync"/>), which is no more than
-/// devices.json held. Nothing here names a device or a person.
+/// A device's token is checked against the list the backup brought back. One the list does not know was never in it:
+/// the device joined after the backup, or was forgotten in the restore's review, or was removed before the backup. The
+/// server cannot tell those apart (it keeps only the hashes of tokens it holds), and all of them have one way back,
+/// which is to ask to join again; so for <see cref="Window"/> after a restore an unknown token is refused with the word
+/// <c>restored</c>. A device removed after the restore is told only that it was removed: each removal from then on puts
+/// its token's hash here (<see cref="NoteRevokedAsync"/>), which is no more than devices.json held. Nothing here names
+/// a device or a person.
 /// </remarks>
 internal sealed class RestoredMark
 {
     public const string FileName = "restored.protected";
-    /// <summary>How long an unknown token is answered as a device from before the restore. A device left off for longer is told only that its token is unknown.</summary>
+    /// <summary>How long an unknown token is answered as a device from before the restore. A device left off for longer
+    /// is told only that its token is unknown.</summary>
     public static readonly TimeSpan Window = TimeSpan.FromDays(365);
     private const int MaxRevoked = 256;
 
@@ -27,7 +31,8 @@ internal sealed class RestoredMark
     private readonly string path;
     private readonly IStateProtector protector;
     private readonly object gate = new();
-    // One write at a time, each of the newest record: two removals at once shared the temporary file, so one failed or an older list was left on the disk.
+    // One write at a time, each of the newest record: two removals at once would share the temporary file, so one would
+    // fail or leave an older list on the disk.
     private readonly SemaphoreSlim writing = new(1, 1);
     private Stored stored;
 
@@ -40,7 +45,8 @@ internal sealed class RestoredMark
     public static async Task WriteAsync(string path, IStateProtector protector, DateTimeOffset restoredAt, DateTimeOffset backupCreated) =>
         await SaveAsync(path, protector, new Stored(1, restoredAt, backupCreated, [])).ConfigureAwait(false);
 
-    /// <summary>The record, or null when there is none or it cannot be read (which then answers nothing specially).</summary>
+    /// <summary>The record, or null when there is none or it cannot be read (which then answers nothing
+    /// specially).</summary>
     public static async Task<RestoredMark?> LoadAsync(string path, IStateProtector protector)
     {
         try
@@ -52,7 +58,8 @@ internal sealed class RestoredMark
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or JsonException or CryptographicException or InvalidDataException) { return null; }
     }
 
-    /// <summary>Whether a token the device list does not know (by its SHA-256) is answered as a device from before the restore.</summary>
+    /// <summary>Whether a token the device list does not know (by its SHA-256) is answered as a device from before the
+    /// restore.</summary>
     public bool RefusesAsRestored(byte[] tokenHash, DateTimeOffset now)
     {
         lock (gate)
@@ -63,7 +70,8 @@ internal sealed class RestoredMark
         }
     }
 
-    /// <summary>Notes a device removed since the restore, by its token's hash, so it is told it was removed. The oldest notes go past <see cref="MaxRevoked"/>.</summary>
+    /// <summary>Notes a device removed since the restore, by its token's hash, so it is told it was removed. The oldest
+    /// notes go past <see cref="MaxRevoked"/>.</summary>
     public async Task NoteRevokedAsync(byte[] tokenHash)
     {
         lock (gate)

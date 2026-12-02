@@ -44,8 +44,8 @@ func (a *adapter) applyTable(ctx context.Context, tbl *table.LSTable) *changes {
 	var kept keepCost
 	defer func() {
 		if total := time.Since(entered); total >= slowApply {
-			// messages= used to count the conversations with touched messages, not the messages, which is how a
-			// fifteen-second write came to be read as eighteen rows. ids= is the number of messages.
+			// messages= is time spent writing messages; ids= is the number of messages, not of the conversations
+			// they touched.
 			logf("apply slow total=%dms rows=%dms kept=%dms identity=%dms deletions=%dms messages=%dms chats=%d ids=%d identityWrites=%d",
 				total.Milliseconds(), applied.Sub(entered).Milliseconds(), time.Since(applied).Milliseconds(),
 				kept.identity.Milliseconds(), kept.deletions.Milliseconds(), kept.messages.Milliseconds(),
@@ -107,14 +107,12 @@ func (s *store) visible(t *thread) bool {
 	return false
 }
 
-// Why ui.chat holds no such conversation, as one line of counts and states. Four conversations the server asks for at
-// every start were refused this way from 0.1.445 on without anyone telling which of visible's reasons it was. server= is
-// the tag the server's own lines give the conversation, so the two logs can be matched. paired says the key is an
-// encrypted address another conversation was paired with (its messages moved there); pairs says it is one. Also returns
-// ui.chat's code, always unknown_chat. reason=deleted is not a deletion to act on: retire marks a stand-in deleted when a
-// pairing replaces it, the same flag a deletion sets, so a code that made the app forget a "deleted" conversation
-// (4d4dcb04, taken back the same day after review) could erase the server's history of a conversation that was only
-// renumbered. Two of the three seen on 2026-11-28 were such stand-ins (paired=true).
+// Why ui.chat holds no such conversation, as one line of counts and states, so a refusal says which of visible's
+// reasons it was. server= is the tag the server's own lines give the conversation, so the two logs can be matched.
+// paired says the key is an encrypted address another conversation was paired with (its messages moved there); pairs
+// says it is one. Also returns ui.chat's code, always unknown_chat. reason=deleted is not a deletion to act on: retire
+// marks a stand-in deleted when a pairing replaces it, the same flag a deletion sets, so a code that made the app
+// forget a "deleted" conversation could erase the server's history of a conversation that was only renumbered.
 func (s *store) refusal(key int64) (string, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -148,8 +146,8 @@ func (s *store) refusal(key int64) (string, string) {
 			others++
 		}
 	}
-	// Who sent its messages: this account, and how many others (the nameless one-to-one of 2026-11-28 had nobody in it but
-	// this account, which may be a conversation with oneself).
+	// Who sent its messages: this account, and how many others (a nameless one-to-one with nobody in it but this
+	// account may be a conversation with oneself).
 	own, senders := 0, map[int64]bool{}
 	for _, sent := range s.messages[key] {
 		switch {
@@ -236,7 +234,7 @@ func (a *adapter) recoverGroupIdentity(jid int64, address waTypes.JID) {
 }
 
 // The encrypted envelope proves the transport and group/direct type even if no ordinary thread row was resent.
-// A direct chat JID names the peer (including for our own outgoing echoes); a group sender does not name its group.
+// A direct chat JID names the peer (including for this account's own outgoing echoes); a group sender does not name its group.
 func (s *store) encryptedIdentity(key, jid int64, server string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -376,7 +374,7 @@ func (m *messageStore) saveIdentityChecked(ctx context.Context, s *store) (writt
 		if jid == key || changed == 0 {
 			continue
 		}
-		// Move every persisted part of a message that arrived before its pairing. Updating body alone used to leave
+		// Move every persisted part of a message that arrived before its pairing. Updating body alone would leave
 		// ON CONFLICT(id) holding that message permanently under the temporary address after a restart.
 		for _, name := range []string{"encrypted_message", "encrypted_media", "message_attachment", "encrypted_reaction", "deleted_message"} {
 			if !write(`UPDATE `+name+` SET thread = ? WHERE thread = ?`, key, jid) {

@@ -51,11 +51,11 @@ type job struct {
 	refusal  string // answered without calling anything: a malformed frame or a method this helper does not have
 }
 
-// Calls still execute one at a time and in the order they arrived, so a.op and every ordering the app relies on are
-// what they were. What changed is that the pipe is read while one runs. A read the app has stopped waiting for — it
+// Calls execute one at a time and in the order they arrived, so a.op and every ordering the app relies on hold, but
+// the pipe is read while one runs. A read the app has stopped waiting for — it
 // sends {"cancel":id} for exactly those — is aborted if it is running and never started if it is queued, instead of
 // still asking Instagram and holding the conversation actually on screen behind it; and the end of input is seen at
-// once, where it used to wait up to two minutes for whatever was running. Every request still gets exactly one reply.
+// once, instead of after up to two minutes of whatever was running. Every request still gets exactly one reply.
 // cancelled, when set, counts each request answered request_cancelled, however it came to be.
 func dispatch(in io.Reader, out *output, call func(context.Context, request) (any, string), side map[string]sideCall, cancelled func()) error {
 	root, stop := context.WithCancel(context.Background())

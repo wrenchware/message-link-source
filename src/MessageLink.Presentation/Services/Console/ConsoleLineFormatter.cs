@@ -207,7 +207,7 @@ public sealed class ConsoleLineFormatter(MergedConversations? merges = null, Tim
     }
 
     /// <summary>
-    /// A Hermes thread's own lines, dim as events are: a note of ours ("Hermes isn't reachable.") as it is, and the prompt a repeat sent as
+    /// A Hermes thread's own lines, dim as events are: the app's own note ("Hermes isn't reachable.") as it is, and the prompt a repeat sent as
     /// "Scheduled: text" rather than as something you typed. Null for anything else.
     /// </summary>
     public static string? HermesNote(ActivityEntry entry)

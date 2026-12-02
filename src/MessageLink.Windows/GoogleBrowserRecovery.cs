@@ -8,12 +8,12 @@ using Windows.Foundation;
 namespace MessageLink.App;
 
 // What one service's recovery loads and keeps: the single page it opens, the navigations it allows on the way, the page
-// that means signed in, and the cookies it reads back. Voice's is the original; Google Messages' was added in 0.1.290.
+// that means signed in, and the cookies it reads back.
 internal sealed record GoogleRecoveryTarget(string Service, string Url, Func<string?, bool> AllowNavigation, Func<string?, bool> IsDone,
     string[] CookieUrls, Func<string, string, string, string?> ReadCookie, Func<IReadOnlyDictionary<string, string>, bool> IsComplete,
     string FailureMessage);
 
-// A deliberately non-interactive recovery path for a profile created by a Google sign-in window (Voice's or Messages').
+// A deliberately non-interactive recovery path for a profile created by a Google sign-in window (Voice's or Google Messages').
 // The message-only HWND is documented by WebView2 as an invisible controller host: no XAML Window is created, activated,
 // or shown. This does not replace interactive sign-in; redirects to account selection or sign-in are refused.
 internal static class GoogleBrowserRecovery
@@ -33,7 +33,7 @@ internal static class GoogleBrowserRecovery
     private static readonly SemaphoreSlim gate = new(1, 1);
     private static readonly ConcurrentDictionary<string, Task> deferredCleanups = new(StringComparer.Ordinal);
     // The page's own budget, from the moment this refresh has the browser; waiting for the other service's refresh to let
-    // go of it has its own. Both came out of the one 20 s, so a refresh queued behind Voice's at launch had less.
+    // go of it has its own, so a refresh queued behind Voice's at launch still gets its full 20 s.
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20), Queue = TimeSpan.FromSeconds(60);
 
     // The caller owns a non-null result and must clear it after it has handed the refreshed values to the protected
@@ -107,7 +107,7 @@ internal static class GoogleBrowserRecovery
                 catch
                 {
                     // Environment creation can outlive WaitAsync cancellation and touch the user-data folder later.
-                    // A new migration profile therefore transfers cleanup to the late operation before we return.
+                    // A new migration profile therefore transfers cleanup to the late operation before this returns.
                     cleanupDeferred = deleteProfileOnFailure;
                     TrackDeferredCleanup(profile.Id,
                         CleanupEnvironmentAsync(environmentTask, deleteProfileOnFailure ? profile : null));
@@ -205,7 +205,7 @@ internal static class GoogleBrowserRecovery
         {
             if (!args.IsSuccess || !target.IsDone(core.Source))
             {
-                // A page the target allows on its way (Google's account server, for Messages) may hand on to the next by
+                // A page the target allows on its way (Google's account server, for Google Messages) may hand on to the next by
                 // itself; the bounded timeout ends one that does not. Voice allows only its own page, so for Voice any
                 // other page still ends the recovery at once.
                 if (args.IsSuccess && target.AllowNavigation(core.Source)) return;

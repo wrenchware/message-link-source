@@ -5,8 +5,8 @@ namespace MessageLink.Presentation.Services;
 /// <summary>
 /// What one subscriber to a provider's typing has been told, so it is told only what changed. Each conversation window
 /// watches separately, while the conversations being watched are one shared set that the first watcher to see somebody
-/// stop removes. A second watcher never saw that conversation again, so it never said the typing ended, and its window
-/// went on showing "is typing…" until something unrelated redrew it. This also says so for every conversation that
+/// stop removes. Without this a second watcher never sees that conversation again, so it never says the typing ended, and its
+/// window goes on showing "is typing…" until something unrelated redraws it. This also says so for every conversation that
 /// has left the shared set while this watcher still had somebody typing in it.
 /// </summary>
 public sealed class TypingWatch
