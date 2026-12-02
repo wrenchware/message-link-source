@@ -298,6 +298,8 @@ internal sealed partial class ServerPage
         catch (RemoteSignInBusyException busy) { outcome = "busy"; words = BusyWords(busy.Face); }
         catch (NotSupportedException) { outcome = "not_supported"; words = Elsewhere(service, services); }
         catch (InvalidOperationException failure) when (ProtocolDispatcher.IsCodeWord(failure.Message)) { outcome = failure.Message; words = FailedWords(service, failure.Message); }
+        // Another account into a held slot, one already added: its own sentence says what to do, where the plain line would have the person try the same again (#325).
+        catch (MessageLink.App.Services.AccountRefusedException refused) { outcome = "account_refused reason=" + refused.Word; words = refused.Message; }
         catch (Exception failure) { outcome = "failed_" + failure.GetType().Name; words = FailedWords(service, null); }
         log($"page sign-in service={service} outcome={outcome}");
 

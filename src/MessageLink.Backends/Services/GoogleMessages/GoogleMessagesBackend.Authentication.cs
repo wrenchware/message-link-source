@@ -127,22 +127,27 @@ internal sealed partial class GoogleMessagesBackend
                 // Google no longer knows the pairing this renewal tried to keep, so renewing again cannot work: the state,
                 // the invisible refresh, the banner and the dialog turn to pairing as a new device.
                 if (renewing && ex.Message == "pairing_lost") MarkPairingLost("renew");
-                throw new BackendException(BackendFailure.AuthenticationRequired,ex.Message switch
-                {
-                    "wrong_account" => "Sign in with the same Google account already paired with this app.",
-                    "pair_start_failed" or "pair_finish_failed" => "Your phone did not finish connecting. Open Google Messages, go to Device pairing, and try again.",
-                    "authentication_required" => "Google did not accept this sign-in. Try signing in again.",
-                    "pairing_lost" => "Google no longer has this computer paired with your phone. Choose Pair as a new device.",
-                    "phone_unavailable" => "Your phone didn't answer, so the sign-in couldn't be checked. Open Google Messages on your phone and try again. Only if this computer is gone from Device pairing there, choose Pair as a new device.",
-                    var code when GooglePairingFailure.Message(code) is { } reason => reason,
-                    _ => "Couldn't finish Google sign-in. Check your phone connection and try again."
-                });
+                throw SignInFailure(ex.Message);
             }
             catch (Exception failure) { GoogleMessagesLog.Write($"sign_in failed reason={GoogleMessagesLog.Reason(failure)}"); throw; }
             finally { gate.Release(); }
         }
         finally { signingIn = false; }
     }
+
+    // What a sign-in the helper refused says. Another Google account than the paired one is an account refusal, so the server page and the sign-in window
+    // show its sentence rather than their plain line, which would have the person try the same account again.
+    internal static BackendException SignInFailure(string code) => code == "wrong_account"
+        ? new AccountRefusedException(AccountRefusal.GoogleWrongAccount)
+        : new BackendException(BackendFailure.AuthenticationRequired, code switch
+        {
+            "pair_start_failed" or "pair_finish_failed" => "Your phone did not finish connecting. Open Google Messages, go to Device pairing, and try again.",
+            "authentication_required" => "Google did not accept this sign-in. Try signing in again.",
+            "pairing_lost" => "Google no longer has this computer paired with your phone. Choose Pair as a new device.",
+            "phone_unavailable" => "Your phone didn't answer, so the sign-in couldn't be checked. Open Google Messages on your phone and try again. Only if this computer is gone from Device pairing there, choose Pair as a new device.",
+            var other when GooglePairingFailure.Message(other) is { } reason => reason,
+            _ => "Couldn't finish Google sign-in. Check your phone connection and try again."
+        });
 
     // A new pairing gives this computer a new device identity, but everything it keeps locally — pins, labels, linked
     // conversations, drafts, the saved archive — is filed under the old one. For the same Google account it stays filed

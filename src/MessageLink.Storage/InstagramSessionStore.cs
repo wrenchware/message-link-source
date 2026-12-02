@@ -76,6 +76,33 @@ public sealed class InstagramSessionStore(string root, IStateProtector protector
     /// <summary>Which account the app should resume, or null when there is none to resume.</summary>
     public async Task<string?> ActiveAccountAsync() => (await ReadPointerAsync()).Key;
 
+    /// <summary>
+    /// Whose the saved session is, for a sign-in into this slot to be held to: the account the pointer names, or, when a pointer is saved but can't be
+    /// read or names no account, the account its folder names. Null when nothing is saved or it can't be told.
+    /// </summary>
+    public async Task<string?> SavedAccountAsync() => SavedAccount(await ReadPointerAsync());
+
+    private string? SavedAccount((string? Key, string? Problem) pointer) => pointer.Key ?? (Untellable(pointer.Problem) ? SessionFolderAccount() : null);
+    private static bool Untellable(string? problem) => problem is "pointer_unreadable" or "pointer_invalid";
+
+    // The account an untellable pointer was written for: the slot's only account folder that never moved away, when it holds a session. The folder's name
+    // is the account key in the clear, so it still answers when the pointer was sealed by another Windows user. The pointer's own account always keeps its
+    // folder while the pointer stays (SaveSessionAsync writes the folder first, ForgetAsync deletes it last), so a folder a failed delete left behind makes
+    // two, which tell nobody, rather than naming an account removed from this slot.
+    private string? SessionFolderAccount()
+    {
+        try
+        {
+            var accounts = Path.Combine(root, "accounts");
+            if (!Directory.Exists(accounts)) return null;
+            var folders = Directory.EnumerateDirectories(accounts).Select(Path.GetFileName)
+                .Where(key => IsAccountKey(key) && !File.Exists(Path.Combine(AccountFolder(key!), MovedAwayFile)))
+                .Take(2).ToArray();
+            return folders is [var only] && File.Exists(SessionPath(only!)) ? only : null;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     // The account the pointer names, or which step found nothing to resume.
     private async Task<(string? Key, string? Problem)> ReadPointerAsync()
     {
@@ -159,14 +186,20 @@ public sealed class InstagramSessionStore(string root, IStateProtector protector
     }
 
     /// <summary>
-    /// Forgets one account completely. Signing out must leave nothing behind, and an account that is no longer the
-    /// active one must not keep answering for it.
+    /// Forgets one account completely, or with null the account the saved session is (<see cref="SavedAccountAsync"/>). Signing out must leave nothing
+    /// behind, and an account that is no longer the active one must not keep answering for it. A pointer that can't be read or names no account goes too:
+    /// otherwise it would keep the slot for an account that has signed out.
     /// </summary>
-    public async Task ForgetAsync(string accountKey)
+    public async Task ForgetAsync(string? accountKey)
     {
-        RequireAccountKey(accountKey);
-        if (await ActiveAccountAsync() == accountKey)
-            try { File.Delete(PointerPath); } catch (Exception) { /* Removing the account's own files still matters. */ }
+        if (accountKey is not null) RequireAccountKey(accountKey);
+        var pointer = await ReadPointerAsync();
+        accountKey ??= SavedAccount(pointer);
+        // The folder goes only once the pointer it answers for is gone: a pointer some program holds stays, and its account's folder with it, so the folder
+        // count never drops to a stale folder of another account while the pointer still keeps the slot (SessionFolderAccount).
+        if (Untellable(pointer.Problem) || pointer.Key is not null && pointer.Key == accountKey)
+            try { File.Delete(PointerPath); } catch (Exception) { return; }
+        if (accountKey is null) return;
         try { Directory.Delete(AccountFolder(accountKey), true); }
         catch (DirectoryNotFoundException) { /* Already gone. */ }
         catch (Exception) { /* A file held open elsewhere is reported by the next read failing, not by throwing here. */ }

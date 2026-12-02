@@ -116,7 +116,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         Task.FromResult(new BackendInfo("Instagram", "instameow", true));
 
     internal Func<string?, CancellationToken, Task>? ValidateAccount { get; set; }
-    internal Task<string?> SavedIdentityAsync() => store.ActiveAccountAsync();
+    // Whose the saved session is, for a sign-in into this slot (ProviderAccounts.BindAsync). The helper's account key is the identity itself.
+    internal Task<string?> SavedIdentityAsync() => store.SavedAccountAsync();
     public async Task<IReadOnlyList<ChatAccount>> GetAccountsAsync(CancellationToken cancellationToken = default)
     {
         var current = identity;
@@ -1216,7 +1217,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         {
             await CloseCoreAsync();
             await sessionWrites.WaitAsync();
-            try { if (key is not null) await store.ForgetAsync(key); }
+            // With no account known (a saved pointer nobody can read), the store forgets whatever is saved, so the slot doesn't stay held for it.
+            try { await store.ForgetAsync(key); }
             finally { sessionWrites.Release(); }
             identity = null;
             AccountName = null;

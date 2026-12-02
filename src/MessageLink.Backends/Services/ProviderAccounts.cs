@@ -67,7 +67,7 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
         if (!Supported(service) || string.IsNullOrEmpty(key)) throw new ArgumentException("Choose an account on the server page.");
         await LoadAsync(token);
         if (key == "new" && service == "google" && google.Files.SessionSaved && await google.SavedIdentityAsync() is null)
-            throw new BackendException(BackendFailure.Unsupported, UnknownGoogleIdentity);
+            throw new AccountRefusedException(AccountRefusal.GoogleNoIdentity);
         return key switch { "legacy" => null, "new" => await AddAsync(service, token, pending: true), _ => ByKey(key, service) };
     }
     internal async Task<Account> AddAsync(string service, CancellationToken token = default, bool pending = false)

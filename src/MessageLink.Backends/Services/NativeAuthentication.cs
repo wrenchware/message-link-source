@@ -22,13 +22,8 @@ internal sealed record NativeAuthenticationTarget(string Service, string? Slot, 
 internal static class NativeAuthenticationWire
 {
     internal const string Failed = "Sign-in did not finish. Return to the server page to try again.";
-    // Only these fixed identity refusals are safe to relay. Provider exceptions may carry URLs or credentials.
-    internal static string FailureText(Exception failure) => failure is MessageLink.Core.Backend.BackendException && failure.Message is
-        "The service did not provide a stable account identity." or
-        "Sign in with the same account. To use another account, choose Add account." or
-        "Reconnect the existing account before adding another account." or
-        "The existing Google Messages pairing has no stable account identity. Adding another account is unavailable with this pairing." or
-        "This account is already added. Use its Sign in again option." ? failure.Message : Failed;
+    // Only an account refusal is relayed. Provider exceptions may carry URLs or credentials.
+    internal static string FailureText(Exception failure) => failure is AccountRefusedException ? failure.Message : Failed;
     internal static string TicketPath(string root, string id) => AccountNamespace.ValidKey(id)
         ? Path.Combine(root, "Server", "Authentication", id + ".protected") : throw new ArgumentException("Invalid authentication request.");
     internal static async Task WriteAsync(Stream stream, NativeAuthenticationPacket packet, CancellationToken token)
@@ -72,7 +67,8 @@ internal static class NativeAuthenticationWire
     }
 }
 
-// What a Connect click got: a sign-in started, one already open (the page says so rather than that it failed), or refused.
+// What a Connect click got: a sign-in started, one already open (the page says so rather than that it failed), or refused. An account refusal while
+// choosing the account is thrown instead (AccountRefusedException), for the page to say.
 internal enum NativeAuthenticationStart { Started, Busy, Refused }
 
 // A page authorization owns exactly one authentication attempt. No normal client protocol or inbox is exposed by this pipe.
@@ -122,13 +118,16 @@ internal sealed class NativeAuthenticationHandoff(string root, IStateProtector p
             Finished = RunAsync(pipe, path, ticket, target, authorized);
             return NativeAuthenticationStart.Started;
         }
-        catch (Exception)
+        catch (Exception failure)
         {
             pipe?.Dispose();
             try { if (target?.End is { } end) await end(); } catch (Exception) { log("server desktop sign_in cleanup=failed"); }
-            if (path is not null) try { File.Delete(path); } catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { }
+            if (path is not null) try { File.Delete(path); } catch (Exception deleting) when (deleting is IOException or UnauthorizedAccessException) { }
             gate.Release();
             log("server desktop sign_in outcome=not_started step=" + step);
+            // The account chosen refused it (an older Google pairing with no identity can't take another account): the page says the refusal's sentence, where
+            // Refused would tell the person to open Message Link from Start, which can't help.
+            if (failure is AccountRefusedException) throw;
             return NativeAuthenticationStart.Refused;
         }
     }

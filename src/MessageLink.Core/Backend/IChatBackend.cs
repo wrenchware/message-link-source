@@ -16,7 +16,8 @@ public enum BackendFailure { Unavailable, AuthenticationRequired, Forbidden, Uns
     NotReady }
 
 // Safe to display. Never include response bodies or credentials in exception messages.
-public sealed class BackendException(BackendFailure failure, string message) : Exception(message)
+// Not sealed: an account refusal (AccountRefusedException) is one, so every face that relays a BackendException's message still does.
+public class BackendException(BackendFailure failure, string message) : Exception(message)
 {
     public BackendFailure Failure { get; } = failure;
     // The provider is putting this right by itself and says so when it has (a sign-in being renewed invisibly). Waited

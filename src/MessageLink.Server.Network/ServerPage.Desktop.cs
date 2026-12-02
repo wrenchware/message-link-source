@@ -96,6 +96,8 @@ internal sealed partial class ServerPage
         if (any) body.Append("</details>");
     }
 
+    private const string AccountRefusedDone = "account_refused_";
+
     private async Task DesktopSignInPostAsync(HttpContext context, IFormCollection form)
     {
         var service = form["service"].ToString();
@@ -107,10 +109,21 @@ internal sealed partial class ServerPage
         var cookie = Session(context.Request);
         var account = form["account"].ToString();
         // One sign-in at a time: a click while one is open says so, rather than that Message Link couldn't be opened.
-        var outcome = DesktopAccountSignIn is { } selected
-            ? cookie is null ? MessageLink.App.Services.NativeAuthenticationStart.Refused
-                : await selected(service, account.Length == 0 ? null : account, () => SessionOf(cookie) is not null).ConfigureAwait(false)
-            : open(service) ? MessageLink.App.Services.NativeAuthenticationStart.Started : MessageLink.App.Services.NativeAuthenticationStart.Refused;
+        MessageLink.App.Services.NativeAuthenticationStart outcome;
+        try
+        {
+            outcome = DesktopAccountSignIn is { } selected
+                ? cookie is null ? MessageLink.App.Services.NativeAuthenticationStart.Refused
+                    : await selected(service, account.Length == 0 ? null : account, () => SessionOf(cookie) is not null).ConfigureAwait(false)
+                : open(service) ? MessageLink.App.Services.NativeAuthenticationStart.Started : MessageLink.App.Services.NativeAuthenticationStart.Refused;
+        }
+        // The account chosen can't take this sign-in: its own sentence says why, by the refusal's word in the notice's code (#325).
+        catch (MessageLink.App.Services.AccountRefusedException refused)
+        {
+            log($"server page desktop sign_in service={service} outcome=account_refused reason={refused.Word}");
+            Redirect(context.Response, "/?done=" + AccountRefusedDone + refused.Word + "#accounts");
+            return;
+        }
         var (word, done) = outcome switch
         {
             MessageLink.App.Services.NativeAuthenticationStart.Started => ("opened", "desktop_sign_in"),
