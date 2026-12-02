@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using MessageLink.Presentation.Services;
+using MessageLink.Presentation.ViewModels;
 
 namespace MessageLink.Terminal.Vt;
 
@@ -489,7 +490,7 @@ public sealed partial class TerminalFront
         areaHeight = area.Count;
     }
 
-    // "messages>" in the accent, or "messages:" and the target's name in its service's colour; the input after it, wrapped to the width, with the
+    // "mlink>" in the accent, or "mlink:" and the target's name in its service's colour; the input after it, wrapped to the width, with the
     // gray suggestion after the caret. Returns the rows and where the caret is in them.
     private (List<List<VtCell>> Rows, int CaretRow, int CaretColumn) PromptRows(int width)
     {
@@ -509,10 +510,11 @@ public sealed partial class TerminalFront
         else
         {
             var prompt = session!.Prompt;
-            if (session.Target is { } target && prompt.StartsWith("messages:", StringComparison.Ordinal) && prompt.EndsWith('>'))
+            const string lead = ConsoleSessionViewModel.TargetPromptLead;
+            if (session.Target is { } target && prompt.StartsWith(lead, StringComparison.Ordinal) && prompt.EndsWith('>'))
             {
-                VtText.Add(cells, "messages:", accent);
-                VtText.Add(cells, prompt[9..^1], ink.Style(ConsoleTone.Service, BubbleColours.TagFamily(target.Network, null), bold: true));
+                VtText.Add(cells, lead, accent);
+                VtText.Add(cells, prompt[lead.Length..^1], ink.Style(ConsoleTone.Service, BubbleColours.TagFamily(target.Network, null), bold: true));
                 VtText.Add(cells, ">", accent);
             }
             else VtText.Add(cells, prompt, accent);

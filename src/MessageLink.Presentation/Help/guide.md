@@ -679,7 +679,7 @@ Opening a conversation, the tour and pausing notifications are in the Message Li
 ### The screen {#console-screen}
 
 - **The scroll** opens like a fresh terminal: the last login, `/neofetch`, then new messages as they arrive, each with its time, its service (in its color) and the message. The lines go into your terminal's own scrollback.
-- **The prompt** sits under the last line: `messages>`, or `messages:Robin>` once you've chosen someone. Above it, a status line shows who's typing and hints; under it, Tab's choices or the syntax of the command you're typing.
+- **The prompt** sits under the last line: `mlink>`, or `mlink:Robin>` once you've chosen someone. Above it, a status line shows who's typing and hints; under it, Tab's choices or the syntax of the command you're typing.
 - **Themes**: `/theme campbell`, `phosphor` (green screen), `amber`, `ice` or `mono`. Service colors stay their own in every theme.
 
 ### Talking {#console-talking}
@@ -704,7 +704,7 @@ In a Hermes conversation, a dim **Scheduled:** line is a prompt a repeat sent, a
 
 To send a line that starts with a slash, start it with `//`; one that starts with `!`, start it with `\!`.
 
-**Commands without the slash.** While no one is selected (the prompt shows `messages>`), nothing you type could be sent, so a line that starts with a command runs it: `ls unread`, `msgs 3`, `man ls`. Commands that send (`/r`, `/reply`, `/w`) still need their slash. Once someone is selected, plain text goes to them as always.
+**Commands without the slash.** While no one is selected (the prompt shows `mlink>`), nothing you type could be sent, so a line that starts with a command runs it: `ls unread`, `msgs 3`, `man ls`. Commands that send (`/r`, `/reply`, `/w`) still need their slash. Once someone is selected, plain text goes to them as always.
 
 **Text that looks like a command.** With someone selected, a short line such as `ls unread` or `delete 3` isn't sent straight away: it stays in the prompt and the console says what Enter will do. Press <kbd>Enter</kbd> again within 15 seconds to send it as typed, or type it with its slash to run it. A sentence like "Open the door when you get here" goes at once.
 

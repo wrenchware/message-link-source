@@ -29,7 +29,9 @@ public sealed partial class ConsoleSessionViewModel : ObservableObject, IDisposa
     public static readonly TimeSpan EchoHold = TimeSpan.FromSeconds(10);
     public const string Banner = "New messages from every service appear below as they arrive. /help lists commands; while no one is selected, they work without the /.";
     public const string ResetText = "Your account changed, so the console started again.";
-    public const string NoPrompt = "messages>";
+    /// <summary>"mlink:": what the prompt with a target starts with, before the target's name; mlink's front colours the parts apart.</summary>
+    public const string TargetPromptLead = "mlink:";
+    public const string NoPrompt = "mlink>";
 
     private static readonly string[] CompletionPrefixes = ["/w ", "/msg ", "/query ", "/read ", "/mute ", "/unmute ", "/filter person ", "/to ", "/route ", "/watch ", "/thread info ", "/thread members ", "/thread media ", "/thread stats ", "/thread raw ", "/thread route ", "/thread ",
         "/archive ", "/unarchive ", "/pin ", "/unpin ", "/unread ", "/delete ", "/msgs ", "/messages ", "/snooze ", "/label ", "/unlabel "];

@@ -30,11 +30,11 @@ public sealed partial class ConsoleSessionViewModel : IConsoleAppHost
     /// <summary>Whether moving pictures are welcome; the window sets it from Windows' animation effects.</summary>
     public bool Motion { get; set; } = true;
 
-    /// <summary>"messages:Robin&gt;": the prompt with a target, its name cut to fit a narrow window.</summary>
+    /// <summary>"mlink:Robin&gt;": the prompt with a target, its name cut to fit a narrow window.</summary>
     public static string PromptFor(string title)
     {
         var name = title.Replace('\n', ' ').Trim();
-        return "messages:" + (ConsoleCells.Width(name) > 24 ? ConsoleCells.Fit(name, 24) : name) + ">";
+        return TargetPromptLead + (ConsoleCells.Width(name) > 24 ? ConsoleCells.Fit(name, 24) : name) + ">";
     }
 
     // ---- The login banner ----

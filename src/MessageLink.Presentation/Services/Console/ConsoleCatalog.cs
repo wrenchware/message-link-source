@@ -79,7 +79,7 @@ public static class ConsoleCatalog
             SeeAlso: ["to", "route"]),
         new("to", "talk", "/to [name|N|.|off]", "choose who plain text goes to, without sending",
             ["N is a number from the last /ls or /search list. . is the conversation the prompt shows.",
-             "off clears the target. The prompt shows the target: messages:Robin>"],
+             "off clears the target. The prompt shows the target: mlink:Robin>"],
             ["/to Robin", "/to 3", "/to .", "/to off"], Names: true, Options: ["off", "."], SeeAlso: ["route", "w"]),
         new("read", "talk", "/read [name|N]", "mark a conversation read without opening it",
             ["Tells the service, as reading it would. With no name: the target, else whoever wrote last. Never retried."],
