@@ -68,7 +68,7 @@ internal sealed class TrayIcon : IDisposable
 
     /// <summary>
     /// The window class of the app's tray window. Its title is <see cref="AppWindowTitle"/>, so the server of the same data root finds it (FindWindow) and knows a
-    /// Message Link window is open there, whose icon is then the only one (owner, 2026-11-22). A class belongs to the process that registers it, so the server's own
+    /// Message Link window is open there, whose icon is then the only one. A class belongs to the process that registers it, so the server's own
     /// tray window registers <see cref="ServerWindowClass"/> instead and is never taken for the app's.
     /// </summary>
     public const string AppWindowClass = "MessageLink.Tray", ServerWindowClass = "MessageLinkServer.Tray";
@@ -78,7 +78,7 @@ internal sealed class TrayIcon : IDisposable
     /// <summary>
     /// The app's and the server's icons' fixed identities. Windows 11 remembers where a person put a window + uID icon per executable path, and each Store
     /// version installs to a folder of its own, so every update was a new icon back in the overflow; a GUID icon keeps one entry, whose path follows the update
-    /// with the placement kept (measured on a test package's upgrades, 2026-11-29, #193). Never change them: a new value forgets every person's placement.
+    /// with the placement kept (measured on a test package's upgrades). Never change them: a new value forgets every person's placement.
     /// </summary>
     public static readonly Guid AppIdentity = new("82340bbe-d7f8-4f64-8a75-3dea2c6b6f0d"), ServerIdentity = new("f3038c63-4d9a-4911-84a2-3b340500812f");
 

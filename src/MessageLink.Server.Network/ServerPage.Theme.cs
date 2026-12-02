@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Http;
 
 namespace MessageLink.Server.Network;
 
-// Light or dark (owner, 2026-11-29): the page follows the browser's own setting (prefers-color-scheme), and About's Theme line overrides it for that browser alone,
+// Light or dark: the page follows the browser's own setting (prefers-color-scheme), and About's Theme line overrides it for that browser alone,
 // kept in a cookie of its own, since a phone in dark mode and a PC in light mode are each their person's choice. The page draws every colour from the properties on
 // `html` (Style); the light set is the same names again, applied under the browser's setting unless `html.t-dark`, and always under `html.t-light`. Nothing about it
 // is kept on the server.

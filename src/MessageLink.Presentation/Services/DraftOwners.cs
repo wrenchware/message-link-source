@@ -229,7 +229,7 @@ public sealed class DraftOwners
                     var held = await state.ReadAsync<SavedDraft>(filed, "draft", row.ChatId);
                     if (held is null && await AdoptAsync(profile, row.ChatId, owner)) held = await state.ReadAsync<SavedDraft>(filed, "draft", row.ChatId);
                     // The draft first, then the note. A note that fails (or a quit between) files the row again at the next look, which can bring
-                    // back words sent since; the note first could lose the only copy of the words instead (2026-11-18 review: twice rather than none).
+                    // back words sent since; the note first could lose the only copy of the words instead (twice rather than none).
                     await state.WriteAsync(filed, "draft", row.ChatId, new SavedDraft(FileWords(held?.Text ?? "", row.Text), held?.ReplyId ?? row.ReplyId,
                         held?.ReplyId is not null ? held.ReplyPreview : row.ReplyPreview));
                     if (row.Id is not null) await state.WriteAsync(profile, FiledCategory, rowId, row.Id);

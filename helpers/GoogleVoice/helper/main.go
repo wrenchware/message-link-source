@@ -869,7 +869,7 @@ func idShape(id string) string {
 func (a *adapter) voicemailAudio(ctx context.Context, client *libgv.Client, messageID string) ([]byte, string, string) {
 	// Refused only for a voicemail Voice said has no recording. One not seen since this helper started is asked for: the app keeps
 	// voicemails across the helper's restarts (every server update and the nightly one), and the list shows each conversation's newest
-	// without its thread being read, so knowing only what was read since starting left older voicemails unplayable (2026-10-17). The id's
+	// without its thread being read, so knowing only what was read since starting left older voicemails unplayable. The id's
 	// shape and the audio-only answer below still hold.
 	a.mu.Lock()
 	audio, seen := a.voicemailsWithAudio[messageID]

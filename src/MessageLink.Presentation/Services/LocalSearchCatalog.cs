@@ -19,7 +19,7 @@ public sealed class LocalSearchCatalog
     private int generation;
     // What invalidations removed, by message key or ChatKey, with the stamp they removed it at: a read's indexing can land
     // after an invalidation (LocalSearchChatReader observes it later), and must not put back text the invalidation took out
-    // (#271). Kept a minute, far past any indexing still queued, and let go of oldest first.
+    // . Kept a minute, far past any indexing still queued, and let go of oldest first.
     private long stamp;
     private readonly Dictionary<string, (long Stamp, long At)> removed = new(StringComparer.Ordinal);
     private static readonly long RemovedKept = TimeSpan.FromMinutes(1).Ticks / TimeSpan.TicksPerMillisecond;
@@ -254,7 +254,7 @@ public sealed class LocalSearchCatalog
 }
 
 // Every read is indexed for search as it passes, observed rather than waited for: a conversation's opening waited on each
-// page's indexing before it drew (#271). The indexing runs one at a time in the order the reads answered, so a later page
+// page's indexing before it drew. The indexing runs one at a time in the order the reads answered, so a later page
 // is never put in under an earlier one, and what an invalidation removed after a read answered stays out (Stamp); a
 // failure is logged and the read keeps its answer.
 public sealed class LocalSearchChatReader(IChatReader source, LocalSearchCatalog catalog, IAccessTokenStore tokens, Action<string>? log = null) : IChatReader, ILinkPreviewLoader

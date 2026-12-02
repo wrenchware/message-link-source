@@ -244,7 +244,7 @@ public sealed class FirebaseTransport : IPushTransport, IDisposable
     // A collapse key for sync and heartbeat only: the latest hint causes a replay of every missed conversation, and the latest heartbeat is the only one that
     // says anything. Collapsing normal read withdrawals or incoming notifications too would lose the other chats' notification removals or words; a long PC
     // send batch, or a day of heartbeats held in Doze, must not fill FCM's 100-message offline queue. A heartbeat older than the phone's three-hour deadline
-    // (#134) proves nothing, so Firebase drops it then.
+    // proves nothing, so Firebase drops it then.
     internal static JsonObject MessageBody(string token, string sealedPush, bool urgent, PushCollapse collapse = PushCollapse.None)
     {
         var android = new JsonObject { ["priority"] = urgent ? "HIGH" : "NORMAL", ["ttl"] = collapse == PushCollapse.Heartbeat ? "10800s" : "86400s" };

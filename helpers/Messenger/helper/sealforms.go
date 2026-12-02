@@ -12,7 +12,7 @@ import (
 // such a cell exactly as it is, and a read refuses it. Until #130 the startup migration opened the Linux server's MSP 2
 // and sealed it again as MLS 1; every store had been migrated (resealed=0 on 2026-11-28), so MSP 2 is now refused like
 // any foreign seal. Windows' seal from before its 2026-11 rename is DPAPI output under another four-byte prefix, which
-// the header test below refuses; no store held one when it was renamed (owner, 2026-11-27).
+// the header test below refuses; no store held one when it was renamed.
 var knownSealPrefixes = [][]byte{{'M', 'L', 'P', 1}, {'M', 'S', 'P', 2}, {'M', 'L', 'S', 1}}
 
 // What CryptProtectData output begins with: dwVersion 1, then the provider GUID df9d8cd0-1501-11d1-8c7a-00c04fc297eb.

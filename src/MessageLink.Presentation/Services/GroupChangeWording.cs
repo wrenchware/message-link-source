@@ -1,7 +1,7 @@
 namespace MessageLink.Presentation.Services;
 
 /// <summary>
-/// What the dialogs for changing an existing group say (2026-10-04). Every one of these changes is seen by everybody in
+/// What the dialogs for changing an existing group say. Every one of these changes is seen by everybody in
 /// the group the moment the service takes it, so each dialog says so before its button, and the button names the change.
 /// Kept here so the offline checks can hold the wording to that.
 /// </summary>

@@ -187,7 +187,7 @@ func timePagedPhone(rig *relearnRig, conversation []*gmproto.Message) {
 	}
 }
 
-// 2026-10-12 (code review): the attachment's message is the newest the archive saved, but Google holds more than a page
+// 2026-10-12: the attachment's message is the newest the archive saved, but Google holds more than a page
 // of newer ones. The host anchors the page at the message itself, a millisecond after it, and that page holds it.
 func TestMediaRelearnNewestArchivedBehindAFullPage(t *testing.T) {
 	const at = int64(1700000000123456) // microseconds, as Google stamps a message

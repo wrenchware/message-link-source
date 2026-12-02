@@ -38,7 +38,7 @@ public sealed record LeaveFacts(
 /// <param name="Name">A log word.</param>
 /// <param name="PersonAnswers">A person asked and is there to answer a question; otherwise whatever is unfinished keeps the app open.</param>
 /// <param name="ReturnsHeldSends">A message in its Undo send wait goes back to its draft first (as Undo would) instead of keeping the app open.
-/// Only a person's own leaving does this: they are there to see the draft, and it is saved with the others (owner, 2026-11-21).</param>
+/// Only a person's own leaving does this: they are there to see the draft, and it is saved with the others.</param>
 /// <param name="IsUpdate">A Store update's restart. The photo viewer keeps it waiting: a person is looking at it.</param>
 /// <param name="WaitsForTray">The update's own schedule, which also waits for the window to have been in the tray a while, so a person who
 /// just hid it is not surprised by it coming back in a new version.</param>

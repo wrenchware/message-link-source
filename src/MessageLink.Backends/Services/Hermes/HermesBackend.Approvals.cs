@@ -5,14 +5,14 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services.Hermes;
 
-// Hermes's approvals (owner, 2026-11-16). A terminal command Hermes's approvals hold arrives in the run's events as approval.request, and Hermes waits
+// Hermes's approvals. A terminal command Hermes's approvals hold arrives in the run's events as approval.request, and Hermes waits
 // (approvals.timeout, 300 s by default) for POST runs/{run}/approval before it refuses the command itself. It is a message in the thread, answered from any of
 // the owner's devices: Approve runs it once, Deny refuses it. "For this session" and "always" are never offered: they reach past the one command shown (owner,
 // 2026-11-16). The command never enters a log. What answers it is saved with it, so one still pending when the server restarts is answerable again once its
-// run is followed again (owner, 2026-11-29), and Hermes's own list of what it holds (a run's pending_controls) settles what was missed meanwhile.
+// run is followed again, and Hermes's own list of what it holds (a run's pending_controls) settles what was missed meanwhile.
 //
 // A request ends in one place, SettleAsync, from an answer, Hermes's deadline, Hermes no longer holding it, or the turn's end. Only an answer Hermes confirmed
-// says approved or denied; an answer of unknown outcome that Hermes then stops waiting on is closed, never "didn't run" (code review, 2026-11-16).
+// says approved or denied; an answer of unknown outcome that Hermes then stops waiting on is closed, never "didn't run".
 internal sealed partial class HermesBackend
 {
     internal const string ApprovalText = "Hermes needs your approval to run a command.";

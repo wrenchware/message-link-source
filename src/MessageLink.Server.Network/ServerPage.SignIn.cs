@@ -14,7 +14,7 @@ namespace MessageLink.Server.Network;
 // never the client door's: it takes the page's sign-in cookie, the page's form token and the page's own origin, all three, from the home network only (the door's FromTrustedNetwork),
 // and the client socket still refuses anything that names an origin. A signed-in page counts as the server's owner, but opening the browser asks for the password again, as
 // every other dangerous step on the page does: it can open on a copy of the kept Google profile, Voice's web app included, and a cookie alone reaches any HTTPS service on this
-// address (audit, 2026-11-01). The answer is a pass the socket spends: one use, this browser's session and this service, for two minutes. The sign-in itself runs through the host's one
+// address. The answer is a pass the socket spends: one use, this browser's session and this service, for two minutes. The sign-in itself runs through the host's one
 // RemoteSignInSessions, as the app's does, so one sign-in is open at a time across the app and the page and input reaches it only from the socket that started it.
 //
 // Logged: `page sign-in service= outcome=` with fixed words only (a refused socket the first time and then one in a hundred). Never a picture, a key, typed text, a cookie or a token.
@@ -41,7 +41,7 @@ internal sealed partial class ServerPage
 
     private void ConnectList(StringBuilder body, IReadOnlyList<ServerAccount>? accounts, bool walkthrough, HttpContext context, string token)
     {
-        // The Windows server signs in with Messages' native windows on its own desktop (owner, 2026-10-30): Connect there, from a browser on that PC, and nowhere else.
+        // The Windows server signs in with Messages' native windows on its own desktop: Connect there, from a browser on that PC, and nowhere else.
         if (DesktopSignIn is not null)
         {
             DesktopSignInForms(body, context, token, accounts);
@@ -86,7 +86,7 @@ internal sealed partial class ServerPage
         _ => "Sign in to Instagram.",
     };
 
-    // The page is the only place a server's accounts connect (owner, 2026-11-03), so a server that can't show a sign-in here says what it needs. Its one image has Chrome: this is a server
+    // The page is the only place a server's accounts connect, so a server that can't show a sign-in here says what it needs. Its one image has Chrome: this is a server
     // run on the host's network (SignInExposure.cs) or installed without it.
     private const string NoSignIn = "This server can't show sign-in pages, so accounts can't be connected here yet. It needs Google Chrome and a network of its own.";
 
@@ -298,7 +298,7 @@ internal sealed partial class ServerPage
         catch (RemoteSignInBusyException busy) { outcome = "busy"; words = BusyWords(busy.Face); }
         catch (NotSupportedException) { outcome = "not_supported"; words = Elsewhere(service, services); }
         catch (InvalidOperationException failure) when (ProtocolDispatcher.IsCodeWord(failure.Message)) { outcome = failure.Message; words = FailedWords(service, failure.Message); }
-        // Another account into a held slot, one already added: its own sentence says what to do, where the plain line would have the person try the same again (#325).
+        // Another account into a held slot, one already added: its own sentence says what to do, where the plain line would have the person try the same again.
         catch (MessageLink.App.Services.AccountRefusedException refused) { outcome = "account_refused reason=" + refused.Word; words = refused.Message; }
         catch (Exception failure) { outcome = "failed_" + failure.GetType().Name; words = FailedWords(service, null); }
         log($"page sign-in service={service} outcome={outcome}");

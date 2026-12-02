@@ -13,7 +13,7 @@ internal sealed class HistoryTimings
     public TimeSpan WalkEvery { get; set; } = TimeSpan.FromMinutes(30);
     /// <summary>
     /// How many pages of the list a routine read takes, between each the wait below. Reading all of it each walk was 200 pages every half hour of Google Voice's call records
-    /// alone, about 9,600 calls a day to a real account, unpaced, for rows that almost never change (audit, 2026-11-01). The newest pages are where a list changes, and a read that
+    /// alone, about 9,600 calls a day to a real account, unpaced, for rows that almost never change. The newest pages are where a list changes, and a read that
     /// stops short is never taken for the whole list, so it drops nothing.
     /// </summary>
     public int ListPages { get; set; } = 10;
@@ -30,7 +30,7 @@ internal sealed class HistoryTimings
     public TimeSpan OpenRefreshAfter { get; set; } = TimeSpan.FromMinutes(10);
     /// <summary>
     /// The most stale conversations a minute that syncs have read again. A sync is how a client of 24 opens a conversation, but also how a phone catches up
-    /// on every copy it keeps: after a restart (every conversation suspect) one catch-up's 1,700 syncs queued 500 reads of the services (2026-10-30).
+    /// on every copy it keeps: after a restart (every conversation suspect) one catch-up's 1,700 syncs queued 500 reads of the services.
     /// </summary>
     public int SyncRefreshesPerMinute { get; set; } = 6;
     /// <summary>When a change made through this server is read back, in case its service sends no event for it.</summary>
@@ -57,7 +57,7 @@ internal sealed class HistoryTimings
     /// <summary>
     /// How long after a send through this host to a conversation whose service does not announce its own sends (<see cref="MessageLink.App.Services.HistoryFacts.EchoesOwnSends"/>)
     /// its newest page is read again. Instagram announces only what arrives, so a message sent from here reached no copy: a client drawing from the copy lost
-    /// its own reply (2026-10-30).
+    /// its own reply.
     /// </summary>
     public TimeSpan SentReadBack { get; set; } = TimeSpan.FromSeconds(1.5);
     /// <summary>The day a refusal is counted on (<see cref="RefusalLedger"/>): the checks move it across the two weeks the rule waits.</summary>

@@ -7,9 +7,9 @@ namespace MessageLink.Server.Backup;
 /// A PC's own server (MessageLinkServer.exe) shares its data root with the window, so a restore or a reset chosen on its page is applied only while neither has
 /// anything open there: by the window's launch, holding the data lock with no server running (the window never takes the server's lease), before anything reads
 /// the folder; or by a server start holding the lease and, for as long as it applies, the window's data lock. A server that starts while a launching window
-/// applies it finds the data lock held and waits for the plan to clear. A reset is a fresh install (owner, 2026-11-22): everything in the root goes except the keys, the
+/// applies it finds the data lock held and waits for the plan to clear. A reset is a fresh install: everything in the root goes except the keys, the
 /// tailnet door's state folder, the move marker that lets the server open the root, a backup folder chosen inside it, the logs, the lease and the run markers. A door
-/// that ran when Reset server was chosen has signed out of Tailscale and emptied that folder first (ServerPage.ResetAsync, owner 2026-11-22), so the PC leaves the
+/// that ran when Reset server was chosen has signed out of Tailscale and emptied that folder first (ServerPage.ResetAsync), so the PC leaves the
 /// owner's tailnet console; one that was off keeps its node for the next time it is turned on.
 /// </summary>
 internal static class PcServerRestore

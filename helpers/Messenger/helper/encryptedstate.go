@@ -5,7 +5,7 @@ import "time"
 // How long the encrypted socket may take to come up, after it was asked to open or after it dropped, before it is
 // called down rather than connecting. The readiness watch in startEncrypted gives it twenty seconds; whatsmeow's own
 // reconnect after a drop starts within a few. Past this, nothing is arriving in encrypted conversations and Settings
-// says so (2026-10-04).
+// says so.
 const encryptedGrace = 30 * time.Second
 
 // The encrypted connection's state for "counts", as one word:

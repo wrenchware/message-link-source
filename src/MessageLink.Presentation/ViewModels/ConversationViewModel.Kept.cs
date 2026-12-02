@@ -27,7 +27,7 @@ public sealed partial class ConversationViewModel
         if ((peek ?? source) is not { } memory) return;
         // What these rows quote, newest reply first, up to the bound: the newest are the ones drawn where the reader is. Only
         // these are kept or asked for, so the bound holds however many replies are loaded; keeping every quote the rows
-        // named let a long conversation pass it (2026-11-18 review). An older reply past the bound keeps its words.
+        // named let a long conversation pass it. An older reply past the bound keeps its words.
         HashSet<string>? loaded = null;
         var ranked = new List<(string Chat, string Id, string Key)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);

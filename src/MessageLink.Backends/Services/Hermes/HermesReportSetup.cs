@@ -63,7 +63,7 @@ internal sealed partial class HermesBackend
         string? problem = null;
         Uri? found = null;
         // Only while no other assistant depends on the saved address may another be tried: a Hermes slow to answer there must not move every assistant, and
-        // their keys, to whatever answers elsewhere (code review, 2026-11-16). Moving Hermes is Change assistants' job.
+        // their keys, to whatever answers elsewhere. Moving Hermes is Change assistants' job.
         var settled = saved is not null && settings.Profiles.Count > 0;
         foreach (var url in saved is null ? named : settled ? [saved] : [saved, .. named])
         {
@@ -78,7 +78,7 @@ internal sealed partial class HermesBackend
             }
             catch (HermesException failure) when (failure.Failure is not (HermesFailure.Unreachable or HermesFailure.Unknown))
             {
-                // Any answer at the saved address settles it, an error too (code review, 2026-11-16): moving on could move every assistant elsewhere.
+                // Any answer at the saved address settles it, an error too: moving on could move every assistant elsewhere.
                 problem = failure.Failure switch { HermesFailure.KeyRejected => "key_rejected", HermesFailure.NoProfile => "no_profile", _ => problem ?? "error" };
                 if (url == saved) break;
             }

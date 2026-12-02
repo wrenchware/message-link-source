@@ -181,7 +181,7 @@ public sealed partial class ConversationViewModel
     // The conversation's own rows after the window's newest, a page of them. Where what is kept here ends inside the loaded
     // history (Google's archive a few messages behind the service), the window has nothing newer to read, and too few of
     // its rows could be in the history for the reader to scroll far enough into them to join it: they waited at the
-    // window's bottom with Latest the only way on (2026-10-04). Only once the window reaches the history (Overlap) is there
+    // window's bottom with Latest the only way on. Only once the window reaches the history (Overlap) is there
     // no gap between the two.
     private ChatMessage[] NewerFromHistory(WindowState shown)
     {
@@ -194,7 +194,7 @@ public sealed partial class ConversationViewModel
 
     // The sends under way when the window opened. A later change to one of them (a held send going, its echo coming back)
     // is not a send from the window: the window's rows never hold it, so it looked new and took the reader out to the
-    // newest messages, from a search result they had just opened (2026-10-04). Only a send made from the window does.
+    // newest messages, from a search result they had just opened. Only a send made from the window does.
     private HashSet<string> SendsUnderWay()
     {
         var targets = IsMerged ? CurrentChat?.MemberChatIds ?? [] : ActiveChatId is null ? [] : new[] { ActiveChatId };

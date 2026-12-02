@@ -331,7 +331,7 @@ func TestShareConflictingCTADestinationsStayUnresolved(t *testing.T) {
 	}
 }
 
-// The shape a Marketplace listing arrived in (2026-10-31, counts only): a container and an item with a picture and a
+// The shape a Marketplace listing arrived in (counts only): a container and an item with a picture and a
 // title, no CTA ids and no action of their own, and two CTAs with different actions.
 func TestShareWithSeveralActionsAndNoIdIsStillACard(t *testing.T) {
 	const button = "https://example.test/marketplace/item/1"
@@ -371,7 +371,7 @@ func TestShareWithSeveralActionsAndNoIdIsStillACard(t *testing.T) {
 	}
 }
 
-// As a listing arrives (2026-11-01, counts only): the button is an xma_open_native with a label and a web address.
+// As a listing arrives (counts only): the button is an xma_open_native with a label and a web address.
 func TestShareLabelOutranksTheActionsType(t *testing.T) {
 	const button = "https://example.test/marketplace/item/1"
 	rows := &shareRows{ctas: map[shareCTAKey]*table.LSInsertAttachmentCta{}}
@@ -492,7 +492,7 @@ func TestShareEquivalentContainerAndItemDrawOnce(t *testing.T) {
 	}
 }
 
-// A pasted web link as Facebook sends it (2026-12-01, counts only: nine messages, each doubled in the window): a container
+// A pasted web link as Facebook sends it (counts only: nine messages, each doubled in the window): a container
 // and an item for the same attachment, the item with a larger picture than the container's. One share, one card, the
 // item's; and a message kept with both before stays one card when it is restored, in either order.
 func TestShareContainerAndItemOfOneAttachmentDrawOnce(t *testing.T) {
@@ -538,7 +538,7 @@ func TestShareContainerAndItemOfOneAttachmentDrawOnce(t *testing.T) {
 	}
 }
 
-// A page shared from another app's share button (2026-12-01, counts only: two in one group, neither in the window or
+// A page shared from another app's share button (counts only: two in one group, neither in the window or
 // on the phone): a message with no words of its own, and Facebook's card for it, container and item, with a title, a
 // line under it and a button to the page, and no picture. Messenger draws the card from its words. So does the helper,
 // and the conversation's line names it rather than Facebook's bare "text".

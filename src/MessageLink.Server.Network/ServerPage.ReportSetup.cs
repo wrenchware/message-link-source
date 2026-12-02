@@ -95,7 +95,7 @@ internal sealed partial class ServerPage
         return [.. found.Where(candidate => CommandSafe.IsMatch(candidate))];
     }
 
-    /// <summary>What Hermes runs on, asked on both servers' setup forms (owner, 2026-12-01, #280): it picks PowerShell or sh.</summary>
+    /// <summary>What Hermes runs on, asked on both servers' setup forms: it picks PowerShell or sh.</summary>
     private enum HermesSystem { Windows, Unix }
 
     /// <summary>Where the command has Hermes reach this server: the Linux server's own addresses, the Windows server's loopback (This PC), or its tailnet
@@ -110,7 +110,7 @@ internal sealed partial class ServerPage
     /// <summary>A setup form's answer, read once when it is posted.</summary>
     private sealed record SetupAnswer(SetupReach Reach, HermesSystem System);
 
-    // Each server's default (owner, 2026-12-01): Hermes on Windows beside the Windows server; otherwise Linux, macOS or WSL.
+    // Each server's default: Hermes on Windows beside the Windows server; otherwise Linux, macOS or WSL.
     private HermesSystem DefaultSystem => DesktopTrust ? HermesSystem.Windows : HermesSystem.Unix;
 
     private HermesSystem SystemOf(string? chosen) => chosen switch
@@ -121,7 +121,7 @@ internal sealed partial class ServerPage
     };
 
     // The form's answer: the command names the addresses checked here. Null when it chose Another computer but Tailscale stopped since the form was shown,
-    // which the form then says before any code is made (a new code would replace a waiting one; review of #183).
+    // which the form then says before any code is made (a new code would replace a waiting one).
     private SetupAnswer? AnswerOf(IFormCollection form)
     {
         var system = SystemOf(form["system"]);
@@ -159,10 +159,10 @@ internal sealed partial class ServerPage
         return fields.Append("</fieldset>").ToString();
     }
 
-    // The command for the form's answer and what its page says of where to run it (owner, 2026-12-01, #280). Hermes on Windows gets PowerShell at the server's
+    // The command for the form's answer and what its page says of where to run it. Hermes on Windows gets PowerShell at the server's
     // addresses, Linux, macOS and WSL get sh. The Windows server's This PC is its loopback: WSL shares it only with mirrored networking, and a Docker Desktop
     // container reaches it at host.docker.internal, arriving from 127.0.0.1 (measured 2026-12-01; PROVIDERS.md, Hermes). Another computer reaches this PC at its
-    // tailnet address through its door (owner, 2026-11-29), whose token is then taken from that computer alone (AgentReportPlace). Adding an assistant also has
+    // tailnet address through its door, whose token is then taken from that computer alone (AgentReportPlace). Adding an assistant also has
     // the server reach Hermes, which WSL's default networking blocks from outside it.
     private (string Command, string Where) SetupCommand(HttpRequest request, string code, string profile, string? kept, bool add, SetupAnswer answer)
     {

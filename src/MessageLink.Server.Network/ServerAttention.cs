@@ -74,7 +74,7 @@ internal sealed record ServerLine(string Value, bool Warn);
 
 /// <summary>
 /// What needs the owner now, and how each Server line stands, from one snapshot of facts. A Server line warns exactly when Needs attention has an item for it
-/// (owner, 2026-11-26), so the two never disagree; no page works any of this out itself.
+/// , so the two never disagree; no page works any of this out itself.
 /// </summary>
 internal sealed class ServerAttention(AttentionFacts facts, DateTimeOffset now)
 {
@@ -129,7 +129,7 @@ internal sealed class ServerAttention(AttentionFacts facts, DateTimeOffset now)
     private AttentionItem? TailscaleItem()
     {
         if (facts.Tailnet is not { NeedsAttention: true } view) return null;
-        // Key expiry left on goes silent until the phone can't reach the server, so its last month names the day (owner, 2026-11-10).
+        // Key expiry left on goes silent until the phone can't reach the server, so its last month names the day.
         var soon = view is { Running: true, ExpiryOff: false } && DateTimeOffset.TryParse(view.Expiry, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
             && at - now < TimeSpan.FromDays(30) ? at : (DateTimeOffset?)null;
         var title = view.State == "NeedsLogin" ? "Tailscale needs signing in" : view.NeedsApproval ? "Tailscale needs the server approved"

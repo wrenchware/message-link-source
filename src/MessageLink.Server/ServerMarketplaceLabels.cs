@@ -9,14 +9,14 @@ using MessageLink.Protocol;
 namespace MessageLink.Server;
 
 /// <summary>
-/// Puts the user's own "Marketplace" label on each Facebook Marketplace conversation once (owner, 2026-11-12), run by a server over the providers'
+/// Puts the user's own "Marketplace" label on each Facebook Marketplace conversation once, run by a server over the providers'
 /// feed so there is one labeller and one memory for every device. The label is an ordinary one in the shared label book (<see cref="LabelStore"/>): the user
 /// renames, recolors or deletes it, or takes it off a conversation, from any device, and each of those sticks, because the server remembers which conversations
 /// it has labelled and which label it made, and never labels one twice.
 /// </summary>
 /// <remarks>
 /// <para><b>Deleted and back.</b> Deleting the label stops the labelling: the server makes no label of its own again. A label the user then names
-/// "Marketplace" (made anew or renamed) brings it back (owner, 2026-11-12, rather than a setting every device would need): the server takes that label as its own,
+/// "Marketplace" (made anew or renamed) brings it back (rather than a setting every device would need): the server takes that label as its own,
 /// and puts it on the Marketplace conversations in the newest page that do not have it, those that came while it was gone included, but never on one the user
 /// had taken it off. That is why the server watches the book's commits and keeps which labelled conversations no longer have the label (<see cref="Memory.Removed"/>):
 /// once the label is deleted the book no longer says.</para>
@@ -141,7 +141,7 @@ internal sealed class ServerMarketplaceLabels : IRealtimeFeed
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             // A conversation its service has no record of (four Messenger ones its helper answers unknown_chat to, named by every start's burst of
-            // events, 2026-11-17): set aside for the run, as the history check leaves it, under the history's tag so the two lines can be matched.
+            // events): set aside for the run, as the history check leaves it, under the history's tag so the two lines can be matched.
             catch (MessageLink.Core.Backend.BackendException unknown)
                 when (unknown.Failure == MessageLink.Core.Backend.BackendFailure.Unavailable && id is not null && id != BookCheck)
             {

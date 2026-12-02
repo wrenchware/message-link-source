@@ -12,7 +12,7 @@ public enum ServiceState { Connected, SignedIn, NotConnected }
 
 /// <summary>
 /// One row of a Settings → Connections card: who the account is, and how it stands at the row's right, in plain words when all is well and amber with a dot
-/// when it needs a look, as Windows' own Settings shows a Bluetooth device (owner, 2026-11-04). <paramref name="Key"/> tells two accounts with the same name
+/// when it needs a look, as Windows' own Settings shows a Bluetooth device. <paramref name="Key"/> tells two accounts with the same name
 /// apart. A service with no account has the one <see cref="ConnectionRows.NoAccount"/> row, which is not an account.
 /// </summary>
 public sealed record ConnectionRow(string Identity, ServiceState State, string Word, bool IsAccount, string? Key = null)
@@ -80,8 +80,8 @@ public static class ConnectionRows
 
     /// <summary>
     /// On is not the same as working: the pill and the line under it follow what the helper last said about the encrypted connection, so a dropped one is not
-    /// shown as On (2026-10-04); a copy not connected reads it as unknown, which keeps the plain On. Encryption comes on by itself at sign-in, so a card that says
-    /// On says nothing (owner, 2026-11-04): it is still a connection of its own that can drop, so the section is there only when something is wrong. Nothing on
+    /// shown as On; a copy not connected reads it as unknown, which keeps the plain On. Encryption comes on by itself at sign-in, so a card that says
+    /// On says nothing: it is still a connection of its own that can drop, so the section is there only when something is wrong. Nothing on
     /// the card turns it on; a new sign-in on the server's page does. <paramref name="card"/> is the encrypted connection's words for a state
     /// (MessengerEncryptedStatus.Card), given whether Messenger is signed in.
     /// </summary>

@@ -19,7 +19,7 @@ public static class HistoryMerge
         {
             var held = whole.Messages.Select(MessageIdentity.Key).ToHashSet();
             // Only a copy that reaches back as far as what is drawn: one shorter (a page after a restart, one started again) would cut the conversation
-            // under someone scrolled back in it (review, 2026-10-30); the rows then join as before. At the copy's oldest instant only those it holds count:
+            // under someone scrolled back in it; the rows then join as before. At the copy's oldest instant only those it holds count:
             // messages sharing a time are ordered by more than it.
             var reaches = !whole.MoreOlder || saved is null || saved.Chat.Id != fresh.Chat.Id || saved.Messages.Count == 0
                 || saved.Messages.All(m => m.Timestamp > whole.Messages[0].Timestamp || held.Contains(MessageIdentity.Key(m)));
@@ -95,7 +95,7 @@ public static class HistoryMerge
     // A link card a helper made for the address in a message's words (Google Messages', and Messenger's, generated
     // previews: ids under "link-preview:"). Google's helper keeps the cards it made in memory only, so after a restart a
     // fresh copy of the message came without the card the saved copy had: the card went, the row shrank, and it grew
-    // again seconds later when the helper fetched the page once more (2026-10-02). The same message with the same words
+    // again seconds later when the helper fetched the page once more. The same message with the same words
     // keeps the card it had until the helper supplies its own — the same id, made from the message and the address — and
     // never across an edit to the words or for a message taken back.
     public static bool IsMadeCard(MessageAttachment attachment, string? text) =>

@@ -87,7 +87,7 @@ internal static class LocalStateBackup
     internal static readonly Regex PreferenceFile = new(@"^([0-9A-F]{64})\.(Pinned|Muted|MarkedUnread|Archived)\.json$", RegexOptions.CultureInvariant);
     internal static readonly Regex NameFile = new(@"^([0-9A-F]{64})\.name$", RegexOptions.CultureInvariant);
 
-    // Its label was "messages-backup" until 2026-11-28; a backup made before then restores as another profile's (#130: the
+    // Its label was "messages-backup" until 2026-11-28; a backup made before then restores as another profile's (the
     // owner keeps none to restore onto the same profile).
     public static string ProfileTag(string profile) => NotificationIdentity.Hash("message-link-backup\n" + profile);
 

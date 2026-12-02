@@ -111,8 +111,8 @@ func (a *adapter) updateChat(ctx context.Context, r request) (any, string) {
 		logRows("folder move reply", tbl, a.applyTable(ctx, tbl))
 	}
 	// A move Messenger acknowledged is applied as its own statement would be. It archives and never says so to the
-	// device that asked (2026-10-30), and an encrypted conversation's arrival states no folder either, so waiting for a
-	// statement left a conversation with a new message under Archived until the next full read (2026-11-08). A later
+	// device that asked, and an encrypted conversation's arrival states no folder either, so waiting for a
+	// statement left a conversation with a new message under Archived until the next full read. A later
 	// statement from Messenger still replaces this. A move given up on (ctx) is unconfirmed, and never sent again.
 	if !waitForFolderMove(ctx, confirmed, folderEchoWait) {
 		if ctx.Err() != nil {

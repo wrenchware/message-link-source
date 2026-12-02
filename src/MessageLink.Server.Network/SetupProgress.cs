@@ -76,7 +76,7 @@ internal sealed class SetupProgress(SetupFacts facts)
     public bool NoPhone => facts.PushesOffered && !facts.PushesOn && facts.NoPhoneSaid;
 
     /// <summary>
-    /// A server that can send notifications but has none set up yet shows no phone's code: the phone would get nothing while its app is closed (owner, 2026-11-02).
+    /// A server that can send notifications but has none set up yet shows no phone's code: the phone would get nothing while its app is closed.
     /// </summary>
     public bool PhoneWaitsForNotifications => facts.PushesOffered && !facts.PushesOn;
 
@@ -102,7 +102,7 @@ internal sealed class SetupProgress(SetupFacts facts)
     public int PhonesNotified => facts.PhonesNotified;
 
     // Whether a screen is part of the walkthrough now. Next, Back, "Step N of M" and the front page's checklist all go by this, so a step that was skipped or
-    // can't be done isn't shown as one (owner, 2026-11-22): a PC's server joins other devices through Tailscale alone, so until it is signed in a phone, its
+    // can't be done isn't shown as one: a PC's server joins other devices through Tailscale alone, so until it is signed in a phone, its
     // notifications and another PC have nothing to do; and once the owner said there is no phone, the phone and its notifications are passed, until
     // notifications are turned on from Manage, which brings the phone back.
     public bool Applies(string step) => step switch
@@ -166,7 +166,7 @@ internal sealed class SetupProgress(SetupFacts facts)
 
     /// <summary>
     /// Where the checklist's Continue setup goes back into the walkthrough: the screen last opened (<paramref name="lastStep"/>, null after a restart), or the next
-    /// one left after it when that was finished since, or the first left; step 1 is always where it was left (owner, 2026-11-10). Null when nothing is left.
+    /// one left after it when that was finished since, or the first left; step 1 is always where it was left. Null when nothing is left.
     /// </summary>
     public string? Resume(string? lastStep)
     {

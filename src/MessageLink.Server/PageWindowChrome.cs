@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace MessageLink.Server;
 
 /// <summary>
-/// The server page drawn to the top of Message Link's own window (owner, 2026-11-22): no title bar of the window's own, the page's side list and bar running under
+/// The server page drawn to the top of Message Link's own window: no title bar of the window's own, the page's side list and bar running under
 /// the window's buttons, as Windows' Settings does. WinUI's WebView2 does not turn a page's draggable areas into the window's, so the page says where they are and the
 /// window hands them to Windows.
 /// <list type="bullet">
@@ -102,7 +102,7 @@ internal static class PageWindowChrome
 
     /// <summary>
     /// The caption with the links and buttons cut out of it, as rectangles that cover the rest. Windows kept answering "caption" over a passthrough rectangle that lay
-    /// inside one (the window's hit test on the page's Sign out, 2026-11-22), so the window never asks it to: what it hands over as caption already leaves them out.
+    /// inside one (the window's hit test on the page's Sign out), so the window never asks it to: what it hands over as caption already leaves them out.
     /// At most <paramref name="most"/> rectangles; past that the rest of the caption is left to the page rather than a link made a drag area.
     /// </summary>
     public static IReadOnlyList<Rect> CaptionWithoutHoles(Regions regions, int most = 256)

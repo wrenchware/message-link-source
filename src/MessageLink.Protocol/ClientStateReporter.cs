@@ -96,8 +96,7 @@ public sealed class ClientStateReporter : IDisposable
                 if (!already)
                 {
                     await client.CallAsync<ClientStateParams, Done>(ProtocolMethods.ClientStateSet, state, stop.Token).ConfigureAwait(false);
-                    // Only for the connection it went to: an old one's answer landing after a reconnect must not make the new one look told
-                    // (review, 2026-10-08).
+                    // Only for the connection it went to: an old one's answer landing after a reconnect must not make the new one look told.
                     lock (gate) if (on == connection) held = key;
                 }
                 pause = RetryDelay;

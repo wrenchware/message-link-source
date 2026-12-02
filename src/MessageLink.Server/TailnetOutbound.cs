@@ -7,7 +7,7 @@ namespace MessageLink.Server;
 /// <summary>
 /// The server's way out to one of the owner's own devices on the tailnet: its door's dial door (helpers/Tailnet/door/dial.go), on 127.0.0.1 with the
 /// secret the server gave that run of the door. The door's node is Tailscale in userspace, so this machine has no route to a tailnet address of its own.
-/// Only the Hermes backend connects through it, to a Hermes on another computer (owner, 2026-11-29), and the door reaches only the owner's untagged
+/// Only the Hermes backend connects through it, to a Hermes on another computer, and the door reaches only the owner's untagged
 /// devices. While no door is open, a tailnet address is connected to directly, as any other: a PC that also runs Tailscale's own app has a route.
 /// </summary>
 internal sealed class TailnetOutbound

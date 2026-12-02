@@ -10,7 +10,7 @@ import (
 )
 
 // A picture that downloads quickly is answered by the read that started it. Every first read answered pending, and the
-// app waits 500 ms after pending, so each picture's first bytes arrived 500 ms after it was asked for (2026-10-14).
+// app waits 500 ms after pending, so each picture's first bytes arrived 500 ms after it was asked for.
 func TestQuickDownloadAnswersItsFirstRead(t *testing.T) {
 	a := &adapter{client: &libgm.Client{AuthData: libgm.NewAuthData()}, mediaRefs: map[string]*gmproto.MediaContent{"id": {MediaData: []byte("inline-picture")}}}
 	params, _ := json.Marshal(map[string]any{"id": "id", "offset": 0})

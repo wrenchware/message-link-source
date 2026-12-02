@@ -10,7 +10,7 @@
     <WindowsPackageType>None</WindowsPackageType>
     <!-- The Windows App Runtime ships inside the app, so a PC needs nothing installed first. Framework-dependent, a
          clean Windows 11 with .NET but without the runtime package quit at launch with no message at all (0x80670016,
-         Windows Sandbox, 2026-10-02). Only app notifications use the runtime's OS features, and they need no Singleton
+         Windows Sandbox). Only app notifications use the runtime's OS features, and they need no Singleton
          package, but they do need one file the self-contained layout leaves out (WindowsAppRuntimeInsights below). The
          publish also takes .NET self-contained (installer\Publish-App.ps1). -->
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>

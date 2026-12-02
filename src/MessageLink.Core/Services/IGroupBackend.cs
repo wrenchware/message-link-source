@@ -26,7 +26,7 @@ public interface IGroupBackend
 /// <summary>
 /// Changing a group that already exists: its name and who is in it. Each change is seen by everybody in the group the
 /// moment the service takes it, so it is made only from an explicit choice the person has confirmed, and once: never
-/// retried, and an outcome that did not arrive is reported as unknown rather than sent again (2026-10-04). Which
+/// retried, and an outcome that did not arrive is reported as unknown rather than sent again. Which
 /// changes a conversation offers is on its capabilities (RenameGroup, AddMembers, RemoveMembers); unknown is none.
 /// </summary>
 public interface IGroupManagement

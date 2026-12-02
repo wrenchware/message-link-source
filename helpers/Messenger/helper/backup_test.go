@@ -384,7 +384,7 @@ func TestBackupImportRefusesAnotherAccountAndUnknownFormats(t *testing.T) {
 }
 
 // The export says the format's name, and the import takes that name alone. The one pages carried before the rename
-// (#123), one lowercase word other than today's before the kind (here a made-up one), is refused as retired, which
+// , one lowercase word other than today's before the kind (here a made-up one), is refused as retired, which
 // tells it from any other name, refused as unsupported.
 func TestBackupFormatNameIsTheOnlyOneRead(t *testing.T) {
 	source, _ := backupAdapter(t, t.TempDir(), backupViewer)

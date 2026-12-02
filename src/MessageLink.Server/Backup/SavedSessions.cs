@@ -16,7 +16,7 @@ internal static class SavedSessions
         || MessageLink.Storage.InstagramSessionStore.Exists(AppPaths.Combine("Instagram"));
 
     /// <summary>Any account: a restore never goes onto a server with one signed in.</summary>
-    // Google Messages second, as the Linux server asked: a saved pairing refuses the restore before Voice's folders are walked, which can throw (review, 2026-11-30).
+    // Google Messages second, as the Linux server asked: a saved pairing refuses the restore before Voice's folders are walked, which can throw.
     public static bool SignedIn() => MessengerBackend.HasSavedSession || GoogleSessionProfile.HasSavedSession || GoogleVoiceAccounts.HasSavedSessions
         || MessageLink.Storage.InstagramSessionStore.Exists(AppPaths.Combine("Instagram"));
 }

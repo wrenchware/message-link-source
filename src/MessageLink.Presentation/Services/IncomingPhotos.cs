@@ -10,7 +10,7 @@ namespace MessageLink.Presentation.Services;
 // One worker leaves the other visible-image download slots free. Old reconnect history is not a prefetch backlog, except
 // what a provider's catch-up names: the messages that came while the app was closed, in the few conversations it caught
 // up (OfferCaughtUp). A shared reel or post is prepared as a photo is: its card's picture is the tallest thing in its
-// conversation, and it was the one left to arrive after the conversation had opened (2026-10-02). Stickers and the still
+// conversation, and it was the one left to arrive after the conversation had opened. Stickers and the still
 // drawn for a video are pictures like any other; a GIF clip's bytes are kept ahead on disk (prepareClip), bounded by the
 // caller, never decoded here and never a whole video.
 //
@@ -180,7 +180,7 @@ public sealed class IncomingPhotos(IMessagePeek messages, Func<MessageAttachment
     // for itself once asked (an encrypted Messenger conversation carries only the words). Only those two services' own
     // addresses: preparing a card fetches the page it names, and any other address someone sends is theirs to follow.
     // A card of words alone (no picture: Messenger's shareCardWords, MessengerModels.Pictureless) still wants one: the
-    // card made from the page takes its place, and left to the opening it drew its picture in late (2026-11-23).
+    // card made from the page takes its place, and left to the opening it drew its picture in late.
     public static bool WantsCard(ChatMessage message) => !message.Attachments.Any(item => item.Link is not null && Identified(item)) &&
         LinksIn(message).Any(uri => SharedLinkPresentation.FacebookKind(uri) is not null || SharedLinkPresentation.InstagramKind(uri) is not null);
 

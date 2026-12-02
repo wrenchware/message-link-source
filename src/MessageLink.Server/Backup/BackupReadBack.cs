@@ -12,7 +12,7 @@ internal enum BackupCheckOutcome
     Unreadable,
     /// <summary>Made by a newer version.</summary>
     Unsupported,
-    /// <summary>Made in a format no longer read (#123).</summary>
+    /// <summary>Made in a format no longer read.</summary>
     Retired,
     /// <summary>No backup of this server is there.</summary>
     Missing,
@@ -63,7 +63,7 @@ internal static class BackupReadBack
 
     /// <summary>
     /// A file's attributes as its folder's listing gives them. Windows reports recall-on-open only through directory enumeration, never to a query by name
-    /// (<c>File.GetAttributes</c>), so a placeholder whose only sign is that flag would otherwise be opened, and downloaded (#250). A file on Linux never
+    /// (<c>File.GetAttributes</c>), so a placeholder whose only sign is that flag would otherwise be opened, and downloaded. A file on Linux never
     /// has these flags. The name is matched as the volume would match it: without case on Windows, so a name saved before the file was renamed in case alone
     /// still finds it, as a query by name does.
     /// </summary>

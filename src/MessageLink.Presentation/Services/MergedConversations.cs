@@ -69,7 +69,7 @@ public sealed partial class MergedConversations
         var accounts = KnownChats().Where(c => c.Network == chat.Network).Select(c => c.AccountId).Append(chat.AccountId).Distinct().Order(StringComparer.Ordinal).ToArray();
         var account = accounts.Length > 1 ? accountNames.GetValueOrDefault(chat.AccountId) ?? "Account " + (Array.IndexOf(accounts, chat.AccountId) + 1) : null;
         // A Voice account is named "Google Voice (202) 555-0100"; after the service it is only the number, not
-        // "Google Voice · Google Voice (202) 555-0100" (owner, 2026-11-11).
+        // "Google Voice · Google Voice (202) 555-0100".
         if (account is not null && account.StartsWith(chat.Network + " ", StringComparison.Ordinal) && account.Length > chat.Network.Length + 1)
             account = account[(chat.Network.Length + 1)..];
         return chat.Network + (account is null ? "" : " · " + account);
@@ -78,11 +78,11 @@ public sealed partial class MergedConversations
     public event EventHandler? Changed;
     public static bool IsMerged(string? id) => id?.StartsWith("merged:", StringComparison.Ordinal) == true;
     public static bool IsCall(ChatSummary chat) => chat.IsCallHistory || chat.Network == "Google Voice" && chat.Preview?.CallKind is not null;
-    // What a merged conversation's route counts as the person writing, in the window and in mlink alike (owner, 2026-11-29): not the user's own, a
+    // What a merged conversation's route counts as the person writing, in the window and in mlink alike: not the user's own, a
     // deletion, a hidden or a system line, whether it is a loaded message or a member's list preview.
     public static bool IsIncoming(ChatMessage? message) =>
         message is { IsOutgoing: false, IsDeleted: false, IsHidden: false } && message.Type != "system";
-    // Never a Hermes thread (the owner's privacy line, 2026-11-14): a merge would show another conversation's words beside its prompts and let one
+    // Never a Hermes thread (the owner's privacy line): a merge would show another conversation's words beside its prompts and let one
     // composer write to both.
     public static bool CanMerge(ChatSummary chat) => !IsMerged(chat.Id) && chat.MemberChatIds.Count == 0 && !HermesThreads.Is(chat) &&
         // Providers classify direct chats; Google may list the same person under several identities.
@@ -196,7 +196,7 @@ public sealed partial class MergedConversations
     // A member's copy saved with the merge says who is in it, not what is unread now: it was taken when the merge was made,
     // and nothing brings it up to date. A member not seen on the list this run is shown from it, and an old Voice call
     // record no longer on Voice's recent list held its merged row bold, and the taskbar badge at 1, for days after Voice
-    // had it read (2026-10-14).
+    // had it read.
     private static ChatSummary Saved(ChatSummary member) =>
         member.UnreadCount == 0 && !member.IsMarkedUnread ? member : member with { UnreadCount = 0, IsMarkedUnread = false };
     // How many of a merge's own members the list has not shown this run, so are shown from their saved copies.
@@ -214,7 +214,7 @@ public sealed partial class MergedConversations
     // they are, and again only when either changes. DisplayId used to work out every merge's members for each id it was
     // asked, a Voice member's by testing every known conversation: the jump list's ranking (an id per recorded send or
     // open), Back and Forward (every loaded conversation) and the chat list's rebuilds asked it on the interface thread,
-    // seen as 60-150 ms stalls allocating 156-178 MB each (2026-10-14). Replaced whole, never changed in place, because
+    // seen as 60-150 ms stalls allocating 156-178 MB each. Replaced whole, never changed in place, because
     // notifications and the activity stream ask from other threads.
     private sealed class Membership
     {
@@ -316,7 +316,7 @@ public sealed partial class MergedConversations
         var id = group.Id;
         var members = known.Select(m => overrides?.GetValueOrDefault(m.Id) ?? present?.Invoke(m) ?? m).ToArray();
         // The row's preview and time come from the newest member with something to show. Messenger dates a thread with no
-        // messages by its activity and gives it no snippet, so a newer empty member blanked a Voice member's last text (#234).
+        // messages by its activity and gives it no snippet, so a newer empty member blanked a Voice member's last text.
         var newest = members.OrderByDescending(Shows).ThenByDescending(m => m.LastActivity).ThenBy(m => m.Id, StringComparer.Ordinal).First();
         var first = members.FirstOrDefault(m => !IsCall(m)) ?? members[0];
         var through = ReadThrough(members, overrides);
@@ -361,7 +361,7 @@ public sealed partial class MergedConversations
     /// <summary>
     /// Raised with the call records a merged row has stopped counting (<see cref="Counts"/>) that Voice still lists unread, each once
     /// per activity: shown read here, Voice was never told, and voice.google.com kept the missed call or voicemail unread under a
-    /// conversation read through newer texts (2026-10-22 audit; the owner chose to tell Voice).
+    /// conversation read through newer texts (the owner chose to tell Voice).
     /// </summary>
     public event EventHandler<IReadOnlyList<ChatSummary>>? CallRecordsSettled;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset?> settledAnnounced = new(StringComparer.Ordinal);

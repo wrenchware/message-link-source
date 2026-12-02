@@ -9,10 +9,10 @@ namespace MessageLink.App.Services;
 /// Watches for a read a service took and then did not keep, and tells it once more. Every read reaches a service through the
 /// router, and every conversation the clients are shown passes back through it, so both halves are seen here without asking any
 /// service anything new: a read accepted for a conversation's newest message, then that conversation reported unread again with
-/// nothing newer, is drift. Messenger did exactly this for one conversation after the server's nightly restart (2026-10-22).
+/// nothing newer, is drift. Messenger did exactly this for one conversation after the server's nightly restart.
 /// </summary>
 /// <remarks>
-/// <para><b>Bounded.</b> A drifted read is sent again once per conversation per message per run (owner, 2026-10-22, every service,
+/// <para><b>Bounded.</b> A drifted read is sent again once per conversation per message per run (every service,
 /// Instagram included under its own backend's rules), through the router so private reading still refuses it. A second drift on the
 /// same message is only counted. Nothing else is ever sent, and nothing is read that was not already marked read for that message.</para>
 /// <para><b>Grace.</b> A service's own unread can trail a read it took (Voice lists again at most every 10 s), so unread seen within

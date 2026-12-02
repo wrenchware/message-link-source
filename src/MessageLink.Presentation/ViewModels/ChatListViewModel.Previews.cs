@@ -188,7 +188,7 @@ public sealed partial class ChatListViewModel
     /// <summary>
     /// How long a read the service took is shown read here whatever the service says next. Long enough for a service's own
     /// unread to catch up with a read it took (Voice lists again at most every 10 s); after it, the service's answer is shown
-    /// again (owner, 2026-10-22): a read the service took and then lost showed read here for the rest of the run while
+    /// again: a read the service took and then lost showed read here for the rest of the run while
     /// Messenger's web and Instagram's app kept it unread. Settable for the offline checks.
     /// </summary>
     public static TimeSpan ReadTrustGrace { get; set; } = TimeSpan.FromSeconds(30);
@@ -226,7 +226,7 @@ public sealed partial class ChatListViewModel
     /// Reads conversations this list does not hold back from their services into it, as a change event naming them would.
     /// A merged conversation's member that has dropped off its service's recent listing is told it was read, and its
     /// service's copy already said so: it announced no change, and the merged row went on showing the member as it was
-    /// (2026-10-14). Returns how many were read back and how many could not be.
+    /// . Returns how many were read back and how many could not be.
     /// </summary>
     public async Task<(int Read, int Failed)> ReadBackAsync(IReadOnlyList<string> chatIds)
     {

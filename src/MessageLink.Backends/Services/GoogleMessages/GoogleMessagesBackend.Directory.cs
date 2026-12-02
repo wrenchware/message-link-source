@@ -49,7 +49,7 @@ internal sealed partial class GoogleMessagesBackend : ISearchBackend, ISearchSco
         await ConnectAsync(cancellationToken);
         var connection = Volatile.Read(ref connectionNumber);
         // A refresh behind the list holds the gate through the phone's read, about 6 s, which every list after the first then waited out, and with it the other
-        // services' rows: the launch's second caller, each time (audit, 2026-11-01). The phone is being asked already, and what it says differently goes out as row changes.
+        // services' rows: the launch's second caller, each time. The phone is being asked already, and what it says differently goes out as row changes.
         if (olderThan is null && Volatile.Read(ref refreshingList) == 1 && Volatile.Read(ref lastList) is { } during &&
             GoogleDirectory.CanAnswerHeld(false, during.Connection, connection, during.Count, chatLimit, System.Diagnostics.Stopwatch.GetElapsedTime(during.At)))
         {

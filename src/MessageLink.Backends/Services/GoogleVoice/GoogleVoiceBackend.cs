@@ -214,7 +214,7 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
     // Reading a conversation here marks it read in that Voice account, as Voice's website does. Voice keeps one read state
     // per conversation, not per message, and tells the other people nothing.
     // Any conversation of a connected account, listed since launch or not: an older one (Mom's missed call from weeks back)
-    // was refused here without a word, and opening it never read it (2026-10-07).
+    // was refused here without a word, and opening it never read it.
     public Task<bool> CanMarkReadAsync(string chatId) =>
         Task.FromResult(GoogleVoiceModels.Parse(chatId) is { } id && accounts.Accounts.Any(account => account.Key == id.Key && account.IsConnected));
 
@@ -237,7 +237,7 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
         }
         // Only over the summary it read: one a change dropped meanwhile stays dropped. Then announced, because nothing else
         // will: the helper records this read itself, so its next listing sees no change to report, and the list's own copy
-        // stayed unread under the app's local read until the next launch (the console showed it, 2026-10-07). One not listed
+        // stayed unread under the app's local read until the next launch (the console showed it). One not listed
         // since launch is announced too: the list reads it back from its own thread, so it shows what Voice now says.
         if (!chats.TryGetValue(chatId, out var chat) ||
             chat.UnreadCount != 0 && chats.TryUpdate(chatId, chat with { UnreadCount = 0 }, chat))
@@ -413,7 +413,7 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
         return chat;
     }
 
-    // Deletes a conversation from this account only, asked from the conversation menu after its confirmation (2026-10-04).
+    // Deletes a conversation from this account only, asked from the conversation menu after its confirmation.
     // The helper asks Google once and stops libgv's own repeat (delete.go); an answer that leaves the outcome open is
     // reported as unknown and never asked again. On success the conversation leaves this backend's memory before the
     // deletion is announced, so nothing reading in reaction to it finds the old summary.

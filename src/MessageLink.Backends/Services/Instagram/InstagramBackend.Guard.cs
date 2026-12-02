@@ -91,7 +91,7 @@ internal sealed partial class InstagramBackend
     }
 
     /// <summary>Ends once every guard write asked for so far has ended, starting none: before the file leaves with a moved account, and before a sign-out
-    /// says it is done (review, 2026-11-18).</summary>
+    /// says it is done.</summary>
     internal Task GuardWrittenAsync() { lock (guardGate) return guardWritten; }
 
     private Task WriteGuardAsync() => Task.Run(async () =>

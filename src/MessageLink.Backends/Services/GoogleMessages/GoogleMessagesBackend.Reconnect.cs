@@ -193,7 +193,7 @@ internal sealed partial class GoogleMessagesBackend
     // Google's logout marker: reconnect, and doubt the pairing only if it comes again (GoogleReconnect.LogoutConfirmed).
     // A second one is not proof either: it is treated as a refused sign-in, whose renewal asks Google about the pairing
     // itself and marks it lost only if Google no longer knows it (reauth.go). It used to mark the pairing lost outright,
-    // which left only Pair as a new device on offer for a pairing that might stand (2026-09-24 audit).
+    // which left only Pair as a new device on offer for a pairing that might stand.
     private DateTimeOffset? lastLogoutMarker;
     private void NoteLogoutMarker()
     {

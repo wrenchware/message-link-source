@@ -3,7 +3,7 @@ using MessageLink.Core.Services;
 namespace MessageLink.App.Services.Hermes;
 
 /// <summary>
-/// The Hermes thread commit: the one way a Hermes thread changes (#260), and the one owner of which message a kept file belongs to (#261). It keeps every
+/// The Hermes thread commit: the one way a Hermes thread changes, and the one owner of which message a kept file belongs to. It keeps every
 /// thread in memory, the gate they change under, the store they are saved to and the files (<see cref="HermesFiles"/>, its private part). A change is saved
 /// first, then taken into memory, then settles the files it names or stops naming, then is told to clients from what it changed, so a save that fails leaves
 /// the thread on disk, in memory and on every client exactly as it was, and no file named that isn't kept.
@@ -35,7 +35,7 @@ internal sealed partial class HermesThreadCommit
     private readonly TimeProvider clock;
     private readonly Action<string> log;
     private readonly HermesFiles files;
-    /// <summary>The space for every Hermes file together, unless the owner changed it (owner, 2026-11-30).</summary>
+    /// <summary>The space for every Hermes file together, unless the owner changed it.</summary>
     public const long DefaultFilesLimit = 2L * 1024 * 1024 * 1024;
 
     private readonly SemaphoreSlim gate = new(1, 1);
@@ -151,7 +151,7 @@ internal sealed partial class HermesThreadCommit
     }
 
     /// <summary>
-    /// Deletes files on the server's page, in one hold of the gate (#291). Each thread naming some is saved once with all of them marked; once every thread
+    /// Deletes files on the server's page, in one hold of the gate. Each thread naming some is saved once with all of them marked; once every thread
     /// is, all their bytes are removed with one index write, so a crash between the two leaves files no message names, which the next start removes. An id
     /// not listed is counted gone. A thread that can't be read or saved fails its own files and changes nothing of them; bytes that can't be removed fail
     /// theirs, the message staying marked, and told, and the file listed, to be deleted again.
@@ -261,7 +261,7 @@ internal sealed partial class HermesThreadCommit
 
         /// <summary>The profile's thread as it stands: a new, empty one when none is here yet (none saved, or its file couldn't be read).</summary>
         /// <remarks>Only a set-up profile keeps that stand-in: a removed profile's thread in memory is always one it had, so a delete of its file never
-        /// takes an empty stand-in for its saved thread (code review of #261).</remarks>
+        /// takes an empty stand-in for its saved thread.</remarks>
         public HermesThread Thread(string profile)
         {
             var self = Owner;
@@ -377,7 +377,7 @@ internal sealed partial class HermesThreadCommit
                 if (!isNew)
                 {
                     // Not shown yet and not changed in a way a client sees (a run started again in a new session): nothing to tell. A message the send's
-                    // receipt already named whose face changes (a file of it deleted on the page) is told, shown or not (code review of #260).
+                    // receipt already named whose face changes (a file of it deleted on the page) is told, shown or not.
                     if (!was.TryGetValue(m.Id, out var old)) { if (!Shown(m)) continue; }
                     else if (ReferenceEquals(old, m) || Face(old) == Face(m) && (Shown(old) || !Shown(m))) continue;
                 }

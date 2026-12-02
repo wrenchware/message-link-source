@@ -91,7 +91,7 @@ internal sealed partial class HermesBackend : IAgentReports
     internal static string SpaceFullNote(string name) => $"The space for Hermes files is full, so {name} wasn't kept. Delete files on the server's page to make room.";
 
     // Reports one at a time, text and files alike: a file's limits, key and space are checked before its bytes are sealed and its message saved after, and a
-    // text report landing in between could take the last place in a limit or the same key (code review, 2026-11-30). At most one file is being sealed.
+    // text report landing in between could take the last place in a limit or the same key. At most one file is being sealed.
     private readonly SemaphoreSlim deliveries = new(1, 1);
 
     // What counts against the limits: the reports kept, and the files refused for want of space, so a command that keeps trying can't fill the thread with
@@ -125,7 +125,7 @@ internal sealed partial class HermesBackend : IAgentReports
             }
             if (!await threads.FilesReadyAsync(CancellationToken.None).ConfigureAwait(false)) return new(AgentReportOutcome.Unavailable, Tag: tag);
             // Kept before a message names it, outside the gate, so sealing a large file never holds up the conversations. Not named in the end (reports
-            // turned off meanwhile, the save failing), it is removed as the keeping ends (HermesThreadCommit, #261).
+            // turned off meanwhile, the save failing), it is removed as the keeping ends (HermesThreadCommit).
             await using var keeping = threads.Keep(profile);
             if (await keeping.AddAsync(file.Name, file.MimeType, true, file.Bytes).ConfigureAwait(false) is not { } kept)
                 return await threads.HoldAsync(async book =>

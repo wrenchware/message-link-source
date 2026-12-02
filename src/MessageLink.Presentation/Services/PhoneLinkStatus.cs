@@ -106,7 +106,7 @@ public sealed class PhoneLinkStatus : INotifyPropertyChanged, IDisposable
         admission = null;
         if (composer.IsLive || !composer.HasConversation) return;
         // Google Messages renewing its sign-in invisibly is still connecting, not offline: the header said "Phone
-        // unavailable" 15 ms before a renewal at launch finished (2026-09-24), and after every renewal mid-session while
+        // unavailable" 15 ms before a renewal at launch finished, and after every renewal mid-session while
         // its reconnect ran. Looked at again each second while the renewal and that reconnect last, which is bounded
         // (GoogleSignInState.Hold, then 15 s).
         if (IsGoogleSend && google()?.State.SignInSettling == true) { WaitToAdmit(SettlingLook); return; }

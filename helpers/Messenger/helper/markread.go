@@ -42,7 +42,7 @@ func (a *adapter) markRead(ctx context.Context, r request) (any, string) {
 	encrypted, _ := a.chats.encryptedThread(key)
 	// Facebook keeps a conversation unread while the watermark it holds is short of the thread's own activity time, and
 	// that time can be a few milliseconds after the newest message's. Lifting only our own copy showed one read here
-	// while Messenger on the web, and this helper after the nightly restart, kept it unread (2026-10-22).
+	// while Messenger on the web, and this helper after the nightly restart, kept it unread.
 	through, activity := a.chats.readToTell(key, watermark, time.Now().UnixMilli())
 	if through != watermark {
 		logf("mark read chat=%s watermark lifted ms=%d activity_ms=%d", tag(key), through-watermark, activity)
@@ -258,7 +258,7 @@ func (s *store) readThroughLocked(key, watermark int64) int64 {
 func (s *store) newerMessageLocked(key, watermark int64) bool {
 	for _, message := range s.messages[key] {
 		// A hidden Marketplace receipt can never be read up to, so it must not hold the read short of the conversation's
-		// newest moment (2026-11-12). Anything else not drawn here (an encrypted poll this build cannot read) still does:
+		// newest moment. Anything else not drawn here (an encrypted poll this build cannot read) still does:
 		// reading here must not tell Facebook it was seen.
 		if !message.unsent && message.timestamp > watermark && !(message.receipt && message.text == "") {
 			return true
@@ -269,7 +269,7 @@ func (s *store) newerMessageLocked(key, watermark int64) bool {
 
 // How far past the newest message a read is told to Facebook, in milliseconds. An encrypted message brings its own time
 // and not the thread's, which only a thread row says, and usually not before the next connect: the read went out short
-// of it, was accepted, and came back unread after the nightly restart (2026-11-01; the gaps seen ran 291-809 ms).
+// of it, was accepted, and came back unread after the nightly restart (the gaps seen ran 291-809 ms).
 const readMargin = 2000
 
 // What to tell Facebook for a read through watermark, never past now, and how far the activity time this copy knows
@@ -286,7 +286,7 @@ func (s *store) readToTell(key, watermark, now int64) (through, activity int64) 
 
 // Replying in a conversation reads it, as Messenger's own apps do. The ordinary connection sends that with the
 // message; an encrypted send has no room for it, so Facebook kept every conversation answered from here unread on the
-// web while this helper showed it read (2026-10-22). Told after the send, off its path: the message has gone either
+// web while this helper showed it read. Told after the send, off its path: the message has gone either
 // way, and a lost read marker is only a dot on another device.
 func (a *adapter) readAfterSend(key, at int64) {
 	go func() {

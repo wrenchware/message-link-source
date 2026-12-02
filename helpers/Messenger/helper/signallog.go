@@ -3,7 +3,7 @@ package main
 import signallogger "go.mau.fi/libsignal/logger"
 
 // Left to itself the Signal library prints its warnings to standard output, which here is the pipe to the app. One
-// message that would not decrypt put a line that isn't a frame on it and cost the helper its connection (2026-11-08).
+// message that would not decrypt put a line that isn't a frame on it and cost the helper its connection.
 // Only where it spoke is kept: its words can carry a remote address.
 type signalLog struct{}
 

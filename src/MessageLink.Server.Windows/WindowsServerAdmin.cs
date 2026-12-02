@@ -15,7 +15,7 @@ internal sealed class WindowsServerAdmin(WindowsServerAdmin.Parts parts) : Messa
     public const string Channel = "windows";
 
     // A pairing removed on the phone, or a sign-in Google refused, is Saved ("not connected", with the sign-in to fix it), not Paired: the page said "Paired"
-    // beside Settings' "sign in again" after the phone had removed the server (2026-11-22).
+    // beside Settings' "sign in again" after the phone had removed the server.
     private static string GoogleState(bool connected, Func<bool>? needsSignIn) =>
         connected ? ServerAccountStates.Connected : needsSignIn?.Invoke() == true ? ServerAccountStates.Saved : ServerAccountStates.Paired;
 
@@ -73,13 +73,13 @@ internal sealed class WindowsServerAdmin(WindowsServerAdmin.Parts parts) : Messa
                 catch (Exception) { /* a hook that fails must not undo the removal */ }
                 return new(true);
             case ServerAccountProviders.GoogleVoice:
-                // A saved number that never came back at the start is signed out as a listed one is (#309).
+                // A saved number that never came back at the start is signed out as a listed one is.
                 if (string.IsNullOrEmpty(key) || !parts.Voice.KnownAccountKeys.Contains(key, StringComparer.Ordinal))
                 {
                     parts.Log("server account remove provider=google-voice outcome=none");
                     return new(false);
                 }
-                // What the server kept of the number goes with the sign-out, only when the number is gone: a sign-in of it again meanwhile keeps its own (#321).
+                // What the server kept of the number goes with the sign-out, only when the number is gone: a sign-in of it again meanwhile keeps its own.
                 var gone = await parts.Voice.SignOutGoneAsync(key).ConfigureAwait(false);
                 parts.Log("server account remove provider=google-voice outcome=removed" + (gone ? "" : " kept=signed_in_again"));
                 return new(true);

@@ -28,7 +28,7 @@ public sealed record ConversationMember(string Id, string Label, string Network 
 
     /// <summary>
     /// The route in words, with the number or handle it goes to when another route has the same name: two Google Voice
-    /// conversations with one person, one per number, both read "Google Voice" (owner, 2026-11-10). Two at one number
+    /// conversations with one person, one per number, both read "Google Voice". Two at one number
     /// (Google's RCS and SMS threads, a Messenger chat and its encrypted one) are told apart by their kind instead.
     /// </summary>
     public string RouteTo(IEnumerable<ConversationMember> routes)
@@ -400,7 +400,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     /// <summary>
     /// Every read an opening (or a refresh) needs, begun together: the copy held in memory, else the one this PC saved, read
     /// alongside the conversation's details and its newest page. In series these added up — the saved copy before the
-    /// service's read, the details before the page — on every open (#271).
+    /// service's read, the details before the page — on every open.
     /// </summary>
     /// <param name="Warm">The copy held in memory, current: drawn as it is, with nothing read.</param>
     /// <param name="Kept">A copy held in memory that still needs its read (HistorySnapshot.NeedsRead).</param>
@@ -551,7 +551,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     // The newest messages a provider holds on this PC that the first drawing would otherwise lack (Google's archive, once
     // it is known to hold everything to now): added to the saved copy, member by member from where its own rows end, or
     // the whole first drawing of a conversation with no saved copy. Messages that came while the app was closed are then
-    // there at once instead of a second later, behind older rows (2026-10-02). Rows are only added, never replaced, and
+    // there at once instead of a second later, behind older rows. Rows are only added, never replaced, and
     // the read that follows decides what stays. A merge with no saved copy waits as before: its other members would
     // arrive a moment later among these rows.
     private const int HeldRows = 100, ColdHeldRows = 50;
@@ -750,7 +750,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         var chat=WithEncryption(current.Chat, current.Messages);
         var sourceChats = IsMerged ? visible.Select(m => m.ChatId).Distinct().ToDictionary(id => id, id =>
             WithEncryption(SourceChat(id), current.Messages.Where(m => m.ChatId == id))) : null;
-        // One receipt, on your newest sent message (owner, 2026-10-26; the phone's too). A reply after it retires it once
+        // One receipt, on your newest sent message (the phone's too). A reply after it retires it once
         // it is known to have arrived; while it says only Sent or Sending it stays, since the reply proves nothing of it. A
         // merged conversation is one conversation on screen: one receipt across every linked service, in that message's own
         // service's terms. A click on a bubble shows its own (ToggleReceipt); older ones are also in the tooltip and Message details.
@@ -883,7 +883,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
             needsRecovery = true;
             // With nothing to show yet the pane's own ring says it is loading, so a reconnect is waited out as long as over
             // history: after a second, "Instagram is reconnecting." stood as a notice over a launch-time conversation that
-            // connected by itself two seconds later (2026-10-02).
+            // connected by itself two seconds later.
             BeginRecoveryWait(message, version, CachedRecoveryGrace);
             return;
         }

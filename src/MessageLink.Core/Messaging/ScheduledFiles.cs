@@ -3,7 +3,7 @@ using System.Globalization;
 namespace MessageLink.Core.Messaging;
 
 /// <summary>
-/// One photo or file a scheduled message carries (protocol 37, owner 2026-11-29): what describes it, never its bytes, which its server keeps sealed until the message
+/// One photo or file a scheduled message carries (protocol 37): what describes it, never its bytes, which its server keeps sealed until the message
 /// leaves the schedule. Width and height are the sender's, so a photo's tile has its shape before it is read.
 /// </summary>
 public sealed record ScheduledFile(string Name, string MimeType, long Length, bool IsVoiceNote = false, double? DurationSeconds = null, int? Width = null, int? Height = null);

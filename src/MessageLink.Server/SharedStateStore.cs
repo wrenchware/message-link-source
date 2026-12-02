@@ -162,7 +162,7 @@ public sealed class SharedStateStore : ISharedState
     internal void ImportOnce(string name, Func<CancellationToken, Task<ImportRows>> source) => imports.Add((name, source));
 
     /// <summary>
-    /// Private reading's default for a space no device has made the choice in (owner, 2026-11-23). A client reads a service with no row as private
+    /// Private reading's default for a space no device has made the choice in. A client reads a service with no row as private
     /// (SharedPrivateReading, so a receipt never goes out on a choice it has not read yet), and nothing but a device's own toggle or a PC's move ever wrote one: a new
     /// install read every service privately, sent no read receipts and marked nothing read on the phone, while the guide says off. With this, after a put has
     /// pinned the space, the four rows are written as false once, only where no device ever wrote any of them (a row deleted since counts as a choice), and the

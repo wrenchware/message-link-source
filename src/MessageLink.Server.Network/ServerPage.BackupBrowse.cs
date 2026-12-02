@@ -5,7 +5,7 @@ using MessageLink.Server.Backup;
 
 namespace MessageLink.Server.Network;
 
-// Choosing where backups go (owner's design, 2026-11-22): the Backups card's Location line opens the Backup location screen, which shows what is in use and
+// Choosing where backups go (owner's design): the Backups card's Location line opens the Backup location screen, which shows what is in use and
 // offers a folder on this server or a network share, each picked from lists in one browser look (the path as links, the folders, a bar naming the exact folder
 // with Use this folder). Each place is its own address, so it works with no script and Back works as a person expects.
 // A file server's sign-in is typed once on Connect, or taken from the share in use, and then held for the browser that typed it (HeldShareSignIns). Nothing is logged but outcomes: the folders' names and the sign-in are the person's own.

@@ -37,7 +37,7 @@ internal static class ChromeArguments
 
     /// <summary>
     /// Where a sign-in starts: Google's account chooser, continuing to <see cref="Page"/>, as this app's own sign-in window does (GoogleSignInRules.LoginUrl). Opening <see cref="Page"/>
-    /// itself showed the person only that page's data, with no way to reach a sign-in (no address bar), the first live run (2026-10-10).
+    /// itself showed the person only that page's data, with no way to reach a sign-in (no address bar), the first live run.
     /// </summary>
     public const string SignInPage = MessageLink.App.Services.GoogleMessages.GoogleSignInRules.LoginUrl;
 
@@ -152,7 +152,7 @@ internal sealed class ChromeLauncher(string executable, bool noSandbox) : IChrom
         + "[ -S \"/tmp/.X11-unix/X$number\" ] || { kill \"$xvfb\" 2>/dev/null; exit 72; }\n"
         + "echo \"$number\" >./" + DisplayFile + ".tmp && mv ./" + DisplayFile + ".tmp ./" + DisplayFile + "\n"
         // What Chrome says about itself goes to a file in this 0700 profile folder (the keys volume), never to the server's log: a start that failed at once was
-        // otherwise unexplained (the first live run, 2026-10-10), and Chrome's own lines can name pages.
+        // otherwise unexplained (the first live run), and Chrome's own lines can name pages.
         + "DISPLAY=\":$number\" \"$0\" \"$@\" 2>./.chrome-error.log &\n"
         + "chrome=$!\n"
         + "trap 'kill -TERM \"$chrome\" 2>/dev/null' TERM INT HUP\n"
@@ -183,8 +183,8 @@ internal sealed class ChromeLauncher(string executable, bool noSandbox) : IChrom
     }
 
     // TMPDIR: with --disable-dev-shm-usage Chrome's shared memory (the pages it draws, the sign-in among them) is backed by files in the temporary folder, so it is a folder
-    // of this profile's own, 0700 (code review 2026-10-11). In the container's /tmp, not the keys volume: on Unraid that volume does not take Chrome's shared mappings, and
-    // every Chrome started with its temporary folder there died at once with code 133 (the live server, 2026-10-11).
+    // of this profile's own, 0700. In the container's /tmp, not the keys volume: on Unraid that volume does not take Chrome's shared mappings, and
+    // every Chrome started with its temporary folder there died at once with code 133 (the live server).
     internal static string TemporaryFolder(string profileFolder) => Path.Combine(Path.GetTempPath(), "messages-chrome-" + Path.GetFileName(Path.TrimEndingDirectorySeparator(profileFolder)));
 
     // All Chrome is given; nothing of the server's own environment.
@@ -378,7 +378,7 @@ internal sealed class PersistentChrome(IChromeLauncher launcher, IXConnector con
     }
 
     // A start that failed leaves what Chrome and its display said beside the profile folders (the keys volume, 0600), as last-chrome-error.log: a sign-in's copy is deleted
-    // when it fails, and its own error file with it (the first live runs, 2026-10-10). Never in the server's log, since Chrome's lines can name pages. Read with docker exec.
+    // when it fails, and its own error file with it (the first live runs). Never in the server's log, since Chrome's lines can name pages. Read with docker exec.
     private static void KeepLastErrors(string folder)
     {
         try

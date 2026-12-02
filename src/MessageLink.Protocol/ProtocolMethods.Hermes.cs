@@ -13,7 +13,7 @@ namespace MessageLink.Protocol;
 //   accounts.hermes.answerApproval  (protocol 32) approves once or denies a command Hermes holds for approval, named by its message in the thread. Never
 //                                   retried: the server reports how the request stands, and a person answers again only while it still waits.
 //
-// The owner's privacy line (2026-11-14): nothing here carries another conversation's content to Hermes, and nothing lets Hermes send anywhere.
+// The owner's privacy line: nothing here carries another conversation's content to Hermes, and nothing lets Hermes send anywhere.
 public static partial class ProtocolMethods
 {
     public const string AccountsHermesConfigure = "accounts.hermes.configure";

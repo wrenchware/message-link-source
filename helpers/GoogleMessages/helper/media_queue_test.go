@@ -133,7 +133,7 @@ func readWhenReady(t *testing.T, read func() (any, string)) map[string]any {
 }
 
 // Two 60 MB videos read at once: B finishing must not evict A while A's chunks are still being read, or A's next
-// chunk fetches the whole file again and evicts B in turn (code review, round 2, 2026-10-12).
+// chunk fetches the whole file again and evicts B in turn.
 func TestDownloadBeingReadIsNotEvictedByAnother(t *testing.T) {
 	a := &adapter{}
 	video := make([]byte, 60*1024*1024)
@@ -268,7 +268,7 @@ func TestUnknownSizeDownloadsStayWithinBudget(t *testing.T) {
 }
 
 // A download that comes back larger than the message declared is not held past the budget: its reader waits, and the
-// next read reserves the real size (code review, round 3, 2026-10-13).
+// next read reserves the real size.
 func TestUnderDeclaredDownloadWaitsForRoom(t *testing.T) {
 	a := &adapter{}
 	video := make([]byte, downloadLimit)

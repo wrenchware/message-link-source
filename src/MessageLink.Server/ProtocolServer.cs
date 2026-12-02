@@ -33,7 +33,7 @@ namespace MessageLink.Server;
 /// <param name="IncomingUnarchive">Given (the two servers), the server returns an archived conversation to the inbox when a message arrives in it, once for all its
 /// clients, and they do not (<see cref="ServerIncomingUnarchive"/>). Null (the app's in-process server, whose window does it) runs none.</param>
 /// <param name="Scheduled">Given (the two servers), with a shared state and an identity, the server keeps its clients' scheduled sends and fires them itself, with every
-/// client closed, and serves <c>scheduled.*</c> (owner, 2026-10-09, <see cref="ServerScheduledSends"/>). Null (the app's in-process host and the loopback, whose
+/// client closed, and serves <c>scheduled.*</c> (<see cref="ServerScheduledSends"/>). Null (the app's in-process host and the loopback, whose
 /// window keeps and fires its own schedule) fires none.</param>
 /// <param name="RemoteSignIn">Given (the Linux server run with Google Messages and a headed browser), the host signs Google Messages in in a browser of its own, shown on the server's page.
 /// Null offers none.</param>
@@ -185,10 +185,10 @@ internal sealed class ProtocolServer : IDisposable
             unarchivesChats = unarchive.Merges is not null;
             source = ServerIncomingUnarchive.Over(source, messaging, messaging, journal, roster, unarchive, log);
             log("incoming unarchive via=host");
-            // The Marketplace label (owner, 2026-11-12): one labeller and one memory for every device, writing the shared book as a client would.
+            // The Marketplace label: one labeller and one memory for every device, writing the shared book as a client would.
             if (options.SharedState is { } labelRows && options.ServerTokens is not null)
             {
-                // Its lookups through the history's, so a conversation the service says it doesn't have counts toward forgetting it there too (#326).
+                // Its lookups through the history's, so a conversation the service says it doesn't have counts toward forgetting it there too.
                 source = ServerMarketplaceLabels.Over(source, history?.Lookups ?? messaging, labelRows, unarchive.State, unarchive.Merges, log);
                 log("marketplace label via=host");
             }
@@ -279,7 +279,7 @@ internal sealed class ProtocolServer : IDisposable
         services = services with { RequiredProtocol = () => accounts?.RequiresAccountProtocol == true ? ProtocolVersion.MultipleAccounts : ProtocolVersion.Minimum };
         if (multiAdmin is not null) multiAdmin.Ended = services.AccountEnded;
         // What the server kept of an account that ended: of scheduled sends, those made before createdBefore when given. A Voice number's is forgotten by its
-        // own sign-out, which waits for it before the same number can be signed in again and keeps what was scheduled after it began (#321), so nobody tells
+        // own sign-out, which waits for it before the same number can be signed in again and keeps what was scheduled after it began, so nobody tells
         // AccountEnded of a number.
         Task Forget(string account, string? key, DateTimeOffset? createdBefore = null)
         {

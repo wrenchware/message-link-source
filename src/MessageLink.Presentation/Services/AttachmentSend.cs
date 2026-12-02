@@ -92,7 +92,7 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
         var textHandled = false;
         // Words sent as their own message after the photos (no caption here): out of the box as the first photo is drawn
         // and drawn under the photos, then submitted once they are accepted. Left in the box through the upload, they were
-        // typed onto, and a box that no longer matched kept a second copy of words already sent (2026-10-03).
+        // typed onto, and a box that no longer matched kept a second copy of words already sent.
         var separate = false; var separateTaken = false; var separateSent = false; TaskCompletionSource<bool>? separateReady = null; string? separateId = null;
         // allAccepted is set only where the send reached its end without a failure.
         var allAccepted = false; Task<bool>? separateAccepted = null;
@@ -141,7 +141,7 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
             {
                 // The same one-photo sends as below, in the same order, but every photo is drawn when Send is pressed: the
                 // strip empties once and the photos appear together, each confirmed in place, with the words under them,
-                // instead of each photo leaving the strip and arriving on its own as the one before it finished (2026-10-01).
+                // instead of each photo leaving the strip and arriving on its own as the one before it finished.
                 if (!await at.StillAsync())
                 { view.Notice("Connection changed. Unsent attachments were kept in this conversation."); return false; }
                 var began = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -157,7 +157,7 @@ public sealed class AttachmentSend(IAttachmentBackend backend, IAccessTokenStore
                 // person still gets them last. Sending them first would put them first: each is its own message there.
                 // Held in the same separate-words state as the other paths, so the finally gives them back on any way out
                 // that didn't let them go, a throw included: a failed account read after the photos once left them gated
-                // forever, neither sent nor in the box (2026-11-29).
+                // forever, neither sent nor in the box.
                 if (!sending.IsFaulted)
                 {
                     DrawSeparateText();

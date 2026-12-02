@@ -16,7 +16,7 @@ import (
 )
 
 // The dial door is how the server's own connections reach one of the owner's devices on the tailnet: the Hermes backend's, to a Hermes on another
-// computer (owner, 2026-11-29). This node is in userspace, so the server has no route to a tailnet address of its own. It connects to this door on
+// computer. This node is in userspace, so the server has no route to a tailnet address of its own. It connects to this door on
 // 127.0.0.1 instead, with the secret it gave on the door's input ("dial <hex>", commands), and the door connects through the node. The wire format is
 // the phone's local door's (android/tailnet/door.go; TailnetDial.cs on the server's side): the secret, one byte giving the target's length, and the
 // target ("host:port", host a tailnet address or a device's name); one byte answers, and after answerOpen the bytes pass both ways. Only the owner's

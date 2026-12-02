@@ -4,7 +4,7 @@ namespace MessageLink.Core.Messaging;
 /// When a repeating scheduled send fires: on the chosen weekdays at one wall-clock time in the server's own time zone, so
 /// "7:00" stays 7:00 across daylight saving. Days is a mask with bit 0 for Sunday through bit 6 for Saturday
 /// (<see cref="DayOfWeek"/>); Minute is minutes after local midnight. Only Hermes threads take repeats (the owner's
-/// decision, 2026-11-14): Hermes cannot deliver its own cron jobs into an API session, so the server asks for it.
+/// decision): Hermes cannot deliver its own cron jobs into an API session, so the server asks for it.
 /// </summary>
 public sealed record RepeatRule(int Days, int Minute)
 {

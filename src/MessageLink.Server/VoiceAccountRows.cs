@@ -5,7 +5,7 @@ namespace MessageLink.Server;
 
 /// <summary>
 /// Google Voice's rows in a server's account list, the same on Windows and Linux: each listed number as it stands, then each saved number that didn't come
-/// back at the start (#314), as not connected with Remove beside it, named by the number its saved session holds when that can still be read.
+/// back at the start, as not connected with Remove beside it, named by the number its saved session holds when that can still be read.
 /// </summary>
 internal static class VoiceAccountRows
 {

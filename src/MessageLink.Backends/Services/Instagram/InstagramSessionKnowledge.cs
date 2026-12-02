@@ -13,7 +13,7 @@ namespace MessageLink.App.Services.Instagram;
 /// <remarks>
 /// Reads finish in either order, and one the old helper answers after a reconnect can come last: a copy from a read that
 /// began earlier never replaces one from a read that began later, so an edited message is not given its old words back
-/// (ROADMAP, 2026-11-29). An unsend is kept as a mark in the same order, so a page read before it can't draw the message
+/// (ROADMAP). An unsend is kept as a mark in the same order, so a page read before it can't draw the message
 /// back. Every part is bounded, oldest out first: a long conversation must not become a second copy of itself in memory.
 /// </remarks>
 internal sealed class InstagramSessionKnowledge
@@ -196,7 +196,7 @@ internal sealed class InstagramSessionKnowledge
     // Each part below is touched only under the owner's gate.
 
     // The unsend marks have a bound of their own: sharing the messages' let 2,000 newer messages push a mark out while a
-    // read begun before it was still out, and that read drew the message back (#210). Unsends are few, so a mark now
+    // read begun before it was still out, and that read drew the message back. Unsends are few, so a mark now
     // goes only after 2,000 newer unsends, far more than come in the seconds a read takes.
     private sealed class SeenMessages
     {
@@ -253,7 +253,7 @@ internal sealed class InstagramSessionKnowledge
     /// <remarks>
     /// One removed keeps its place in the order until it comes round, which only makes the bound reached a little sooner.
     /// Each place carries the ticket of the put that took it, so a place come round takes only that put's value: one removed
-    /// and put again lives from its new place (review of #210: a mark put back went with its first place).
+    /// and put again lives from its new place (a mark put back went with its first place).
     /// </remarks>
     private sealed class Bounded<T>(int limit)
     {

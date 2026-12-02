@@ -29,7 +29,7 @@ namespace MessageLink.Protocol;
 /// and the custom avatars (<c>avatar-v2:</c>, last writer wins; a value over 64 KiB is read with <c>state.get</c>). No method changes: a peer below 8 is never given those
 /// rows and keeps both on its own device. A server of 8 also keeps the originals of the saved messages' photos itself, and serves them through <c>media.read</c> to
 /// whichever device opens one, so a client connected at 8 keeps none of its own; one below 8 does as before.</para>
-/// <para>9 moves the firing of scheduled sends to the server (owner, 2026-10-09): a server runs them itself, even with every client closed,
+/// <para>9 moves the firing of scheduled sends to the server: a server runs them itself, even with every client closed,
 /// and its clients draw them from rows (<c>scheduled:</c>, written by the server alone, <see cref="SharedCategory.HostOwned"/>) and ask it for the four typed,
 /// journaled commands <c>scheduled.create</c>, <c>edit</c>, <c>cancel</c> and <c>sendNow</c>. A send of unknown outcome or failed on the server is a host-owned
 /// row too (<c>outbox:</c>, <c>refused:</c> from 35), drawn by every client as "may not have sent", and <c>outbox.dismiss</c> removes it everywhere.
@@ -68,7 +68,7 @@ namespace MessageLink.Protocol;
 /// <para>18 adds <c>host.logs</c> (<see cref="ProtocolMethods.ServerLogsRead"/>): the server's own logs, a chunk at a time, by a name from a fixed list (<see cref="ServerLogNames"/>, never a
 /// path) and only to the owner device, so the owner's Messages keeps copies of them and nobody needs a shell on the server to read them. Additive: a client below 18 never calls it, a server
 /// answers it as not supported to a connection that negotiated less (or when it has no logs to give), and a client of 18 asks only a server of 18.</para>
-/// <para>19 (2026-10-12) guards a move back against a device database the PC cannot read, now that the server updates itself nightly and the PC only when released: a server
+/// <para>19 guards a move back against a device database the PC cannot read, now that the server updates itself nightly and the PC only when released: a server
 /// reports in <c>deviceSchema</c> the schema version recorded in the Messenger device database it would hand back (whatsmeow's own <c>whatsmeow_version</c>) and in
 /// <c>sessionVersion</c> the format of Instagram's saved session envelope, and adds
 /// <c>accounts.move.resume</c>, which lifts a hold that was not released and runs the account on the server again, for a move back whose downloaded
@@ -82,7 +82,7 @@ namespace MessageLink.Protocol;
 /// <c>devices.approveJoin</c> and <c>devices.denyJoin</c> after matching a short code both ends work out (<see cref="JoinMatch"/>). Additive: a client below 21 never
 /// calls them and pairs with a code as before, a server answers them as not supported to a connection that negotiated less, and an older server refuses a join connection at
 /// its door, which a client of 21 reads as "use a pairing code".</para>
-/// <para>22 (2026-10-14, after an adversarial review) adds the finish code to asking to join: an approval to a join connection of 22 makes a code shown only on the owner's
+/// <para>22 (after an adversarial review) adds the finish code to asking to join: an approval to a join connection of 22 makes a code shown only on the owner's
 /// screen (<c>devices.approveJoin</c> answers it in <see cref="JoinApproved.FinishCode"/>; the page shows it), the wait answers its proof (<see cref="PairJoinApproved"/>)
 /// instead of the token, and the device asks for its token with <c>pair.joinFinish</c> (<see cref="NetworkPairing.JoinFinishMethod"/>) once its person typed a code that
 /// gives the proof (<see cref="JoinMatch.FinishProof"/>); the device is added only then. Additive for the server: a join connection of 21 is answered as before. Not for
@@ -114,33 +114,33 @@ namespace MessageLink.Protocol;
 /// <para>28 adds <c>accounts.move.authorize</c>: the server's password, which lets this device move accounts for the next hour. Not additive for a move: a client
 /// below 28 has no way to give it, so its move is refused in words, and it updates. Everything else that managed a server left the door at this version too, for every client: the
 /// page does it.</para>
-/// <para>29 (owner, 2026-11-05) adds contacts saved through the phone: <c>phonebook.*</c> (<see cref="ProtocolMethods.PhoneContactsOffer"/> and six more) and the
+/// <para>29 adds contacts saved through the phone: <c>phonebook.*</c> (<see cref="ProtocolMethods.PhoneContactsOffer"/> and six more) and the
 /// <c>phoneContacts</c> account signal (<see cref="AccountSignals.PhoneContacts"/>). A PC hands the server a new contact, a number for an existing one or a contact's photo,
 /// and a phone with the setting on writes it into its Google account. Additive: a client below 29 never calls them and is never sent the signal (its place in the sequence
 /// counts as sent), and a server answers them as not supported to a connection that negotiated less, which a PC of 29 reads as "no phone saves contacts".</para>
-/// <para>31 (owner, 2026-11-14) adds Hermes Agent, a thread a Hermes profile: <c>ServerState.Hermes</c> (the address and each profile's name, title and state, never a key),
+/// <para>31 adds Hermes Agent, a thread a Hermes profile: <c>ServerState.Hermes</c> (the address and each profile's name, title and state, never a key),
 /// the <c>hermes:</c> scope, <c>accounts.hermes.newConversation</c>, <c>accounts.hermes.configure</c> (page-only on a server), <see cref="TypingParticipant.Status"/> (what Hermes is doing while it
 /// works), and the repeats: <c>repeats.create</c>, <c>repeats.cancel</c>, the host-owned <c>repeat:</c> rows and <c>ServerLimits.Repeats</c>. Additive: a client below 31 never calls them, is never
 /// given the rows, and a server answers the methods as not supported to it. Such a client still lists a Hermes thread, as a service it does not know; the owner updates
-/// server, PC and phone together (2026-11-12), so no client below 31 is filtered.</para>
-/// <para>32 (owner, 2026-11-16) adds Hermes's approvals: a command Hermes holds for approval arrives in its thread as a message of type <c>approval</c> carrying
+/// server, PC and phone together, so no client below 31 is filtered.</para>
+/// <para>32 adds Hermes's approvals: a command Hermes holds for approval arrives in its thread as a message of type <c>approval</c> carrying
 /// <see cref="MessageLink.Core.Messaging.ChatMessage.Approval"/> (the command, why it was held, how it stands and until when), and <c>accounts.hermes.answerApproval</c>
 /// approves it once or denies it. Additive: a client below 32 reads the message's text (that Hermes needs approval) and never calls the method, and a server answers
 /// it as not supported to a connection that negotiated less.</para>
-/// <para>33 (owner, 2026-11-19) adds <see cref="HistoryOlderParams.HeldOnly"/>: an older read answered from the server's copy alone, never read further from the
+/// <para>33 adds <see cref="HistoryOlderParams.HeldOnly"/>: an older read answered from the server's copy alone, never read further from the
 /// service, so Export conversation can count and write what the server holds without asking a service anything. A server below 33 ignores the field and reads on
 /// from the service, so a client sends it only to a server of 33.</para>
-/// <para>34 (owner, 2026-11-21) adds <see cref="HistorySyncParams.HeldOnly"/>: a sync answered only from a conversation the server already holds, refused as
+/// <para>34 adds <see cref="HistorySyncParams.HeldOnly"/>: a sync answered only from a conversation the server already holds, refused as
 /// not ready otherwise and never read from the service, so the phone can keep its newest conversations ahead of opening them without asking a service
 /// anything. A server below 34 ignores the field and fills the conversation from the service, so a client sends it only to a server of 34.</para>
-/// <para>35 (owner, 2026-11-28) files the server's record of a refused send, or one of unknown outcome, under <c>refused:</c> (<see cref="SharedCategories.Refused"/>), so that
+/// <para>35 files the server's record of a refused send, or one of unknown outcome, under <c>refused:</c> (<see cref="SharedCategories.Refused"/>), so that
 /// "outbox" means only a client's sends on their way. The rows, their values and <c>outbox.dismiss</c> are unchanged, and the server's file is renamed once when it opens. A server hands
 /// a connection below 35 those rows under the older name (<see cref="SharedCategories.RefusedBefore"/>) and reads that name in the keys it sends, and a client of 35 of a server below 35
 /// reads the older name from it (<see cref="SharedCategories.FromWire(string, int)"/>), so nothing changes for either.</para>
-/// <para>36 (owner, 2026-11-29, #134) adds the heartbeat: a push of kind <c>heartbeat</c>, naming nothing, at normal priority, sent hourly and as the server's pushes
+/// <para>36 adds the heartbeat: a push of kind <c>heartbeat</c>, naming nothing, at normal priority, sent hourly and as the server's pushes
 /// start to each phone that registered with <see cref="PushRegisterParams.Heartbeat"/>, so a phone can tell a server gone quiet from one with nothing to say. Additive:
 /// no phone below 36 asks for it, and a phone of 36 keeps its deadline only on a server of 36, since an older one never sends it.</para>
-/// <para>37 (owner, 2026-11-29, #188) lets Send later carry photos and files: <see cref="ScheduledCreateParams.Files"/> names finished uploads, which the server keeps sealed until the
+/// <para>37 lets Send later carry photos and files: <see cref="ScheduledCreateParams.Files"/> names finished uploads, which the server keeps sealed until the
 /// message leaves its schedule, a row names them (<c>Files</c>, and how far a partly sent one went, <c>SentFiles</c> and <c>TextSent</c>), <c>media.read</c> reads each by
 /// <c>ScheduledFiles.IdOf</c>, and <see cref="ScheduledText.Files"/> says which an edit took back. A client below 37 never names files and skips the row fields it does not know, so it
 /// draws such a message's words alone; its edit of one with files is refused (<c>Update Message Link to edit this message.</c>), since it would lose them, and its Send now and
@@ -195,7 +195,7 @@ public static class ProtocolVersion
     /// <summary>
     /// The oldest version a server keeps serving in full (the support window): the server updates nightly and its clients only when the
     /// owner installs a release, so every client from here to <see cref="Current"/> is served as it was. The current floor covers 0.1.404 (18), with its wire kept as a
-    /// fixture. The owner's compatibility rule (2026-10-13) keeps older clients working within reason; a change that cannot easily support them may raise the floor,
+    /// fixture. The owner's compatibility rule keeps older clients working within reason; a change that cannot easily support them may raise the floor,
     /// with a clear update request when a client can no longer be served. Each server/protocol step assesses whether a new client build is needed. Versions below it still connect
     /// (<see cref="Minimum"/>), without the promise.
     /// </summary>

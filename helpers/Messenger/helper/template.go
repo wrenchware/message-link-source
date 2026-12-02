@@ -10,7 +10,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/bloks"
 )
 
-// A card Facebook lays out itself (2026-11-14, Marketplace Assistant: a listing with its picture, title and price, and
+// A card Facebook lays out itself (Marketplace Assistant: a listing with its picture, title and price, and
 // a question with three buttons) carries nothing in the card's own columns: all of it is a Bloks layout inside
 // XmaDataclass. Read as upstream's xmaBloksTemplateToMatrix does (pinned msgconv/from-meta.go): every Text is a line,
 // unless something above it sends a text message when pressed, which makes it a choice; the first Image is the picture
@@ -27,7 +27,7 @@ type cardTemplate struct {
 const sendTextChoice bloks.BloksFunctionID = "bk.action.xs.SendTextMessageCTA"
 
 // A layout this cannot read is no card, never a crash: upstream's decoder dereferences what Facebook sends (a null
-// variable entry panics, code review 2026-11-14), and a panic here would end login or drop a whole socket batch.
+// variable entry panics), and a panic here would end login or drop a whole socket batch.
 func parseCardTemplate(dataclass string) (card cardTemplate, ok bool) {
 	defer func() {
 		if recover() != nil {
@@ -123,7 +123,7 @@ func (card cardTemplate) logShape(message string) {
 
 // A laid-out card's words and choices share the kept card_text cell (and a backup's cardText). Plain words are kept as
 // they are, which is how Meta AI's card text always was; anything with choices, or words that could be mistaken for
-// this form, is cardForm and JSON, which reads back exactly (code review, 2026-11-14). The first build of this, on
+// this form, is cardForm and JSON, which reads back exactly. The first build of this, on
 // 2026-11-14, kept words and choices joined by a record separator; those still read.
 const (
 	cardForm   = "\x00card1:"
@@ -200,7 +200,7 @@ func countIDs(byChat map[string][]string) int {
 
 // What a layout is made of, for the log, never its words: each component kind and how many there are, how many
 // text-like components carry their words as a literal (all readCardTemplate can read), and the attribute names they
-// use. A business page's promotion (2026-11-25, #93) had a picture and a link but no literal Text, though Messenger
+// use. A business page's promotion had a picture and a link but no literal Text, though Messenger
 // shows its title, body and button; this says where they are when the next one comes.
 func layoutShape(bundle *bloks.BloksBundle) string {
 	counts := map[string]int{}

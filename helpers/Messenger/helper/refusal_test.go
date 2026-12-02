@@ -97,7 +97,7 @@ func TestEncryptedPeerFromMessages(t *testing.T) {
 	}
 }
 
-// The server forgets a conversation that keeps getting unknown_chat (#326): never while the socket is down.
+// The server forgets a conversation that keeps getting unknown_chat: never while the socket is down.
 func TestRefusalAnswerNeedsALiveSocket(t *testing.T) {
 	if got := refusalAnswer("unknown_chat", true); got != "unknown_chat" {
 		t.Fatalf("live: %s", got)

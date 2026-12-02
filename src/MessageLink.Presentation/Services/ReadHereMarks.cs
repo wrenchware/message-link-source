@@ -64,7 +64,7 @@ public sealed class ReadHereMarks
     }
 
     /// <summary>
-    /// The marks are followed and applied, never changed: no mark made, settled or forgotten here (mlink, which reads nothing by itself, owner 2026-11-29).
+    /// The marks are followed and applied, never changed: no mark made, settled or forgotten here (mlink, which reads nothing by itself).
     /// Tidying a mark the service caught up with is left to a device that makes them, so a terminal never writes the row.
     /// </summary>
     public bool FollowsOnly { get; }

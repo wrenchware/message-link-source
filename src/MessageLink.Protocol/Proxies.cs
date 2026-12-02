@@ -291,7 +291,7 @@ public sealed class DirectoryProxy(ProtocolClient client, ServerStateCache state
 /// </remarks>
 /// <param name="stills">
 /// A picture this client makes itself for an inline read, in place of asking the server for it: given the attachment and how to read the whole file
-/// from the host as saving it does, the answer, or null for the host to answer. A video's still made from the clip (2026-10-12): a Linux server
+/// from the host as saving it does, the answer, or null for the host to answer. A video's still made from the clip: a Linux server
 /// cannot decode video, so the client does, as the PC did in process.
 /// </param>
 public sealed class MediaProxy(ProtocolClient client, ServerStateCache state, Func<MessageAttachment, bool>? savedLocally = null, TimeSpan? batchLifetime = null,
@@ -316,7 +316,7 @@ public sealed class MediaProxy(ProtocolClient client, ServerStateCache state, Fu
     }
 
     // A picture the window drafted for a pending send lives in this process only (DraftMediaStore); the server cannot see it, and asking
-    // it logged "media failed reason=Unavailable" for every pending photo (2026-10-12). So it is answered here, as MediaRouter does in process.
+    // it logged "media failed reason=Unavailable" for every pending photo. So it is answered here, as MediaRouter does in process.
     public Task<byte[]> ReadImageAsync(MessageAttachment attachment, CancellationToken cancellationToken = default, bool inline = false) =>
         draftBytes?.Invoke(attachment) is { } draft ? Task.FromResult(draft)
             : inline && stills?.Invoke(attachment, token => ReadWholeAsync(attachment, token), cancellationToken) is { } still ? still
@@ -372,7 +372,7 @@ public sealed class MediaProxy(ProtocolClient client, ServerStateCache state, Fu
     // A GIF clip plays by being read whole, as a save reads it, and the host keeps the clips it serves on disk (thirty days from
     // the last read) under the clip's own key, which asks no account (MediaRouter.ClipKey). So one this client was served saves
     // from that copy, though its scope says no: an added account since removed has no scope at all, and one not connected saves
-    // nothing else (2026-11-29).
+    // nothing else.
     private readonly PlayedClips played = new();
     private sealed class PlayedClips
     {

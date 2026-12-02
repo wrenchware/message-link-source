@@ -9,7 +9,7 @@ internal enum HermesFileKind { Picture, Document, Audio, Other }
 internal enum HermesFileColumn { Name, Assistant, From, Date, Size }
 
 /// <summary>
-/// Which Hermes files the Files page shows and how (#282): a kind, an assistant, who sent them and words in the name; the column it is sorted by and which way;
+/// Which Hermes files the Files page shows and how: a kind, an assistant, who sent them and words in the name; the column it is sorted by and which way;
 /// how many are shown; and which file's details are open. Read from an address or a form at the page's edge (<see cref="Parse"/>), where anything unknown falls
 /// back to its default, and written back into one (<see cref="Href"/>, <see cref="Fields"/>), so a filter, a sort, Show more and Details are each an address
 /// that works with no script and survives a reload. Every rule of the list lives here; the page only draws what <see cref="Apply"/> answers.

@@ -33,7 +33,7 @@ internal sealed partial class ServerPage
 
     /// <summary>
     /// The cookie a sign-in sets. <c>__Host-</c>: a browser takes it only over HTTPS, for this host alone, path <c>/</c> and no Domain, so a site on a sibling name
-    /// can't plant or replace it (owner, 2026-11-29). It doesn't keep it from another port of the same host; the tailnet name, which only this server answers, does.
+    /// can't plant or replace it. It doesn't keep it from another port of the same host; the tailnet name, which only this server answers, does.
     /// </summary>
     public const string CookieName = "__Host-messages-server";
 
@@ -860,7 +860,7 @@ internal sealed partial class ServerPage
         "html.in-window header.top{padding-right:calc(var(--caption-right,138px) + 12px)}"
         + "@media(max-width:760px){html.in-window body.framed header.top{padding-right:16px}html.in-window .side{padding-right:calc(var(--caption-right,138px) + 8px);min-height:var(--caption-height,48px)}}"
         // Only what is under the bar scrolls, so its scroll bar starts below the bar: with the whole page scrolling, the bar ran up under the window's close button
-        // (owner, 2026-11-22). The content keeps its 800 px column, centred by the padding, with the scroll bar at the window's edge.
+        // . The content keeps its 800 px column, centred by the padding, with the scroll bar at the window's edge.
         + "html.in-window body.framed{height:100vh;overflow:hidden}html.in-window body.framed>.pane{height:100vh;display:flex;flex-direction:column}html.in-window body.framed>.pane>header.top{flex:none}"
         + "html.in-window body.framed>.pane>main{flex:1;min-height:0;overflow-y:auto;max-width:none;margin:0;padding-left:max(24px,calc((100% - 752px) / 2));padding-right:max(24px,calc((100% - 752px) / 2))}"
         + "html.in-window body.framed>.pane>main:has(pre.log){padding-left:24px;padding-right:24px}"

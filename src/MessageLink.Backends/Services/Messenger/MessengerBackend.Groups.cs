@@ -72,7 +72,7 @@ internal sealed partial class MessengerBackend : IGroupBackend
 internal sealed record MessengerGroupChange(bool Changed, MessengerChat? Chat);
 
 /// <summary>
-/// Changing an existing Messenger group: renaming it, adding people, removing somebody (2026-10-04).
+/// Changing an existing Messenger group: renaming it, adding people, removing somebody.
 /// </summary>
 /// <remarks>
 /// The helper sends the same Lightspeed tasks the bridge uses — the rename is the one creating a named group already

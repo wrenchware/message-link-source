@@ -51,7 +51,7 @@ internal sealed partial class ServerPage
     }
 
     // For someone who has never heard of Tailscale: what it is, what it can and can't see, and who gets in. Plain facts; the setup steps are the card's.
-    // Words like tailnet and WireGuard are left to Learn more (owner, 2026-11-10). Built into Message Link on the phone and on Windows alike.
+    // Words like tailnet and WireGuard are left to Learn more. Built into Message Link on the phone and on Windows alike.
     private static void TailnetAbout(StringBuilder body, bool walkthrough)
     {
         body.Append("<section>")
@@ -186,7 +186,7 @@ internal sealed partial class ServerPage
                         : Link(TailscaleLock, "Open Tailnet Lock")));
                 break;
         }
-        // A certificate browsers trust, on the server's Tailscale name: optional, since it puts that name in public certificate logs (owner, 2026-11-29).
+        // A certificate browsers trust, on the server's Tailscale name: optional, since it puts that name in public certificate logs.
         if (view.Https == "off" && !walkthrough)
             lines.Append(Line(false, "Open this page without a warning", "Turn on HTTPS Certificates in Tailscale's DNS settings. Tailscale then lists this server's Tailscale name in public certificate logs.",
                 Link(TailscaleDns, "Open DNS settings"), word: "Optional", warn: false));
@@ -200,7 +200,7 @@ internal sealed partial class ServerPage
             // Going on without it is fine; where it waits is said, so it isn't lost.
             if (!view.ExpiryOff && view.Expiry is not null) body.Append("<p class=\"quiet\">You can turn it off later from the server's page. It's on your list there.</p>");
         }
-        // "Fix it for me" is offered on Remote access and with a phone's code, where it saves a step per device; not in setup's first look at Tailscale (owner, 2026-11-10).
+        // "Fix it for me" is offered on Remote access and with a phone's code, where it saves a step per device; not in setup's first look at Tailscale.
         // Fix it for me opens 443 too, so the secure address that only the rules keep closed offers it as well.
         else if (!view.AllDone || view.Https == "on" && view.PageRules == "none") FixPart(body, token, view);
         body.Append("</section>");

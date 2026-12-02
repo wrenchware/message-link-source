@@ -5,7 +5,7 @@ namespace MessageLink.Presentation.Services;
 
 /// <summary>
 /// The words for a command an agent holds for approval (Hermes: a message of type <c>approval</c> carrying <see cref="ChatMessage.Approval"/>), shared by the
-/// window's card, mlink and the phone's wording. Approve runs it once; Deny refuses it. Nothing broader is ever offered (owner, 2026-11-16).
+/// window's card, mlink and the phone's wording. Approve runs it once; Deny refuses it. Nothing broader is ever offered.
 /// </summary>
 public static class AgentApprovals
 {

@@ -267,7 +267,7 @@ public sealed partial class ConsoleSessionViewModel
         }
         var (to, merged) = (ConsoleRoute.To)route;
         var source = target.Members.FirstOrDefault(m => m.Id == to.SourceChatId);
-        // The merged route's own basis (owner, 2026-11-30). mlink sends only on a proven one, so the last two show only if that changes.
+        // The merged route's own basis. mlink sends only on a proven one, so the last two show only if that changes.
         var reason = service is not null ? "as asked (@" + service + ")" : merged?.Basis switch
         {
             null or MergedRouteBasis.Only => "its only conversation",

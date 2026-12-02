@@ -339,7 +339,7 @@ func TestSearchRejectsQueriesItShouldNotForward(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Under three characters is refused here too (security review, 2026-10-11): the pacing rules are not only the application window's.
+	// Under three characters is refused here too: the pacing rules are not only the application window's.
 	for _, params := range []string{`{}`, `{"query":""}`, `{"query":"a"}`, `{"query":"ab"}`, `{"query":"  a  "}`, `{"query":"é"}`, string(encoded)} {
 		if _, code := searchUsers(t, a, params); code != "invalid_params" {
 			t.Fatalf("%.40s was accepted as %q", params, code)

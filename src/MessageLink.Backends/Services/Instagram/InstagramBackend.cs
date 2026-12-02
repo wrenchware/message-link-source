@@ -1064,7 +1064,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         if (!forEveryone) throw Refused("Instagram removes a message for everyone or not at all.");
         await MutateAsync(chatId, "ui.deleteMessage", InstagramRefusal.MessageChange.Unsend, chat => new { chatId = chat, messageId = Native(chatId, messageId) }, cancellationToken);
         // Instagram says nothing of an unsend but that the conversation moved, and that alone left the message drawn until the
-        // conversation was opened again (2026-10-15). It is gone, so it is said so, as Messenger's helper does, and forgotten:
+        // conversation was opened again. It is gone, so it is said so, as Messenger's helper does, and forgotten:
         // a receipt, a lookup answered from memory or a page read before the unsend would otherwise draw it back.
         knowledge.Unsent(messageId);
         realtime.Writer.TryWrite(new(RealtimeKind.MessageDeleted, chatId, [messageId], false, DateTimeOffset.UtcNow));
@@ -1130,7 +1130,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     public async Task MarkReadAsync(string chatId, string messageId, CancellationToken cancellationToken = default)
     {
         // A read not made is said so, never answered as done: the caller then showed the conversation read and never told
-        // Instagram again, so it stayed unread on Instagram's own apps (2026-10-22 audit). The view's own quiet catch keeps
+        // Instagram again, so it stayed unread on Instagram's own apps. The view's own quiet catch keeps
         // the error from the person, and the conversation stays unread here, which is what Instagram says.
         if (identity is not { } known || helper is not { } started || !IsConnected) throw NotConnected("read");
         var native = known.NativeChat(chatId);
@@ -1147,7 +1147,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         var (at, source) = InstagramMarkRead.Time(knowledge.Find(messageId), chat);
         if (at <= 0) throw Refused("Instagram can't mark this as read yet.");
         // A failed read is tried again on the next look at the conversation, and at most once every RetryAfterFailure for
-        // one conversation (owner, 2026-10-22): a refusing or throttled Instagram is never asked faster than that.
+        // one conversation: a refusing or throttled Instagram is never asked faster than that.
         if (readFailures.HoldsBack(native, DateTimeOffset.UtcNow))
         {
             InstagramLog.Write(InstagramLog.MarkReadFailed(native, "held_back"));

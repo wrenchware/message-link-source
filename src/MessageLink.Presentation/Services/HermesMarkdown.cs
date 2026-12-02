@@ -15,7 +15,7 @@ public sealed record MarkdownBlock(MarkdownBlockKind Kind, IReadOnlyList<Message
     string Code = "", IReadOnlyList<IReadOnlyList<IReadOnlyList<MessageTextRun>>>? Rows = null, string Align = "");
 
 /// <summary>
-/// A Hermes reply's Markdown, read into blocks of styled runs for the bubble (owner, 2026-11-18). Data only, as MessageText is: there is no
+/// A Hermes reply's Markdown, read into blocks of styled runs for the bubble. Data only, as MessageText is: there is no
 /// HTML here at all, so "&lt;b&gt;" and "&amp;amp;" stay the words they are (HermesReportChecks); a link opens only an http or https
 /// address, never one its words disguise (MessageText.Misleading), and a bare address is linked as anywhere else. Images are never
 /// fetched: one is shown as a link to it. Written for what models write, not the whole of CommonMark: fenced code (no indented code),

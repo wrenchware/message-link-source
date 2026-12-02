@@ -11,7 +11,7 @@ import (
 // The kept store's tables, each column declared once with its type, its default and how its cells are sealed. Creating
 // the store, adding what an older store lacks, the startup migration that seals plaintext, and every read and write of
 // a sealed cell (the live paths and the backup's export and import) follow from this table. Those rules were written
-// out four times before (#175), and one mismatch, an empty card_text the migration sealed while every read left it
+// out four times before, and one mismatch, an empty card_text the migration sealed while every read left it
 // unsealed, made nearly every start VACUUM the whole store.
 //
 // Stored data is the same as before the table existed: the same columns in the same order, the same seal forms. The C#

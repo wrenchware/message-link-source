@@ -121,7 +121,7 @@ internal sealed class Remembered<TKey, TValue> where TKey : notnull
             entry.Asking = false;
             // A Put or a MarkStale since the question: the Put's answer is newer, and kept. A MarkStale wants a question asked after it, asked now: a read
             // made while this one was out got the old answer and started nothing, and may be the last read for a while (the SIM chip reads only when told
-            // of a change, which this question's answer would have been: review, 2026-11-18).
+            // of a change, which this question's answer would have been: review).
             if (entry.Version != version)
             {
                 if (!entry.Stale) return;

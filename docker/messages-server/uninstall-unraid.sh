@@ -22,7 +22,7 @@ image="messages-server:local"
 keys="messages-server-keys"
 appdata="${MESSAGES_APPDATA:-/mnt/user/appdata/messages-server}"
 here="$(cd "$(dirname "$0")" && pwd)"
-# As install-unraid.sh: it runs as root, so a script or folder another account could change is refused (#181); copy the folder off a share first.
+# As install-unraid.sh: it runs as root, so a script or folder another account could change is refused; copy the folder off a share first.
 for path in "$here" "$0"; do
     path_owner="$(stat -L -c %u -- "$path")"; path_mode="$(stat -L -c %a -- "$path")"
     if { [ "$path_owner" != 0 ] && [ "$path_owner" != "$(id -u)" ]; } || (( 8#$path_mode & 8#022 )); then

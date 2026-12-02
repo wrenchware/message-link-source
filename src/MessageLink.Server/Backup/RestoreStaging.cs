@@ -16,7 +16,7 @@ internal sealed record RestoreCommit(int Version, List<RestoreMove> Moves, List<
 /// </summary>
 /// <remarks>
 /// A file is staged on the disk it moves to (<see cref="Folders"/>): a Linux server's keys are a volume of their own, and a move between two disks is a copy and a
-/// delete, which a power cut can leave with the copy unwritten and the staged file gone (owner, 2026-11-29). On one disk a move is a rename, so the file is in one
+/// delete, which a power cut can leave with the copy unwritten and the staged file gone. On one disk a move is a rename, so the file is in one
 /// place or the other.
 /// </remarks>
 internal sealed class RestoreStaging(IStateProtector protector, ServerBackupPaths paths, DateTimeOffset now)

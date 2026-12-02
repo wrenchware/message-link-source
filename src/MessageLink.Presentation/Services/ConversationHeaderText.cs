@@ -18,7 +18,7 @@ public static class ConversationHeaderText
     }
 
     // Google's rows for a group include this account, rows the phone never shows and a person again under a second
-    // identity, so counting them said 7 people beside Details' four (owner, 2026-11-05). Google's size is the people
+    // identity, so counting them said 7 people beside Details' four. Google's size is the people
     // Details lists, once per number, and this account. Other services keep their count, which can exceed the rows sent.
     private static int GroupSize(ChatSummary chat)
     {
@@ -28,7 +28,7 @@ public static class ConversationHeaderText
         return Math.Max(chat.ParticipantCount, chat.Participants.Count);
     }
 
-    // A merged conversation's header: the person's number, an RCS one first (owner, 2026-10-26), and how many more there
+    // A merged conversation's header: the person's number, an RCS one first, and how many more there
     // are; the link badge beside it counts the linked conversations (LinkedCount). The tooltip says how many conversations
     // it links and their services by name, and every number when there are several. It used to count distinct networks, so a second
     // conversation on a service already linked (another account, or the person's other number) was listed in Details but

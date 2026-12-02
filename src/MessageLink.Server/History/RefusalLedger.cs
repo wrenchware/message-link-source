@@ -9,10 +9,10 @@ using static MessageLink.Server.HistoryParts;
 namespace MessageLink.Server;
 
 /// <summary>
-/// The conversations a connected service keeps saying it doesn't have, and when one is forgotten for it (#326): refused (<see cref="NoSuchChatException"/>,
+/// The conversations a connected service keeps saying it doesn't have, and when one is forgotten for it: refused (<see cref="NoSuchChatException"/>,
 /// never an outage or a failed lookup) on at least <see cref="Days"/> separate UTC days, the first at least <see cref="Span"/> days before, with no lookup
 /// answered since the first. Counting days rather than lookups keeps a burst of restarts or reconnects from counting five times; asking for both keeps a
-/// two-week outage, or five refusals in an hour, from forgetting anything (owner, 2026-12-02). A lookup the service answers, or the conversation in a list
+/// two-week outage, or five refusals in an hour, from forgetting anything. A lookup the service answers, or the conversation in a list
 /// the service read, clears the record. A page of messages does not: a service may answer one for a conversation it doesn't have with an empty page.
 /// </summary>
 /// <remarks>

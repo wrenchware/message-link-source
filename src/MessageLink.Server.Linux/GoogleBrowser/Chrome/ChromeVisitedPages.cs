@@ -10,7 +10,7 @@ namespace MessageLink.Server.Linux;
 internal static class ChromeVisitedPages
 {
     /// <summary>
-    /// Google's identity and age checks. Google sent a Google Voice sign-in there (2026-11-11, an account with no Voice number yet: <c>/verification/selfie/precollection</c>, for Voice). The policy
+    /// Google's identity and age checks. Google sent a Google Voice sign-in there (an account with no Voice number yet: <c>/verification/selfie/precollection</c>, for Voice). The policy
     /// does not open it, and a selfie needs a camera the server has none of, so the person does it in their own browser before signing in here.
     /// </summary>
     public const string GoogleVerification = "https://myaccount.google.com/verification";

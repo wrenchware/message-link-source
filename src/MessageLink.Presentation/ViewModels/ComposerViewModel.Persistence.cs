@@ -19,7 +19,7 @@ public sealed partial class ComposerViewModel : IDraftBox
     private long draftSelection;
     private bool restoringDraft;
     // The open conversation while ReleaseAsync lets it go: from the start, its words are the drafts' and no longer this box's. Words put back during the save (an Edit
-    // returning, an Undo) went into this box, which the release then emptied, and were lost with what it said about them (#255).
+    // returning, an Undo) went into this box, which the release then emptied, and were lost with what it said about them.
     private string? lettingGo;
     /// <summary>Whether this box holds <paramref name="id"/>'s words: open here and not being let go.</summary>
     private bool Holds(string id) => chatId == id && lettingGo != id && !holdsEnded;

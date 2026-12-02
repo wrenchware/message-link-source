@@ -12,7 +12,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 )
 
-// A group photo sent on the ordinary connection: Facebook paired the id and sent no row (2026-10-12).
+// A group photo sent on the ordinary connection: Facebook paired the id and sent no row.
 func sentWithoutRow(t *testing.T, kind table.ThreadType) *adapter {
 	t.Helper()
 	a := recentTestAdapter(t)

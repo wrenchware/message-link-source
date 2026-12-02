@@ -106,7 +106,7 @@ internal static class LocalPageLink
     /// <summary>
     /// The page as the server says it now, once something listens where it says, read again until then: page.json is the last run's until the server has its door
     /// open again, and may name a port the new run doesn't use (a development copy's is a new one each run). Up to <paramref name="limit"/>; then what it last read,
-    /// listening or not, or null when the server never said. A window opened before the server listens showed "can't reach this page" until its own reload (2026-11-22).
+    /// listening or not, or null when the server never said. A window opened before the server listens showed "can't reach this page" until its own reload.
     /// </summary>
     public static async Task<(Page? Page, bool Listening)> WaitForListeningPageAsync(string dataRoot, TimeSpan limit, CancellationToken cancellationToken)
     {

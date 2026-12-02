@@ -8,7 +8,7 @@ using MessageLink.Protocol;
 namespace MessageLink.Server.Network;
 
 /// <summary>
-/// Contacts saved through the phone (protocol 29; owner, 2026-11-05): the phones that save them, the requests PCs hand over, and the phones' answers. Requests are
+/// Contacts saved through the phone (protocol 29): the phones that save them, the requests PCs hand over, and the phones' answers. Requests are
 /// kept in <c>phone-contacts.json</c> beside <c>devices.json</c>, sealed the same way, until a phone answers and for <see cref="PhoneContactLimits.KeptDays"/> days
 /// after, so a request made while the phone is away is saved once it connects. A search is never kept: it waits a few seconds for the phone and is let go.
 /// </summary>
@@ -21,7 +21,7 @@ namespace MessageLink.Server.Network;
 /// A number for an existing contact names that contact by its key on the phone that found it, so it goes to that phone and that account alone.</para>
 /// <para><b>Woken by a push.</b> A phone not showing Messages is woken urgently with its encrypted push (kind <c>contacts</c>), for a request as for a search: a
 /// normal-priority push waited until Android let it run, often long after the PC's dialog closed, and the owner would rather the phone buzz and save it now
-/// (2026-11-13). The phone shows a notice while it works, so these urgent pushes are never ones that show nothing. An open phone hears the <c>phoneContacts</c>
+/// . The phone shows a notice while it works, so these urgent pushes are never ones that show nothing. An open phone hears the <c>phoneContacts</c>
 /// signal instead.</para>
 /// Logged by kinds, states and counts only: never a name, number, account or photo.
 /// </remarks>

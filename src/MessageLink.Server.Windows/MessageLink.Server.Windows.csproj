@@ -46,7 +46,7 @@
     <Compile Include="../MessageLink.App/Services/RunMarker.cs" Link="RunMarker.cs" />
     <!-- The tailnet door's supervisor, the Linux host's own (plain C#, its namespace kept): the same arguments, line routing and restarts on Windows. -->
     <Compile Include="../MessageLink.Server.Linux/TailnetDoor.cs" Link="TailnetDoor.cs" />
-    <!-- The same Message Link icon as the app's, shown while no window is open (owner, 2026-11-22): the app's tray code, which is plain Win32, and how the two
+    <!-- The same Message Link icon as the app's, shown while no window is open: the app's tray code, which is plain Win32, and how the two
          find each other. The picture goes beside the program as it does beside the app; in the package both are one byte-identical file. -->
     <Compile Include="../MessageLink.App/Services/TrayIcon.cs" Link="TrayIcon.cs" />
     <Compile Include="../MessageLink.App/Services/TrayPresence.cs" Link="TrayPresence.cs" />

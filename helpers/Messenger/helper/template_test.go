@@ -66,7 +66,7 @@ func TestCardTemplateReadsLinesChoicesPictureAndLink(t *testing.T) {
 	}
 }
 
-// The Marketplace Assistant's two cards (2026-11-14): the listing becomes a picture card, the question its words with
+// The Marketplace Assistant's two cards: the listing becomes a picture card, the question its words with
 // its choices under them, and both come back after a restart.
 func TestCardTemplatesDrawAndSurviveRestart(t *testing.T) {
 	ctx := context.Background()
@@ -161,7 +161,7 @@ func TestCardTemplateLogHoldsNoWords(t *testing.T) {
 }
 
 // After a restart the first page is announced to nobody, so a question kept empty before its card could be read stayed
-// blank in the app (2026-11-14). Login sends the first page's cards, as history. The chat list's preview is the card's
+// blank in the app. Login sends the first page's cards, as history. The chat list's preview is the card's
 // words, not Facebook's snippet "text", even when Facebook's activity time is not the card's.
 func TestCardTemplateReachesAppAfterLoginAndNamesThePreview(t *testing.T) {
 	s := newStore()
@@ -183,7 +183,7 @@ func TestCardTemplateReachesAppAfterLoginAndNamesThePreview(t *testing.T) {
 		t.Fatalf("login must send the question alone, as history: %+v", cards)
 	}
 	// Read again unchanged, as after a restart that restored its words from the kept store: login still sends it, since
-	// the server may hold the copy from before (2026-11-14), but nothing else announces it.
+	// the server may hold the copy from before, but nothing else announces it.
 	if again := s.apply(page).cardChanges(); again == nil || !slices.Equal(again.History["7"], []string{"synthetic-question"}) {
 		t.Fatalf("a card read again must still go out at login: %+v", again)
 	}

@@ -16,7 +16,7 @@ import (
 const mediaLimit = 50 * 1024 * 1024
 
 // What a picture or video received may be, read or downloaded: the largest Google Messages itself sends. Sending stays at mediaLimit. A video of
-// over 50 MB could not be opened once the server, with no copy of its own, had to fetch it (2026-10-12).
+// over 50 MB could not be opened once the server, with no copy of its own, had to fetch it.
 const downloadLimit = 100 * 1024 * 1024
 const mediaChunk = 256 * 1024
 
@@ -174,7 +174,7 @@ const thumbnailReserve = 4 * 1024 * 1024
 
 // How long a read waits for a download that is still running before it answers pending. The app waits 500 ms after a
 // pending answer (GoogleMediaBackend.cs), so a picture fetched in a few milliseconds still took 500 ms, or 1.5 s, to
-// appear (server logs, 2026-10-14). A download that finishes within this is answered at once; a slower one is polled
+// appear (server logs). A download that finishes within this is answered at once; a slower one is polled
 // as before.
 const mediaReadWait = 400 * time.Millisecond
 
@@ -202,7 +202,7 @@ func (a *adapter) downloadReadKind(id string, offset int, preview bool, fetch fu
 // What finished downloads may hold together: two of the largest items received. A download whose chunks are still
 // being read is never evicted to make room; a new one answers pending instead. Evicting one mid-transfer made its next
 // chunk fetch the whole file again, which evicted the other, until the app's 135 s deadline ran out (code review,
-// round 2, 2026-10-12).
+// round 2).
 const mediaJobBudget = 2 * downloadLimit
 
 // How long a finished download stays held for a reader that has not taken its last chunk. The app polls every 500 ms
@@ -275,7 +275,7 @@ func (a *adapter) committedMediaJobs(now time.Time, skip *mediaDownload) int {
 // starts, so that downloads being read and downloads still running stay within mediaJobBudget together. A size that
 // is not given reserves downloadLimit, the most a download may be: reserving nothing let four originals of unknown
 // size each reach 100 MiB and all be held for their readers, 400 MiB against the 200 MiB budget (code review,
-// round 3, 2026-10-13). So at most two of those run at once; more answer pending.
+// round 3). So at most two of those run at once; more answer pending.
 func (a *adapter) downloadReadJob(id string, offset int, preview bool, declared int64, fetch func() ([]byte, error)) (any, string) {
 	return a.downloadReadWait(context.Background(), 0, id, offset, preview, declared, fetch)
 }
@@ -391,7 +391,7 @@ func (a *adapter) serveMediaJob(job *mediaDownload, offset int, now time.Time) (
 		return map[string]any{"pending": true}, ""
 	}
 	job.lastUse = now
-	// Empty is not a picture: Google gave a photo sent a minute earlier as zero bytes (2026-10-19). Dropped like a failure,
+	// Empty is not a picture: Google gave a photo sent a minute earlier as zero bytes. Dropped like a failure,
 	// so the next read fetches it again instead of being handed nothing for as long as the job is held.
 	if job.err != nil || len(job.data) == 0 || len(job.data) > downloadLimit {
 		delete(a.mediaJobs, job.id)

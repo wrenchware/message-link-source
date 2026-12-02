@@ -7,7 +7,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 )
 
-// A business page's promotion (2026-11-25, #93) came as its messages alone: no thread, contact or participant row. The
+// A business page's promotion came as its messages alone: no thread, contact or participant row. The
 // page's id is the thread key, so the conversation is that page's one-to-one, and the page is asked for its name and
 // picture like any participant.
 func TestKeyedConversationWithoutThreadRowIsOneToOne(t *testing.T) {

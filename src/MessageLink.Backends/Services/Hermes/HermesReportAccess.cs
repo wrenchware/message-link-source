@@ -8,7 +8,7 @@ namespace MessageLink.App.Services.Hermes;
 /// (<see cref="ProfilesGoneAsync"/>), and asks it about a token or a code; the thread a report lands in stays the backend's.
 /// </summary>
 /// <remarks>
-/// A token belongs to its profile: a changed address or key keeps it and the profile's waiting codes (owner, 2026-11-21). A removed profile loses all of it,
+/// A token belongs to its profile: a changed address or key keeps it and the profile's waiting codes. A removed profile loses all of it,
 /// so the same name added again starts with no token, no code and fresh limits. Token changes are saved under the chat backend's gate, which a report's
 /// delivery holds from the token's lookup to the thread's save, so a token turned off never lets one more report in. Everything in memory is under
 /// <see cref="sync"/>, which is also where the set of profiles changes: a code issued while a profile is being removed is either dropped with it or refused.
@@ -17,7 +17,7 @@ internal sealed class HermesReportAccess(HermesStore store, TimeProvider clock, 
 {
     internal const string ReportSource = "hermes";
 
-    /// <summary>Safety limits per profile (owner, 2026-11-15), counted from the stored reports' arrival times so a restart resets nothing.</summary>
+    /// <summary>Safety limits per profile, counted from the stored reports' arrival times so a restart resets nothing.</summary>
     internal static readonly (TimeSpan Window, int Most)[] ReportLimits =
         [(TimeSpan.FromMinutes(1), 6), (TimeSpan.FromHours(1), 30), (TimeSpan.FromDays(1), 200)];
 
@@ -96,7 +96,7 @@ internal sealed class HermesReportAccess(HermesStore store, TimeProvider clock, 
 
     /// <summary>
     /// The profiles are being removed: their tokens are forgotten on disk first (a crash before the settings are saved must not leave a token the same name added
-    /// again would bring back, code review 2026-11-15), then their codes, probes and limits. Under the backend's gate, before the settings are saved; the
+    /// again would bring back), then their codes, probes and limits. Under the backend's gate, before the settings are saved; the
     /// <see cref="Commit"/> that follows drops anything issued for them meanwhile. A failed settings save after it leaves the profile with reports off.
     /// </summary>
     public async Task ProfilesGoneAsync(IReadOnlyCollection<string> gone)
@@ -139,7 +139,7 @@ internal sealed class HermesReportAccess(HermesStore store, TimeProvider clock, 
     }
 
     /// <summary>Forgets the tokens of profiles not set up. Only against settings that loaded with profiles: an unreadable settings file reads as none, and pruning
-    /// against that would revoke every live token for good (code review, 2026-11-15).</summary>
+    /// against that would revoke every live token for good.</summary>
     public Task PruneAsync()
     {
         string[] gone;
@@ -349,7 +349,7 @@ internal sealed class HermesReportAccess(HermesStore store, TimeProvider clock, 
     {
         if (!pending.TryGetValue(hex, out var code)) return null;
         // An add code that has added its profile no longer runs out: what remains is turning reports on, and a code dropped then would leave the profile
-        // added with reports off and its command unable to finish (code review, 2026-11-16).
+        // added with reports off and its command unable to finish.
         if ((clock.GetUtcNow() < code.Expires || code.Added || code.Adding) && HasLocked(code.Profile) == (!code.Add || code.Added)) return code;
         Remove(hex);
         return null;

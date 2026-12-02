@@ -6,7 +6,7 @@ internal enum InstagramNewestAnswer { Asked, Shared, Held }
 /// <summary>
 /// The newest page of a conversation, read once for everyone who asks at about the same time. Each such read is a real request to Instagram (the helper's
 /// <c>ui.messages</c> with no cursor is a GetThread), and after a server restart the server's logs showed 7 to 16 of them for one conversation within 30 s
-/// (2026-10-14). So reads of the same conversation on the same helper connection that overlap share one call, and one asked again within <see cref="Reuse"/>
+/// . So reads of the same conversation on the same helper connection that overlap share one call, and one asked again within <see cref="Reuse"/>
 /// of the last answer is given that answer, unless anything was announced for the conversation since (<see cref="Announced"/>): then it is read again.
 /// </summary>
 /// <remarks>

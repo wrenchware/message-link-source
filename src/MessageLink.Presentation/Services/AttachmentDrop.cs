@@ -1,7 +1,7 @@
 namespace MessageLink.Presentation.Services;
 
 /// <summary>
-/// Files dropped on a composer, from the drop until they are staged, refused or lost (#286). The whole drop is one attachment operation: the composer is
+/// Files dropped on a composer, from the drop until they are staged, refused or lost. The whole drop is one attachment operation: the composer is
 /// busy from the moment the drop is taken, through reading what was dropped, until staging ends. A conversation window refuses to close while its composer
 /// is busy, so it can no longer close during the read, hand its draft to the main window, and then take the files into a composer no window shows.
 /// </summary>

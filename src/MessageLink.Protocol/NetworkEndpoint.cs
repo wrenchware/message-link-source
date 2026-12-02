@@ -119,7 +119,7 @@ public static class JoinMatch
     /// <summary>
     /// The finish code (protocol <see cref="ProtocolVersion.JoinFinish"/>): made by the server when the owner approves, shown only on the owner's screen, and typed on the
     /// joining device. The matching code above tells the owner the request is the device's; this tells the device the approval is the owner's. Without it the device took
-    /// whoever answered at the address as its server (an adversarial review, 2026-10-14): something on the home network answering for the server's name could have said
+    /// whoever answered at the address as its server: something on the home network answering for the server's name could have said
     /// "approved" with nobody approving, been pinned, and then been offered the device's accounts by Move to this server. Random, from the same alphabet and shape.
     /// </summary>
     public static string FinishCode()

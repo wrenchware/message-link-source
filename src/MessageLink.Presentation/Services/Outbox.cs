@@ -68,7 +68,7 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
         Changed?.Invoke(this, chatId); ItemChanged?.Invoke(this, localId);
     }
 
-    // ---- Retry: a refused send goes again from its own row (owner, 2026-11-19) ----
+    // ---- Retry: a refused send goes again from its own row----
     //
     // A refusal is certain (the service answered no), so sending the same thing again is a new send, never a duplicate. It is only ever
     // the person's click: nothing here resends by itself. The submission is kept from the start, so a send first uncertain and then
@@ -142,7 +142,7 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
     // Undo send. A send made with holdFor (the composer that made it) first waits here for Hold, on this PC only: until it
     // ends nothing has reached the provider, so Undo takes it back whole and hands it to that composer (Undone). When the
     // wait ends it is sent as any other, once. Quitting used to end every wait by sending at once; it now takes each back
-    // as Undo does (TakeHeld) and the words go to their conversation's saved draft (HeldSends, 2026-10-04): the wait is
+    // as Undo does (TakeHeld) and the words go to their conversation's saved draft (HeldSends): the wait is
     // there to take a message back, and quitting inside it is the last moment anyone could. Zero, the default, sends at once.
     public TimeSpan Hold { get; set; }
     private static readonly TimeSpan HoldEndingLimit = TimeSpan.FromSeconds(2);
@@ -397,7 +397,7 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
     }
 
     /// <summary>
-    /// Words written while photos upload (Enter during the upload, 2026-10-04): drawn now, and submitted through
+    /// Words written while photos upload (Enter during the upload): drawn now, and submitted through
     /// <see cref="SendWhenReady"/> only once <paramref name="after"/> says everything before them was accepted. Returns
     /// the words' own acceptance too, which is what words queued behind them wait for, so several keep their order and
     /// none can overtake a photo or other words that failed.

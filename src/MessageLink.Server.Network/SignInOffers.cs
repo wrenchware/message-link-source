@@ -6,7 +6,7 @@ namespace MessageLink.Server.Network;
 /// <summary>A service the page signs in to: its provider (<see cref="ServerAccountProviders"/>), its key for the page's own browser (<see cref="RemoteSignInServices"/>), its key for the Windows server's desktop, and its name.</summary>
 internal sealed record SignInService(string Provider, string Service, string? Desktop, string Name)
 {
-    /// <summary>The four, in the order the page lists them (owner, 2026-11-11). A new service is one line here, and a card in Settings.</summary>
+    /// <summary>The four, in the order the page lists them. A new service is one line here, and a card in Settings.</summary>
     public static IReadOnlyList<SignInService> All { get; } =
     [
         new(ServerAccountProviders.GoogleMessages, RemoteSignInServices.Google, "google-messages", "Google Messages"),
@@ -74,7 +74,7 @@ internal sealed record SignInOffer(SignInOfferKind Kind, string? Slot)
     /// <summary>What it's called for a screen reader, naming what it acts on: "Add account: Messenger", "Sign in again: Messenger (Sam)".</summary>
     public string Label(string target) => Words.TrimEnd('…') + ": " + target;
 
-    /// <summary>Its words where nothing else names the service (the Windows server's desktop row, and every offer's label): "Add account: Messenger" (owner, 2026-11-26).</summary>
+    /// <summary>Its words where nothing else names the service (the Windows server's desktop row, and every offer's label): "Add account: Messenger".</summary>
     public string Named(string service, string? account = null) => Kind switch
     {
         SignInOfferKind.Connect => "Connect " + service,

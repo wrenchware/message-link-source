@@ -5,7 +5,7 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Server.Network;
 
-// Hermes files on the server's page (#239, #282; owner, 2026-12-01): a place of its own under Hermes in the side list, a table of every file Hermes and the owner
+// Hermes files on the server's page: a place of its own under Hermes in the side list, a table of every file Hermes and the owner
 // sent each other with a checkbox and a ⋯ menu on each row, sortable columns, filters by kind, assistant, sender and name, and the space they share with its limit.
 // It reads and changes only the one file store (IHermesFiles), so the bar here and an upload's refusal can't disagree. Which files show, in what order and how
 // many is HermesFileQuery's; a filter, a sort, Show more and Details are addresses, so they need no script. The script (FilesScript) adds only what an address
@@ -16,7 +16,7 @@ internal sealed partial class ServerPage
 {
     internal const string FilesPath = HermesFileQuery.Path, FilesDownloadPath = "/hermes/files/download", FilesDeletePath = "/hermes/files/delete", FilesLimitPath = "/hermes/files/limit";
 
-    // The window's and the bar's name: the side list's group isn't in view there, and plain "Files" could be any service's (owner, 2026-12-01).
+    // The window's and the bar's name: the side list's group isn't in view there, and plain "Files" could be any service's.
     private const string FilesTitle = "Hermes files";
 
     // A delete of several carries its ids in one field, 33 characters each: about 31,000 files, far more than the space holds in practice.

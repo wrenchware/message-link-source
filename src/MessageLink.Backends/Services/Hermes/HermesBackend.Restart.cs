@@ -5,7 +5,7 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services.Hermes;
 
-// A Hermes session that can't continue moves to a new one by itself, so the owner never manages sessions (owner, 2026-11-17). Seen live that day: the
+// A Hermes session that can't continue moves to a new one by itself, so the owner never manages sessions. Seen live that day: the
 // model's provider refused a turn with HTTP 400 {"detail":"Bad Request"} after a web_extract result, and since Hermes keeps a failed turn's tool rows and
 // stores its own failure text as the assistant's reply, every later request sent the same history and got the same 400 within a second. The API server
 // has no undo or compress, and a fork copies the history, so only a new session gets out of it (PROVIDERS.md, Hermes).

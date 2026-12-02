@@ -62,8 +62,7 @@ public sealed partial class ConsoleSessionViewModel
         ChatMessage request;
         if (number is { } n)
         {
-            // A number is the one the last list gave, kept: renumbered from what waits now, request 1 gone would make /approve 1 answer what was 2
-            // (code review, 2026-11-16).
+            // A number is the one the last list gave, kept: renumbered from what waits now, request 1 gone would make /approve 1 answer what was 2.
             (string Chat, string[] Ids)? listed;
             lock (gate) listed = approvalRefs;
             if (listed is not { } list || list.Chat != chatId) { Fail($"/{verb} alone lists the requests waiting in {HermesTitle(chatId)}, numbered; then /{verb} N answers one."); return; }

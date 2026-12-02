@@ -218,7 +218,7 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
                 ? new ScheduledSend(id, words.ChatId, words.Text, words.Due, DateTimeOffset.UtcNow, words.ReplyToId, words.ReplyPreview,
                 Files: words.Files is { Count: > 0 } left ? [.. left.Select(file => file.File)] : null) : null);
             // Done with no words: the server says it made the message and its journal kept none (a repeat after a restart), or its journal settled the lost answer, where an
-            // older server says nothing either way. Only an answer that came straight back means the id was never made (#285; Android's replace reads it the same way).
+            // older server says nothing either way. Only an answer that came straight back means the id was never made (Android's replace reads it the same way).
             return result.Status == ScheduledCommandStatus.Done && answer.Text is null && (answer.TextLost || journaled) ? result with { WordsLost = true } : result;
         }
         return Result(await AskAsync(operationId, () => commands.CancelAsync(request, cancellationToken), cancellationToken).ConfigureAwait(false), _ => null);

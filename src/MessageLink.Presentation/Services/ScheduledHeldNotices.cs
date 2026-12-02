@@ -4,7 +4,7 @@ namespace MessageLink.Presentation.Services;
 
 /// <summary>
 /// A scheduled message held as not sent says so on the PC, as a push does on the phone (PushNotifier.ScheduledHeld): it waited in its conversation, and nobody knew until the moment
-/// had gone (audit, 2026-11-01). Each once, whichever device's list shows it. A restore's are told here too, as it holds them without the schedule running. Old ones aren't news.
+/// had gone. Each once, whichever device's list shows it. A restore's are told here too, as it holds them without the schedule running. Old ones aren't news.
 /// </summary>
 public sealed class ScheduledHeldNotices
 {

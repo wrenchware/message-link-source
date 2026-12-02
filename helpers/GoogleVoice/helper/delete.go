@@ -6,7 +6,7 @@ import (
 	"go.mau.fi/mautrix-gvoice/pkg/libgv"
 )
 
-// Deletes one conversation from this Voice account (2026-10-04), with the request Google Voice's website and upstream's
+// Deletes one conversation from this Voice account, with the request Google Voice's website and upstream's
 // bridge send (libgv DeleteThread; pkg/connector/handlematrix.go HandleMatrixDeleteChat). It names the thread by the same
 // id the read and archive requests use. Only this account loses the conversation; the other people keep theirs.
 //

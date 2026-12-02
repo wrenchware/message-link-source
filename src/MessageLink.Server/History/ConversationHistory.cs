@@ -156,7 +156,7 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
 
     /// <summary>
     /// Conversations gone from their service: each list row leaves now, and from the feed once the copy lets it go, and the server's copy is deleted. A
-    /// deletion the service announces and one the refusal ledger concludes come here alike, so the two are the same forget (#326). Says whether it finished; never throws.
+    /// deletion the service announces and one the refusal ledger concludes come here alike, so the two are the same forget. Says whether it finished; never throws.
     /// </summary>
     private Task<bool> ForgetChatsAsync(IReadOnlyList<string> named, Func<bool>? due = null)
     {
@@ -250,16 +250,16 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
         if (request.HeldOnly == true)
         {
             // Export's count and copy, and the phone's look-back: what the server holds and nothing more. One it does not hold is refused as a held sync
-            // refuses it, not filled from the service first (#310); Export fills it with its own sync before paging back.
+            // refuses it, not filled from the service first; Export fills it with its own sync before paging back.
             var heldChat = await copy.HeldFilledAsync(request.ChatId, cancellationToken).ConfigureAwait(false);
-            // Whole or not as the state the rows were read under says: a whole read finishing meanwhile called it whole with the rows it wrote unread (#303).
+            // Whole or not as the state the rows were read under says: a whole read finishing meanwhile called it whole with the rows it wrote unread.
             var state = heldChat.State;
             var held = await copy.HeldBeforeAsync(heldChat.ChatId, state, before, limit + 1, cancellationToken).ConfigureAwait(false);
             return new(held.TakeLast(limit).ToArray(), held.Count > limit, state.Complete);
         }
         var chat = await copy.FilledAsync(request.ChatId, cancellationToken).ConfigureAwait(false);
         var page = await copy.OlderPageAsync(chat, before, limit, cancellationToken).ConfigureAwait(false);
-        // Whole as the state the page was answered under says, not as the conversation stands after it: a forgotten one answers nothing and is not whole (#306).
+        // Whole as the state the page was answered under says, not as the conversation stands after it: a forgotten one answers nothing and is not whole.
         return new(page.Messages, page.More, page.Complete);
     }
 

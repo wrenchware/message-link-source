@@ -266,7 +266,7 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
         if (origin() is not { } at || at.Chat != chat) return;
         // News naming its message during a read is kept for that read's answer: an "unavailable" that began before the news
         // says nothing about it, and the last scheduled try swallowing it left the tile dormant with nothing left to wake it
-        // (review, 2026-11-29). Any read, a gone picture's asking again included (LoadAsync clears gone). Only news naming
+        // . Any read, a gone picture's asking again included (LoadAsync clears gone). Only news naming
         // it: a read naming none comes with every update of a busy conversation, and kept, it replaced every backoff.
         if (loading is not null) { heardDuringLoad |= ids is not null && ids.Any(at.Messages.Contains); return; }
         if (!notYet && !gone) return;
@@ -349,7 +349,7 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
                     // The provider is still connecting, or renewing its sign-in. Wait and try again a bounded number of
                     // times; its readiness also asks failed tiles to retry. After that, the ordinary failure and Retry
                     // show. A sign-in that may only be a reconnect shows nothing at all: a warning over a reel card for
-                    // the three seconds Instagram took to reconnect at launch was a fault that was not there (2026-10-02).
+                    // the three seconds Instagram took to reconnect at launch was a fault that was not there.
                     retryVisible = false;
                     // Quiet too for the first try of any wait, and while the launch is still settling: Instagram now says
                     // "reconnecting" (NotReady) where it said "sign in", and a ring for those three seconds is the same fault
@@ -444,7 +444,7 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
     };
 
     // A picture already on screen is not being waited for, whatever the phone says it is still doing: a ring over it
-    // turned until the full size came, and over our own sent photos for good (2026-10-01). It keeps the words in its
+    // turned until the full size came, and over our own sent photos for good. It keeps the words in its
     // tooltip; a state somebody has to act on still shows its glyph.
     private void ShowPending((string Text, bool Busy) pending)
     {
@@ -597,9 +597,9 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
 
 // Link pictures a provider has said are gone, so a card rebuilt for the same link is built folded. Rebuilt with the area open
 // and folded again after each load, the card made its conversation jump by the picture's height every time its row was
-// rebuilt (a WebP the helper could not yet read, 2026-09-25). Only a picture whose message had been handed out before it was
+// rebuilt (a WebP the helper could not yet read). Only a picture whose message had been handed out before it was
 // asked for goes in here: one simply not known yet to the helper went in too, and a reel card at launch lost its picture for
-// the whole session (2026-10-02). A card built folded still listens for its message, and opens when its picture comes; the
+// the whole session. A card built folded still listens for its message, and opens when its picture comes; the
 // entry goes when it does. Interface thread only.
 internal static class MissingLinkPictures
 {

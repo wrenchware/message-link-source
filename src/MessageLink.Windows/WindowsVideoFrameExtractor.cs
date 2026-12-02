@@ -49,7 +49,7 @@ public sealed class WindowsVideoFrameExtractor : IVideoFrameExtractor
         using var player = new MediaPlayer { IsVideoFrameServerEnabled = true, IsMuted = true, AutoPlay = false, Source = source };
         var opened = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var seeked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        // False when the player failed after opening: no frame came, and the surface is still black (a black still was cached for good, 2026-11-18).
+        // False when the player failed after opening: no frame came, and the surface is still black (a black still was cached for good).
         var framed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var wanted = 0; // Frames are taken only once the seek has landed, never the one the player shows first.
         D3dSurface? surface = null;

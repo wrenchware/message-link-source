@@ -65,7 +65,7 @@ public sealed class MessageItemViewModel : CommunityToolkit.Mvvm.ComponentModel.
     public string SystemBody => IsScheduledPrompt ? HermesThreads.ScheduledLabel(Message.Text)
         : IsSystem ? EncryptionLineText(MessageText.PlainText(Body)) : "";
     // The line Google adds when a conversation becomes end-to-end encrypted. Its text is the phone's, the same as the
-    // line before it ("RCS chat with …" twice, 2026-10-01); Messages for Web draws it as a lock and "Private chat with …".
+    // line before it ("RCS chat with …" twice); Messages for Web draws it as a lock and "Private chat with …".
     public bool IsEncryptionLine => IsSystem && Message.EncryptionSwitch == true;
     private string EncryptionLineText(string text) =>
         IsEncryptionLine && text.StartsWith("RCS chat with ", StringComparison.Ordinal) ? "Private chat with " + text["RCS chat with ".Length..] : text;
@@ -82,7 +82,7 @@ public sealed class MessageItemViewModel : CommunityToolkit.Mvvm.ComponentModel.
     // "New messages" above the first message that was unread when the conversation was opened (ConversationViewModel.UnreadDivider).
     public bool ShowUnreadDivider => row.ShowUnreadDivider;
     // Teams-style line above a message: the sender's name in a group chat when the sender changes, and the time only after
-    // a gap of TimeGap or on a new day. A time over every turn read as clutter, five in three minutes (owner, 2026-10-29);
+    // a gap of TimeGap or on a new day. A time over every turn read as clutter, five in three minutes;
     // each message's own time stays on hover.
     public bool ShowHeader => row.ShowHeader;
     public bool ShowTime => row.ShowTime;
@@ -100,7 +100,7 @@ public sealed class MessageItemViewModel : CommunityToolkit.Mvvm.ComponentModel.
         Uri.TryCreate(action.Url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps ? uri : null;
     public string AnswerTitle => AnswerUri is null ? "" : Message.Action!.Title;
     // In the bubble under the words; a pictured card that asks something, with no words of the message's own (they are the
-    // card's), has it under the card instead, since the bubble is drawn above the card (code review, 2026-11-14).
+    // card's), has it under the card instead, since the bubble is drawn above the card.
     public bool AnswerInBubble => AnswerUri is not null && !(string.IsNullOrWhiteSpace(Body) && Message.Attachments.Count > 0);
     public bool AnswerUnderCard => AnswerUri is not null && !AnswerInBubble;
     public bool HasSystemAction => SystemActionUri is not null;
@@ -147,7 +147,7 @@ public sealed class MessageItemViewModel : CommunityToolkit.Mvvm.ComponentModel.
         _ => ""
     };
     // A send this PC made that its service refused: drawn in the error color with Retry and Remove (Edit for words) on its row, the
-    // only place it is reported (owner, 2026-11-19).
+    // only place it is reported.
     public bool IsNotSent => !Message.IsDeleted && PendingRows.Of(Message) is LocalSendState.Rejected or LocalSendState.AttachmentRejected;
     public bool IsNotSentText => IsNotSent && PendingRows.Of(Message) == LocalSendState.Rejected;
     // Send later: a message kept on this PC for its time (or one whose time passed unsent), with Send now, Edit and Cancel.

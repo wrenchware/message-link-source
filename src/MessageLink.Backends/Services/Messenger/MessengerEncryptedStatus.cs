@@ -3,7 +3,7 @@ using MessageLink.Core.Services;
 namespace MessageLink.App.Services.Messenger;
 
 /// <summary>
-/// Whether the encrypted connection is carrying anything, as Settings says it (2026-10-04).
+/// Whether the encrypted connection is carrying anything, as Settings says it.
 /// </summary>
 /// <remarks>
 /// Most of a Messenger account's conversations are end-to-end encrypted and travel on a second connection of their own.

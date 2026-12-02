@@ -204,7 +204,7 @@ class InstallerChecks(unittest.TestCase):
                     self.assertIn(flag, parameters)
                 for key in ['MESSAGES_GOOGLE', 'MESSAGES_GOOGLE_CHROME', 'MESSAGES_CHROMIUM_HEADED', 'MESSAGES_NETWORK_ISOLATED']:
                     self.assertEqual(configs[key], '1')
-                # Chrome's sandbox is the default (2026-11-19); only --no-chrome-sandbox turns it off.
+                # Chrome's sandbox is the default; only --no-chrome-sandbox turns it off.
                 self.assertEqual('MESSAGES_CHROMIUM_NO_SANDBOX' in configs, '--no-chrome-sandbox' in options)
 
     def test_tailnet_auth_key_goes_by_name_and_is_never_saved(self):
@@ -268,7 +268,7 @@ class InstallerChecks(unittest.TestCase):
                 if failure in ['cp', 'missing']:
                     self.assertIn(['rm', '-v', 'synthetic-assets'], calls)
 
-    # #330: the pulled build is checked against the image workflow's keyless signature before anything is made from it, and that build is what is used.
+    # The pulled build is checked against the image workflow's keyless signature before anything is made from it, and that build is what is used.
     def test_the_pulled_build_is_checked_against_the_image_workflows_signature(self):
         digest = 'ghcr.io/wrenchware/messages-server@sha256:' + 'a' * 64
         result, calls, template = self.run_install('--ghcr')
@@ -318,7 +318,7 @@ class InstallerChecks(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse(calls)
 
-    # One image (#181): a tag picks a build of the package this repository signs; no setting names another package.
+    # One image: a tag picks a build of the package this repository signs; no setting names another package.
     def test_a_tag_picks_a_build_of_the_one_image(self):
         result, calls, template = self.run_install('--ghcr',
             extra={'MESSAGES_GHCR_IMAGE': 'ghcr.io/example/messages-server', 'MESSAGES_GHCR_TAG': '0.1.403',
@@ -328,7 +328,7 @@ class InstallerChecks(unittest.TestCase):
         self.assertFalse(any('ghcr.io/example' in word for call in calls for word in call))
         self.assertIn('-p [2001:db8::10]:8788:8787', template.findtext('ExtraParams'))
 
-    # install.env is data (audit 2026-10-14, item 7): its values are taken as written and never run, and a line that is not one of its settings
+    # install.env is data (item 7): its values are taken as written and never run, and a line that is not one of its settings
     # stops the install before Docker is asked anything, naming the setting but never its value.
     def test_install_env_is_read_as_settings_never_run(self):
         result, calls, template = self.run_install('--ghcr', settings=textwrap.dedent('''\
@@ -493,7 +493,7 @@ class PublishChecks(unittest.TestCase):
         listing = [version(i, 20 + i, 'sha-' + str(i)) for i in range(1, 8)] + [version(9, 0.1, 'nightly')]
         self.assertEqual(self.run_cleanup(listing), set())
 
-    # A signature (#181) is tagged after its image's digest: it never takes an image's place among the newest three, and goes only with its image.
+    # A signature is tagged after its image's digest: it never takes an image's place among the newest three, and goes only with its image.
     def test_cleanup_keeps_each_signature_with_its_image(self):
         from datetime import datetime, timedelta, timezone
         now = datetime.now(timezone.utc)
@@ -652,7 +652,7 @@ class PromoteChecks(unittest.TestCase):
                     self.run_script('check', world, {'INPUT_IMAGE': image})
                 self.assertIn('Refusing to promote', str(refused.exception.code))
 
-    # Only a 404 means a tag is not there (code review, #181): a busy registry is asked again, and a registry still failing stops the run, so an
+    # Only a 404 means a tag is not there: a busy registry is asked again, and a registry still failing stops the run, so an
     # error on another build's tag can never pass a digest off as one build's alone. The run asks for one pull grant, and follows the registry's
     # own next page whether it names it relative or absolute.
     def test_registry_errors_fail_closed_and_pages_stay_on_the_registry(self):
@@ -715,7 +715,7 @@ class PromoteChecks(unittest.TestCase):
         body = text.split('\n    steps:\n', 1)[1]
         return ['      - ' + step for step in body.split('\n      - ')[1:]]
 
-    # Since the Linux release (2026-11-12): everything that can fail comes before a tag moves, and a dry run moves and publishes nothing.
+    # Since the Linux release: everything that can fail comes before a tag moves, and a dry run moves and publishes nothing.
     def test_workflow_checks_and_packages_before_a_tag_moves_and_publishes_after(self):
         steps = self.steps()
         def at(text):
@@ -728,7 +728,7 @@ class PromoteChecks(unittest.TestCase):
         verify = at('promote-server-image.py verify')
         publish = at('publish-linux.sh publish')
         self.assertLess(at('check_install.py PromoteChecks LinuxPackageChecks'), at('promote-server-image.py check'))
-        # Signed by main's image workflow at the build's commit (#181), checked in a dry run too, before anything else can fail or move.
+        # Signed by main's image workflow at the build's commit, checked in a dry run too, before anything else can fail or move.
         signed = at('cosign verify "$IMAGE@$DIGEST"')
         self.assertIn('--certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/messages-server.yml@refs/heads/main"', steps[signed])
         self.assertIn('--certificate-github-workflow-sha "$COMMIT"', steps[signed])
@@ -762,7 +762,7 @@ class PromoteChecks(unittest.TestCase):
         self.assertIn('\n      dry_run:\n', text)
         self.assertIn('\n        default: false\n        type: boolean\n', text)
 
-    # One channel (owner, 2026-11-26): every build is made stable by the promote workflow, after its image is published and its source is public.
+    # One channel: every build is made stable by the promote workflow, after its image is published and its source is public.
     def test_every_build_is_made_stable_through_the_promote_workflow(self):
         text = WORKFLOW.read_text()
         stable = '\n' + text.split('\n  stable:\n', 1)[1]
@@ -813,7 +813,7 @@ else:
 '''
 
 # The publish script's gh, over a JSON file standing in for the public repository's releases. They are immutable once published, as the
-# repository's are (2026-11-30): nothing is uploaded to a published release, and GitHub's lookup by tag finds only a published one.
+# repository's are: nothing is uploaded to a published release, and GitHub's lookup by tag finds only a published one.
 PUBLISH_GH = r'''#!/usr/bin/env python3
 import hashlib, json, os, re, sys
 a = sys.argv[1:]
@@ -1285,7 +1285,7 @@ class LinuxPackageChecks(unittest.TestCase):
                     self.assertEqual(after['latest'], 'src-older')
                     self.assertFalse([call for call in calls if call[:2] == ['release', 'upload'] or 'PATCH' in call])
 
-    # A rollback to a release published before the installer was signed (#330): it lacks install-proxmox.sh.sig alone, and still becomes the latest.
+    # A rollback to a release published before the installer was signed: it lacks install-proxmox.sh.sig alone, and still becomes the latest.
     def test_a_rollback_to_a_release_from_before_the_installers_signature_becomes_latest(self):
         import hashlib
         tag = 'src-' + COMMIT[:12]

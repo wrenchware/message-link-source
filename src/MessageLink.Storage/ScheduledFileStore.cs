@@ -4,7 +4,7 @@ using MessageLink.Core.Services;
 namespace MessageLink.Storage;
 
 /// <summary>
-/// The photos and files of a server's scheduled messages (owner, 2026-11-29), in a database of their own (scheduled-files.db) beside the server's other protected data.
+/// The photos and files of a server's scheduled messages, in a database of their own (scheduled-files.db) beside the server's other protected data.
 /// Each is kept sealed (<see cref="IStateProtector"/>) under its message's id and its place in it, from Schedule until the message leaves the schedule; nothing evicts
 /// them, so a message never goes without a file it was scheduled with. <see cref="Capacity"/> bounds them all together, and a schedule past it is refused.
 /// </summary>

@@ -101,11 +101,11 @@ internal static class GoogleModels
     public static ChatSummary Map(GoogleChat c)
     {
         // A group's line names who wrote it, as Google does beside its words: the phone's list put the name there only once the conversation's
-        // messages were read, and the line changed each time the phone read them or let them go (owner, 2026-10-27).
+        // messages were read, and the line changed each time the phone read them or let them go.
         var sender = c.Group && !c.PreviewOutgoing && !string.IsNullOrWhiteSpace(c.PreviewSender) ? c.PreviewSender : null;
         // The writer as the conversation's own messages name them, and the way the conversation travels, so the phone draws the newest message from
         // the line as it draws it once read: a group's line stood for a coloured initial, and the owner's own line for a bubble in the "unknown" blue,
-        // until the messages came and each changed (swap audit, 2026-10-27). Google gives the writer by name only: one person by that name, or none.
+        // until the messages came and each changed. Google gives the writer by name only: one person by that name, or none.
         var writer = sender is null ? null : PreviewWriter(c, sender);
         var preview = string.IsNullOrWhiteSpace(c.Preview) ? null : new ChatMessage(Qualify("preview:" + c.Id), Qualify(c.Id), writer?.Id ?? "", writer?.Name ?? sender, c.At, "", c.Preview, "text", c.PreviewOutgoing, false, false, null, null, [], [], new(null,null,null,null,new Dictionary<string,bool?>()),
             c.Transport is "RCS" or "SMS" ? c.Transport : null);
@@ -141,7 +141,7 @@ internal static class GoogleModels
             : m.Status.StartsWith("OUTGOING_FAILED", StringComparison.Ordinal) ? "FAIL_PERMANENT"
             : outgoing ? "PENDING" : null;
         // A group's delivered is the phone's own word for it: Google Messages on the phone says Delivered for this status
-        // in an RCS group (owner, 2026-10-28), where this said Sent. Google gives no count, and the status turned
+        // in an RCS group, where this said Sent. Google gives no count, and the status turned
         // Delivered at the first member's update (a second followed under a second later in a group of two others,
         // 2026-10-27), so it is counted as one, the most it is known to say. Upstream skips it in groups for Matrix's
         // sake, not Google's.

@@ -13,7 +13,7 @@ public static class ComposeTransport
         "SMS/MMS" => "SMS/MMS",
         _ => ""
     };
-    // One shape for the empty box everywhere (owner, 2026-11-16): "Message", then the route after a dot where there is one
+    // One shape for the empty box everywhere: "Message", then the route after a dot where there is one
     // ("Message · RCS"). With a photo attached the text is its caption: "Add a caption · RCS".
     public static string Placeholder(string label, bool attachment) =>
         (attachment ? "Add a caption" : "Message") + (label.Length == 0 ? "" : " · " + label);

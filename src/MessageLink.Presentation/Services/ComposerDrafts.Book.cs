@@ -488,7 +488,7 @@ public sealed partial class ComposerDrafts
     /// <summary>
     /// A notice that belongs with words put back in a conversation's draft (an Edit whose outcome could not be told: the original may still send): said by the box that
     /// holds the conversation now, or kept for the next box to open it (<see cref="TakeNotice"/>). The box that asked may have let the conversation go meanwhile, its
-    /// window closed, and the words gone to another box (#255).
+    /// window closed, and the words gone to another box.
     /// </summary>
     internal void Notice(string id, string notice)
     {

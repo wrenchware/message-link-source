@@ -30,7 +30,7 @@ public sealed class SystemTerminal : ITerminalDevice
     public bool InputIsTerminal => !Console.IsInputRedirected;
     // A console that will not take VT (the legacy console) is written to as if it were a file: plain lines, no prompt drawing.
     public bool OutputIsTerminal => !Console.IsOutputRedirected && !vtRefused;
-    // On Linux .NET reads the terminal's bytes and passes the marks through as the keys Esc [ 2 0 0 ~ (seen under a pty, 2026-11-25).
+    // On Linux .NET reads the terminal's bytes and passes the marks through as the keys Esc [ 2 0 0 ~ (seen under a pty).
     public bool FramesPastes => !OperatingSystem.IsWindows();
     public int Columns => Measure().Columns;
     public int Rows => Measure().Rows;

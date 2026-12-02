@@ -499,7 +499,7 @@ public sealed class ScheduledSendEngine : IDisposable
     /// Asks <paramref name="may"/> before each, and stops when it says no. Runs between passes (<see cref="BetweenPassesAsync"/>).
     /// </summary>
     // A message found sending, as the interrupted-send record holds it: worded as a scheduled message that may not have gone, never as one Message Link closed on
-    // (owner, 2026-11-29, #184): found after the server took custody, nothing need have closed.
+    // : found after the server took custody, nothing need have closed.
     private static InterruptedSend Carried(ScheduledSend item) => new(item.Id, item.ChatId, item.SendingAt ?? item.Due, null, null, Scheduled: true);
 
     internal async Task CarryStrandedAsync(Func<bool> may)
@@ -814,7 +814,7 @@ public sealed class ScheduledSendEngine : IDisposable
         // What the outlet answered is so whatever the store does: drawn at once, and owed to the store if it does not keep it (written again at the next pass; a
         // restart before then finds the message sending and carries it as interrupted, never sent).
         // Part of a message with files went (a piece refused, or one whose outcome is unknown, which is never sent again): what is left stays, as not sent, for Send now to send
-        // only that, or Cancel (owner, 2026-11-29).
+        // only that, or Cancel.
         if (KeepsRejected && sent is OutgoingState.Rejected or OutgoingState.Unknown && outlet.Left(item) is { } left)
         {
             var keep = Begin([ScheduledRowChange.Put(left with

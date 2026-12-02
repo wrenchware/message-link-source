@@ -180,7 +180,7 @@ public static class SharedLinkPresentation
     // What the Links tab's square draws for its preview's tile. A picture that is only not there yet (still loading, its
     // provider connecting, its message not handed out yet) leaves the square empty: drawn with the link symbol, it was a
     // picture that came a moment later. Once its tile has stopped asking by itself (gone, dormant, failed), the square
-    // says so with the link symbol rather than staying an empty box (owner, 2026-11-29).
+    // says so with the link symbol rather than staying an empty box.
     public static LinkThumbnail Thumbnail(MediaTileKind kind) => kind switch
     {
         MediaTileKind.Picture => LinkThumbnail.Picture,

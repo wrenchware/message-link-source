@@ -125,7 +125,7 @@ public static class KeptHistory
 /// What a connection caught up on in a conversation nobody has open (Instagram's catch-up: what came while the app was
 /// closed), put into that conversation's kept or saved copy, merged or not. The catch-up holds its newest page for the
 /// opening to draw (ReadHeldAsync), but a held page stops answering as soon as anything newer is listed, and the reel
-/// that came while the app was closed then slid in again behind the next text (2026-10-02). Written into the copy, what
+/// that came while the app was closed then slid in again behind the next text. Written into the copy, what
 /// arrives later builds on it. From memory only, through the same held page: no request, no notification.
 /// </summary>
 public sealed class CaughtUpHistory(ConversationCache cache, IHistoryWindowReader held, MergedConversations? merges,

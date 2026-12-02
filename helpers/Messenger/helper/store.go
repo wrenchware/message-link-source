@@ -73,16 +73,16 @@ type message struct {
 	// Supplied title of an ordinary text-only AI card, separate from provider body text.
 	cardText string
 	// A line Facebook writes into the conversation rather than a person ("Jay started this chat.", "Jay is waiting for
-	// your response.", a Marketplace chat, 2026-11-12). Messenger draws these across the conversation, not in a bubble.
+	// your response.", a Marketplace chat). Messenger draws these across the conversation, not in a bubble.
 	notice bool
 	// Marketplace's "Message sent" card under a buyer's first message (shares.go's marketplaceReceipt), which the
-	// Messenger phone app does not show, and neither does this app (owner, 2026-11-12).
+	// Messenger phone app does not show, and neither does this app.
 	receipt bool
 	// What a card Facebook lays out itself offers as answers (template.go), in its words, shown under the message.
 	// Pressing one in Facebook's apps sends a reply; here they are words only.
 	choices []string
 	// A laid-out card was read for it this run, so its words and choices are written down even when now empty: a card that
-	// lost its words must not get them back from the kept copy at the next start (code review, 2026-11-14).
+	// lost its words must not get them back from the kept copy at the next start.
 	carded bool
 }
 
@@ -367,7 +367,7 @@ func (s *store) get(key int64) *thread {
 	return existing
 }
 
-// A business page's conversation (2026-11-25, #93) can arrive as its messages alone: no thread row, contact or
+// A business page's conversation can arrive as its messages alone: no thread row, contact or
 // participant row, then or for hours after, so it had no kind and no people, which reads as a nameless group. A
 // one-to-one's key is the other person's id, so a message or read mark from the key's own id makes it that person's
 // one-to-one; the person then gets the picture-and-name lookup every participant does (faces). A thread row that
@@ -415,7 +415,7 @@ func (s *store) adoptKeyPeople() []int64 {
 
 // An encrypted one-to-one kept with nobody in it but this account and no name stays hidden for good (visible), because
 // the picture-and-name lookup (faces) asks only about people in a conversation. One of the four the server could not
-// read, 2026-11-28, was such a conversation with four messages. Whoever else sent its messages is its other person, if
+// read, was such a conversation with four messages. Whoever else sent its messages is its other person, if
 // there is exactly one; then faces names them. Call with the lock held.
 func (s *store) adoptEncryptedPeerLocked(key int64, current *thread) bool {
 	if s.self == 0 || current.deleted || current.kind != table.ENCRYPTED_OVER_WA_ONE_TO_ONE || current.name != "" {
@@ -661,12 +661,12 @@ func (s *store) apply(tbl *table.LSTable) *changes {
 		}
 		if row.IsAdminMessage {
 			// Whether Facebook's own line carries a button (Messenger shows "View buyer profile" after a Marketplace
-			// chat's first line, 2026-11-12) and of what type, never its words: the evidence before linking anything.
+			// chat's first line) and of what type, never its words: the evidence before linking anything.
 			kind := table.ThreadType(0)
 			if known := s.threads[row.ThreadKey]; known != nil {
 				kind = known.kind
 			}
-			// A business page's notice (#93) ends before the words Messenger draws as its link; links and the unknown
+			// A business page's notice ends before the words Messenger draws as its link; links and the unknown
 			// columns' positions say whether those words come in this row at all.
 			logf("admin message shape chat=%s id=%s kind=%d text=%v cta=%v titled=%v type=%s links=%v unknown=%s",
 				tag(row.ThreadKey), tagOf(row.MessageId), kind, strings.TrimSpace(row.Text) != "",
@@ -1242,7 +1242,7 @@ func (s *store) drawableLocked(key int64, before int64) []*message {
 			continue
 		}
 		// A laid-out card's words (shares.go's template) are something to draw: without them here the Marketplace
-		// Assistant's question was read and kept but never on a page (2026-11-14).
+		// Assistant's question was read and kept but never on a page.
 		if current.text == "" && current.cardText == "" && len(current.choices) == 0 && !current.unsent && len(s.attached[current.id]) == 0 && (current.sender != metaAIMessengerID || current.sender == s.self) {
 			continue
 		}
@@ -1619,11 +1619,11 @@ func (s *store) view(current *thread) viewChat {
 				previewOutgoing = true
 			} else if !current.kind.IsOneToOne() {
 				// A group's line names who wrote it, as the conversation's own messages name them: the phone's line gained
-				// the name when the conversation was read and lost it when the phone let it go (its diary, 2026-10-28).
+				// the name when the conversation was read and lost it when the phone let it go (its diary).
 				previewSender = latest.sender
 			}
 		}
-		// Facebook's snippet for a laid-out card is the bare word "text" (Marketplace Assistant, 2026-11-14): its words as
+		// Facebook's snippet for a laid-out card is the bare word "text" (Marketplace Assistant): its words as
 		// read (shares.go's template) say what it is. Taken when the newest message is that card and either the activity
 		// time names it or the snippet is that word, which named the card though the times did not agree.
 		// So is its snippet for a shared page's card that came with no words around it: the card's title says what it is.
@@ -1678,7 +1678,7 @@ func (s *store) view(current *thread) viewChat {
 		Unread: current.readAt > 0 && current.lastActivity > current.readAt && !previewOutgoing,
 		ReadAt: current.readAt,
 		Group:  !current.kind.IsOneToOne(),
-		// Facebook's own kind for a buyer and seller's chat (5), which the app labels "Marketplace" (2026-11-12).
+		// Facebook's own kind for a buyer and seller's chat (5), which the app labels "Marketplace".
 		Marketplace: current.kind == table.MARKETPLACE,
 		Archived:    archivedFolder(current.folder),
 		AvatarURL:   avatar,

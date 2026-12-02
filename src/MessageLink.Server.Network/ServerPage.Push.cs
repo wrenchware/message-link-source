@@ -194,7 +194,7 @@ internal sealed partial class ServerPage
             if (problem.Href is { } href) body.Append(' ').Append(Link(href, problem.LinkText ?? "Open"));
             body.Append("</p>");
         }
-        // What the person does comes first; once notifications are on, the next screen says so (owner's review, 2026-11-10).
+        // What the person does comes first; once notifications are on, the next screen says so (owner's review).
         body.Append(Para(replacing
             ? "These replace the files the server has now, at once. With another project's files every phone signs up again by itself: phones with Message Link open at once, the others when Message Link next connects."
             : "Make a Firebase project and give the server two files from it."));

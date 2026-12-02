@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// A received video over 50 MB could not be opened once the server had to fetch it (2026-10-12): what is received is held to the 100 MB Google
+// A received video over 50 MB could not be opened once the server had to fetch it: what is received is held to the 100 MB Google
 // Messages sends, and only sending to the 50 MB the app lets a file be.
 func TestReceivedMediaUpToGooglesLimitIsRead(t *testing.T) {
 	read := func(size int64) string {

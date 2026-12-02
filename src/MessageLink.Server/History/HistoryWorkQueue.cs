@@ -33,7 +33,7 @@ internal sealed class HistoryWorkQueue
         {
             if (completed) return;
             // An asked read takes the place of the server's own read due no sooner, since it reads the conversation for both. The server's own read due
-            // sooner stays apart: merged, it took the asked read's class and skipped the budget (review, 2026-11-18), or the asked read's later time.
+            // sooner stays apart: merged, it took the asked read's class and skipped the budget, or the asked read's later time.
             var asked = item.Work == HistoryWork.Open;
             if (asked && items.TryGetValue((item.ChatId, false), out var own) && own.NotBefore >= item.NotBefore) items.Remove((item.ChatId, false));
             if (!asked && items.TryGetValue((item.ChatId, true), out var open) && open.NotBefore <= item.NotBefore) return;

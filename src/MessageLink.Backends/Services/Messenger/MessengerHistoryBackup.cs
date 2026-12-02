@@ -18,7 +18,7 @@ internal sealed record MessengerHistoryPage(JsonElement Raw, string Account, str
 
     public bool IsLast => Next is null;
 
-    /// <summary>Whether a page is of this kind under an earlier name (#123, RetiredBackupFormats): never read, only told apart from an unknown format.</summary>
+    /// <summary>Whether a page is of this kind under an earlier name (RetiredBackupFormats): never read, only told apart from an unknown format.</summary>
     public static bool IsRetired(JsonElement page) =>
         page.ValueKind == JsonValueKind.Object && OneOfEach(page) && MessageLink.App.Services.Backup.RetiredBackupFormats.IsMessengerHistory(Text(page, "format"));
 

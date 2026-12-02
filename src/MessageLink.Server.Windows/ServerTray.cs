@@ -6,7 +6,7 @@ using MessageLink.WindowsPlatform;
 namespace MessageLink.Server.Windows;
 
 /// <summary>
-/// The server's own Message Link icon (owner, 2026-11-22): one icon while anything runs. A Message Link window open on this data root owns the icon; while none is,
+/// The server's own Message Link icon: one icon while anything runs. A Message Link window open on this data root owns the icon; while none is,
 /// this one is in the notification area, saying that the server runs and how many accounts are connected, with Open Message Link, Manage server and Quit Message
 /// Link Server. It lives on the shell's thread, whose loop pumps its window. Whether a window is open comes from <see cref="TrayPresence"/>: looked for at the start,
 /// when the app says its window was made, and when the app it watched has ended.

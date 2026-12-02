@@ -5,7 +5,7 @@ namespace MessageLink.App.Services.Instagram;
 // nobody has asked it to close; refused once Instagram has refused the session, whatever is still running, or once
 // nothing will reconnect it. The rule a composer's "Instagram is reconnecting." already follows (GetSendPermissionAsync).
 //
-// Refused was the only answer: at the 0.1.363 launch (2026-10-02) a conversation opened before Instagram connected said
+// Refused was the only answer: at the 0.1.363 launch a conversation opened before Instagram connected said
 // to sign in to Instagram, and its photos failed with Retry, 1.5 s before it connected by itself.
 internal static class InstagramWaiting
 {

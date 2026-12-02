@@ -31,13 +31,13 @@ public static class MediaAnswers
 
     // A not-yet picture asks again by itself only a few times, a while apart: its message being handed out (MediaNews),
     // a provider recovering (RetryIfFailed) or the tile being drawn again are what it really waits for. Every media tile's
-    // schedule, a GIF clip's and the gallery's link thumbnails' included (owner, 2026-11-29). An answer for a
+    // schedule, a GIF clip's and the gallery's link thumbnails' included. An answer for a
     // message the helper has not seen is local to the helper (1-2 ms for Google, 32 ms for Instagram with the disk cache
     // in front), so these cost nothing on the account.
     public static readonly TimeSpan[] NotYetDelays = [TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30)];
 
     // A wait the provider ends by itself: still connecting, or a sign-in being renewed invisibly (BackendException.Waits).
-    // Instagram also answered AuthenticationRequired while it was reconnecting at launch (2026-10-02), which put a warning
+    // Instagram also answered AuthenticationRequired while it was reconnecting at launch, which put a warning
     // and Retry on a reel card for the three seconds it took; a refused sign-in looks the same from here, and is shown
     // once the bounded waiting is over. Null for anything that is not worth waiting for.
     public static string? WaitReason(Exception failure) => failure switch
@@ -55,7 +55,7 @@ public static class MediaAnswers
 
     // How long the media viewer waits before asking again, or null to show its failure now. The viewer gave up on the first
     // "unavailable", so a photo opened from a tile whose message the helper had not handed out yet failed where the tile
-    // itself would have waited (2026-10-12). It does not know the picture's message, so there is no evidence of having been
+    // itself would have waited. It does not know the picture's message, so there is no evidence of having been
     // handed out: a provider that resolves ids only per session is "not yet" for as many tries as the tiles make.
     public static TimeSpan? ViewerRetryDelay(Exception failure, string? mediaId, int tries) =>
         Judge(failure, mediaId, false) == Verdict.NotYet && tries >= 0 && tries < NotYetDelays.Length ? NotYetDelays[tries] : null;

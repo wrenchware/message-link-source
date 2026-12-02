@@ -29,12 +29,12 @@ internal static class AppPaths
     public static string UnpackagedRoot => Path.Combine(LocalAppData, FolderName);
     internal static string PackageRoot(string family) => Path.Combine(LocalAppData, "Packages", family, "LocalState");
     // Whether a folder is the real data, or inside it, packaged or not. Naming the real folder in MESSAGELINK_DATA_ROOT is still
-    // the real data (review, 2026-10-08), and so is a junction or symbolic link to it, or to a folder above it, or a folder that is
-    // the same directory by another route (review, 2026-10-09): Path.GetFullPath resolves none of those, so the paths are compared
+    // the real data, and so is a junction or symbolic link to it, or to a folder above it, or a folder that is
+    // the same directory by another route: Path.GetFullPath resolves none of those, so the paths are compared
     // as the file system names them (FinalPath). A path that cannot be resolved counts as the real data, since the answer
     // decides whether a server may read the owner's accounts.
     // Every package's folder counts too: an unpackaged copy cannot name the installed Store package's family, and a development
-    // copy pointed at that package's LocalState would read its preferences and replace its run marker and log (review, #129).
+    // copy pointed at that package's LocalState would read its preferences and replace its run marker and log.
     public static bool IsRealData(string path) => IsRealData(path, [DefaultRoot, UnpackagedRoot, PackagesRoot]);
     internal static string PackagesRoot => Path.Combine(LocalAppData, "Packages");
 
@@ -111,7 +111,7 @@ internal static class AppPaths
     }
 
     // Appended to the instance key and the data lock: empty for the normal app, a stable tag for an isolated folder or a package. One folder
-    // is one tag however it is written: with or without a trailing separator, in any case (review, 2026-10-08). Named objects are not
+    // is one tag however it is written: with or without a trailing separator, in any case. Named objects are not
     // virtualized for a packaged desktop app, so without a tag of its own a Store copy would find the unpackaged install's lock and refuse
     // to start beside it.
     public static string InstanceSuffix { get; } = (Override is { } given ? Path.TrimEndingDirectorySeparator(given).ToUpperInvariant()
@@ -125,7 +125,7 @@ internal static class AppPaths
 
     // The mutex the window holds for its whole run (Program.Main). MessageLinkServer.exe looks for it until the window takes the host lease itself,
     // so that a server never opens the stores and providers of a data root the window is using.
-    // Renamed on 2026-11-27 with the product's earlier code name (#121): a copy from before cannot see this one's lock, nor this one its, so
+    // Renamed on 2026-11-27 with the product's earlier code name: a copy from before cannot see this one's lock, nor this one its, so
     // an update stops the running copy first (a package's update cannot replace a package whose programs run).
     public static string AppDataLockName => DataLockPrefix + InstanceSuffix;
     // The same lock of the copy started with folder as its MESSAGELINK_DATA_ROOT: how a sample's leftover folder is told from one a
@@ -244,7 +244,7 @@ internal static class FinalPath
 }
 
 // Which folder a run uses and why. outcome: already (it exists) | new (a first install) | isolated (MESSAGELINK_DATA_ROOT) |
-// unchanged (read before Settle). The data folder's earlier name, and the one-time move from it, went on 2026-11-28 (#129): every
+// unchanged (read before Settle). The data folder's earlier name, and the one-time move from it, went on 2026-11-28: every
 // machine runs the Store package, whose folder never had that name.
 internal sealed record DataFolderChoice(string Root, string Outcome, string Reason)
 {

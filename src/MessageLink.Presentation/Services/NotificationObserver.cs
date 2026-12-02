@@ -62,7 +62,7 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
     /// <summary>The record ids of the notifications Windows still shows for this app; null when unknown.</summary>
     public Func<Task<IReadOnlyCollection<string>?>>? LiveIds { get; set; }
 
-    // A conversation that left the list takes its notifications with it: a Reply on one is refused, and it opens nothing (audit, 2026-11-01). A reminder stays, as the person
+    // A conversation that left the list takes its notifications with it: a Reply on one is refused, and it opens nothing. A reminder stays, as the person
     // asked for it. From the records, so a notification from before a restart goes as well.
     private async Task WithdrawAsync(RealtimeEvent change, CancellationToken token)
     {
@@ -422,7 +422,7 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
         try { if (attribution is null && (AlreadyRead(chat, message) || await ReadSinceAsync(message, token))) { photos?.Release(id); return false; } }
         catch (OperationCanceledException) { photos?.Release(id); throw; }
         // What the notification shows, by Notification options as they are now, not as they were before the photo and read
-        // check awaited (#98): No details chosen meanwhile hides this one too, as it does a repeat (ForRepeat). A picture
+        // check awaited: No details chosen meanwhile hides this one too, as it does a repeat (ForRepeat). A picture
         // written after that change cleared the folder goes with it.
         var options = preferences.Options;
         (title, preview) = NotificationOptions.Shape(title, preview, options.Detail);
@@ -444,7 +444,7 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
         || readHere?.Through(message.ChatId) is { } sharedRead && message.Timestamp <= sharedRead;
 
     // The summary `chat` was read before the message and its actions resolved; the message may have been read on another device since, which moves the
-    // service's watermark. Code review, round 3 (2026-10-13): the stale summary still said unread and the notification was shown. Read the summary again,
+    // service's watermark. Code review, round 3: the stale summary still said unread and the notification was shown. Read the summary again,
     // the same local/host lookup ObserveAsync starts with, never a provider read or a read marker. A lookup that fails shows it, the safer mistake.
     private async Task<bool> ReadSinceAsync(ChatMessage message, CancellationToken token)
     {

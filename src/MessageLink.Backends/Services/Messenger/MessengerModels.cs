@@ -15,14 +15,14 @@ internal sealed record MessengerChat(string Id, string Title, MessengerPerson[] 
     // This account's read watermark (Unix ms), zero when Messenger has not said.
     long ReadAt = 0,
     // How this account muted the conversation in Messenger, perhaps on the phone: -1 until turned off, otherwise when
-    // it ends (Unix ms); zero for none. Received only. Appended (2026-10-04).
+    // it ends (Unix ms); zero for none. Received only. Appended.
     long MutedUntil = 0,
     // The group changes the helper says Messenger takes from this account here: an ordinary group it is in, with
-    // removing for its admins. Appended (2026-10-04).
+    // removing for its admins. Appended.
     bool CanRename = false, bool CanAddMembers = false, bool CanRemoveMembers = false,
-    // Who wrote the preview's words in a group, as its messages name them; none for this account and one-to-ones. Appended (2026-10-28).
+    // Who wrote the preview's words in a group, as its messages name them; none for this account and one-to-ones. Appended.
     string? PreviewSender = null, string? PreviewName = null,
-    // A Marketplace buyer and seller's chat, by Facebook's own thread kind. Appended (2026-11-12).
+    // A Marketplace buyer and seller's chat, by Facebook's own thread kind. Appended.
     bool Marketplace = false);
 internal sealed record MessengerMedia(string Id, string? Name, string? Mime, long Size, double Width, double Height, bool Video,
     string? Preview = null, bool Animated = false, string? Link = null, bool Play = false, string? Description = null, string? Caption = null,
@@ -86,7 +86,7 @@ internal static class MessengerModels
     public static ChatSummary Map(MessengerChat chat)
     {
         // A group's line names who wrote it, as its messages do: the phone's line gained the name when the conversation was read and lost it when the
-        // phone let it go (its diary, 2026-10-28), as a Google group's did before GoogleModels named the writer.
+        // phone let it go (its diary), as a Google group's did before GoogleModels named the writer.
         var writer = chat.Group && !chat.PreviewOutgoing && !string.IsNullOrEmpty(chat.PreviewSender) ? chat.PreviewSender : null;
         var preview = string.IsNullOrWhiteSpace(chat.Preview) ? null
             : new ChatMessage(Qualify("preview:" + chat.Id), Qualify(chat.Id), writer is null ? "" : Person(writer), writer is null ? null : chat.PreviewName, chat.At, "", chat.Preview, "text",
@@ -179,7 +179,7 @@ internal static class MessengerModels
             // Facebook's own lines ("Jay is waiting for your response.") run across the conversation, as Messenger
             // draws them, rather than in the sender's bubble.
             message.At.UtcTicks.ToString("D19"), message.Text, message.Notice ? "system" : "text", message.Outgoing, message.Deleted,
-            // Marketplace's "Message sent" card (2026-11-12), which the Messenger phone app does not show either; the
+            // Marketplace's "Message sent" card, which the Messenger phone app does not show either; the
             // helper names it by its shape. Only that: anything else with nothing to draw still notifies and shows.
             message.Hidden && !message.Deleted,
             // Messenger reports a correction separately from the message, so "edited" is something the helper tells us

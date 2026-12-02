@@ -35,7 +35,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         // Avatar loading should not reconnect a stopped/unavailable backend. Not connected yet is no answer about the
         // picture, so it is a waiting failure, which the avatar layer neither remembers nor counts (GoogleMediaBackend):
         // said as Unavailable, a launch's early asks were held as failed for ten minutes in memory and thirty on disk,
-        // and three of them paused every avatar for two (2026-10-02).
+        // and three of them paused every avatar for two.
         if(!connected) throw NotConnectedYet();
         // Chat-list data already identifies direct-chat participants; avoid a second phone
         // conversation lookup for every visible avatar. Groups retain the existing lookup.
@@ -123,7 +123,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             // Another caller's attempt may have failed, or the pairing been lost, while this one waited for the lock.
             ThrowIfNotConnectable();
             // A sign-in about as old as Google allows is refreshed from the kept profile first; connecting with it would
-            // only be refused (connect_refresh at every launch after a couple of hours closed, 2026-09-24).
+            // only be refused (connect_refresh at every launch after a couple of hours closed).
             if (!stopping && Files.SessionSaved && PresumeExpired()) throw GoogleReadFailure.Renewing();
             held = false;
         }
@@ -348,7 +348,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         {
             var failure = GoogleReadFailure.Map(ex.Message);
             // The helper's own code when it is one of the fixed words, not the mapped failure: every code the map doesn't name became
-            // "backend_unavailable", which hid why a phone's every read failed (2026-11-22, a new pairing whose list came back empty).
+            // "backend_unavailable", which hid why a phone's every read failed (a new pairing whose list came back empty).
             var reason = GoogleMessagesLog.Reason(ex);
             if (reason == nameof(InvalidOperationException)) reason = GoogleMessagesLog.Reason(failure);
             GoogleMessagesLog.Write($"read={operation} outcome=failed reason={reason} ms={(int)System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds}");

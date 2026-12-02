@@ -15,7 +15,7 @@ namespace MessageLink.App.Services.Hermes;
 /// service. The reply streams in: the thread shows it as it fills, and the typing line says what Hermes is doing while it works.
 /// </summary>
 /// <remarks>
-/// The owner's privacy line (2026-11-14): Hermes gets only what is typed or sent in its own thread. This backend is reached only
+/// The owner's privacy line: Hermes gets only what is typed or sent in its own thread. This backend is reached only
 /// through the routers for <c>hermes:</c> ids, takes text and any file (pictures in the turn, other files by link), and offers Hermes nothing to call back through. Replying,
 /// reacting, editing, deleting and every directory, group and settings action are refused by name in the routers.
 /// </remarks>
@@ -40,7 +40,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
     private readonly HermesClient client;
     private readonly TimeProvider clock;
     private readonly Action<string> log;
-    // The threads, and the gate every change to them, the settings and the report access is made under: a thread changes only through it (#260).
+    // The threads, and the gate every change to them, the settings and the report access is made under: a thread changes only through it.
     private readonly HermesThreadCommit threads;
     internal HermesThreadCommit Threads => threads;
     private readonly RealtimeBuffer realtime;
@@ -83,7 +83,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         // is a few kilobytes; the cap keeps an address that answers without end from filling the server's memory.
         var handler = new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(10), PooledConnectionLifetime = TimeSpan.FromMinutes(10), AllowAutoRedirect = false };
         // With its own way to connect, a tailnet Hermes is never reached through a proxy: the callback would be handed the proxy's address instead of
-        // Hermes's, so its requests, key included, would go to the proxy, not through the door (review of #183). Any other address keeps the
+        // Hermes's, so its requests, key included, would go to the proxy, not through the door. Any other address keeps the
         // machine's proxy, as before.
         if (connect is not null)
         {
@@ -427,7 +427,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         var address = HermesClient.ParseBase(settings.Address) ?? throw new SendException(false, "Hermes isn't set up. Add its address in Settings.");
         if (sending.Count > 0) await EnsureFilesAsync(cancellationToken).ConfigureAwait(false);
         // Kept only once every check has passed and nothing left can be cancelled before the message names them. A file the message never ends up naming
-        // (no room for the next one, the save failing, Hermes refusing before the send answers) is removed by the thread commit (#261).
+        // (no room for the next one, the save failing, Hermes refusing before the send answers) is removed by the thread commit.
         await using var keeping = threads.Keep(profile);
         var kept = new List<HermesStoredFile>();
         foreach (var file in sending)
@@ -557,7 +557,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
 
     internal const string NeedsReports = "To send Hermes this file, turn on Can message you first for this assistant on the server's Hermes page.";
 
-    // Any file up to the reports' size (#240), the reason it can't go otherwise: a picture Hermes's model sees goes in the turn, and anything else as a
+    // Any file up to the reports' size, the reason it can't go otherwise: a picture Hermes's model sees goes in the turn, and anything else as a
     // link Hermes fetches over the reports door (ml-report --get), which needs reports on. A voice message stays out: on Android a refused recording is lost.
     private SendPermission? FilePermission(string profile, string mimeType, long length, bool voiceNote)
     {
@@ -732,7 +732,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
     internal const string Greeting = "Connected to Hermes.";
 
     // Settings saved since the answer (a new key or address, never yet answered) make it not this profile's first answer any more: checked again under the
-    // gate, which a save holds (code review, 2026-11-15).
+    // gate, which a save holds.
     private async Task GreetAsync(string profile, int generation)
     {
         try

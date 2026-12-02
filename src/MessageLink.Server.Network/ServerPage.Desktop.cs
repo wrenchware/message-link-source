@@ -117,7 +117,7 @@ internal sealed partial class ServerPage
                     : await selected(service, account.Length == 0 ? null : account, () => SessionOf(cookie) is not null).ConfigureAwait(false)
                 : open(service) ? MessageLink.App.Services.NativeAuthenticationStart.Started : MessageLink.App.Services.NativeAuthenticationStart.Refused;
         }
-        // The account chosen can't take this sign-in: its own sentence says why, by the refusal's word in the notice's code (#325).
+        // The account chosen can't take this sign-in: its own sentence says why, by the refusal's word in the notice's code.
         catch (MessageLink.App.Services.AccountRefusedException refused)
         {
             log($"server page desktop sign_in service={service} outcome=account_refused reason={refused.Word}");

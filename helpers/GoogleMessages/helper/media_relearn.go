@@ -161,7 +161,7 @@ func (a *adapter) mediaRelearn(ctx context.Context, r request) (any, string) {
 	if found {
 		return answer("found")
 	}
-	// 2026-10-12 (code review): an anchor at the message itself is a guess (which part of a cursor the phone pages by
+	// 2026-10-12: an anchor at the message itself is a guess (which part of a cursor the phone pages by
 	// is not known); a page without that message says nothing about the attachment.
 	if p.Anchor == "self" && p.MessageID != "" && !held {
 		missed = true

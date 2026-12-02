@@ -177,7 +177,7 @@ internal sealed class PushNotifier : IAsyncDisposable
     /// <param name="localKey">The key the clients file their shared rows under (the server's state's identity), read when a conversation is judged.</param>
     /// <param name="quietFor">Whether a device's message pushes go quiet now (<see cref="DevicePresence.AtAnotherDevice"/>); none are without it.</param>
     /// <param name="health">Where each push's outcome is told, for the page's card.</param>
-    /// <param name="heartbeat">How often a phone that asks for it is told the server is up (owner, 2026-11-29, #134: hourly, the phone's deadline three hours); the harness shortens it.</param>
+    /// <param name="heartbeat">How often a phone that asks for it is told the server is up (hourly, the phone's deadline three hours); the harness shortens it.</param>
     public PushNotifier(EventLog events, IChatReader chats, IMessageSender messages, PushRegistry registry, IPushTransport transport, Func<string, bool> inFront, Action<string> log,
         ISharedState? shared = null, Func<string?>? localKey = null, Func<string, bool>? quietFor = null, PushHealth? health = null,
         TimeSpan? heartbeat = null)
@@ -193,7 +193,7 @@ internal sealed class PushNotifier : IAsyncDisposable
     }
 
     /// <summary>
-    /// How long the owner must have stopped sending before a burst's one urgent wake (2026-10-19): normal-priority syncs are held by Android on the
+    /// How long the owner must have stopped sending before a burst's one urgent wake: normal-priority syncs are held by Android on the
     /// owner's Galaxy, so a run of sends from the PC otherwise reaches the phone only when it is opened. The harness shortens it.
     /// </summary>
     internal TimeSpan BurstQuiet { get; set; } = TimeSpan.FromSeconds(30);
@@ -241,7 +241,7 @@ internal sealed class PushNotifier : IAsyncDisposable
                     }
                     else if (change.Kind == RealtimeKind.MessageChanged && change.ChatId is { } changed) await MaybeReadAsync(changed, token).ConfigureAwait(false);
                     // A conversation's own change names it in ChatId (Google Messages) or in Ids (Hermes, Messenger, Google Voice, Instagram): Hermes's
-                    // read named it in Ids alone, so a reply read at the PC left the phone's quiet notification up (2026-11-18).
+                    // read named it in Ids alone, so a reply read at the PC left the phone's quiet notification up.
                     else if (change.Kind == RealtimeKind.ChatChanged)
                         foreach (var id in ChatsOf(change)) await MaybeReadAsync(id, token).ConfigureAwait(false);
                     else if (change.Kind == RealtimeKind.ChatDeleted)
@@ -356,7 +356,7 @@ internal sealed class PushNotifier : IAsyncDisposable
         }
     }
 
-    // A conversation a phone was told of, gone from the list: a notification still offering Reply goes too (audit, 2026-11-01). Sent to a
+    // A conversation a phone was told of, gone from the list: a notification still offering Reply goes too. Sent to a
     // phone in front as well, whose list takes the change but leaves the notification.
     private void Withdraw(string chatId)
     {

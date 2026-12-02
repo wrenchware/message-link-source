@@ -286,7 +286,7 @@ internal sealed class SharedListChanges : IDisposable
         }
 
         // The merges row names no conversation the list holds, so no row above carries a merge's own name, pin, mute, snooze or archive: each merge as a
-        // read of it gives it (no service asked) goes to the open headers too, which take only the one open (#229).
+        // read of it gives it (no service asked) goes to the open headers too, which take only the one open.
         var mergedRows = regrouped && merges is { } held ? await MergedAsync(held, token).ConfigureAwait(false) : [];
         var changed = 0;
         var stale = 0;

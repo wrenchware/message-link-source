@@ -121,7 +121,7 @@ internal static class PendingImports
             }
         }
         catch (InvalidOperationException failure) when (failure.Message == "backup_other_account") { Say(log, "messenger", "other_account"); return "other_account"; }
-        // A page refused for good (a retired format, #123, or any other this build does not read) would be refused at every poll. The batch is marked refused and no
+        // A page refused for good (a retired format, or any other this build does not read) would be refused at every poll. The batch is marked refused and no
         // longer tried, every file kept: telling a retired page apart is a judgment, and a wrong one must never cost the history. Said once, when it is marked.
         catch (InvalidOperationException failure) when (failure.Message is "backup_retired" or "backup_unsupported")
         {

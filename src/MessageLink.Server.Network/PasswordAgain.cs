@@ -21,7 +21,7 @@ internal sealed class PasswordAgain(TimeProvider time)
     public const string Pair = "pair", Phone = "phone", Join = "join", Restore = "restore", Reset = "reset", Push = "push", TailnetOAuth = "tailnet_oauth";
 
     /// <summary>
-    /// Asked every time, past any grace (owner, 2026-12-02): the session cookie is host-bound, not port-bound, so another service on the server's host can
+    /// Asked every time, past any grace: the session cookie is host-bound, not port-bound, so another service on the server's host can
     /// be sent it, and a copied cookie alone must not hand over the server. <see cref="DesktopTrust"/> still holds.
     /// </summary>
     public static readonly FrozenSet<string> EveryTime = new[] { Pair, Phone, Join, Restore, Reset, Push, TailnetOAuth }.ToFrozenSet(StringComparer.Ordinal);
@@ -61,7 +61,7 @@ internal sealed class PasswordAgain(TimeProvider time)
     /// <summary>
     /// The password typed by <paramref name="session"/> now (a sign-in, or a step it was given for): the steps that ask for it again take it as given for
     /// <see cref="Grace"/> from here, or for <paramref name="longer"/> (the password just chosen at setup, so a first setup, which takes longer than the grace, never
-    /// asks twice: owner, 2026-11-10). Never shortened: a step taken inside the longer window counts as typing it again.
+    /// asks twice: owner). Never shortened: a step taken inside the longer window counts as typing it again.
     /// </summary>
     public void Typed(string session, TimeSpan? longer = null)
     {

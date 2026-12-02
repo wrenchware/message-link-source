@@ -11,7 +11,7 @@ public enum NotificationDetail { SenderAndMessage, SenderOnly, None }
 // a service off here mutes, archives and marks nothing on it. Keys are service names ("Google Messages", "Messenger",
 // "Instagram") or, for each Google Voice account, "Google Voice/" and a one-way hash of the account, so the saved file
 // holds neither a phone number nor an account id.
-// SenderPhoto (appended): "Show the sender's photo", on unless turned off (owner, 2026-11-12). Windows takes a notification's picture only as a
+// SenderPhoto (appended): "Show the sender's photo", on unless turned off. Windows takes a notification's picture only as a
 // file, so while it is on a small copy of the picture this PC already has sits on disk as long as the notification does
 // (NotificationPhotos). Never with No details.
 public sealed record NotificationOptions(IReadOnlySet<string> Off, IReadOnlyDictionary<string, NotificationSound> Sounds,

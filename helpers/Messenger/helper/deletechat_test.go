@@ -165,8 +165,7 @@ func TestForgettingAConversationWipesOnlyThatConversation(t *testing.T) {
 	}
 }
 
-// A conversation deleted in the same page that read its card: login names no card of it, as nothing else of it goes out
-// (review, 2026-11-14).
+// A conversation deleted in the same page that read its card: login names no card of it, as nothing else of it goes out.
 func TestDeletedConversationSendsNoCardAtLogin(t *testing.T) {
 	a, _ := identityAdapter(t)
 	a.applyTable(context.Background(), &table.LSTable{

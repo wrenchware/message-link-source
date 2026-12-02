@@ -143,7 +143,7 @@ func encryptedShare(content *waArmadilloXMA.ExtendedContentMessage, messageID st
 			text = "Shared message — open in Messenger"
 		}
 		// A post shared from Facebook came with no picture at all, and Messenger still drew it as a card from its words
-		// alone: the author, the post's opening line, "Facebook" (2026-11-12). Kept as a bare link, it read as one here.
+		// alone: the author, the post's opening line, "Facebook". Kept as a bare link, it read as one here.
 		// The card carries no mime, which is how a card with no picture is told apart (pictureless).
 		if title, description := shareCardWords(content); link != "" && title != "" {
 			items = append(items, encryptedShareMedia{item: &attachment{id: fmt.Sprintf("e2ee:%s:share:card", messageID),
@@ -185,7 +185,7 @@ func shareWebLink(value string) string {
 
 // Facebook hands a shared web page's card its click-tracking redirect (l.facebook.com/l.php?u=<the page>) where the
 // message's own words hold the page itself. Kept as is, the card names l.facebook.com, and the "this link already has
-// a card" checks miss it, so the helper fetched the page and drew a second card under Facebook's (2026-10-18).
+// a card" checks miss it, so the helper fetched the page and drew a second card under Facebook's.
 func linkDestination(value string) string {
 	parsed, err := url.Parse(value)
 	if err != nil {

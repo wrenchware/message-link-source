@@ -5,7 +5,7 @@ public interface IPrivateStateStore
     Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default);
     // A write that leaves the row where it stands among the expendable copies the store trims oldest first: a closed
     // conversation kept up to date by the messages it receives has not been used, and moving it up pushed out the quiet
-    // ones that had been (2026-10-04). A store with no such order just writes.
+    // ones that had been. A store with no such order just writes.
     Task WriteInPlaceAsync(string key, byte[] value, CancellationToken cancellationToken = default) => WriteAsync(key, value, cancellationToken);
     // Removing a value is not the same as storing an empty one: an empty draft should leave nothing behind.
     Task DeleteAsync(string key, CancellationToken cancellationToken = default);

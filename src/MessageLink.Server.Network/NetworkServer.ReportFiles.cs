@@ -6,7 +6,7 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Server.Network;
 
-// A file from Hermes (#238; wire format in PROVIDERS.md, Hermes): POST /v1/reports/files, behind everything the report route checks first (the place, the
+// A file from Hermes (wire format in PROVIDERS.md, Hermes): POST /v1/reports/files, behind everything the report route checks first (the place, the
 // token, the server stopping). The body is multipart/form-data with a length: an optional "caption" part, a report's text, then one "file" part named by its
 // filename* (or filename) and typed by its Content-Type. The file is read into memory, never onto the disk in the clear, and kept sealed by the backend only
 // once it is whole and within the limits; a refusal at any step keeps nothing.
@@ -143,7 +143,7 @@ internal sealed partial class NetworkServer
         return copy.ToArray();
     }
 
-    // ---- a file the owner sent, fetched by the agent (#240) ----
+    // ---- a file the owner sent, fetched by the agent----
 
     /// <summary>The file id in <c>/v1/reports/files/&lt;id&gt;</c> (32 lowercase hex, as HermesFiles makes them), or null for any other path.</summary>
     internal static string? SentFileId(string? path)

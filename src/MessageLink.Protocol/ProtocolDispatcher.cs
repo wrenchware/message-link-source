@@ -57,7 +57,7 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
     /// <summary>
     /// How long a provider change already under way keeps running once its connection has closed. Cut off at once, a send that had reached the service
     /// was journaled as an unknown outcome and went anyway: the phone dropped mid-send and showed its two texts as uncertain until Google's copies came
-    /// 40 s later (owner's phone, 2026-10-22). Let run, the journal holds what happened, and the client that comes back reads it (ops.status).
+    /// 40 s later (owner's phone). Let run, the journal holds what happened, and the client that comes back reads it (ops.status).
     /// </summary>
     public static TimeSpan OutlivingGrace { get; set; } = TimeSpan.FromMinutes(2);
     // Only the read loop touches it.
@@ -84,7 +84,7 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
             await EndFeedAsync().ConfigureAwait(false);
             // What this connection stated no longer counts (ServerClientState), nor its version.
             EndClientState();
-            // The media this connection was reading: its wake held the bytes for up to 30 s after the close, and each reconnect made another (review, 2026-11-18).
+            // The media this connection was reading: its wake held the bytes for up to 30 s after the close, and each reconnect made another.
             readCache.Dispose();
             services.Connections?.Closed(this);
             channel.Close();

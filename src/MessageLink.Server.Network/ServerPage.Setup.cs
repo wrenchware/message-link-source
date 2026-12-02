@@ -67,7 +67,7 @@ internal sealed class StoredPassword
 // one-time setup code to its container's output (PairingCodes, as a pairing code is) and the page shows only the setup screen, to the home network and the tailnet
 // alone (NetworkServer): the code, then the password, which is kept as a hash with the keys. The code is taken by the first right try, as a pairing code is, and its tries
 // are paced the same way; the password must then be chosen in the same browser within half an hour (a cookie only that browser holds, tied to this screen's form).
-// Then one screen each, every one skippable: Tailscale, your accounts, notifications, a phone, a PC, backups. A phone comes after notifications because it needs them (owner, 2026-11-02). A checklist on the front page keeps what is left, each
+// Then one screen each, every one skippable: Tailscale, your accounts, notifications, a phone, a PC, backups. A phone comes after notifications because it needs them. A checklist on the front page keeps what is left, each
 // line reopening its screen, until everything is done or the owner hides it.
 internal sealed partial class ServerPage
 {
@@ -359,7 +359,7 @@ internal sealed partial class ServerPage
         switch (step)
         {
             case "start":
-                // The owner's review of setup (docs/onboarding-review.md, 2026-11-10): what the server is, why Tailscale and Firebase are the person's own, what it takes, who can do what.
+                // The owner's review of setup (docs/onboarding-review.md): what the server is, why Tailscale and Firebase are the person's own, what it takes, who can do what.
                 body.Append("<section><h2>Before you start</h2>")
                     .Append(Para("This server connects to your messaging accounts and keeps your history in one place. Message Link on your phone and PCs connects to it, so every device shows the same conversations."))
                     .Append("<p><strong>Why you set up Tailscale and Firebase yourself</strong></p>")
@@ -402,7 +402,7 @@ internal sealed partial class ServerPage
                 body.Append("</section>");
                 break;
             case "notifications":
-                // A phone can't join until notifications are on (PhoneWaitsForNotifications; owner, 2026-11-10), so this says so rather than calling them optional.
+                // A phone can't join until notifications are on (PhoneWaitsForNotifications), so this says so rather than calling them optional.
                 body.Append("<section><h2>Phone notifications</h2>");
                 if (pushes is null) body.Append(Para("This server doesn't send notifications."));
                 else if (!progress.NotificationsOn)
@@ -457,7 +457,7 @@ internal sealed partial class ServerPage
     private void Checklist(StringBuilder body, SetupProgress progress, string token)
     {
         if (File.Exists(Path.Combine(keysFolder, ChecklistFile))) return;
-        // Back into the walkthrough where it was left, so a click that wandered off isn't the end of it (owner, 2026-11-10).
+        // Back into the walkthrough where it was left, so a click that wandered off isn't the end of it.
         if (progress.Resume(lastStep) is not { } resume) return;
         body.Append("<section class=\"sec checklist\" id=\"checklist\"><div class=\"sh\"><h2>Finish setting up</h2><span class=\"r\"><form class=\"plain\" method=\"post\" action=\"/checklist/hide\"><input type=\"hidden\" name=\"form\" value=\"")
             .Append(Html(token)).Append("\"><button type=\"submit\" class=\"link\">Hide this list</button></form></span></div><div class=\"box\">");
@@ -521,7 +521,7 @@ internal sealed partial class ServerPage
             body.Append(Notice("This server has no Tailscale, so the phone can only reach it on your home network."));
         else if (view is not null && view.Owner is { Length: > 0 } owner)
             body.Append("<p class=\"quiet\">The phone signs in to Tailscale as ").Append(Html(owner)).Append(", the account this server uses.</p>");
-        // Each phone on Tailscale gets the server's key-expiry step too, so "Fix it for me" is offered where it saves one per device (owner, 2026-11-10).
+        // Each phone on Tailscale gets the server's key-expiry step too, so "Fix it for me" is offered where it saves one per device.
         if (view is not null && tailscale is not null && !tailscale.Has)
             body.Append("<p><a href=\"/tailnet/oauth\">Let the server keep your devices signed in</a></p>");
         body.Append(fromSetup

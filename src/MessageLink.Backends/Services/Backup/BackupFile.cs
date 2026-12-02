@@ -10,7 +10,7 @@ namespace MessageLink.App.Services.Backup;
 internal enum BackupFileFailure { NotABackup, Unsupported, Unreadable, Retired }
 
 /// <summary>
-/// Formats of a kind this build writes, under a name it no longer reads: the product's earlier one (#123, owner 2026-11-27), in backups made
+/// Formats of a kind this build writes, under a name it no longer reads: the product's earlier one, in backups made
 /// before the rename. Told apart by shape alone, one lowercase word before the kind that is not today's and does not begin with it
 /// (so no later name of ours, messagelink2 say, is ever called older), so that such a backup is said to be
 /// in an older format, not damaged or protected by another password; it is never read. Any other unknown format stays unreadable.
@@ -48,7 +48,7 @@ internal abstract record BackupKdf
     internal abstract byte[] Derive(byte[] secret, byte[] salt, int size);
 }
 
-/// <summary>Backups made before 2026-11-29 (owner): PBKDF2-HMAC-SHA256 at OWASP's 2023 figure. Still read; only the harness writes one now, to prove that.</summary>
+/// <summary>Backups made before 2026-11-29: PBKDF2-HMAC-SHA256 at OWASP's 2023 figure. Still read; only the harness writes one now, to prove that.</summary>
 internal sealed record Pbkdf2Kdf(int Iterations) : BackupKdf
 {
     public const byte Code = 1;
@@ -63,7 +63,7 @@ internal sealed record Pbkdf2Kdf(int Iterations) : BackupKdf
 }
 
 /// <summary>
-/// Argon2id (RFC 9106), what new backups are made with (owner, 2026-11-29): memory-hard, so a stolen backup costs a guesser memory on every try, not only time.
+/// Argon2id (RFC 9106), what new backups are made with: memory-hard, so a stolen backup costs a guesser memory on every try, not only time.
 /// Memory in KiB, passes and lanes, each written into the header.
 /// </summary>
 internal sealed record Argon2idKdf(int MemoryKiB, int Passes, int Lanes) : BackupKdf

@@ -13,9 +13,9 @@
 # Messages on. Chrome runs in its own sandbox by default since 2026-11-19 (security review; the owner's server had run it so
 # since 2026-10-14): it opens Google's, Facebook's and Instagram's sign-ins as the account that can read every key, so a page
 # that broke out of an unsandboxed renderer would have them all. --no-chrome-sandbox keeps the first Linux Google test's choice
-# (2026-10-09, docs/research/google-linux-renewal.md) for a kernel without unprivileged user namespaces. It also runs Chromium headed, with a window on a virtual display (Xvfb, one
+# (docs/research/google-linux-renewal.md) for a kernel without unprivileged user namespaces. It also runs Chromium headed, with a window on a virtual display (Xvfb, one
 # per browser run, inside the container): the headless browser loaded Google's page signed in but Google never rotated
-# its sign-in cookie (2026-10-10). The log says headed=yes on `server google enabled` and each `google browser`
+# its sign-in cookie. The log says headed=yes on `server google enabled` and each `google browser`
 # line, and the keeper's `browser early=` lines now appear in `docker logs`.
 #
 # It unpacks the source to /tmp, builds the image there, keeps the server's sealed data in appdata and its keys in the
@@ -25,7 +25,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 bundle="$here/messages-source.tar.gz"
-# This runs as root, so nothing another account could have changed is run or read (audit 2026-10-14, #181): this script, its folder,
+# This runs as root, so nothing another account could have changed is run or read: this script, its folder,
 # install.env and the source bundle must be root's or this account's, and writable by no one else. A share's files are usually anyone's to
 # change, so a folder published to one is copied off it first.
 for path in "$here" "$0" "$here/install.env" "$bundle"; do
@@ -77,7 +77,7 @@ extra_env=(-e MESSAGES_GOOGLE=1 -e MESSAGES_GOOGLE_CHROME=1 -e MESSAGES_CHROMIUM
 # The image always takes the newest stable Chrome: the build time is an argument the Chrome layer names, so Docker never reuses a cached Chrome. It is also how old the server says Chrome is.
 build_args=(--build-arg "CHROME_REFRESH=$(date -u +%Y%m%dT%H%M%SZ)")
 if [ "$ghcr" = 1 ]; then
-    # One image (#181): the package this repository's workflow publishes and signs. Docker's login stays on the host, never in install.env, a
+    # One image: the package this repository's workflow publishes and signs. Docker's login stays on the host, never in install.env, a
     # share, the image, or either account volume.
     repository="ghcr.io/wrenchware/messages-server"
     tag="${MESSAGES_GHCR_TAG:-latest}"
@@ -114,7 +114,7 @@ if [ "$chrome_sandbox" = 1 ]; then
     done
     extra_env=("${kept[@]}")
 fi
-# What the container may use, so a flood of requests, a runaway browser or a leak cannot take the whole box (external security review, 2026-10-11).
+# What the container may use, so a flood of requests, a runaway browser or a leak cannot take the whole box (external security review).
 #   memory   Memory and swap together (no swap beyond it). Chrome (a window on a virtual display, one page, plus its renderer,
 #            GPU-less compositor and network processes) takes 0.6 to 1.2 GB by itself, so it is 4g; Chrome is the thing that gets killed first if it leaks,
 #            not the box.
@@ -170,7 +170,7 @@ port_held() {
     local others ours mapping host lo hi
     others="$(docker ps --format '{{.Names}}|{{.Ports}}' | grep -v "^$name|" | cut -d'|' -f2- || true)"
     # Each published mapping is "<ip>:<host port or range>-><container>/<proto>", comma-separated; a range such as
-    # 8786-8788->8786-8788/tcp holds every port in it (code review, 2026-10-09).
+    # 8786-8788->8786-8788/tcp holds every port in it.
     while IFS= read -r mapping; do
         case "$mapping" in *'->'*) ;; *) continue ;; esac
         host="${mapping%%->*}"; host="${host##*:}"
@@ -199,7 +199,7 @@ if [ "$ghcr" = 1 ]; then
     echo "Pulling $image..."
     # Pull and check the install assets before touching the running server. Never fall back to a stale image on failure.
     docker pull "$image"
-    # Nothing is made from it until its signature is checked: keyless, by this repository's image workflow on main (#181). The build is the digest
+    # Nothing is made from it until its signature is checked: keyless, by this repository's image workflow on main. The build is the digest
     # Docker pulled, so what is checked is what runs. cosign is fetched at the version and checksum .github/scripts/install-cosign.sh pins, and
     # keeps Sigstore's trust root in this run's folder.
     digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" | grep -m 1 -E "^$repository@sha256:[0-9a-f]{64}\$" || true)"
@@ -374,12 +374,12 @@ fi
 
 # Unraid's Docker page shows the icon a container's net.unraid.docker.icon label names, fetched once into its own icon
 # folder. A container without one falls back to question.png, which this Unraid lacks: the page then asked for it many
-# times a second, the flicker I saw, and filled nginx's error log and with it /var/log (2026-10-10). So the app's
+# times a second, the flicker I saw, and filled nginx's error log and with it /var/log. So the app's
 # own icon is put in that folder, and the label names it by a file:// address, which Unraid's fetch reads locally.
 # That folder is Unraid's cache, not storage: DockerMan deletes its copy when the template's icon changes or the
 # container is removed with its image, and refills it only from the address named. The address once named the cached
 # copy itself, so a cleared cache left nothing to fetch and the icon stayed gone after updates through Unraid
-# (2026-10-13). The kept copy sits on the flash beside the sandbox profile.
+# . The kept copy sits on the flash beside the sandbox profile.
 icon_store="/boot/config/plugins/dockerMan/messages-server"
 icons="/var/lib/docker/unraid/images"
 mkdir -p "$icon_store" "$icons"

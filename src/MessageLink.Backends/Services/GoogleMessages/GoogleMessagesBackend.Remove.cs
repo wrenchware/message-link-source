@@ -20,7 +20,7 @@ internal sealed partial class GoogleMessagesBackend
     internal async Task<string> RemoveAsync(CancellationToken token = default)
     {
         // The server's own invisible renewal is ended, not waited for: against a phone that has removed the server it runs a
-        // minute before failing, and the first Remove in the sandbox was refused during one (2026-11-22). A pairing someone
+        // minute before failing, and the first Remove in the sandbox was refused during one. A pairing someone
         // is making on the page is theirs to finish or close; it is not torn away under them.
         if (invisibleRenewal is { } renewal)
         {
@@ -29,7 +29,7 @@ internal sealed partial class GoogleMessagesBackend
         }
         else if (signingIn) throw new BackendException(BackendFailure.NotReady, "Google Messages is signing in. Finish or close that sign-in, then remove it.");
         // Ends a connect attempt in progress; the gate keeps new ones off while the pairing goes. signingIn is left alone: it is a
-        // person's sign-in's, and a removal that set and cleared it could clear one that began meanwhile (code review 2026-11-22).
+        // person's sign-in's, and a removal that set and cleared it could clear one that began meanwhile.
         try { attempt?.Cancel(); } catch (ObjectDisposedException) { }
         string outcome;
         string? profile;
@@ -49,7 +49,7 @@ internal sealed partial class GoogleMessagesBackend
             if (previous is not null) await previous.DisposeAsync();
             while (realtime.Reader.TryRead(out _)) { }
             // Under the session writes' own lock: a save the old helper started has passed its last check before its rename, and would otherwise put the file back
-            // after this delete (code review 2026-11-22). Any save after this finds itself detached. The pairing a new device replaced goes too.
+            // after this delete. Any save after this finds itself detached. The pairing a new device replaced goes too.
             await sessionWrites.WaitAsync(CancellationToken.None);
             try { File.Delete(Files.SessionFile); File.Delete(Files.SessionFile + ".previous"); }
             finally { sessionWrites.Release(); }

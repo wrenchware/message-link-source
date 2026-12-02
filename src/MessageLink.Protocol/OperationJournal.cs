@@ -124,7 +124,7 @@ public sealed partial class OperationJournal : IDisposable
         lock (gate)
         {
             // Looked up before room is made: making room first could drop this very id when the journal is full, and its repeat would
-            // then run as new (review, 2026-10-08).
+            // then run as new.
             Prune(reserve: 0);
             if (!entries.ContainsKey(clientOpId)) Prune(reserve: 1);
             if (entries.TryGetValue(clientOpId, out entry!))
@@ -198,7 +198,7 @@ public sealed partial class OperationJournal : IDisposable
             Prune(reserve: 0);
         }
         // Publication is display state only. It is signalled from the first execution so repeating an operation cannot recreate a dismissed warning,
-        // and only signalled: a stuck shared write must not hold up this answer or Ended (code review, round 3, 2026-10-13).
+        // and only signalled: a stuck shared write must not hold up this answer or Ended.
         _ = PublishUnsettledSendsAsync();
         entry.Ended.TrySetResult();
         ScheduleFlush();

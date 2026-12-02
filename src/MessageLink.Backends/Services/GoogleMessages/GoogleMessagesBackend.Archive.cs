@@ -25,7 +25,7 @@ internal sealed partial class GoogleMessagesBackend
 
     // Set once someone is searching (the search dialog opened, or a search arrived before the archive had loaded): from
     // then on the warm-up reads straight through instead of pacing itself behind other activity. Paced, it took about five
-    // minutes after a launch to have 45,000 messages searchable (2026-10-02), and searches meanwhile quietly missed
+    // minutes after a launch to have 45,000 messages searchable, and searches meanwhile quietly missed
     // anything not read yet.
     private volatile bool archiveWanted;
     private int archiveHurried;

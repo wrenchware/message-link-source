@@ -25,7 +25,7 @@ internal sealed partial class GoogleMessagesBackend
     public async Task MarkReadAsync(string chatId,string messageId,CancellationToken cancellationToken=default)
     {
         // A message still on its way has no id Google knows. Answering this as done showed the conversation read while Google
-        // was never told (2026-10-22 audit); refused, it stays as Google says and is read again once the real id arrives.
+        // was never told; refused, it stays as Google says and is read again once the real id arrives.
         if(messageId.StartsWith(PendingPrefix,StringComparison.Ordinal))
         {
             GoogleMessagesLog.Write($"operation=mark_read outcome=deferred reason=pending chat={GoogleMessagesLog.Tag(chatId)}");

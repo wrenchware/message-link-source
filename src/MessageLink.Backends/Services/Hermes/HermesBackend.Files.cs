@@ -3,9 +3,9 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services.Hermes;
 
-// The server page's Hermes file library (IHermesFiles, #239): every file both ways, its bytes for Download, Delete, and the space limit. All of it reads and
+// The server page's Hermes file library (IHermesFiles): every file both ways, its bytes for Download, Delete, and the space limit. All of it reads and
 // changes the one file store the thread commit keeps, so the page's space bar and an upload's refusal never count differently, and a file is listed or
-// removed only as the message naming it is saved (HermesThreadCommit, #261).
+// removed only as the message naming it is saved (HermesThreadCommit).
 internal sealed partial class HermesBackend : IHermesFiles
 {
     public async Task<HermesFilesState> FilesAsync(CancellationToken cancellationToken = default)

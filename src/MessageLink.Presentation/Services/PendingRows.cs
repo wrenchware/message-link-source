@@ -13,7 +13,7 @@ public sealed class PendingRows
 {
     /// <summary>
     /// A copy with no receipt is a send's when it has the same words, is the account's own, and is timed from this long before
-    /// the send to <see cref="EchoAfter"/> after it (#91, owner 2026-11-26: Android's rule, in both apps).
+    /// the send to <see cref="EchoAfter"/> after it (owner 2026-11-26: Android's rule, in both apps).
     /// </summary>
     public static readonly TimeSpan EchoBefore = TimeSpan.FromSeconds(5), EchoAfter = TimeSpan.FromMinutes(2);
 
@@ -26,7 +26,7 @@ public sealed class PendingRows
     private readonly Dictionary<string, (DateTimeOffset At, HashSet<string> Rows)> known = new(StringComparer.Ordinal);
     private readonly Queue<string> knownOrder = new();
     // The copies taken by the words of a send, by copy, with the send: still that send's once it has settled and left the
-    // outbox, so a later send of the same words is never taken for it too (one copy per send, #91).
+    // outbox, so a later send of the same words is never taken for it too (one copy per send).
     private readonly Dictionary<string, string> taken = new(StringComparer.Ordinal);
     private readonly Queue<string> takenOrder = new();
     /// <summary>How soon after a send is made the rows its conversation holds are noted as held at Send: a send first seen
@@ -125,7 +125,7 @@ public sealed class PendingRows
             if (pendingPhotoSet)
             {
                 // Only receipt-identified copies are covered by the still-pending collage. Albums and files are never
-                // matched by count, kind, size or time (#91): a send that may not have gone would read as sent.
+                // matched by count, kind, size or time: a send that may not have gone would read as sent.
                 foreach (var id in item.PendingMessageIds ?? (item.PendingId is null ? [] : new[] { item.PendingId }))
                     HideCopy(item.ChatId, id);
             }
@@ -170,7 +170,7 @@ public sealed class PendingRows
         return waiting.Length == 0 ? ordered : ordered.Concat(waiting);
     }
 
-    // The service's copy of a text send with no receipt (#91): the account's own message with the same words in the same
+    // The service's copy of a text send with no receipt: the account's own message with the same words in the same
     // conversation, timed from EchoBefore before the send to EchoAfter after it, not one the conversation held when Send was
     // pressed, and not one an earlier send took.
     private ChatMessage? EchoOf(OutgoingMessage item, IReadOnlyList<ChatMessage> history, HashSet<string> claimed)

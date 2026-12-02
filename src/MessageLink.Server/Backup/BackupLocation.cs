@@ -214,7 +214,7 @@ internal sealed class ShareBackupLocation(BackupDestination saved, Func<IFileSer
                 BackupFolder.OrderOwnNames(files.Select(f => f.Name), current.Install!).FirstOrDefault();
             if (name is null) return new(BackupCheckOutcome.Missing);
             var entry = files.Single(f => f.Name == name);
-            // Known from the listing, as a local folder knows it from its own (#250): downloading it to read it would make the share's host fetch it first.
+            // Known from the listing, as a local folder knows it from its own: downloading it to read it would make the share's host fetch it first.
             if (entry.OnlineOnly) return new(BackupCheckOutcome.OnlineOnly, name);
             var local = Path.Combine(scratch, name);
             try { using var output = File.Create(local); share.Download(name, output); }

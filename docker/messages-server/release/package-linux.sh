@@ -9,7 +9,7 @@
 #   a .sig beside each package: an SSH signature (ssh-keygen -Y, namespace message-link-package) by the key in the file
 #     MESSAGES_PACKAGE_SIGNING_KEY names, which update.sh and install-proxmox.sh check against the public key they carry. The
 #     .sha256 comes from the same release as the package, so it shows the download is whole, not who made it; the signature
-#     does (security review, 2026-11-19).
+#     does.
 #
 # The programs are the image's own /app, not a rebuild, so a stable package holds exactly what ran as that nightly: the
 # server published self-contained, mlink, the four helpers, the tailnet door and the licences. The image's install folder
@@ -23,7 +23,7 @@
 #
 # The image is public: it is read with no login, as a server pulls it. It is read through BuildKit alone (MESSAGES_BUILDKIT, the
 # buildkit container's socket beside the runner): the runner has no Docker socket, which would hand every workflow step the host's
-# containers and the live server's keys (security review, 2026-11-19).
+# containers and the live server's keys.
 set -euo pipefail
 
 fail() { echo "package-linux: $*" >&2; exit 1; }
@@ -55,7 +55,7 @@ signing_key=${MESSAGES_PACKAGE_SIGNING_KEY:-}
 if [ -e "$out" ] && [ -n "$(ls -A "$out")" ]; then fail "$out is not empty."; fi
 
 # The app's project holds the version. A commit from before the 2026-11 rename is not packaged: the public source history
-# restarted after it (#125), so a rollback that far is refused before it gets here.
+# restarted after it, so a rollback that far is refused before it gets here.
 project="$source/src/MessageLink.App/MessageLink.App.csproj"
 [ -f "$project" ] || fail "the checkout has no src/MessageLink.App/MessageLink.App.csproj."
 version=$(sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' "$project" | head -n 1 | tr -d ' \r')

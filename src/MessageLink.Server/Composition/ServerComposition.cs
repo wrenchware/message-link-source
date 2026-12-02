@@ -131,7 +131,7 @@ internal static class ServerComposition
 
     // Messenger's, Instagram's and Hermes' feeds always. Google's, when it runs, is gated on a saved pairing, since let go it connects that pairing by itself;
     // held by its own gate within, so a skipped or held restore can let the others go (GatedRealtimeFeed.OpenPassive). Google Voice's joins them where it
-    // runs: left out on Linux, from moving day (2026-10-12) to 2026-10-29 no Voice arrival reached a client, a push or the whole history as it happened.
+    // runs: left out on Linux, from moving day to 2026-10-29 no Voice arrival reached a client, a push or the whole history as it happened.
     private static (GatedRealtimeFeed Feed, IReadOnlyList<string> Scopes) Feed(ServerFeeds feeds, GoogleMessagesBackend google, MessengerBackend messenger,
         InstagramBackend instagram, GoogleVoiceBackend voice, MessageLink.App.Services.Hermes.HermesBackend hermes)
     {

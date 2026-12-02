@@ -88,7 +88,7 @@ public sealed class ListTyping(Func<string, string>? displayId = null, Func<stri
         var people = row.Sources.Values.SelectMany(list => list).DistinctBy(person => person.UserId).ToArray();
         if (people.Length > 0)
         {
-            // Hermes's status (the tool it is using) is not shown here: its row says "typing…" as any other does (owner, 2026-11-18).
+            // Hermes's status (the tool it is using) is not shown here: its row says "typing…" as any other does.
             row.Text = Words(people.Select(person => person.DisplayName).ToArray(), isGroup?.Invoke(id) == true);
             row.LingerUntil = null;
         }

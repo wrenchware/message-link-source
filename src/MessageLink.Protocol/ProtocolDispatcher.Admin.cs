@@ -48,7 +48,7 @@ public sealed partial class ProtocolDispatcher
         return JsonSerializer.SerializeToUtf8Bytes(await port.RenameAsync(parameters.Id, parameters.Name, cancellationToken).ConfigureAwait(false), ProtocolJson.Options);
     }
 
-    // What a server's page does, refused to any device on its door (owner, 2026-11-03): `what` is the log line's fixed words, `sentence` the refusal's, and `method`, when given, the
+    // What a server's page does, refused to any device on its door: `what` is the log line's fixed words, `sentence` the refusal's, and `method`, when given, the
     // route's own name (a constant, never what the peer sent), added to the line. A server with no paired devices has one user, who goes on as before.
     private void RefuseOnServer(string what, string sentence, string? method = null)
     {

@@ -90,12 +90,12 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
     public static string InterruptedSendTextOf(IReadOnlyList<InterruptedSend> sends)
     {
         // Sends a server made, or scheduled messages this PC's schedule found sending, that may not have gone: not "before Message Link closed", which a schedule
-        // found sending after the server took custody need not have done (#184). Since a server's ordinary sends are recorded there too (from this PC or the
+        // found sending after the server took custody need not have done. Since a server's ordinary sends are recorded there too (from this PC or the
         // phone), only scheduled ones say "scheduled". "Closed" is said only when every send is this PC's own ordinary one.
         if (sends.Any(send => send.OnServer || send.Scheduled))
         {
             var kind = sends.All(send => send.Scheduled) ? "scheduled message" : "message";
-            // A send its service refused went nowhere; saying it may have gone made a plain refusal read as a doubt (owner's screenshot, 2026-10-29).
+            // A send its service refused went nowhere; saying it may have gone made a plain refusal read as a doubt (owner's screenshot).
             if (sends.All(send => send.Refused))
                 return sends.Count == 1
                     ? $"A {kind} sent {SentWhen(sends[0].CreatedAt)} was turned down by its service, so nothing was sent. You can send it again."
@@ -152,14 +152,14 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
     // Enter while this conversation's send check is still running (right after launch or a reconnect) sends once the
     // check allows it. It is the one send the user asked for, dropped if the text or conversation changes first. The reply
     // chosen at Enter is kept with it: changed, cancelled or newly chosen meanwhile, the send is dropped and the draft stays,
-    // since sending would quote a message the user didn't press Enter on (#86).
+    // since sending would quote a message the user didn't press Enter on.
     private (string ChatId, string Text, string? ReplyId, long QueuedAt, string WaitingFor)? queuedSend;
     public const string QueuedReplyChangedStatus = "The reply changed, so the message wasn't sent. Press Enter to send it.";
     public bool CanSendOrQueue => !SchedulingHere && IsReady && editing is null && chatId is not null && !string.IsNullOrWhiteSpace(Text) && TextFits;
     /// <summary>
     /// Whether Send may hand over the staged photos and files now, with the box's words as their caption (the window checks the files themselves): as for words, the
     /// conversation is open here with its draft restored, and no edit is in the box. A window letting the conversation go (closing, or opening it in a window of its own)
-    /// is not ready from the start of that: a photo sent while its draft was saved was kept from the hand-off, and stranded in a closed composer when refused (#255).
+    /// is not ready from the start of that: a photo sent while its draft was saved was kept from the hand-off, and stranded in a closed composer when refused.
     /// </summary>
     public bool CanSendFiles => IsReady && editing is null && chatId is not null;
     // Durations only, for Settings > Troubleshooting.
@@ -321,7 +321,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
 
     /// <summary>
     /// Lets go of every conversation of a hand-off (a merged conversation's members), the one open here first, so the box is let go before any wait: with another
-    /// first, a photo could be sent to the open one while that one's draft was saved, and was kept from the hand-off (#255). False when any could not be saved.
+    /// first, a photo could be sent to the open one while that one's draft was saved, and was kept from the hand-off. False when any could not be saved.
     /// </summary>
     public async Task<bool> ReleaseAsync(IReadOnlyCollection<string> ids)
     {
@@ -332,7 +332,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
     }
     // Whether it took anything: text edited since it was submitted stays, and then there is nothing to put back. Words
     // typed after it while the send got going (a photo's checks) are not an edit: the submitted words go from the front
-    // and what was typed stays, instead of the whole box staying as a draft of words already sent (2026-10-03).
+    // and what was typed stays, instead of the whole box staying as a draft of words already sent.
     public bool ClearSubmittedText(string id, string submitted)
     {
         var taken = false;
@@ -381,7 +381,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         if (!waited && chatId == message.ChatId) _ = FlushDraftAsync(message.ChatId);
     }
     /// <summary>
-    /// Undo send at quit (2026-10-04): a message still in its wait when Messages quits goes back to its conversation's
+    /// Undo send at quit: a message still in its wait when Messages quits goes back to its conversation's
     /// draft rather than being sent (HeldSends). The words follow anything already there, as Restore puts them, with the
     /// message they replied to; then that one draft is written, since nothing after a quit writes it. A conversation this
     /// composer never loaded has its saved draft read first, so the words join it instead of replacing it. False when the
@@ -454,7 +454,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         if (Status == QueuedReplyChangedStatus) Advisory("Enter to send · Shift+Enter for a new line");
         var target = chatId; var body = Text;
         var reply = replies.TryGetValue(target, out var selectedReply) ? selectedReply : default;
-        // With Undo send on the words stay in the saved draft until the wait ends: a crash in it lost them when the draft was cleared here (audit, 2026-11-01).
+        // With Undo send on the words stay in the saved draft until the wait ends: a crash in it lost them when the draft was cleared here.
         var words = outbox.Hold > TimeSpan.Zero ? book.Wait(target, body, reply.Id, reply.Preview) : null;
         if (words is not null) ownWaits.Add(words.LocalId);
         Func<Task<bool>>? holdEnding = words is null ? null : async () => { try { return await book.LetGoOfWaitingAsync(target, words); } finally { Waited(words.LocalId); } };
@@ -518,7 +518,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         // What the box holds stays the conversation's draft, for whichever composer opens it next.
         if (chatId is { } open) { var words = CurrentDraft; if (words.Length == 0) drafts.Remove(open); else drafts[open] = words; }
         // Cleared, not just disposed: a switch arriving during session end cancelled the disposed source and threw before
-        // it had written the draft being left (2026-09-27, which also kept Setup's Restart Manager from closing the app).
+        // it had written the draft being left (which also kept Setup's Restart Manager from closing the app).
         book.CancelPendingOf(this); permissionRequest?.Cancel(); permissionRequest?.Dispose(); permissionRequest = null; SayNoticeAfterCheck();
         outbox.Changed -= OutboxChanged;
         // A send of this composer's still in Undo send's wait can still be undone: its words come back after the window has gone (OutboxUndone).

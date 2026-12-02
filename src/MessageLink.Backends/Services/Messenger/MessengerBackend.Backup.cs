@@ -60,7 +60,7 @@ internal sealed partial class MessengerBackend
 
     public async Task<MessengerHistoryImport> ImportHistoryPageAsync(JsonElement page, CancellationToken cancellationToken = default)
     {
-        // Refused as the helper refuses it: a page in the format's earlier name (#123) as retired, anything else this build does not read as unsupported.
+        // Refused as the helper refuses it: a page in the format's earlier name as retired, anything else this build does not read as unsupported.
         if (MessengerHistoryPage.Read(page) is null) throw new InvalidOperationException(MessengerHistoryPage.IsRetired(page) ? "backup_retired" : "backup_unsupported");
         if (helper is not { } started) throw new InvalidOperationException("login_required");
         var result = MessengerHistoryImport.Read(await started.CallAsync("backup.import", page, cancellationToken));

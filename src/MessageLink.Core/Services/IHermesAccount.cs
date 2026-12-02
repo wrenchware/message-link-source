@@ -5,7 +5,7 @@ namespace MessageLink.Core.Services;
 /// profile, each profile with its own key. There is no sign-in; the key is static.
 /// </summary>
 /// <remarks>
-/// The owner's privacy line (2026-11-14): Hermes only ever gets what the person types or sends in its own thread. Nothing here
+/// The owner's privacy line: Hermes only ever gets what the person types or sends in its own thread. Nothing here
 /// or anywhere else forwards another conversation's content to it, and it has no way to send through the other services.
 /// </remarks>
 public static class HermesIds
@@ -70,7 +70,7 @@ public interface IHermesAccount
 public sealed record HermesReplyState(string Profile, string RunId, DateTimeOffset Since, bool Stopping);
 
 /// <summary>
-/// The replies Hermes is working on and Stop, on the server's own page only (owner, 2026-11-29): not in the apps or mlink, so no protocol carries it.
+/// The replies Hermes is working on and Stop, on the server's own page only: not in the apps or mlink, so no protocol carries it.
 /// </summary>
 public interface IHermesReplies
 {
@@ -83,7 +83,7 @@ public interface IHermesReplies
 }
 
 /// <summary>
-/// Every Hermes file, both ways, and the space they share (#239), on the server's own page only (owner, 2026-11-30: the apps keep their Files filter and get
+/// Every Hermes file, both ways, and the space they share, on the server's own page only (owner, 2026-11-30: the apps keep their Files filter and get
 /// no library), so no protocol carries it.
 /// </summary>
 public interface IHermesFiles

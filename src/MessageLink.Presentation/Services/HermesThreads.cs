@@ -10,7 +10,7 @@ namespace MessageLink.Presentation.Services;
 /// the window draws by is checked offline.
 /// </summary>
 /// <remarks>
-/// The owner's privacy line (2026-11-14): Hermes gets only what is typed or sent in its own thread. A Hermes thread is never a place to forward
+/// The owner's privacy line: Hermes gets only what is typed or sent in its own thread. A Hermes thread is never a place to forward
 /// or share to, never merged with another conversation and never in New chat; replying, reacting, editing, removing, archiving and the
 /// directory are refused for it by the server, so the window does not offer them.
 /// </remarks>

@@ -116,7 +116,7 @@ public sealed partial class ConversationViewModel
         }
     }
 
-    // Whose links have their page fetched by themselves (2026-10-14). The fetch tells the link's site, and so
+    // Whose links have their page fetched by themselves. The fetch tells the link's site, and so
     // whoever sent it, that the message was read, when, and from which address, so it is made unasked only where that
     // tells nobody anything new:
     // - the user's own messages, always;

@@ -12,7 +12,7 @@ public sealed class ConversationCache(PrivateState? state = null, Func<string, S
     internal sealed record Saved(ChatSummary Chat, ChatMessage[] Messages, string? Cursor, bool HasMore, string[] Seen, bool AtLimit, bool Stalled,
         DateTimeOffset? KeptAfter = null);
     // On the thread pool: the store's read resumes on the caller's thread, and an opening's caller is the window's, which
-    // then parsed the whole copy while the conversation waited to be drawn (#271).
+    // then parsed the whole copy while the conversation waited to be drawn.
     public Task<HistorySnapshot?> ReadSavedAsync(string chatId) => state is null ? Task.FromResult<HistorySnapshot?>(null) : Task.Run(() => ReadSavedCoreAsync(chatId));
     private async Task<HistorySnapshot?> ReadSavedCoreAsync(string chatId)
     {
@@ -21,7 +21,7 @@ public sealed class ConversationCache(PrivateState? state = null, Func<string, S
         {
             var profile = await state.ProfileAsync(); if (profile is null) return null;
             var saved = await state.ReadAsync<Saved>(profile, "cache", "history:" + chatId);
-            // One saved with its paging stopped says nothing about the next run: it is read afresh rather than opened saying it cannot go back (2026-11-02).
+            // One saved with its paging stopped says nothing about the next run: it is read afresh rather than opened saying it cannot go back.
             return saved is null || saved.Chat.Id != chatId || saved.Stalled ? null : new(ReceiptRules.FromSaved(saved.Chat), saved.Messages, saved.Cursor, saved.HasMore, saved.Seen.ToHashSet(), saved.AtLimit, saved.Stalled,
                 KeptAfter: saved.KeptAfter);
         }
@@ -30,7 +30,7 @@ public sealed class ConversationCache(PrivateState? state = null, Func<string, S
     // keepPlace: a closed conversation kept up to date, which keeps its place among the saved copies, as Peek and Replace
     // keep its place here: only opening one counts as using it.
     // Serialized off the caller's thread, the interface thread for an open conversation: up to MaxMessages messages were
-    // serialized there after every change (#272). Each save takes a ticket as it is asked for, and a save whose
+    // serialized there after every change. Each save takes a ticket as it is asked for, and a save whose
     // conversation already has a later one written is dropped, so a long copy that finishes serializing after a shorter,
     // later one never lands over it, as the store's gate kept them in order when they were serialized in turn.
     private long saveTickets;
@@ -65,7 +65,7 @@ public sealed class ConversationCache(PrivateState? state = null, Func<string, S
     private readonly LinkedList<string> recency = [];
     public const int MaxMessages = 1000;
     // Conversations held in memory, drawn at once on opening; one past these reads its saved copy and waits on the saved
-    // copy's grace before it shows (#271). Eight held: 31-38 MB managed in the memory line (2026-12-01); a copy is about a
+    // copy's grace before it shows. Eight held: 31-38 MB managed in the memory line; a copy is about a
     // hundred rows, so 24 more cost a few MB.
     public const int Held = 32;
     public int SnapshotCount => snapshots.Count;
@@ -93,7 +93,7 @@ public sealed class ConversationCache(PrivateState? state = null, Func<string, S
     }
     // Every copy kept, each to be read when it next opens. A resync or a reconnect says something may have moved anywhere,
     // not what: dropping them all (as every provider's connection did, four times at launch and again after each wake) sent
-    // each reopening back to an older saved copy, and the messages since slid in after its read (2026-10-02). Kept, each is
+    // each reopening back to an older saved copy, and the messages since slid in after its read. Kept, each is
     // drawn at once as it was and then read, as a merge kept from its members' events already is.
     public int MarkAllNeedRead()
     {

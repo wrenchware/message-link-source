@@ -641,7 +641,7 @@ func TestLinkPreviewServiceCardWithAnotherAddressIsTheCard(t *testing.T) {
 }
 
 // Facebook's card for a shared page links through its l.facebook.com redirect while the words hold the page itself;
-// the two once read as different links, so the helper drew its own card under Facebook's (2026-10-18).
+// the two once read as different links, so the helper drew its own card under Facebook's.
 func TestLinkPreviewFacebookRedirectCardIsTheSameLink(t *testing.T) {
 	const page = "https://share.example.test/AbC123"
 	const redirect = "https://l.facebook.com/l.php?u=https%3A%2F%2Fshare.example.test%2FAbC123&h=AT0synthetic"

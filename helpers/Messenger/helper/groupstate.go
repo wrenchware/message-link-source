@@ -12,7 +12,7 @@ import (
 )
 
 // What Messenger says about a conversation beyond its messages, received from whichever of the account's devices
-// changed it (2026-10-04): this account's mute, who manages a group, and whether a new member needs approving.
+// changed it: this account's mute, who manages a group, and whether a new member needs approving.
 //
 // The mute is received only. Nothing here sends a mute to Messenger: the app's own mute stays on this PC, and a mute
 // set on the phone is shown here as it is.
@@ -91,7 +91,7 @@ func mutedUntil(raw int64, now time.Time) int64 {
 	}
 }
 
-// Changing an existing group: its name, and who is in it (2026-10-04).
+// Changing an existing group: its name, and who is in it.
 //
 // Each of these is visible to everybody in the group the moment Messenger takes it, so the helper never makes one by
 // itself and never repeats one. A change whose answer did not arrive may have happened, so it is reported as unknown

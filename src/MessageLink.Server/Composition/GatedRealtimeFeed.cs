@@ -12,7 +12,7 @@ namespace MessageLink.Server;
 /// <para>
 /// <c>runs</c>, when given, is asked once the gate opens whether the feed runs yet (Google's: only with a saved pairing), and again until it does. Asked there rather than by the
 /// composite when it starts, which a passive opening makes early: a composite started during a hold, before the pairing was there, left Google out for the
-/// whole run (review, 2026-11-18).
+/// whole run.
 /// </para>
 /// </summary>
 internal sealed class GatedRealtimeFeed(MessageLink.Core.Services.IRealtimeFeed inner, GatedRealtimeFeed? connecting = null, Func<bool>? runs = null) : MessageLink.Core.Services.IRealtimeFeed
@@ -35,7 +35,7 @@ internal sealed class GatedRealtimeFeed(MessageLink.Core.Services.IRealtimeFeed 
     {
         await open.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         // Not run yet: asked again until it does, without ending (an ended feed is said as a disconnect). Held until the end, as this once was, a first
-        // pairing made after the gate opened was saved and never connected for the rest of the run (0.1.491 in a clean sandbox, 2026-11-22). The question
+        // pairing made after the gate opened was saved and never connected for the rest of the run (0.1.491 in a clean sandbox). The question
         // is a file on disk, so asking it again touches no service.
         while (runs is not null && !runs()) await Task.Delay(RunsRecheck, cancellationToken).ConfigureAwait(false);
         await inner.RunAsync(receive, cancellationToken).ConfigureAwait(false);

@@ -39,7 +39,7 @@ public sealed record PushApp(string Package, string AppId);
 /// An empty <paramref name="Token"/> with a package the offer lacks is the phone saying the project has no app for it: kept as such, never sent to.
 /// </summary>
 // Opt-in: only a phone that understands a notification-free "sync" push may receive one, and only one that keeps a deadline on the server's silence its
-// hourly "heartbeat" (protocol 36, #134). Older clients and saved registrations default to false. A server below 36 skips <c>Heartbeat</c>, as it skips any
+// hourly "heartbeat" (protocol 36). Older clients and saved registrations default to false. A server below 36 skips <c>Heartbeat</c>, as it skips any
 // member it does not know, and sends none: a phone keeps no deadline on such a server.
 public sealed record PushRegisterParams(string Token, string Package, string PublicKey, string Auth, bool BackgroundSync = false, bool Heartbeat = false);
 

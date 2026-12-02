@@ -52,11 +52,11 @@ internal static class MessengerFailure
     };
 
     // A connect with the saved session found none on this disk (signed out, or removed from a server, meanwhile). Its own word, not the helper's
-    // missing_cookies, which is Facebook's session lacking a cookie it needs and so a refusal (#311).
+    // missing_cookies, which is Facebook's session lacking a cookie it needs and so a refusal.
     public const string SessionGone = "session_gone";
 
     // A saved session still on this disk that can't be read (cut short, or sealed elsewhere): only a new sign-in replaces it, so it stops for one as a
-    // refusal does (#316).
+    // refusal does.
     public const string SessionUnusable = "session_unusable";
 
     // Facebook's own answer to a saved session, which signing in again with it cannot change: only the person can,

@@ -10,7 +10,7 @@ import (
 )
 
 // The phone's whole contact list. Upstream's request (1, 350, 50) answered exactly 50 contacts for my phone of
-// about 410 (2026-10-05), so the third number looks like a page size, but nothing upstream says what any of the three
+// about 410, so the third number looks like a page size, but nothing upstream says what any of the three
 // mean. This asks as upstream does first and goes further only when that answer was full: a bigger page, then the next
 // pages by the first number. Every request is a read, at most contactTryLimit of them, and the app asks at most once
 // per connection and then every six hours. Each attempt is reported back as counts so the app's log says which of

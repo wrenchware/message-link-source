@@ -46,7 +46,7 @@ public static class BubbleColours
     // The families a person can colour. Neutral is left out, so recolouring Google's unknown route never recolours it.
     public static IReadOnlyList<BubbleFamily> Families { get; } = [.. Enum.GetValues<BubbleFamily>().Where(family => family != BubbleFamily.Neutral)];
 
-    // The defaults are the owner's (2026-10-29). In dark the RCS navy stays, and SMS, Messenger, Instagram and Voice went
+    // The defaults are the owner's. In dark the RCS navy stays, and SMS, Messenger, Instagram and Voice went
     // a step deeper so none glows on the dark thread, every one carrying white; the order from darkest to brightest (RCS,
     // Messenger, SMS) stayed, so each still says which service it is. In light the bubbles went between the old strong
     // colours and pale tints: RCS a medium blue under white, the rest tints under the dark ink, the blues set apart by
@@ -84,10 +84,10 @@ public static class BubbleColours
     public static BubbleSwatch? Swatch(string? id) => Swatches.FirstOrDefault(swatch => swatch.Id == id);
 
     // Light's conversation is white, as in Google Messages and Outlook, with the received bubble a light grey on it; it was
-    // a grey well darker than the conversation list, which read as dimmed (owner, 2026-11-25).
+    // a grey well darker than the conversation list, which read as dimmed.
     public static Rgba Incoming(bool dark) => dark ? new(48, 48, 48) : new(236, 236, 236);
 
-    // A reaction's round badge on a message's corner, as Google Messages draws one (owner, 2026-10-30): the incoming
+    // A reaction's round badge on a message's corner, as Google Messages draws one: the incoming
     // bubble taken a tenth of the way to its own ink, so the badge stands a step farther from the conversation than the
     // bubble does (lighter in dark, darker in light) and shows where it overlaps either side's bubble. Google's is tone
     // 22 on a tone-12 bubble; a tenth is that step on ours.
@@ -136,7 +136,7 @@ public static class BubbleColours
 
     // Every sent bubble fades from its own colour to a darker one toward the bottom right, as Messages for Web draws RCS
     // (linear-gradient at 130deg, 30% to 95%), but only ever darker: Web's RCS began lighter than its navy, and beside the
-    // flat colour read as the lighter of the two (owner, 2026-10-29). About a twentieth darker in dark and a thirtieth in
+    // flat colour read as the lighter of the two. About a twentieth darker in dark and a thirtieth in
     // light, so it can barely be told: the owner saw a fifth, then a tenth, as too much. A pale bubble darkened as far as a
     // dark one turns muddy. A fill under the dark ink fades only as far as that ink still reads.
     public static BubbleGradient Fade(Rgba fill, bool dark)

@@ -1,6 +1,6 @@
 namespace MessageLink.Protocol;
 
-// Contacts saved through the phone (protocol 29; owner, 2026-11-05). A PC never talks to Google about contacts: it hands a request to the server, which keeps it
+// Contacts saved through the phone (protocol 29). A PC never talks to Google about contacts: it hands a request to the server, which keeps it
 // until a phone with "Save contacts from your PC" on takes it, wakes that phone with its encrypted push, and keeps the phone's answer for the PC. The phone
 // writes the contact into the Google account it was told to use, and Google syncs it to every device.
 //

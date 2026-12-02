@@ -113,7 +113,7 @@ internal sealed partial class MessagingRouter(ConversationOwners owners, Message
         await owner.DeleteAsync(chatId, messageId, forEveryone, cancellationToken).ConfigureAwait(false);
     }
 
-    // The offer the menu showed is asked again as the change goes (#180 review, owner 2026-11-29): a conversation that turned read-only, a message removed or a
+    // The offer the menu showed is asked again as the change goes: a conversation that turned read-only, a message removed or a
     // service that went away since the menu opened is refused here, certainly and with nothing sent, rather than handed to the service. The same question the menu
     // asks, so it costs what opening the menu does (Instagram reads its newest page only for a message it no longer holds). An offer that cannot be read is a
     // refusal too: nothing has been asked of the service yet, and so is a cancellation while it is read, which would otherwise reach the journal as a change

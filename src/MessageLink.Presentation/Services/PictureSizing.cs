@@ -9,7 +9,7 @@ public static class PictureSizing
     /// <summary>
     /// What to ask a decoder for to get the middle square of a picture, which is what a round crop shows. Windows scales in the picture's stored pixels,
     /// then turns it by its EXIF orientation, then crops: so the scale is of the stored <paramref name="width"/> x <paramref name="height"/>, and the
-    /// crop is placed on the picture as shown, whose sides are swapped when it is <paramref name="turned"/> a quarter (#281: a 1600 x 800 avatar tagged
+    /// crop is placed on the picture as shown, whose sides are swapped when it is <paramref name="turned"/> a quarter (a 1600 x 800 avatar tagged
     /// 6 scaled to 192 x 96, turned to 96 x 192, and a crop at X = 48 ran past its edge, so the picture dropped out).
     /// </summary>
     public static SquareCrop MiddleSquare(uint width, uint height, bool turned, double scale)
@@ -34,7 +34,7 @@ public static class PictureSizing
 
     /// <summary>
     /// Whether a full preview already decoded at <paramref name="decodedWidth"/> x <paramref name="decodedHeight"/> (fitting
-    /// <paramref name="fullWidth"/> x <paramref name="fullHeight"/>) is as sharp as a tile's own decode for its box would be (#281). A tile inside the full
+    /// <paramref name="fullWidth"/> x <paramref name="fullHeight"/>) is as sharp as a tile's own decode for its box would be. A tile inside the full
     /// box that fits its picture always is. One that covers its box is when the full preview covers that box too, or is the picture at its own size
     /// (it touches neither side of the full box); otherwise the tile decodes its own, as a wide photo's tall tile needs more pixels across than the full
     /// preview kept. A pixel of rounding either way is allowed.

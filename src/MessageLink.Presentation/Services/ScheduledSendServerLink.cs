@@ -50,7 +50,7 @@ public sealed class ScheduledOfflineException(string message) : InvalidOperation
 /// An edit whose outcome could not be told: the words are given back as <see cref="Copy"/>, but the message may still be scheduled on the server, and will send. It is not a
 /// successful edit and must not be shown as one: scheduling the copy again could make the message go twice.
 /// </summary>
-/// <param name="filesBack">The copy's files come back too: the server holds nothing of the message any more, so the files this PC held are their only copy (#285).</param>
+/// <param name="filesBack">The copy's files come back too: the server holds nothing of the message any more, so the files this PC held are their only copy.</param>
 public sealed class ScheduledEditUnresolvedException(ScheduledSend copy, string message, bool filesBack = false) : IOException(message)
 {
     public ScheduledSend Copy { get; } = copy;
@@ -58,7 +58,7 @@ public sealed class ScheduledEditUnresolvedException(ScheduledSend copy, string 
 }
 
 /// <summary>
-/// A photo or file a message is scheduled with (protocol 37, #206): the composer's staged bytes, uploaded when the message is scheduled, and the photo's size as the sender measured
+/// A photo or file a message is scheduled with (protocol 37): the composer's staged bytes, uploaded when the message is scheduled, and the photo's size as the sender measured
 /// it, so every device draws its tile in shape before reading it.
 /// </summary>
 public sealed record ScheduledAttachment(AttachmentFile File, int? Width = null, int? Height = null)

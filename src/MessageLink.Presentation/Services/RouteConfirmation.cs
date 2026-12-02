@@ -19,7 +19,7 @@ public enum RouteAskKind
 /// <param name="Transport">With <paramref name="Network"/>: Google's route (RCS, SMS, MMS), which picks Google's colour.</param>
 public sealed record RouteAskWords(string Text, string? Network = null, string? Transport = null);
 
-/// <summary>What Send asks before a merged conversation's message goes (#236): the route it would take, and the one it is set against.</summary>
+/// <summary>What Send asks before a merged conversation's message goes: the route it would take, and the one it is set against.</summary>
 /// <param name="Route">The selected route, which the message goes by once confirmed.</param>
 /// <param name="Other">The route of the last message sent (<see cref="RouteAskKind.Change"/>), or of the person's last message (<see cref="RouteAskKind.PinReminder"/>).</param>
 /// <param name="ReminderKey">For a reminder: the one-way tag its seen state is kept under on this device.</param>
@@ -45,7 +45,7 @@ public sealed record RouteAsk(RouteAskKind Kind, ConversationMember Route, strin
 }
 
 /// <summary>
-/// Whether Send asks before a merged conversation's message goes (#236, owner 2026-11-30). The view only shows the card and carries the answer
+/// Whether Send asks before a merged conversation's message goes. The view only shows the card and carries the answer
 /// back. Android keeps the same rule in Kotlin (RouteConfirmation.kt).
 /// </summary>
 public static class RouteConfirmation

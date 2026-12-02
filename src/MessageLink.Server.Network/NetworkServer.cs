@@ -629,7 +629,7 @@ internal sealed partial class NetworkServer : IAsyncDisposable
             Serial = Interlocked.Increment(ref admissions), Address = address, ViaTailnet = relayed,
         };
         // Seen before serve starts the dispatcher: from then on the device's requests are answered on other threads while this one carries on below, so a
-        // devices.list among its first could list the device asking as never connected (the harness caught it under load, 2026-10-16).
+        // devices.list among its first could list the device asking as never connected (the harness caught it under load).
         devices.Seen(device);
         Task running;
         try { running = serve(admitted); }
@@ -690,7 +690,7 @@ internal sealed partial class NetworkServer : IAsyncDisposable
 
     // Where a report or its setup comes from: the tailnet device the door named (the relay makes it the connection's address, TailnetRelay), the home network,
     // or neither. Through the door only while it says its node is untagged: a tagged node can't tell the owner's devices from anyone's (relay.go's admit lets
-    // every untagged device in), and only the owner's may report (owner, 2026-11-29). The device is every address the door names for it now, at a setup and at
+    // every untagged device in), and only the owner's may report. The device is every address the door names for it now, at a setup and at
     // each report, so a report over its other address family is still its own, even when the door learned that address after the setup.
     private MessageLink.Core.Services.AgentReportPlace? ReportPlace(HttpContext context)
     {
@@ -777,7 +777,7 @@ internal sealed partial class NetworkServer : IAsyncDisposable
     public async ValueTask DisposeAsync() => await StopAsync(TimeSpan.Zero).ConfigureAwait(false);
 
     // One connection's devices.*: the server's list with this device marked. A device token is never an admin's: any device may revoke (which ends this
-    // connection once the answer is written) or rename itself, and may see who is asking to join so that its person can be told; everything else about devices is the page's (owner, 2026-11-03).
+    // connection once the answer is written) or rename itself, and may see who is asking to join so that its person can be told; everything else about devices is the page's.
     // What the door asks of the devices, the pairing code and the joins (DoorAdmission).
     private IDoorAnswers answers => doorAnswers ??= new DoorAnswers(devices, pairing, joins);
     private IDoorAnswers? doorAnswers;

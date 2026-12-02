@@ -207,7 +207,7 @@ func (s *store) applyShares(tbl *table.LSTable, note, card func(int64, string)) 
 
 // The pinned upstream xmaAttachmentToMatrix renders TitleText when no media URL exists.
 // Keep only explicit title fields; do not decode metadata or infer joins between differing cards.
-// Marketplace's receipt under a buyer's first message ("Message sent", 2026-11-12): a card with no picture whose every
+// Marketplace's receipt under a buyer's first message ("Message sent"): a card with no picture whose every
 // button is Marketplace's own call-function, which only Facebook's apps can run. Messenger on the web draws it as a
 // bubble; the Messenger phone app draws nothing. Any other card, or one with a picture, is not this.
 func (rows *shareRows) marketplaceReceipt() bool {
@@ -274,7 +274,7 @@ const itemCardMark = ":xma-item:"
 
 // The attachment id an item's card was made for (thumbnails names it), or "" for any other card. An item and a container
 // under one attachment id are two rows of one share: every pasted link whose card came twice had both, the item with
-// the larger picture, the two pictures at different addresses (2026-12-01, nine messages). The item's card is the
+// the larger picture, the two pictures at different addresses (nine messages). The item's card is the
 // share's, and the container's, kept under the bare attachment id, gives way to it (store.attach).
 func itemCardShare(id string) string {
 	_, rest, ok := strings.Cut(id, itemCardMark)
@@ -297,7 +297,7 @@ func (rows *shareRows) thumbnails(message shareMessageKey, words bool) []shareTh
 
 // A page shared from another app's share button comes as a message with no words of its own and Facebook's card for it,
 // sometimes with no picture: a title, a line under it, and a button to the page. Left out, the message had nothing to
-// draw and was missing from its conversation in the window and on the phone (2026-12-01). Messenger draws the card from
+// draw and was missing from its conversation in the window and on the phone. Messenger draws the card from
 // its words; so does this, with no mime (pictureless). One id a message: Facebook makes one card a message, and its card
 // with a picture, if one comes later, takes this one's place (store.attach).
 func (rows *shareRows) wordsCard(message shareMessageKey) *attachment {
@@ -436,7 +436,7 @@ func (rows *shareRows) cta(attachment shareRowKey, ids ...int64) *table.LSInsert
 	if attachment.fbid == "" {
 		return nil
 	}
-	// A Marketplace listing names no CTA and carries two different actions (2026-10-31), and declining to choose drew
+	// A Marketplace listing names no CTA and carries two different actions, and declining to choose drew
 	// it as a bare photo. All of them belong to this card, so take the one most like the button Messenger draws; the
 	// encrypted connection's cards already take their first web link.
 	var chosen *table.LSInsertAttachmentCta
@@ -458,7 +458,7 @@ func (rows *shareRows) cta(attachment shareRowKey, ids ...int64) *table.LSInsert
 }
 
 func ctaRank(row *table.LSInsertAttachmentCta) int {
-	// The label outranks the type: Marketplace's "View listing" is an xma_open_native with a web address (2026-11-01).
+	// The label outranks the type: Marketplace's "View listing" is an xma_open_native with a web address.
 	rank := 0
 	if shareWebLink(row.ActionUrl) != "" {
 		rank += 4
@@ -548,7 +548,7 @@ func playableLink(link string) bool {
 
 // What a message's cards that Facebook lays out itself (template.go) give the message: the lines of those without a
 // picture (a pictured one is its own card, thumbnails), every card's choices and how each press reads. Each card is
-// read on its own, so two never share one's picture or words (code review, 2026-11-14).
+// read on its own, so two never share one's picture or words.
 func (rows *shareRows) template() (cardTemplate, bool) {
 	var merged cardTemplate
 	found := false

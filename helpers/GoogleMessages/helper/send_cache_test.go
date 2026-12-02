@@ -148,7 +148,7 @@ func expectAnswer(t *testing.T, step string, result any, code, outcome, conversa
 	}
 }
 
-// The owner's minute (2026-10-14): a send checks the phone's description of the conversation from the last minute
+// The owner's minute: a send checks the phone's description of the conversation from the last minute
 // rather than asking the phone first, and asks it again once the description is a minute old.
 func TestSendTrustsTheConversationForAMinute(t *testing.T) {
 	a, relay, phone, clock := sendingAdapter(t, true)
@@ -176,7 +176,7 @@ func TestSendTrustsTheConversationForAMinute(t *testing.T) {
 	expectAnswer(t, "a send after the second lookup", result, code, "pending", "cached")
 }
 
-// A send the app checked, queued behind a slow upload while its conversation left the list (audit, 2026-11-01), goes nowhere, and is
+// A send the app checked, queued behind a slow upload while its conversation left the list, goes nowhere, and is
 // said to be certainly not sent. The word has to pass the queue to arrive in time.
 func TestHeldConversationTakesNoSend(t *testing.T) {
 	a, relay, phone, _ := sendingAdapter(t, true)

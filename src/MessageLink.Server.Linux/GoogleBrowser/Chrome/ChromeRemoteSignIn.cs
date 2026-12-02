@@ -529,7 +529,7 @@ internal sealed class ChromeRemoteSignIn(PersistentChrome chrome, IChromeCookieS
 
     // A new session is evidence of one: SID there with another value when the profile held one, otherwise a session cookie it held there with another value. A
     // cookie gone (expired between the baseline and a look) is no evidence: compared as one signature, an optional cookie's expiry passed for a sign-in with the
-    // SID unchanged (review, 2026-11-18).
+    // SID unchanged.
     private static bool NewSession(IReadOnlyDictionary<string, string>? started, ChromeCookieRead read)
     {
         if (started is null) return true;

@@ -11,7 +11,7 @@ namespace MessageLink.Presentation.Services;
 /// is the owner's own, and at least one while marked unread.</param>
 /// <param name="Marked">Marked unread (by the service, or by the person on a device).</param>
 /// <param name="Counted">Counted among the unread conversations: something shown unread that is not a call record with nothing to do, nor spam unless
-/// the view counts spam (mlink counts everything). Muted and archived conversations count (owner, 2026-11-29).</param>
+/// the view counts spam (mlink counts everything). Muted and archived conversations count.</param>
 /// <param name="MayNotify">Something unread besides a mark, in a conversation neither muted, archived nor spam (its merged conversation's mute and archive
 /// when it has one): a repeat may say "Still unread". Snoozing is the notifier's own, as it depends on the moment.</param>
 /// <param name="Silenced">Muted, archived or spam, so nothing new is announced whatever is unread.</param>

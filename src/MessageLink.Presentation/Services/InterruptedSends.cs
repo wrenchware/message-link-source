@@ -99,7 +99,7 @@ public sealed class InterruptedSends : IDisposable
 
     // A carried send is never sent again. Done gives it the id a normal answer would have, so the lookups that settle it can run.
     // Failed and unknown leave it as it is: a send that certainly failed is the one the user most needs to hear about, and its text
-    // was never kept, so dropping the warning would read as "it went" (review, 2026-10-08).
+    // was never kept, so dropping the warning would read as "it went".
     private async Task ApplyOutcomeAsync(OperationOutcome outcome)
     {
         if (!loaded || outcome.Verdict != OperationVerdict.Done) return;
@@ -120,7 +120,7 @@ public sealed class InterruptedSends : IDisposable
     }
 
     // The server's record of a send this PC made this session is left out: the message itself shows how it ended, with Retry when it
-    // was refused, and the banner said it again and outlived the resend (owner, 2026-11-19). Other devices still see the record.
+    // was refused, and the banner said it again and outlived the resend. Other devices still see the record.
     public IReadOnlyList<InterruptedSend> ForChat(string chatId) =>
         carried.Concat(hostRows.Where(Shown)).Where(send => send.ChatId == chatId).ToArray();
     // The conversations with a carried send, so a reset can dismiss those it clears.
@@ -221,7 +221,7 @@ public sealed class InterruptedSends : IDisposable
         if (removed > 0) carried = [.. carried.Where(send => send.ChatId != chatId)];
         if (removed == 0 && server.Length == 0) return;
         // The server's own are dismissed on the server, so they go from every device; one that could not be reached stays drawn, and nothing is sent or asked of a provider either way.
-        // Each await stays on the caller's thread: Changed redraws the composer, and raised from the pool it crashed the app (2026-10-26).
+        // Each await stays on the caller's thread: Changed redraws the composer, and raised from the pool it crashed the app.
         foreach (var send in server)
         {
             try { await host!.DismissUnsettledAsync(send.OperationId!); hostRows = [.. hostRows.Where(known => !ReferenceEquals(known, send))]; }

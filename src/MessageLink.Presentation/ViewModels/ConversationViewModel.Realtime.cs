@@ -284,7 +284,7 @@ public sealed partial class ConversationViewModel
         ForgetQuotes(events);
     }
     // Counts only: whether a message its service said was deleted is still drawn in the open conversation. One still drawn
-    // is this view's doing, not the service's (an Instagram unsend stayed drawn until the conversation was reopened, 2026-10-15).
+    // is this view's doing, not the service's (an Instagram unsend stayed drawn until the conversation was reopened).
     private void NoteDeleted(IReadOnlyList<RealtimeEvent> events)
     {
         var deleted = events.Where(e => e.Kind == RealtimeKind.MessageDeleted && e.ChatId is not null && ContainsChat(e.ChatId))
@@ -360,7 +360,7 @@ public sealed partial class ConversationViewModel
             // it goes on as an ordinary batch for the services it names besides them, and the conversation keeps waiting;
             // answering, every service is read once, as recovery always settled. Every batch used to read every service
             // again while one was connecting: an Instagram request each time when it was linked, 7-16 of them for one
-            // conversation in the half minute after a server restart (2026-10-14).
+            // conversation in the half minute after a server restart.
             var waiting = named is null ? null : RecoveryWaiting(current);
             var recovered = false;
             if (waiting is not null)

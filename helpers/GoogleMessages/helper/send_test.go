@@ -25,7 +25,7 @@ func TestSubmitNeverRetriesAndKeepsUncertainIdentity(t *testing.T) {
 	}{
 		{gmproto.SendMessageResponse_SUCCESS, nil, "pending", "", ""},
 		{gmproto.SendMessageResponse_FAILURE_4, nil, "rejected", "", ""},
-		// A refusal with no reason (a photo, 2026-11-19): its status is named for the app's log.
+		// A refusal with no reason (a photo): its status is named for the app's log.
 		{gmproto.SendMessageResponse_FAILURE_2, nil, "rejected", "", ""},
 		{gmproto.SendMessageResponse_UNKNOWN, nil, "pending", "", ""},
 		// The phone not answering may still send later; its echo resolves the transaction.

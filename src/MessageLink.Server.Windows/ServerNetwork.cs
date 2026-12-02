@@ -297,7 +297,7 @@ internal sealed class ServerNetwork : IAsyncDisposable
     }
 
     // The relay socket's folder has to be in the temporary folder (a Unix socket's path is short), which a Store uninstall never clears: it goes when the server stops
-    // (owner, 2026-11-22), once the page and the door have let go of the socket, and the next start makes it again. Only that folder, named for this data root.
+    // , once the page and the door have let go of the socket, and the next start makes it again. Only that folder, named for this data root.
     internal static void RemoveRelayFolder(string relaySocket)
     {
         try

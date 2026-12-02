@@ -92,7 +92,7 @@ public sealed partial class ProtocolDispatcher
         // What one item is, however it is cut: its chunks all find the one fetch.
         var key = OperationJournal.Fingerprint(ProtocolMethods.MediaRead, ProtocolJson.ToElement(new MediaKey(parameters.Attachment, parameters.Inline, parameters.Save)));
         // A backend's "media_unavailable" is the word a picture's tile and the viewer decide on (MediaAnswers), so it crosses as the code word it is
-        // (Coded) and not as the generic internal error, which left a remote tile saying Failed for what is only "not yet" (2026-10-12).
+        // (Coded) and not as the generic internal error, which left a remote tile saying Failed for what is only "not yet".
         var bytes = await readCache.GetAsync(key, token => Coded(() => FetchMediaAsync(parameters, token)), cancellationToken).ConfigureAwait(false);
         if (parameters.Offset > bytes.LongLength) throw Invalid("That is past the end.");
         var count = (int)Math.Min(parameters.Count, bytes.LongLength - parameters.Offset);

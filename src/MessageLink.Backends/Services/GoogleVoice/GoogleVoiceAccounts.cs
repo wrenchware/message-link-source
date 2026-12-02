@@ -32,7 +32,7 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
     // writes the session back and lists the number.
     private readonly SignOutMarks signOuts = new();
 
-    /// <summary>The saved numbers, by key, that stopped at restore for a sign-in: the backend tells them as waiting (#305) until one is listed or no longer saved.</summary>
+    /// <summary>The saved numbers, by key, that stopped at restore for a sign-in: the backend tells them as waiting until one is listed or no longer saved.</summary>
     internal IReadOnlyList<string> RefusedAtRestore
     {
         get
@@ -198,7 +198,7 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
     }
 
     /// <summary>
-    /// The number a saved session holds, for the server's page to name a saved number that didn't come back (#314); null when it isn't saved or can't
+    /// The number a saved session holds, for the server's page to name a saved number that didn't come back; null when it isn't saved or can't
     /// be read. The cookies are cleared at once; the number is shown, never logged.
     /// </summary>
     internal async Task<string?> SavedNumberAsync(string key)
@@ -225,7 +225,7 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
     internal Func<string, Func<Task>>? Forget { get; set; }
 
     /// <summary>
-    /// Signs a number out by its key, whether it is listed or only saved (its restore failed, #309): every generation of it stops, its saved session
+    /// Signs a number out by its key, whether it is listed or only saved (its restore failed): every generation of it stops, its saved session
     /// goes, and so does each browser profile it named that nothing else saved names; it no longer waits on a sign-in or renews early. A restore that read
     /// its session before this ends, or while it runs, is not listed after it (SignOutMarks). Unless a sign-in of the same number was listed meanwhile,
     /// what the host kept of it goes too (Forget).
@@ -233,7 +233,7 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
     public async Task SignOutAsync(string key)
     {
         if (!IsKey(key)) { GoogleVoiceLog.Write("sign out refused reason=key"); return; }
-        // A scheduled send a device makes while the old helper drains is no part of what this sign-out ends (#321).
+        // A scheduled send a device makes while the old helper drains is no part of what this sign-out ends.
         var forget = Forget?.Invoke(key);
         GoogleVoiceAccount[] removed;
         await gate.WaitAsync();
@@ -277,7 +277,7 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
                     try { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
                     catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { profiles += " folder=kept"; }
                     // Still under gate, which a sign-in of the same number takes to be listed: what the host forgets is only this sign-in's, never rows a
-                    // new one made after the number was found gone (#321).
+                    // new one made after the number was found gone.
                     if (forget is not null)
                     {
                         try { await forget(); }

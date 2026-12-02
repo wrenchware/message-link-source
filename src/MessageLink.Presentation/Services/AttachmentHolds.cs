@@ -5,7 +5,7 @@ public enum AttachmentWork { Working, Sending, Scheduling }
 
 /// <summary>
 /// A composer's attachment operations under way: picking, pasting, reading, saving, sending, scheduling. Each holds from <see cref="Begin"/> until its
-/// own handle is disposed, so one ending never ends another's (#231: a paste that began before a send, and ended during it, used to clear the send's hold
+/// own handle is disposed, so one ending never ends another's (a paste that began before a send, and ended during it, used to clear the send's hold
 /// and let its draft be handed to a window of its own while it was still going).
 /// </summary>
 public sealed class AttachmentHolds
@@ -53,7 +53,7 @@ public sealed class AttachmentHolds
 /// Which composer holds a conversation now, as its draft moves between the main window and a window of its own. Each composer has one; handing a
 /// conversation to another (<see cref="HandTo"/>) is recorded on the one that let it go and cleared on the one that took it, so following the hand-offs
 /// from any composer, an earlier one or a closed one, ends at the composer that holds it now. What finishes after its window closed (a scheduled message's
-/// Edit, whose files the server no longer keeps) goes there, never to the closed one (#231).
+/// Edit, whose files the server no longer keeps) goes there, never to the closed one.
 /// </summary>
 public sealed class ComposerHandoffs<T>(T composer) where T : class
 {

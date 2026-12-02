@@ -23,7 +23,7 @@ import (
 //
 // Google's logout marker is reported apart, as logged_out, and is not treated as proof here: a maintainer reports that
 // Google pushes it when the phone's registration rotates, roughly daily (mautrix/gmessages#73), and before upstream's
-// c1b622f a failed pairing's marker could be replayed to a later session (#52). The app reconnects on it, and only a
+// c1b622f a failed pairing's marker could be replayed to a later session. The app reconnects on it, and only a
 // second marker, or one of the signals above, makes it say the pairing is gone.
 //
 // Before this the helper dropped every one of them. A pairing removed on the phone reached the app as requests that
@@ -84,7 +84,7 @@ func classifyConnectionEvent(evt any) (connectionState, bool) {
 		// Since upstream cdbe4a4 and 5994925 the library says so when the phone keeps refusing this pairing: three relay
 		// posts in a row refused with 403, or twenty pushes in a row from this pairing that fail their HMAC. The library
 		// keeps listening, and every reconnect meets the same refusal, so a reconnect only loops. Upstream asks for a
-		// re-link; here it is a lost pairing, which the person pairs again by hand (owner, 2026-11-26).
+		// re-link; here it is a lost pairing, which the person pairs again by hand.
 		case errors.Is(e.Error, libgm.ErrPairingPermissionDenied):
 			return connectionState{pairingLost, "permission_denied"}, true
 		case errors.Is(e.Error, libgm.ErrPairingKeysRejected):

@@ -7,7 +7,7 @@ namespace MessageLink.Presentation.Services;
 
 // An explicit local bookmark retains the words and attachment metadata the user chose to keep.
 // It does not archive contact lists, receipts or provider credentials. Its photos' originals are kept beside it, apart from
-// this store (SavedPhotos, 2026-10-04): queued as it is saved, let go as it is unsaved.
+// this store (SavedPhotos): queued as it is saved, let go as it is unsaved.
 // RemindAt (appended): "Remind me about this message" keeps the message here with a time, when one notification is raised
 // (MessageReminders). RemindedAt is when that last happened, so the list can say so; an older entry has neither.
 // RaisedAt (appended, shared rows only, never written when empty so the in-process row is the one it was): when a device actually raised the reminder, which is later than

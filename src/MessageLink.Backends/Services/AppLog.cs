@@ -15,7 +15,7 @@ internal static class AppLog
 {
     private const long Limit = 1 << 20;
     // What a roll keeps: the run's start (launch steps, the first sync) and its latest lines. A log that simply stopped at
-    // the cap went silent two days before a 61-hour run was read (2026-10-22), and hid the lines of a merged-read bug.
+    // the cap went silent two days before a 61-hour run was read, and hid the lines of a merged-read bug.
     // A roll comes every few hours of active use and costs one rewrite of under a megabyte on the drain's thread.
     internal const long HeadBytes = 128 << 10, TailBytes = 512 << 10;
     // The caps below matter only once a roll has failed (the file could not be rewritten): the log then stops as it did

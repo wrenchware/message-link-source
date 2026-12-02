@@ -13,7 +13,7 @@ namespace MessageLink.App.Services;
 // here). Concurrent asks for one video share one download and one extraction.
 //
 // Whom a frame is kept for is the caller's to say. In process it is the Google profile, as for every entry of the media cache. A
-// client of a Messages Server makes its own frames (ClientVideoStills, 2026-10-12) and keeps them in a cache of its own under the
+// client of a Messages Server makes its own frames (ClientVideoStills) and keeps them in a cache of its own under the
 // server's id: its profile follows the server's Google pairing, and a server with Google unpaired would keep nothing.
 internal sealed class VideoStills(IVideoFrameExtractor extractor, MessageLink.Storage.MediaDiskCache disk, Func<CancellationToken, Task<string?>> profileOf,
     Action<string>? log = null)

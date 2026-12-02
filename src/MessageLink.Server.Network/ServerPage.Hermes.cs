@@ -36,7 +36,7 @@ internal sealed partial class ServerPage
 
     internal const string StopPath = "/hermes/stop", ConnectPath = "/hermes/connect";
 
-    // The replies Hermes is working on and Stop: this page's alone (owner, 2026-11-29), so the server's Hermes is asked for them as itself, not through a protocol.
+    // The replies Hermes is working on and Stop: this page's alone, so the server's Hermes is asked for them as itself, not through a protocol.
     private IHermesReplies? Replies => parts.Hermes as IHermesReplies;
 
     // Reports and adding an assistant need both of Hermes's parts.
@@ -140,7 +140,7 @@ internal sealed partial class ServerPage
         return replies.Any(reply => reply.Stopping) ? 2 : replies.Count > 0 || state.Agents.Any(agent => agent.Status == "unchecked") ? 5 : null;
     }
 
-    // While Hermes works on a reply (owner, 2026-11-29): Stop, with no confirmation, then Stopping… until Hermes says it stopped. The form names the run shown, so
+    // While Hermes works on a reply: Stop, with no confirmation, then Stopping… until Hermes says it stopped. The form names the run shown, so
     // a page older than the reply stops nothing else.
     private void WorkingRow(StringBuilder body, HermesReplyState reply, string name, string token)
     {
@@ -175,7 +175,7 @@ internal sealed partial class ServerPage
 
     private const string HermesInstallDocs = "https://hermes-agent.nousresearch.com/docs/getting-started/installation";
 
-    // Connect Hermes (owner, 2026-11-29): the steps from nothing to a conversation, by the server's kind, and the downloads whose only home is this page.
+    // Connect Hermes: the steps from nothing to a conversation, by the server's kind, and the downloads whose only home is this page.
     private string ConnectBody()
     {
         var where = DesktopTrust

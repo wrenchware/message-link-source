@@ -78,7 +78,7 @@ public sealed class FeedPass
 /// conversations through <see cref="IFeedConversations"/>) and mlink alike. A burst is gathered for a moment; a batch that arrives while the list is busy is
 /// held whole and offered again; more than a pass can carry becomes a full resync. A connection, the server saying it could not resume this reader,
 /// <see cref="Resync"/> or a failed pass makes the next pass a full resync, and a failure doubles the wait before it, to 30 s. A resync asked for while nothing
-/// reads as connected is kept until a pass finds a connection (owner, 2026-11-26): the server's state comes back after the connection to it does, so the pass a
+/// reads as connected is kept until a pass finds a connection: the server's state comes back after the connection to it does, so the pass a
 /// reconnection starts can find nothing connected yet, and <see cref="ConnectionChanged"/> wakes the batcher for the next. Every pass runs on the loop given
 /// (the interface thread, or mlink's session loop).
 /// </summary>
@@ -189,7 +189,7 @@ public sealed class FeedBatcher : IDisposable
     {
         session?.Cancel();
         // Replaced, not just completed, as Resync and ConnectionChanged do: the launch stops the batcher before its first Start, and a later loop that
-        // found this wake already complete returned from every wait at once, about one core and 1.3 GB a second for the whole session (0.1.500, 2026-11-26).
+        // found this wake already complete returned from every wait at once, about one core and 1.3 GB a second for the whole session (0.1.500).
         Interlocked.Exchange(ref wake, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
         if (running is not { } run) return;
         if (bound is not { } most) { await run; return; }

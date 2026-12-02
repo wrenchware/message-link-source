@@ -4,7 +4,7 @@ namespace MessageLink.Presentation.Services;
 
 /// <summary>
 /// Where a Messenger conversation opens in the browser: Facebook's own page for it, which carries what this app cannot do, such as a Marketplace chat's
-/// Mark as sold, Rate buyer and the listing (owner, 2026-11-12). Facebook's conversation number is the last part of the app's id: "messenger:" and the
+/// Mark as sold, Rate buyer and the listing. Facebook's conversation number is the last part of the app's id: "messenger:" and the
 /// number, or with another account's slot between them.
 /// </summary>
 public static class MessengerWebLink

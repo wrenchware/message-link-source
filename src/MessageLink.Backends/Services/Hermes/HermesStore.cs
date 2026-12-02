@@ -86,7 +86,7 @@ internal sealed class HermesMessageStateWords : JsonConverter<HermesMessageState
 /// <summary>A file a message carries, by its id in the thread commit's files (<c>HermesThreadCommit.HermesFiles</c>): its type, size, a picture's size when known, and its name (absent for pictures
 /// sent before files had names).</summary>
 public sealed record HermesStoredFile(string Id, string MimeType, long Size, double? Width = null, double? Height = null, string? Name = null,
-    // When it was deleted on the server's page (#239): its bytes are gone and the message says so; null while it is kept.
+    // When it was deleted on the server's page: its bytes are gone and the message says so; null while it is kept.
     DateTimeOffset? Deleted = null);
 
 /// <summary>The report tokens: a row a profile with reports on. Only a token's SHA-256 (hex) is kept, with its one-way log tag.</summary>
@@ -133,7 +133,7 @@ public sealed class HermesStore(string root, IStateProtector protector)
     public async Task<HermesReportTokens> ReadReportTokensAsync() => await ReadAsync<HermesReportTokens>(ReportsPath) ?? HermesReportTokens.Empty;
     public Task SaveReportTokensAsync(HermesReportTokens tokens) => WriteAsync(ReportsPath, tokens);
 
-    // The index of every file kept (HermesFiles); the bytes are each in media\<id>.protected. Not in backups, as the rest of the folder isn't (#241).
+    // The index of every file kept (HermesFiles); the bytes are each in media\<id>.protected. Not in backups, as the rest of the folder isn't.
     private string FilesPath => Path.Combine(root, "files.protected");
     public Task<HermesFileIndex?> ReadFileIndexAsync() => ReadAsync<HermesFileIndex>(FilesPath);
     public Task SaveFileIndexAsync(HermesFileIndex index) => WriteAsync(FilesPath, index);

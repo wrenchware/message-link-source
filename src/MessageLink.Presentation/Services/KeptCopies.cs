@@ -6,7 +6,7 @@ namespace MessageLink.Presentation.Services;
 /// <summary>
 /// The copies kept of conversations open in no window, brought up to date once per sync batch: marked to be read when an event names them, and the messages
 /// a batch names taken into them from what each service already holds. A conversation open in a window (<see cref="ConversationCache.IsShowing"/>) is that
-/// view's to keep current. Every window's view model used to do this for the same batch, the first to ask claiming it (2026-10-03 review) and the others
+/// view's to keep current. Every window's view model used to do this for the same batch, the first to ask claiming it and the others
 /// still marking and removing copies by their own open conversation.
 /// </summary>
 /// <remarks>Runs on the interface thread, as the cache it keeps does.</remarks>
@@ -83,7 +83,7 @@ public sealed class KeptCopies(ConversationCache cache, MergedConversations? mer
                 if (cache.IsShowing(display)) continue;
                 // A conversation that is not open keeps its rows for a change, marked to be read again when it opens; the
                 // messages the change names are brought into it where it is (KeepMergesAsync for a merge, KeepSinglesAsync for
-                // one of its own). Dropped, it reopened on its older saved copy, about a second behind (2026-10-01). Deleted,
+                // one of its own). Dropped, it reopened on its older saved copy, about a second behind. Deleted,
                 // it goes, and so does a merge a member left.
                 if (change.Kind != RealtimeKind.ChatDeleted && !MergedConversations.IsMerged(affected) && cache.Peek(display) is { } kept)
                 { if (!kept.NeedsRead) cache.Replace(kept, kept with { NeedsRead = true }); }
@@ -113,7 +113,7 @@ public sealed class KeptCopies(ConversationCache cache, MergedConversations? mer
     // service cannot give drops the kept history as before, and one changed meanwhile, by a later batch, is left as it is.
     // A receipt for a conversation a window shows is that window's, but one whose window closed (or moved to another conversation) while another receipt
     // was looked up is in no window the batch then goes to: the pass takes its windows after this half (SyncViewModel). Its copy takes the receipt here,
-    // once the others are done, or reopening drew the old receipt as current until the next update (2026-11-29). Returns those still shown.
+    // once the others are done, or reopening drew the old receipt as current until the next update. Returns those still shown.
     private async Task<List<(RealtimeEvent Change, string Kept)>> KeepReceiptsAsync(IMessageSender lookup, IReadOnlyList<RealtimeEvent> events, CancellationToken token)
     {
         var shown = new List<(RealtimeEvent Change, string Kept)>();

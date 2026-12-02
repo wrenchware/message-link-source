@@ -46,7 +46,7 @@ internal sealed class RestoreLedger(string path, IStateProtector protector, Time
     /// <summary>
     /// Reads the ledger, counts this start (<paramref name="previousExit"/> is the run marker's word: anything but <c>clean</c> counts as unclean), keeps that,
     /// and says how long the restore must wait from now. A restore that logs no Messenger or Instagram account in (<paramref name="counted"/> false) waits only
-    /// for the unclean back-off: the hourly cap is there for those logins, and the caller then records nothing. Moving day (2026-10-12): six restarts that
+    /// for the unclean back-off: the hourly cap is there for those logins, and the caller then records nothing. Moving day: six restarts that
     /// logged nothing of them in had spent the hour, and the moved accounts' first logins waited ten minutes.
     /// </summary>
     public async Task<Decision> StartAsync(string previousExit, bool counted = true)
@@ -88,7 +88,7 @@ internal sealed class RestoreLedger(string path, IStateProtector protector, Time
     /// </summary>
     public async Task<TimeSpan> PermitAsync()
     {
-        // One at a time (2026-10-12, code review): a move's two logins can ask together, and the second, arriving while the first awaited its save, found
+        // One at a time: a move's two logins can ask together, and the second, arriving while the first awaited its save, found
         // that restore counted but its permit not yet granted, and was held for the hour.
         await permitting.WaitAsync().ConfigureAwait(false);
         try

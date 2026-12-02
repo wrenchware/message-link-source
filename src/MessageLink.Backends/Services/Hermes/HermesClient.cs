@@ -159,7 +159,7 @@ public sealed class HermesClient(HttpClient http)
 
     /// <summary>
     /// Whether Hermes keeps idempotency keys across its own restarts (<c>/v1/capabilities</c>, <c>features.runs_idempotency.durable</c>): only then is a start
-    /// whose answer was lost asked again with its key (owner, 2026-11-29). False when Hermes doesn't say, or can't be asked.
+    /// whose answer was lost asked again with its key. False when Hermes doesn't say, or can't be asked.
     /// </summary>
     public async Task<bool> DurableKeysAsync(Uri baseAddress, string profile, string key, CancellationToken cancellationToken)
     {

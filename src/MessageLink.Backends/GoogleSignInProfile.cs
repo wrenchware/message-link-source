@@ -174,7 +174,7 @@ internal sealed class GoogleSignInProfile
         : throw new InvalidOperationException("unknown_profile_service");
 
     // Whether a folder is one of the service's profiles: the Linux server closes its one Chrome before a Messages profile goes only when Chrome runs on one of them,
-    // never under a Google Voice sign-in or renewal that holds it (code review 2026-11-22).
+    // never under a Google Voice sign-in or renewal that holds it.
     internal static bool IsUnder(string folder, string service)
     {
         var root = Root(service) + System.IO.Path.DirectorySeparatorChar;

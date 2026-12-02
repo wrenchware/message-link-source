@@ -241,7 +241,7 @@ internal sealed class SmbBackupDestination : IShareSession
 
     /// <summary>
     /// A file in the share's listing, or null for a folder, a name no backup has, or a link. A placeholder the share's host keeps online only can carry the
-    /// reparse-point flag too (a cloud file is one); it is listed as online only rather than dropped, or the check would read an older backup in its place (#250).
+    /// reparse-point flag too (a cloud file is one); it is listed as online only rather than dropped, or the check would read an older backup in its place.
     /// </summary>
     internal static BackupListing? Listed(FileDirectoryInformation e)
     {

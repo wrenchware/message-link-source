@@ -99,7 +99,7 @@ public sealed class ConversationActions(IChatSettingsBackend settings, IChatDele
         if (!Offers(chat).Delete) return null;
         var service = ServiceTags.Of(chat.Id);
         if (service == ServiceTags.Messenger) return $"“{chat.Title}” will be deleted from Messenger, along with the history Message Link keeps of it. This can't be undone.";
-        // Google Voice deletes from this account only (delete.go, 2026-10-04).
+        // Google Voice deletes from this account only (delete.go).
         if (service == ServiceTags.GoogleVoice) return $"“{chat.Title}” will be deleted from your Google Voice account. The people in it keep their copy. This can't be undone.";
         return $"“{chat.Title}” will be deleted from your phone. This can't be undone.";
     }

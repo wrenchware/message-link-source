@@ -138,7 +138,7 @@ internal static class InstagramLog
     public static string ArrivalResolved(string chatId, string from) => $"instagram arrival resolved from={Word(from)} chat={Tag(chatId)}";
 
     // A text or reply about to be sent: its length, and how long before it this account last sent typing there (TypingPings),
-    // the measurement for whether a typing ping delays a send (2026-10-04). Counts and a duration; never the words.
+    // the measurement for whether a typing ping delays a send. Counts and a duration; never the words.
     public static string Send(string chatId, int length, bool reply, long? sinceTypingMs) =>
         $"instagram send length={length} reply={reply} since_typing_ms={sinceTypingMs?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"} chat={Tag(chatId)}";
 

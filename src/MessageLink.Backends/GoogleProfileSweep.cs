@@ -13,7 +13,7 @@ internal static class GoogleProfileSweep
     /// <summary>
     /// Google Voice's profiles: those no saved Voice session names go. Sessions that can't all be read keep every profile (<see
     /// cref="GoogleVoiceAccounts.SavedProfileIdsAsync"/>), and a number removed while its session couldn't be read leaves its profile for the next start
-    /// that can (#315).
+    /// that can.
     /// </summary>
     internal static async Task SweepVoiceAsync(IStateProtector protector, Action<string> log) =>
         SweepVoice(await GoogleVoiceAccounts.SavedProfileIdsAsync(protector).ConfigureAwait(false), log);

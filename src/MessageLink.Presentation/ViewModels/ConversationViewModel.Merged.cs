@@ -31,7 +31,7 @@ public sealed partial class ConversationViewModel
     /// <summary>
     /// What reading this merged conversation marks: each linked conversation's newest shown message, and for one with
     /// unread but nothing shown, its newest incoming message from the list, as /read would. Its unread is above the
-    /// loaded page (Mom's missed call from weeks back), and the merged row is read as one conversation (2026-10-07).
+    /// loaded page (Mom's missed call from weeks back), and the merged row is read as one conversation.
     /// Each service's own rules still apply when the marker is written: an Instagram request is never marked.
     /// </summary>
     public IReadOnlyList<ChatMessage> MergedReadTargets(IReadOnlyList<ChatSummary> loaded)
@@ -42,7 +42,7 @@ public sealed partial class ConversationViewModel
         var covered = shown.Select(m => m.ChatId).ToHashSet(StringComparer.Ordinal);
         // The merge's own members, as its row and the console count them: a Voice call record taken in from the calls
         // stream is one of them without being a list row (Mom's missed call was neither on the page nor in the list, so
-        // nothing read it, 2026-10-07). The list's copy where it has one, being the newer.
+        // nothing read it). The list's copy where it has one, being the newer.
         var listed = new Dictionary<string, ChatSummary>(StringComparer.Ordinal);
         foreach (var row in loaded) listed.TryAdd(row.Id, row);
         IEnumerable<ChatSummary> members = merges?.Members(id) ?? [];

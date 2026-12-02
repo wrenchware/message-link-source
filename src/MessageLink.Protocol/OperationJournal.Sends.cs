@@ -5,7 +5,7 @@ public sealed record UnsettledSendOperation(string OperationId, string ChatId, D
 
 public sealed partial class OperationJournal
 {
-    // One background publisher at a time, started on demand; all three fields are guarded by `gate`. Code review, round 3 (2026-10-13): a completion
+    // One background publisher at a time, started on demand; all three fields are guarded by `gate`. Code review, round 3: a completion
     // used to await publication itself, so a stuck shared write held up a successful send's answer and its Ended (any completion retried an
     // earlier failed write), and a failure arriving while another publication was under way returned without being published by anyone.
     private bool publisherRunning;

@@ -7,7 +7,7 @@ namespace MessageLink.App.Services.Messenger;
 /// <summary>
 /// The rules and words for changing an existing Messenger group (MessengerBackend.Groups.cs), kept apart from the
 /// backend so the offline checks can hold them. Everything a change is refused for here is refused before anything is
-/// asked of the helper; the helper checks again before it sends (2026-10-04).
+/// asked of the helper; the helper checks again before it sends.
 /// </summary>
 internal static class MessengerGroupChanges
 {

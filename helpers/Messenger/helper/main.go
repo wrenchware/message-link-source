@@ -349,7 +349,7 @@ func (a *adapter) login(ctx context.Context, r request) (any, string) {
 			logf("kept messages unavailable")
 		}
 	}
-	// A conversation kept before its page was known as its other person (#93) is named by the next list.
+	// A conversation kept before its page was known as its other person is named by the next list.
 	a.chats.adoptKeyPeople()
 	applying := time.Now()
 	a.prepareRecentCatchUp()
@@ -358,7 +358,7 @@ func (a *adapter) login(ctx context.Context, r request) (any, string) {
 	logf("login applied first page in %dms", time.Since(applying).Milliseconds())
 	// The first page announces nothing: the app reads the list and its conversations afresh after a login. A message whose
 	// laid-out card this page first read (shares.go's template) is the exception: the server already holds it, empty,
-	// from before (2026-11-14, a Marketplace Assistant question that stayed blank after the helper had read it). Sent as
+	// from before (a Marketplace Assistant question that stayed blank after the helper had read it). Sent as
 	// history, so it is redrawn and kept but never announced as something new.
 	if cards := first.cardChanges(); cards != nil {
 		logf("login cards changed=%d", countIDs(cards.Messages))

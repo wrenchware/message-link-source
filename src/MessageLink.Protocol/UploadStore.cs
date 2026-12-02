@@ -70,7 +70,7 @@ public sealed class UploadStore : IDisposable
     }
 
     /// <summary>
-    /// The longest file one upload may hold. By default the largest file any service here takes: Hermes's 100 MB (#240). The others take 50 MB at most,
+    /// The longest file one upload may hold. By default the largest file any service here takes: Hermes's 100 MB. The others take 50 MB at most,
     /// and each says so itself before a send.
     /// </summary>
     public long MaxUploadBytes { get; set; } = AgentReportRules.MaxFileBytes;

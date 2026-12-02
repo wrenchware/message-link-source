@@ -8,7 +8,7 @@ internal sealed partial class GoogleMediaBackend(GoogleMessagesBackend backend, 
 {
     private const int Limit = 50 * 1024 * 1024, Chunk = 256 * 1024;
     // What may be received and opened: the largest Google Messages sends, and the helper's own downloadLimit. A video over 50 MB could not be opened once
-    // the server, with no copy of its own, had to fetch it (2026-10-12). Sending stays at Limit.
+    // the server, with no copy of its own, had to fetch it. Sending stays at Limit.
     internal const int DownloadLimit = 100 * 1024 * 1024;
     private readonly SemaphoreSlim transfers = new(1);
     private readonly SemaphoreSlim downloadSlots = new(4);
@@ -50,7 +50,7 @@ internal sealed partial class GoogleMediaBackend(GoogleMessagesBackend backend, 
         // Preview-only photos are never served from disk: reaching the helper lets it ask the phone for the full size.
         var preview = attachment.Availability == "preview";
         // Read again pushes its thirty days out, so a picture still being looked at is not fetched from the phone again.
-        // An empty copy is a miss: one was kept for 30 days before DownloadAsync refused them (2026-10-19).
+        // An empty copy is a miss: one was kept for 30 days before DownloadAsync refused them.
         if (!preview && await disk.ReadAsync(profile, id, cancellationToken, renewFor: TimeSpan.FromDays(30)) is { Length: > 0 } saved)
         { await VerifyAsync(at,cancellationToken); return saved; }
         var queued = DateTimeOffset.UtcNow;
@@ -115,7 +115,7 @@ internal sealed partial class GoogleMediaBackend(GoogleMessagesBackend backend, 
             System.Text.Json.JsonElement response;
             try { response=await read(new {id=attachment.Id![13..],offset,thumbnail},token); }
             // The helper holds an attachment's reference only from handing its message out in this run, so after a restart
-            // or its map's clear-out an old photo or video answered media_unavailable (2026-10-12, a video sent before the
+            // or its map's clear-out an old photo or video answered media_unavailable (a video sent before the
             // Messages Server existed). It is re-learned once from the saved message it came from, then read once more;
             // a second miss, or one with nothing saved, is the answer as before.
             catch(InvalidOperationException unavailable) when(unavailable.Message=="media_unavailable" && offset==0 && !relearned)
@@ -129,7 +129,7 @@ internal sealed partial class GoogleMediaBackend(GoogleMessagesBackend backend, 
             ready ??= DateTimeOffset.UtcNow-began;
             var total=response.GetProperty("total").GetInt32();
             // A photo sent from this PC read back as zero bytes a minute after sending, was cached as the photo, and its tile and
-            // viewer failed on it from then on (2026-10-19). Nothing is cached from this, so the next read asks Google again.
+            // viewer failed on it from then on. Nothing is cached from this, so the next read asks Google again.
             if(total==0) throw new BackendException(BackendFailure.Unavailable,"This attachment came back empty. Try again shortly.");
             var next=response.GetProperty("next").GetInt32();
             var bytes=response.GetProperty("data").GetBytesFromBase64();

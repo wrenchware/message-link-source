@@ -953,7 +953,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     // here is still pending for: a newer category's rows were never the server's to give, so they are not its to drop.
     // `arrived`: when what brought the rows came (the event, the sync page); now when not given (a put's answer, a row read back).
     // `readBack`: rows ResolveAsync read back, taken whatever rev is held. That says nothing of whether this device held them before they were shared, so none
-    // of them is kept as a replaced copy (the read-here marks would fold an already-shared row back over another device's, #168).
+    // of them is kept as a replaced copy (the read-here marks would fold an already-shared row back over another device's).
     private async Task ApplyAsync(IReadOnlyList<SharedRow> rows, Meta? position, bool reset, string? profile, CancellationToken token, int version = ProtocolVersion.Current,
         long? arrived = null, bool readBack = false)
     {
@@ -986,7 +986,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                 // The space these rows are of: the position's when it moves the replica on (a snapshot of a new space), otherwise the replica's.
                 var epochNow = position?.Epoch ?? Scalar(connection, transaction, "SELECT epoch FROM meta WHERE id = 1") as string;
                 // Rows read back are taken whatever rev is held, and no longer left to be read back, in the step that takes them: a quit between the two would
-                // leave a row with no rev and nothing to read back, which the next sync offers as words this device held before the row was shared (#168).
+                // leave a row with no rev and nothing to read back, which the next sync offers as words this device held before the row was shared.
                 // One written again meanwhile is that write's to settle.
                 if (readBack)
                     foreach (var row in rows)
@@ -1332,7 +1332,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                     }
                 }
                 // The server's row the write lost to is taken by the apply below, in its own step, as a row read back: until then the key stays to be read
-                // back, so a quit in between reads it back at the next sync, and a load in between knows the row it reads is not the server's (#168).
+                // back, so a quit in between reads it back at the next sync, and a load in between knows the row it reads is not the server's.
                 else if (!more && current is not null)
                     Execute(connection, transaction, "INSERT INTO overtaken(key, rev) VALUES($key, $rev) ON CONFLICT(key) DO UPDATE SET rev = MAX(rev, excluded.rev)",
                         ("$key", sent.Key), ("$rev", current.Rev));

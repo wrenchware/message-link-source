@@ -3,7 +3,7 @@ using MessageLink.Core.Messaging;
 namespace MessageLink.Presentation.Services;
 
 /// <summary>
-/// A plain conversation's Merge dialog joining a merged conversation that already exists (2026-10-04). Until then only the
+/// A plain conversation's Merge dialog joining a merged conversation that already exists. Until then only the
 /// merged row's own Add could take a conversation in: from a plain row, the person's other conversations that were already
 /// merged were not offered at all, so the only way in was to find the merged row first. Now the dialog lists each merged
 /// conversation the plain one could join as a row of its own, the likeliest first, and choosing it adds the plain one (and

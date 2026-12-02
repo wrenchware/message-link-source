@@ -191,7 +191,7 @@ func submitText(ctx context.Context, req *gmproto.SendMessageRequest, send func(
 		result["error"] = reason
 	}
 	// Which refusal, for the app's send log: whether a refused send would have gone on a second try is not known yet (a photo
-	// refused with no reason went at once when sent again, 2026-11-19).
+	// refused with no reason went at once when sent again).
 	if outcome == "rejected" {
 		result["status"] = resp.GetStatus().String()
 	}

@@ -817,7 +817,7 @@ public sealed class SharedRow<T, TNote> where T : class
             // would fold that row in again over another device's that has let marks go since. Not with an earlier one: a write sent before the restart goes
             // again as it was, without the marks of the write queued behind it, which the seed alone still holds should that one lose. A copy's seed goes with
             // any write that carries it: one kept at a load over a waiting write (taken, by no write of this run's) goes with the first confirmation, since every
-            // write waiting then was made after the copy, over it, or holds the words the copy was taken from (#168).
+            // write waiting then was made after the copy, over it, or holds the words the copy was taken from.
             foreach (var held in kept.Where(change => change.Tag < tag || change.Seed && last || change.Copy is not null && change.Taken && change.WrittenTag <= tag).ToList())
             {
                 kept.Remove(held);

@@ -6,7 +6,7 @@
 // so the server's pinned certificate and device tokens are the same end to end, and its per-address pacing and its
 // home-network rule see each device as itself (NetworkServer's relay listener).
 //
-// The one exception is the server's page for a browser (owner, 2026-11-29): with --page-socket the node also listens on 443 with
+// The one exception is the server's page for a browser: with --page-socket the node also listens on 443 with
 // Tailscale's own certificate for its MagicDNS name (tsnet's ListenTLS, which fetches and renews it once the tailnet has HTTPS
 // certificates on), ends TLS here, and passes the plain HTTP to the server's page socket behind the same PROXY line and the same
 // owner check. Browsers trust that certificate, and the page's cookie there goes only to that name, which nothing else answers.

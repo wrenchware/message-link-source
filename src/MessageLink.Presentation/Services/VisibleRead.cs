@@ -75,7 +75,7 @@ public sealed class VisibleRead(ConversationViewModel history, ChatListViewModel
 
     // A cover is often closed on the way elsewhere: choosing another conversation closes New chat before that one opens. A read
     // scheduled then shows Google's read at once and undoes Mark unread and a snooze (ChatListViewModel.ApplyPendingRead), for
-    // a conversation the person was leaving (review, 2026-11-29). So uncovering waits for the uncovering to settle, and only a
+    // a conversation the person was leaving. So uncovering waits for the uncovering to settle, and only a
     // conversation still the one open is considered, by the same rule as any viewing activity.
     private CancellationTokenSource? uncovering;
 
@@ -124,7 +124,7 @@ public sealed class VisibleRead(ConversationViewModel history, ChatListViewModel
         Connected() && !history.IsBusy && !screen.Obscured && screen.AtNewest;
 
     // A focused window on an unlocked PC nobody is at read every new message in the open conversation, and the phone's
-    // notification for it cleared (owner, 2026-11-29, #179): away is the phone's own rule, so both agree on who is there.
+    // notification for it cleared: away is the phone's own rule, so both agree on who is there.
     private bool Present()
     {
         try { return ports.Present(); }
@@ -170,7 +170,7 @@ public sealed class VisibleRead(ConversationViewModel history, ChatListViewModel
     // A conversation whose service connected after it was last loaded shows what it held before the connection: a read then
     // would name the newest message on screen, not the newest there is, and what a service does with an older message is not
     // known (Google takes a conversation and a message). So it waits for the reload the connection starts, whose end reads
-    // again (HistorySettled), and at most ReloadWait, after which it reads as before (review, 2026-10-14).
+    // again (HistorySettled), and at most ReloadWait, after which it reads as before.
     public static readonly TimeSpan ReloadWait = TimeSpan.FromSeconds(15);
     private readonly Dictionary<string, long> serviceConnectedAt = new(StringComparer.Ordinal);
     private long historySettledAt;
@@ -205,7 +205,7 @@ public sealed class VisibleRead(ConversationViewModel history, ChatListViewModel
         var chat = chats.AllLoadedChats.FirstOrDefault(c => c.Id == chatId);
         var activityAtRead = chat?.LastActivity;
         // Only Google's read is shown before its service is asked, since Google keeps every read it is told. Another service's waits for its own yes below:
-        // shown first, an Instagram request, a spam thread or a missing Hermes profile flipped the row read and back again (2026-11-18, code review).
+        // shown first, an Instagram request, a spam thread or a missing Hermes profile flipped the row read and back again.
         var shownFirst = ports.ScopeOf(chatId) == ports.GoogleScope;
         var localAttempt = chat is null || !shownFirst ? 0 : chats.ApplyPendingRead(chatId, activityAtRead);
         var confirmed = false;
@@ -285,7 +285,7 @@ public sealed class VisibleRead(ConversationViewModel history, ChatListViewModel
             var anyRead = false;
             // Every member that will be read shows read at once, before the first service is told. The services are told one
             // after another, and a row used to stay bold until its own turn: Voice listed last in a four-service thread was
-            // shown read four seconds after opening (2026-10-08). One a service refuses is never shown read, so nothing
+            // shown read four seconds after opening. One a service refuses is never shown read, so nothing
             // flickers; one that fails is shown unread again, as before.
             var pending = new List<(ChatMessage Message, DateTimeOffset? Boundary, long Attempt, bool Known)>(targets.Count);
             try
@@ -301,11 +301,11 @@ public sealed class VisibleRead(ConversationViewModel history, ChatListViewModel
                     if (boundary is null && source?.LastActivity is { } newer && ports.PrivateReading()?.IsOn(message.ChatId) == true) boundary = newer;
                     // A read the service took and then lost (Messenger after the server's nightly restart) shows unread again. Known
                     // only while the list agrees: one conversation stayed bold for two days because this run remembered telling Messenger once
-                    // and never told it again (2026-10-22).
+                    // and never told it again.
                     var isKnown = !unreadNow.Contains(message.ChatId) && mergedAcknowledgements.Contains(profile + "\n" + MessageIdentity.Key(message));
                     bool allowed;
                     // One unavailable account (Google's check reads its chat) cannot stop the others being read: it counts as failed and
-                    // is never shown read, as when its own read failed (review, 2026-10-08).
+                    // is never shown read, as when its own read failed.
                     try { allowed = isKnown || await ports.Reads().CanMarkReadAsync(message.ChatId, request.Token); }
                     catch (OperationCanceledException) { throw; }
                     catch (Exception)
@@ -324,7 +324,7 @@ public sealed class VisibleRead(ConversationViewModel history, ChatListViewModel
                 }
                 // The members still unread are told first. Each is a round trip to its service (about 0.8 s through a server), told one after another,
                 // and opening another conversation stops the rest: a Voice missed call listed after four other members stayed bold for someone who
-                // moved on after two seconds, twice (2026-10-14, "stopped=left" after 2 of 5). The members already read follow; the order among each is kept.
+                // moved on after two seconds, twice ("stopped=left" after 2 of 5). The members already read follow; the order among each is kept.
                 pending = [.. pending.OrderByDescending(entry => unreadNow.Contains(entry.Message.ChatId))];
                 if (history.ActiveChatId != displayId || screen.Closed) { stopped = "left"; return; }
                 for (var i = 0; i < pending.Count; i++)
@@ -332,7 +332,7 @@ public sealed class VisibleRead(ConversationViewModel history, ChatListViewModel
                 shownMs = (long)clock.GetElapsedTime(began).TotalMilliseconds;
                 // Read once it was seen: the whole conversation was viewable just above, and leaving the window (the console's
                 // shortcut, a second after opening Mom) only stopped the services still waiting their turn, so the one listed
-                // first was read and the rest never were (2026-10-07). Only opening another conversation stops it now.
+                // first was read and the rest never were. Only opening another conversation stops it now.
                 for (var i = 0; i < pending.Count; i++)
                 {
                     var (message, boundary, attempt, isKnown) = pending[i];

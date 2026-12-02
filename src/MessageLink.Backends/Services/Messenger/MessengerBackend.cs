@@ -38,7 +38,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     internal static string? CookieIdentity(IReadOnlyDictionary<string,string> cookies) => cookies.TryGetValue("c_user", out var id) && id is { Length: > 0 } && id.All(char.IsAsciiDigit) ? ProviderAccounts.Identity("messenger", id) : null;
     // Whose the saved session is, for a sign-in into this slot (ProviderAccounts.BindAsync); null when nothing is saved or it can't be told. One that can't say
     // (unreadable, or with no account cookie) is told by the saved conversation list instead, which the slot's last connect wrote and its sign-out deletes
-    // with the session (#320). Not by the helper's account stores: they outlive a sign-out, so one can name an account removed from this slot long ago.
+    // with the session. Not by the helper's account stores: they outlive a sign-out, so one can name an account removed from this slot long ago.
     internal async Task<string?> SavedIdentityAsync()
     {
         var saved = await ReadSavedSessionAsync();
@@ -110,7 +110,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             // Signed out between the look and the read: nothing saved, as if the look had seen it.
             catch (Exception missing) when (missing is FileNotFoundException or DirectoryNotFoundException) { return MessengerSavedSession.Nothing; }
             // Held by another program (a scanner, a copy): a moment may free it, so it is read twice more. One still held after that is unusable, a sign-in
-            // stop, rather than a failure the launch's restore retries and then drops with no word to the person (#320).
+            // stop, rather than a failure the launch's restore retries and then drops with no word to the person.
             catch (IOException) when (attempt < 3) { await Task.Delay(SessionReadRetry * attempt); continue; }
             catch (IOException) { return new MessengerSavedSession.Unusable("held"); }
             catch (UnauthorizedAccessException) { return new MessengerSavedSession.Unusable("denied"); }
@@ -174,7 +174,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         // A saved session's cookies (adoptLegacy) are read again under this lock, whatever the caller read before taking it: a sign-out that held it meanwhile (a server's removal,
         // Settings' Sign out) has deleted the session, or a new sign-in has replaced it, and the caller's cookies would sign the old account back in behind either. Read
         // ahead of the refusal below: a session gone from here is no refusal of Facebook's.
-        // A session still there that can't be read (cut short, sealed elsewhere) is no sign-out: only signing in again replaces it (#316).
+        // A session still there that can't be read (cut short, sealed elsewhere) is no sign-out: only signing in again replaces it.
         if (adoptLegacy)
         {
             switch (await ReadSavedSessionAsync())
@@ -189,7 +189,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         }
         try { await ConnectHelperLockedAsync(cookies, cancellationToken, adoptLegacy); }
         // Facebook refused the saved session (at launch, in a recovery or a history restart): Messenger stops until the person signs in again, which the feed
-        // says as every service says it, so the server's state counts it as waiting on a sign-in (#305). Said once per refusal; nothing is tried again for it.
+        // says as every service says it, so the server's state counts it as waiting on a sign-in. Said once per refusal; nothing is tried again for it.
         catch (InvalidOperationException failure) when (adoptLegacy && MessengerFailure.IsLoginRefusal(failure.Message))
         {
             realtime.Writer.TryWrite(new(RealtimeKind.AuthenticationRequired));
@@ -744,7 +744,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             // A refusal is never taken as a deletion on its own: the helper's deleted flag also marks a stand-in a pairing
             // replaced, and forgetting one at once could erase the server's history of a conversation that was only renumbered
             // (4d4dcb04, taken back 2026-11-28 after review). It is only told apart from an outage, for the server's ledger,
-            // which forgets a conversation refused this way across two weeks (#326).
+            // which forgets a conversation refused this way across two weeks.
             catch (InvalidOperationException unknown) when (unknown.Message == "unknown_chat") { refused = true; }
             catch (Exception) { /* Fall back to the conversation already known. */ }
         }
@@ -959,7 +959,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
 
     // Read markers. Only a conversation this account can reply to is marked read, or an encrypted one whatever its
     // connection: with the encrypted connection away the helper still writes the thread watermark on the ordinary one,
-    // which is what clears it on Facebook's web and phone (it sent nothing at all before, 2026-10-22). Failure is quiet —
+    // which is what clears it on Facebook's web and phone (it sent nothing at all before). Failure is quiet —
     // a missed read marker is not worth interrupting anyone over.
     public Task<bool> CanMarkReadAsync(string chatId, CancellationToken cancellationToken = default)
     {

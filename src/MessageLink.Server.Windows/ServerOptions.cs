@@ -6,7 +6,7 @@ namespace MessageLink.Server.Windows;
 /// </summary>
 /// <param name="Quit">Ask the server of this data root to quit, and wait for it.</param>
 /// <param name="Background">
-/// The PC's own server, headless: started by a window of a root that runs its own server (it starts with Message Link only, owner 2026-11-22), or by mlink. It connects the accounts as
+/// The PC's own server, headless: started by a window of a root that runs its own server (it starts with Message Link only), or by mlink. It connects the accounts as
 /// <c>--restore</c> does, paced by the restore ledger, and is nobody's to stop but <c>--quit</c> (the tray's "Quit Message Link and server"), its own icon's Quit Message Link Server and the end of the session.
 /// </param>
 /// <param name="Restore">Reconnect the saved accounts the way a launch of the app does.</param>

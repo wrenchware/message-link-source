@@ -73,7 +73,7 @@ func (a *adapter) sendText(ctx context.Context, client *libgv.Client, chatID, te
 
 // One message, text or photo, sent exactly once with a new transaction id. A conversation Google has no thread for yet
 // (one started from New chat) is addressed by its number in the request's recipients, with no thread id: Google refused
-// a first message sent to the "t." id it would have (400, 2026-10-29). A conversation not yet known to be unstarted that
+// a first message sent to the "t." id it would have (400). A conversation not yet known to be unstarted that
 // Google refuses that way is tried once more by its number; the refusal means the first was certainly not sent.
 func (a *adapter) sendRequest(ctx context.Context, client *libgv.Client, req *gvproto.ReqSendSMS) (any, string) {
 	chatID := req.GetThreadID()

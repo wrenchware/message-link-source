@@ -342,7 +342,7 @@ The server's log: \`pct exec $ctid -- journalctl -u messages-server -f\`"
 }
 # Installs the package in the container with its own install.sh. The last command there leaves a marker this run named,
 # and the marker, not pct exec's exit code, says the install finished: on Proxmox VE 9.2 pct exec once exited non-zero
-# after an install that had finished, with nothing printed (2026-11-12).
+# after an install that had finished, with nothing printed.
 install_status=0
 install_note=""
 install_in_container() { # install_in_container <install.sh's flag, or empty>

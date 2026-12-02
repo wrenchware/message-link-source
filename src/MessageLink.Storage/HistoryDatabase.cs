@@ -403,7 +403,7 @@ public sealed partial class HistoryDatabase(string path, IStateProtector protect
                     }
                 }
                 // The loop ends without a cut when its last rows repeat a number (a reset's number is its last put's): whether anything lies past where it
-                // stopped is asked outright, or a page could take everything up to the store's number (review, 2026-10-30).
+                // stopped is asked outright, or a page could take everything up to the store's number.
                 if (!more)
                 {
                     using var after = connection.CreateCommand();

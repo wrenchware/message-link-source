@@ -159,7 +159,7 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     // The service switcher appears only when there is a meaningful choice. Account rows are added only for a
     // provider that actually exposes more than one account, so two filters means "all" plus one service.
     public bool HasMultipleSources => Filters.Count > 2;
-    // The pinned rows held above the scrolling list (Settings, "Freeze pinned conversations"; owner, 2026-11-23), in the
+    // The pinned rows held above the scrolling list (Settings, "Freeze pinned conversations"), in the
     // main inbox only. They stay in Chats too, where the window hides them, so selection, Up and Down and Ctrl+1–9 keep
     // the one list's order whether or not pins are frozen.
     public ObservableCollection<ChatItemViewModel> FrozenChats { get; } = [];
@@ -219,7 +219,7 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
         _ => true,
     };
     // Google Voice keeps every call as a thread of its own, and a business that called twice was two rows of "Voice call"
-    // (2026-10-27). A call answered, made or not picked up leaves nothing to do, so it has no row, unread or badge of its
+    // . A call answered, made or not picked up leaves nothing to do, so it has no row, unread or badge of its
     // own: Calls lists it with the rest. A missed call and a voicemail keep theirs. The phone's list follows the same rule.
     private bool Listed(ChatSummary chat) => Kind == ChatKind.Calls || !ShownUnread.IsQuietCall(chat);
     public void SetAccounts(IEnumerable<ChatAccount> accounts)
@@ -257,7 +257,7 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     public Task RefreshChosenAsync() => IsBusy ? Task.CompletedTask : LoadAsync(true);
     // A service that hands back a page it already gave has nothing more to give from where paging stands, so Load more
     // conversations then starts again from the newest page. That was the "Refresh to try again" the menu's Refresh
-    // conversations answered before it moved to Commands (2026-11-14).
+    // conversations answered before it moved to Commands.
     private bool restartPaging;
     [RelayCommand(CanExecute = nameof(CanLoadMore))]
     private Task LoadMoreAsync() => LoadAsync(restartPaging);

@@ -13,7 +13,7 @@ public static class DarkBackgrounds
     public static readonly IReadOnlyList<DarkBackground> All =
     [
         new(DefaultId, "Dark", new(0x20, 0x20, 0x20), new(0x14, 0x14, 0x14), new(0x2A, 0x2A, 0x2A), new(0x1A, 0x1A, 0x1A), new(0x46, 0x46, 0x46)),
-        // Microsoft Teams' dark surfaces (owner, 2026-11-25), the one set with the conversation lighter than the list and
+        // Microsoft Teams' dark surfaces, the one set with the conversation lighter than the list and
         // the search box lighter than the title bar, as the light theme now is. Listed second, under the default.
         new("charcoal", "Charcoal", new(0x12, 0x12, 0x12), new(0x1F, 0x1F, 0x1F), new(0x29, 0x29, 0x29), new(0x24, 0x24, 0x24), new(0x52, 0x52, 0x52)),
         // The surfaces up to 0.1.376.

@@ -4,7 +4,7 @@ namespace MessageLink.App.Services.Messenger;
 
 // When connecting Messenger turns encrypted conversations on by itself. Most Messenger conversations are end-to-end
 // encrypted and stay read-only until this PC is registered as one of the account's Messenger devices, which was a
-// separate Settings button a newcomer had no reason to look for. I decided (2026-10-02) that a new sign-in does
+// separate Settings button a newcomer had no reason to look for. I decided that a new sign-in does
 // it straight away. Only a new sign-in: a launch that restores a saved session, a recovery after a helper stopped and a
 // restart from Connection health never do, so a PC whose owner chose not to register it stays as it is. It is asked
 // once and never repeated by itself: a registration whose answer did not arrive may still have happened, and the
@@ -32,7 +32,7 @@ internal static class MessengerEncryptedAuto
     public const string StillWaiting = "Still waiting for Facebook to register this PC as a Messenger device. This can take up to two minutes.";
 
     // No answer is not a refusal: Facebook may have registered this PC after all, so the card does not say it didn't
-    // (2026-10-04). Said after a new sign-in and by the Settings button alike.
+    // . Said after a new sign-in and by the Settings button alike.
     public const string NoAnswer = "Facebook didn't answer in time, so encrypted conversations may not have turned on. " +
         "Sign in to Messenger again on your Message Link Server's page to try again.";
 

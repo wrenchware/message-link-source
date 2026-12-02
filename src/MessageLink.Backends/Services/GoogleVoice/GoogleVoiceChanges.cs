@@ -24,7 +24,7 @@ internal static class GoogleVoiceChanges
         if (changed.Length > 0) realtime.TryWrite(new(RealtimeKind.ChatChanged, null, changed, null, received));
     }
 
-    // A conversation this account deleted (2026-10-04). Its summary and its messages leave memory before the deletion is
+    // A conversation this account deleted. Its summary and its messages leave memory before the deletion is
     // announced, and a list read that began earlier cannot put the summary back, so nothing reacting finds it again.
     public static void Deleted(string accountKey, string chatId, GoogleVoiceChatReads reads, MessageLink.Presentation.Services.MessageLookupCache messages,
         ChannelWriter<RealtimeEvent> realtime, DateTimeOffset received)

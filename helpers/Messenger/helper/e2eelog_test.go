@@ -8,7 +8,7 @@ import (
 )
 
 // A failed upload's error names the address it went to, and whatsmeow's upload address carries the upload's own
-// authorisation in its query string. None of that may reach the log (security review, 2026-10-11).
+// authorisation in its query string. None of that may reach the log.
 func TestScrubRemovesUploadAddressSecrets(t *testing.T) {
 	secret := "AbCdEfGhIjKlMnOpQrStUvWx-_0123"
 	cases := []string{

@@ -493,8 +493,8 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Profil
             case ScheduledCommandStatus.Done:
                 await DroppedAsync(id, item.ChatId, at).ConfigureAwait(false);
                 await TookAsync(id, item.ChatId, at).ConfigureAwait(false);
-                // Taken back, but whether some of it went first can't be told: the words come back as a copy, never as the whole message none of which went (owner, 2026-12-01, #285).
-                // Its files with them: the server holds nothing of it now, so this PC's are their only copy (review).
+                // Taken back, but whether some of it went first can't be told: the words come back as a copy, never as the whole message none of which went.
+                // Its files with them: the server holds nothing of it now, so this PC's are their only copy.
                 if (result is { Item: null, WordsLost: true }) throw new ScheduledEditUnresolvedException(words, PartlySentCopySentence, filesBack: true);
                 return result.Item?.Item ?? words;
             // The words travel in the exception, which is thrown at once; the stand-in has nothing more to ask.
@@ -577,7 +577,7 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Profil
         if (!await at.StillAsync().ConfigureAwait(false)) return false;
         HostedScheduledRow? row = null;
         // Looked up in what is drawn for the epoch it was checked for: a change of profile on another thread since draws another, and a miss must not become a create
-        // under the new one. What is left is the instant between this and the link's own reading of the credential for the command (#146, accepted residual risks).
+        // under the new one. What is left is the instant between this and the link's own reading of the credential for the command (accepted residual risks).
         lock (gate) { if (For(at) is not { } shown) return false; if (shown.Replica.FirstOrDefault(found => found.Item.Id == MovedId(local)) is { } held) row = held; }
         if (row is null)
         {

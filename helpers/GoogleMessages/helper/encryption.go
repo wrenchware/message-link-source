@@ -6,7 +6,7 @@ import (
 )
 
 // Whether Google reports that this message went end-to-end encrypted. libgm names no such field. Found by comparison
-// (2026-09-27, 0.1.314's per-message signals): the status of every RCS message in conversations the phone and Messages
+// (0.1.314's per-message signals): the status of every RCS message in conversations the phone and Messages
 // for Web show as encrypted carries thirdCode 1 and an undeclared field 8 of 1 or 2 (2 alongside the newer protocol's
 // conversation marker), in a group only the messages after its switch to encryption do, and no SMS or MMS message ever
 // does. Anything else is not a claim: an unknown value of field 8 says nothing.

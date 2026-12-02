@@ -63,7 +63,7 @@ internal sealed class LinuxServerAdmin(LinuxServerAdmin.Parts parts) : MessageLi
     {
         var accounts = new List<ServerAccount>();
         if (parts.GoogleRuns && parts.GooglePaired())
-            // A pairing removed on the phone, or a sign-in Google refused, is Saved ("not connected"), not Paired (as WindowsServerAdmin, 2026-11-22).
+            // A pairing removed on the phone, or a sign-in Google refused, is Saved ("not connected"), not Paired (as WindowsServerAdmin).
             accounts.Add(new(ServerAccountProviders.GoogleMessages, parts.GoogleConnected() ? ServerAccountStates.Connected
                 : parts.GoogleNeedsSignIn?.Invoke() == true ? ServerAccountStates.Saved : ServerAccountStates.Paired, Removable: parts.GoogleRemove is not null, Name: parts.GoogleNumber?.Invoke()));
         var messenger = parts.Messenger.State;
@@ -88,7 +88,7 @@ internal sealed class LinuxServerAdmin(LinuxServerAdmin.Parts parts) : MessageLi
             case ServerAccountProviders.GoogleMessages:
                 return Told(await RemoveGoogleAsync(cancellationToken).ConfigureAwait(false), "google-reset", null);
             case ServerAccountProviders.GoogleVoice:
-                // What the server kept of the number goes with the sign-out, only when the number is gone: a sign-in of it again meanwhile keeps its own (#321).
+                // What the server kept of the number goes with the sign-out, only when the number is gone: a sign-in of it again meanwhile keeps its own.
                 return await RemoveVoiceAsync(key).ConfigureAwait(false);
             case ServerAccountProviders.Messenger:
             case ServerAccountProviders.Instagram:
@@ -116,7 +116,7 @@ internal sealed class LinuxServerAdmin(LinuxServerAdmin.Parts parts) : MessageLi
             parts.Log("server account remove refused provider=google-voice reason=unknown");
             throw new InvalidOperationException(AccountRemoveWords.Unknown);
         }
-        // A saved number that never came back at the start is signed out as a listed one is (#309).
+        // A saved number that never came back at the start is signed out as a listed one is.
         if (!parts.Voice.KnownAccountKeys.Contains(key, StringComparer.Ordinal))
         {
             parts.Log("server account remove provider=google-voice outcome=none");

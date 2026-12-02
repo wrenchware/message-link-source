@@ -41,7 +41,7 @@ internal sealed partial class WindowsServerStartup : IDisposable
         var version = typeof(WindowsServerStartup).Assembly.GetName().Version?.ToString(3) ?? "dev";
         var protector = new WindowsStateProtector();
         // Before anything can open a profile or a page sign-in make one (the pipe and the page open after this): the Voice profiles no saved number names
-        // go, as on Linux (#315). A sweep that fails leaves them for the next start.
+        // go, as on Linux. A sweep that fails leaves them for the next start.
         try { GoogleProfileSweep.SweepVoiceAsync(protector, log).GetAwaiter().GetResult(); }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { log($"browser sweep failed reason={failure.GetType().Name}"); }
         var platform = new ServerPlatform(protector, new WindowsPhotoReencoder(),

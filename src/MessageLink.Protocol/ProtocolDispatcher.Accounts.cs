@@ -83,7 +83,7 @@ public sealed partial class ProtocolDispatcher
         return new Done();
     }
 
-    // ---- Where an account changes (owner, 2026-11-03) ----
+    // ---- Where an account changes----
 
     // A server's accounts are connected and removed on its page, so no device changes one over the door: not a sign-in handed up, one in the server's own browser, a pairing by QR code,
     // a sign-out, or registering the server as a Messenger device. Every paired device keeps what keeps an account connected with what the server already holds: a restore, Instagram's
@@ -188,7 +188,7 @@ public sealed partial class ProtocolDispatcher
         routes[ProtocolMethods.AccountsVoiceAdd] = PageOnly(ProtocolMethods.AccountsVoiceAdd, AccountMutation<IGoogleVoiceAccounts, VoiceAddParams, GoogleVoiceAccountState>(
             s => s.VoiceAccounts, (port, p, ct) => port.AddAsync(p.Cookies, p.ProfileId, ct)));
         routes[ProtocolMethods.AccountsVoiceSignOut] = PageOnly(ProtocolMethods.AccountsVoiceSignOut, Mutation<IGoogleVoiceAccounts, VoiceSignOutParams, Done>(s => s.VoiceAccounts,
-            // What the server kept of the number goes with the sign-out itself, only when it is gone (GoogleVoiceAccounts.Forget, #321).
+            // What the server kept of the number goes with the sign-out itself, only when it is gone (GoogleVoiceAccounts.Forget).
             (_, port, p, _, _) => Coded(() => Void(port.SignOutAsync(p.Key))), null, true));
 
         // ---- What the proxies once asked the object in this process ----

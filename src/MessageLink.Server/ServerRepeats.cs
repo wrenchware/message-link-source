@@ -42,7 +42,7 @@ internal sealed class ServerRepeats : IRepeatCommands, IDisposable
         space = store.View<RepeatingSend>(SharedCategories.Repeat, repeat => repeat is { Id.Length: > 0, ChatId.Length: > 0 } ? repeat.Id : null);
         this.prompts = prompts;
         this.clock = clock ?? TimeProvider.System;
-        // The server's own time zone (the container's TZ on Unraid), as the owner chose (2026-11-14).
+        // The server's own time zone (the container's TZ on Unraid), as the owner chose.
         this.zone = zone ?? this.clock.LocalTimeZone;
         this.log = log ?? (_ => { });
     }

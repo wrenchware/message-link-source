@@ -127,7 +127,7 @@ internal sealed class InstagramIdentity(string accountKey, AccountNamespace? slo
     {
         var at = DateTimeOffset.FromUnixTimeMilliseconds(chat.At);
         // Who wrote the newest message and which side it is on, from the newest message itself when the helper sends it: without them the phone drew
-        // the owner's own last message as a received one, which moved across when the conversation's messages came (swap audit, 2026-10-27).
+        // the owner's own last message as a received one, which moved across when the conversation's messages came.
         var last = chat.Last is { Id.Length: > 0 } newest ? newest : null;
         var preview = string.IsNullOrWhiteSpace(chat.Preview) ? null
             : new ChatMessage(Chat(chat.Id) + ":preview", Chat(chat.Id), last is null ? "" : Person(last.Sender), last?.Name, at, "", chat.Preview, "text",
@@ -378,7 +378,7 @@ internal sealed class InstagramReadBudget(int perHour)
 
     /// <summary>
     /// Takes a read when there is one, leaving at least <paramref name="leaveFree"/> of the hour's reads for others: the check and the take are one step,
-    /// so a read taken meanwhile cannot slip a claim past what it leaves (#88).
+    /// so a read taken meanwhile cannot slip a claim past what it leaves.
     /// </summary>
     public bool TryTake(DateTimeOffset now, int leaveFree = 0)
     {
@@ -565,7 +565,7 @@ internal static class InstagramMarkRead
 
 /// <summary>
 /// The conversations whose last read Instagram did not take, and when. The next one for the same conversation waits
-/// <see cref="RetryAfterFailure"/> (owner, 2026-10-22): a read that failed is tried again only on the next look at the
+/// <see cref="RetryAfterFailure"/>: a read that failed is tried again only on the next look at the
 /// conversation, and a refusing or throttled Instagram is never asked faster than this.
 /// </summary>
 internal sealed class InstagramReadFailures

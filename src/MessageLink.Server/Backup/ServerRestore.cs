@@ -91,7 +91,7 @@ internal enum RestoreRefusal
 /// finishes; while that backup can't be opened the server does not start (<see cref="RestoreRefusal.BackupUnreachable"/>). The server opens nothing in between.</para>
 /// <para><b>Every copy starts over.</b> The shared state and the whole history are made anew under new epochs, and the list's revisions are not carried: every client's
 /// copy from before the restore names an epoch the server no longer has, so it is read again whole (the history's start-over). Every scheduled send that has not gone
-/// is held as not sent for the person to send or drop (owner, 2026-11-01); the refused sends are never carried, so no send is repeated.</para>
+/// is held as not sent for the person to send or drop; the refused sends are never carried, so no send is repeated.</para>
 /// <para><b>A PC's backup</b> brings no identity: its Messenger history and its choices wait (<c>Restore/pending</c>) until the accounts they belong to are signed in
 /// again, and are then taken in once (<see cref="PendingImports"/>).</para>
 /// <para>Logged as <c>server restore ...</c> with fixed words and counts; never a file name, a password or a device's name.</para>
@@ -233,14 +233,14 @@ internal static class ServerRestore
                 .ConfigureAwait(false);
         }
         // Whatever stopped it, the journal says what is left (read below): a failure before the list of moves has already ended the plan. Moves that stopped refuse
-        // whatever the files read now: a list File.Exists can't see for an I/O error must not open stores that are part replaced (review, 2026-11-30).
+        // whatever the files read now: a list File.Exists can't see for an I/O error must not open stores that are part replaced.
         catch (Exception failure)
         {
             log($"server restore failed type={failure.GetType().Name}");
             movesStopped = failure is RestoreUnfinishedException;
         }
         if (!movesStopped && Pending(paths) is PendingRestore.None or PendingRestore.PlanWaiting) return new RestoreStart.Open(outcome);
-        // The rerun's mark says why, even beside a reset that stopped too (review, 2026-11-30): the backup is still wanted.
+        // The rerun's mark says why, even beside a reset that stopped too: the backup is still wanted.
         return new RestoreStart.Refused(Has(paths, RerunFile) ? RestoreRefusal.BackupUnreachable : RestoreRefusal.Unfinished);
     }
 
@@ -264,7 +264,7 @@ internal static class ServerRestore
                 }
                 return Reset(paths, keep ?? new HashSet<string>(StringComparer.Ordinal), time, log);
             // A rerun once begun is made whatever its list says: stores were part replaced before it, so the plain path (refused when in use, ended when the backup is gone)
-            // must never run in its place (review, 2026-11-29).
+            // must never run in its place.
             case PendingRestore.WaitsForBackup:
                 return await RerunAsync(paths, protector, folder, planPath, commitPath, log, time, restorePagePassword, cancellationToken).ConfigureAwait(false);
             case PendingRestore.MovesUnfinished:
@@ -279,7 +279,7 @@ internal static class ServerRestore
                         log($"server restore finished resumed=yes moves={left.Moves.Count}");
                         return left.Outcome;
                     }
-                    // A file a stop lost on its way, the staged copy gone and its place without it: the restore is made again from its backup (owner, 2026-11-29),
+                    // A file a stop lost on its way, the staged copy gone and its place without it: the restore is made again from its backup,
                     // which the plan still names. Recorded first, so a stop during the rerun reruns again rather than finishing a list that lost a file.
                     catch (RestoreLostException)
                     {
@@ -383,7 +383,7 @@ internal static class ServerRestore
         return plan is { Version: 1, File.Length: > 0, Password.Length: > 0 } ? plan : null;
     }
 
-    // The copy the page prepared, or the backup itself in the backups folder when that copy is gone (review, 2026-11-29): the same file, as a share's is copied whole.
+    // The copy the page prepared, or the backup itself in the backups folder when that copy is gone: the same file, as a share's is copied whole.
     private static string? BackupOf(ServerBackupPaths paths, string? folder, RestorePlan plan) =>
         (plan.PreparedFile is { } prepared ? PathOf(Path.Combine(paths.Restore, "downloads"), prepared) : null) ?? PathOf(folder, plan.File);
 
@@ -396,7 +396,7 @@ internal static class ServerRestore
         // Each staged folder with every folder above it: a folder made for the restore (the keys volume's restore-staged) is an entry in its parent.
         DiskFlush.Folders(RestoreStaging.Folders(paths).Where(Directory.Exists));
         // What each place holds once its move is made, so a move found made at a later start is one whose place holds the backup's file, not one a stop lost while
-        // the old file stayed there (review, 2026-11-29).
+        // the old file stayed there.
         var moves = new List<RestoreMove>();
         foreach (var move in built.Moves) moves.Add(move with { Digest = await DigestAsync(protector, move).ConfigureAwait(false) });
         built = built with { Moves = moves };
@@ -424,7 +424,7 @@ internal static class ServerRestore
         !File.Exists(move.From) && File.Exists(move.To) && (move.Digest is null || Digest(move.To) == move.Digest);
 
     // Only what was written is listed. A store the backup held nothing for is never made (state.db with no rows), and its move, listed with no staged file, read
-    // on a replay as a move already made (review, 2026-11-18): such a store is emptied instead, as the backup's was. Any other file missing is a staging that
+    // on a replay as a move already made: such a store is emptied instead, as the backup's was. Any other file missing is a staging that
     // failed, before anything moved.
     private static RestoreCommit OnlyStaged(RestoreCommit commit)
     {
@@ -459,7 +459,7 @@ internal static class ServerRestore
     public static bool CancelPending(ServerBackupPaths paths)
     {
         // By the files, not Pending: a reset chosen beside moves that began (a PC server that stopped waiting for the window's restore) outranks them there, and
-        // calling it off would take the plan a rerun needs with it (review, 2026-11-30).
+        // calling it off would take the plan a rerun needs with it.
         if (Has(paths, CommitFile) || Has(paths, RerunFile)) return false;
         foreach (var name in new[] { ResetFile, PlanFile })
             if (File.Exists(Path.Combine(paths.Restore, name))) File.Delete(Path.Combine(paths.Restore, name));
@@ -602,7 +602,7 @@ internal static class ServerRestore
             throw new RestoreLostException();
         // A move whose staged file is gone was made, and moves come only after the deletes: those were done, and done again they would delete what the move put
         // there (the pending folder's pages). The rewritten list's rename is not on the disk until its folder is, and a power cut can lose it while a later move
-        // stays (review, 2026-11-18).
+        // stays.
         if (commit.Deletes.Count > 0 && !commit.Moves.Any(move => !File.Exists(move.From)))
         {
             foreach (var path in commit.Deletes)

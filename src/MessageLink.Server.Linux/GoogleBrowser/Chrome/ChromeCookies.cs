@@ -103,7 +103,7 @@ internal sealed class ChromeCookieStore : IChromeCookieSource
         {
             var before = Stamp(source);
             // A journal or log an earlier attempt copied, which Chrome has since removed, must not stay beside this attempt's database: SQLite would roll the newer copy
-            // back with it (code review 2026-10-11).
+            // back with it.
             foreach (var suffix in new[] { "-journal", "-wal", "-shm" }) File.Delete(copy + suffix);
             CopyShared(source, copy);
             foreach (var suffix in new[] { "-journal", "-wal" })

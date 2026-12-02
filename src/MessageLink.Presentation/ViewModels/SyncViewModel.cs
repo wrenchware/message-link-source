@@ -282,7 +282,7 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
                 var keeping = sync.keptCopies is not null && (closed.Count > 0 || closedFull);
                 if (keeping) await sync.keptCopies!.BeforeWindowsAsync(Sender, closed, closedFull, token);
                 // The windows are taken once the first half is done: a window that opened a conversation during its lookups drew a copy a
-                // receipt there had not reached yet, which no later batch names again (2026-11-29). One opened or closed after this is picked
+                // receipt there had not reached yet, which no later batch names again. One opened or closed after this is picked
                 // up by the next batch; one closed is forgotten.
                 var conversations = sync.Conversations();
                 caughtUp.IntersectWith(conversations.Select(window => window.History));

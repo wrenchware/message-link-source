@@ -18,7 +18,7 @@ public enum ConversationMenuItem
 public sealed record NameOffer(string Label, bool Remove);
 
 /// <summary>
-/// The order and groups of a conversation's menu (owner, 2026-11-30, #195): where it is shown, then what is kept about it on every device, then what
+/// The order and groups of a conversation's menu: where it is shown, then what is kept about it on every device, then what
 /// it is called and who it is, then what leaves Message Link, then Delete alone. An item offered only for some conversations sits in the group it
 /// belongs to (a Messenger conversation's web page beside Shared content, Hermes' New conversation in the first group, Not spam where Block would be).
 /// Also the custom name's words, which the list's menu and the conversation header's share: "custom name", never Rename, which Messenger's Rename

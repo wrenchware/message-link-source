@@ -7,7 +7,7 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services.Hermes;
 
-// Every turn is a Hermes run (owner, 2026-11-29). Hermes admits it durably and runs it whether or not anyone reads its events, so the run's id, the cursor into
+// Every turn is a Hermes run. Hermes admits it durably and runs it whether or not anyone reads its events, so the run's id, the cursor into
 // its events and the id its reply takes are saved with the owner's message before anything else: a broken connection resumes the events from the cursor, and a
 // server start follows every run still open, read-only. When Hermes no longer keeps the events (300 s after a run starts with no reader, or after Hermes
 // restarts) the run's status is asked on FollowSteps until it ends, for up to FollowFor, and its whole output replaces whatever showed. A run Hermes lost in a
@@ -82,7 +82,7 @@ internal sealed partial class HermesBackend : IHermesReplies
                 // A refusal the send hasn't answered yet goes back to it (SendAsync takes the message out); an unknown outcome is never a refusal.
                 var answered = !accepted.TrySetResult(unknown ? null : failure) || unknown;
                 // Refused for certain: an end that couldn't be saved is tried once more as the refusal it is, never ended again as uncertain (TurnAsync's
-                // catch), which once said a message the send had just taken back may have reached Hermes (#211). Still unsaved, the thread stays as it was
+                // catch), which once said a message the send had just taken back may have reached Hermes. Still unsaved, the thread stays as it was
                 // saved, and a start reads its unstarted run as it reads any.
                 var outcome = HermesTurn.Refused(failure.Failure, answered);
                 for (var tries = 1; ; tries++)
@@ -326,7 +326,7 @@ internal sealed partial class HermesBackend : IHermesReplies
         return (false, null);
     }
 
-    // A run Hermes lost in a crash, closed so the session goes on (owner, 2026-11-29). True once Hermes closed it; false to ask again on the next step.
+    // A run Hermes lost in a crash, closed so the session goes on. True once Hermes closed it; false to ask again on the next step.
     private async Task<bool> ResolveAsync(Uri address, string profile, string key, string runId, HermesRunStatus unknown)
     {
         if (unknown.AdmissionId is not { } admission || unknown.Generation is not { } generation) return false;
@@ -399,7 +399,7 @@ internal sealed partial class HermesBackend : IHermesReplies
             messages.Add(note);
             changed.Add(note.Id);
         }
-        // The thread itself when nothing was settled (only runs to follow): nothing to save as it opens (code review of #260).
+        // The thread itself when nothing was settled (only runs to follow): nothing to save as it opens.
         return changed.Count == settled ? thread : thread with { Messages = messages };
     }
 

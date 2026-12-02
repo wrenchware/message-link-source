@@ -4,7 +4,7 @@ using System.Globalization;
 namespace MessageLink.Server.Linux;
 
 /// <summary>
-/// Chrome's own sandbox in the container (an external security review, 2026-10-11). Chrome runs as the server's account, which can read the keys volume, so a page's code that broke out of a
+/// Chrome's own sandbox in the container (an external security review). Chrome runs as the server's account, which can read the keys volume, so a page's code that broke out of a
 /// renderer is the whole server's secrets unless the renderer is sandboxed. The sandbox needs unprivileged user namespaces, which Docker's default seccomp profile refuses a container with no
 /// capability (<c>docker/messages-server/chrome-seccomp.json</c> allows them, and install-unraid.sh uses it by default; the Community Applications template uses
 /// <c>seccomp=unconfined</c>, as a template cannot place that file on the Docker host). Two things are done here, neither of which can be a guess:
@@ -89,7 +89,7 @@ internal static class ChromeSandbox
     }
 
     // Chrome rewrites its children's command lines into one space-separated title, so the arguments are split on spaces as well as on NULs: split on
-    // NULs alone, the server found 16 processes and no --type= among them (2026-10-12).
+    // NULs alone, the server found 16 processes and no --type= among them.
     private static string? TypeOf(Sample sample) =>
         sample.CommandLine.Split(['\0', ' '], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(argument => argument.StartsWith("--type=", StringComparison.Ordinal))?["--type=".Length..];
 
@@ -146,7 +146,7 @@ internal static class ChromeSandbox
 
     /// <summary>
     /// Chrome's processes, read from /proc: the process group's, and every process descended from one of them. The sandbox's zygote starts a session of its own, so its renderers are
-    /// in another group, and reading the group alone found none (the server said <c>sandbox=unknown renderers=0</c> for a sandboxed Chrome, 2026-10-12). Whatever cannot be read is left out.
+    /// in another group, and reading the group alone found none (the server said <c>sandbox=unknown renderers=0</c> for a sandboxed Chrome). Whatever cannot be read is left out.
     /// </summary>
     public static IReadOnlyList<Sample> SampleGroup(int group, string proc = "/proc")
     {
@@ -202,7 +202,7 @@ internal static class ChromeSandbox
                 if (!line.Contains("sandbox=unknown", StringComparison.Ordinal)) break;
             }
             log(line);
-            // Still no renderer found for a Chrome that was showing pages (2026-10-12, after following descendants too): what was found, by kind, says where they went.
+            // Still no renderer found for a Chrome that was showing pages (after following descendants too): what was found, by kind, says where they went.
             if (line.Contains("sandbox=unknown", StringComparison.Ordinal)) log(Census(samples));
         }
         catch (OperationCanceledException) { }

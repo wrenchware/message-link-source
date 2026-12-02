@@ -15,9 +15,9 @@ public sealed class MergedChatReader(IChatReader source, MergedConversations mer
     private const int PageSize = 80;
     // A merge's newest page ends where one service's first page runs out, once it holds this many rows: going on meant
     // asking that service for its next page only after every first page was back, about 450 ms in series on every open
-    // (Google's page is 50 rows; 2026-10-01). The rows past that point come with scrolling up, as older pages always did.
+    // (Google's page is 50 rows). The rows past that point come with scrolling up, as older pages always did.
     private const int EnoughToOpen = 30;
-    // Older history from Google Messages is the phone's: each 50-row page is a round trip of 0.3–1.1 s (2026-10-07), and
+    // Older history from Google Messages is the phone's: each 50-row page is a round trip of 0.3–1.1 s, and
     // an 80-row merged page can need two in a row. Once somebody is scrolling back, the next older rows are read while
     // they read this page, so the trip is behind them rather than in front. Google only: the other services answer older
     // pages from memory, and Instagram's are network reads its account rules keep to what the user asks for. Never the

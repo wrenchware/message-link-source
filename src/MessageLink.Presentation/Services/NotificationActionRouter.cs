@@ -10,7 +10,7 @@ public sealed class NotificationActionRouter(INotificationStore store, IAccessTo
     NotificationSnoozeService? snoozeReminders = null)
 {
     /// <summary>
-    /// Puts the words of a reply certainly not sent in their conversation's draft, answering whether they are there: typing them again was the only way back (audit, 2026-11-01). Set by a
+    /// Puts the words of a reply certainly not sent in their conversation's draft, answering whether they are there: typing them again was the only way back. Set by a
     /// window. A process with none, started only for this action, says what it always has. Never for an uncertain outcome: words in a draft read as unsent, and could go twice.
     /// </summary>
     public Func<string, string, Task<bool>>? KeepNotSentWords { get; set; }

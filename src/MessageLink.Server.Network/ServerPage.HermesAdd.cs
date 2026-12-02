@@ -8,7 +8,7 @@ namespace MessageLink.Server.Network;
 
 // Add an assistant in one command (docs/research/hermes-reports-plan.md, "Add an assistant in one command"; PROVIDERS.md, Hermes): the page asks for a
 // Hermes profile's name and the password, then shows one command to run where Hermes runs, as reports' setup does (ServerPage.ReportSetup.cs). Its installer
-// gives the profile an API key when it has none (a key it has is kept, owner 2026-11-16, so other clients of the profile keep working), checks it with Hermes,
+// gives the profile an API key when it has none (a key it has is kept, so other clients of the profile keep working), checks it with Hermes,
 // and sends it with the one-time code over the connection pinned to this server; the server adds the profile once Hermes takes the key at an address the
 // server reaches, then reports are turned on in the same run. The key never shows on a page or in a command line. Typing the address and key stays, as
 // "Set up manually instead" (/hermes).

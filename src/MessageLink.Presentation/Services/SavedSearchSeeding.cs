@@ -6,7 +6,7 @@ namespace MessageLink.Presentation.Services;
 /// Puts the saved copies of recent Instagram and Google Voice conversations into the search catalogue, so search finds
 /// their messages after a restart before each conversation is opened again. Those services have no history of their own
 /// on this PC to search (Google's archive and Messenger's helper store answer for theirs), and the catalogue held only
-/// what this session had read: everything in them was unfindable until opened (2026-10-02).
+/// what this session had read: everything in them was unfindable until opened.
 /// </summary>
 /// <remarks>
 /// Only conversations the list shows, newest first, a bounded number per service connection, and only copies already

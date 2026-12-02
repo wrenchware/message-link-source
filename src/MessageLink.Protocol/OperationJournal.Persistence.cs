@@ -11,7 +11,7 @@ namespace MessageLink.Protocol;
 //     "transient":true,"outcomeUnknown":true,"done":true}}]}
 // `since` is RemembersFrom's own moment. A blob without it (written before it was kept) is trusted from its load only: entries may have been dropped for room before.
 // A failure keeps its code and never its sentence: some sentences name a contact ("You and <name> have no Instagram conversation
-// yet", review 2026-10-08). After a restart the code is answered with a fixed sentence.
+// yet"). After a restart the code is answered with a fixed sentence.
 // `at` is when a running entry started and when a finished one finished; finished entries come first, oldest first. An entry never
 // holds the request: only its fingerprint (a hash), the state and the answer. A result is kept only when it is plain ids or a number
 // (KeepsResult), because the answers of some mutations carry a chat with its latest message and its people.
@@ -182,9 +182,9 @@ public sealed partial class OperationJournal
         { ScheduledStatuses.Done, ScheduledStatuses.Conflict, ScheduledStatuses.AlreadySending, ScheduledStatuses.Refused, ScheduledStatuses.Retired };
 
     // A scheduled command's answer, kept as its status word, id and rev without its sentence or words: dropped whole, a `refused` create whose answer was lost
-    // read after a restart as done without a result, which a phone takes as kept and clears the draft for (review, 2026-11-18). Words dropped from a done edit leave
+    // read after a restart as done without a result, which a phone takes as kept and clears the draft for. Words dropped from a done edit leave
     // textLost: without it, a stand-in's discard that took back a message the server made read as one that closed an id it never made, and a phone asked for all of the
-    // message again, sending twice what another device had already sent (#251). Null for anything else.
+    // message again, sending twice what another device had already sent. Null for anything else.
     private static byte[]? ScheduledOutcome(byte[] result)
     {
         try

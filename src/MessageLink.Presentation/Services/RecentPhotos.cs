@@ -3,7 +3,7 @@ using MessageLink.Core.Messaging;
 namespace MessageLink.Presentation.Services;
 
 /// <summary>
-/// Warms the newest photos of the conversations used most recently, once the app has settled after launch (2026-10-04).
+/// Warms the newest photos of the conversations used most recently, once the app has settled after launch.
 /// IncomingPhotos prepares what arrives and what a catch-up names; this is the rest: the last few pictures already in the
 /// conversations at the top of the list, which opening one would otherwise download first.
 /// </summary>

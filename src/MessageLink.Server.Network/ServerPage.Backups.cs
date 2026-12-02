@@ -47,7 +47,7 @@ internal sealed partial class ServerPage
 
     private static bool HasBackups(ServerPage page) => page.backups is not null;
 
-    // What became of a folder typed on the card, said on the card: at the top of the page, above where it jumps to, it went unseen and the box looked as if nothing had happened (2026-11-02).
+    // What became of a folder typed on the card, said on the card: at the top of the page, above where it jumps to, it went unseen and the box looked as if nothing had happened.
     private static string? FolderWords(string? done) => done switch
     {
         "backup_folder" => "Backups go to that folder now.",
@@ -515,7 +515,7 @@ internal sealed partial class ServerPage
             if (problem is not null) body.Append(Problem(problem));
             body.Append(Para("This signs every account out of the server and deletes everything it holds: conversations, settings and paired devices. Backups in the backups folder are kept. The server starts again empty, ready to restore a backup or to be set up as new."))
                 .Append(Para(ResetLeavesTailnet
-                    // A PC's own server (owner, 2026-11-22): the reset PC leaves the tailnet console; Message Link on this PC still opens the page.
+                    // A PC's own server: the reset PC leaves the tailnet console; Message Link on this PC still opens the page.
                     ? GoogleOnReset + " The server also leaves your tailnet, so turn on Tailscale again here to reach it from your phone. The server's password stays."
                     : GoogleOnReset + " The server's password and its name on your tailnet stay, so you can reach this page again."))
                 .Append("<form method=\"post\" action=\"/reset\"><input type=\"hidden\" name=\"form\" value=\"").Append(Html(token)).Append("\">")

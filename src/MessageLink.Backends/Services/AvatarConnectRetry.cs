@@ -4,7 +4,7 @@ namespace MessageLink.App.Services;
 
 // Avatars asked for before their service had connected. That answer is no answer about the picture, but a row took it as
 // one: it drew initials, asked once more six seconds later and then never again that session, and Messenger takes several
-// seconds to connect at a launch, so its rows kept their initials until the next one (2026-10-02). Now such an avatar
+// seconds to connect at a launch, so its rows kept their initials until the next one. Now such an avatar
 // waits for its own service's Connected and asks once then: one request per avatar per connect, Instagram's included,
 // paced by the caller (ChatAvatar).
 internal static class AvatarConnectRetry

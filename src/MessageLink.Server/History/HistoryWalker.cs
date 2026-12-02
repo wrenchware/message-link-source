@@ -30,7 +30,7 @@ internal sealed class HistoryWalker(HistoryCopy copy, HistoryRows rows, HistoryM
                 if (item.Work == HistoryWork.Check)
                 {
                     ChatSummary summary;
-                    // A row the router cannot read (four Messenger conversations failed this five times each, every walk, 2026-10-29) is left to the walk,
+                    // A row the router cannot read (four Messenger conversations failed this five times each, every walk) is left to the walk,
                     // which reads the conversation from the row it lists.
                     try { summary = await chats.GetChatAsync(item.ChatId, stop).ConfigureAwait(false); }
                     catch (Exception failure) when (failure is not OperationCanceledException)
@@ -62,7 +62,7 @@ internal sealed class HistoryWalker(HistoryCopy copy, HistoryRows rows, HistoryM
                 mirror.Read(item.ChatId, taken ? chat.LastDifference : null);
                 if (!taken && item.Work != HistoryWork.Mirror && item.Tries < 5) Queue.Later(item.ChatId, item.Work, timings.RetryAfter * (1 << item.Tries), item.Tries + 1);
                 // The conversation was read: a failed open's retry still waiting has what it was for, and read as an open it would pass the budget
-                // (review, 2026-11-18). An open asked for again since is not a retry, and stays.
+                // . An open asked for again since is not a retry, and stays.
                 if (taken) Queue.RetireRetry(item.ChatId);
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { return; }
@@ -72,7 +72,7 @@ internal sealed class HistoryWalker(HistoryCopy copy, HistoryRows rows, HistoryM
                 if (item.Work != HistoryWork.Mirror && item.Tries < 5) Queue.Later(item.ChatId, item.Work, timings.RetryAfter * (1 << item.Tries), item.Tries + 1);
             }
             // However the work ended (a check that found no move, a read put off, merged into other work), a mirror check waiting on it is not left to wait
-            // out its 20 minutes; one already counted is not counted again (review, 2026-10-30).
+            // out its 20 minutes; one already counted is not counted again.
             finally { mirror.Read(item.ChatId, null); }
         }
     }
@@ -100,7 +100,7 @@ internal sealed class HistoryWalker(HistoryCopy copy, HistoryRows rows, HistoryM
                     var chat = copy.Chat(row.Id);
                     if (!chat.State.Filled) { copy.Enqueue(row.Id, HistoryWork.Initial); filling++; continue; }
                     // Read from the row in hand: asking the router for it again failed for some Messenger conversations every time. One kept on this
-                    // server is read while it is suspect too, as each is after a start: its change may never have reached the copy (#253).
+                    // server is read while it is suspect too, as each is after a start: its change may never have reached the copy.
                     var moved = row.LastActivity is { } last && chat.MovedPast(last);
                     if (!moved && !(chat.Suspect && facts.FactsOf(row.Id).KeptOnServer)) continue;
                     checking++;

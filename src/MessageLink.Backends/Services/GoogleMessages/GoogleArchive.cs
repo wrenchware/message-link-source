@@ -37,7 +37,7 @@ internal sealed record GoogleArchiveHit(string MessageId, string ChatId, DateTim
 internal sealed record GoogleMediaSource(string ChatId, string MessageId, DateTimeOffset At, string? NewerId, DateTimeOffset? NewerAt)
 {
     // What the helper's ui.mediaRelearn takes: the page cursor in the shape the helper's pageCursor makes (milliseconds), and the message the page must hold.
-    // With no newer saved message the page is anchored at the message itself, a millisecond after it (2026-10-12, code review): a null cursor read the
+    // With no newer saved message the page is anchored at the message itself, a millisecond after it: a null cursor read the
     // conversation's newest page, which misses it once Google holds a page of messages newer than the archive does. Which part of a cursor Google's phone
     // pages by is not known, so that anchor is a guess: the helper checks the page holds the message and does not spend the attachment's five minutes when not.
     public object Parameters(string mediaId) => new
@@ -78,7 +78,7 @@ internal sealed class GoogleArchive(MessageArchive store)
     private readonly Dictionary<string, (DateTimeOffset At, bool Encrypted)> switches = new(StringComparer.Ordinal);
     private readonly List<(string Profile, MessageArchive.Entry Entry)> pending = [];
     // What each message was last queued as, by a hash of its bytes, so one remembered again unchanged (the newest page of a conversation, every time it is
-    // read) is not encrypted and written again (2026-10-14 audit). Bounded, oldest first out; one that falls out is written once more, as before.
+    // read) is not encrypted and written again. Bounded, oldest first out; one that falls out is written once more, as before.
     private readonly Dictionary<string, UInt128> written = new(StringComparer.Ordinal);
     private readonly Queue<string> writtenOrder = new();
     internal const int WrittenLimit = 8192;
@@ -281,7 +281,7 @@ internal sealed class GoogleArchive(MessageArchive store)
 
     /// <summary>
     /// Whether two copies of a conversation say the same. A record compares its array by reference, so two copies from two reads of the list were never equal and
-    /// every list rewrote every row (2026-10-14 audit): here it is every field equal and the same people in the same order (a person holds no array of its own).
+    /// every list rewrote every row: here it is every field equal and the same people in the same order (a person holds no array of its own).
     /// </summary>
     internal static bool SameChat(GoogleChat known, GoogleChat chat) =>
         known with { Participants = chat.Participants } == chat && (known.Participants ?? []).SequenceEqual(chat.Participants ?? []);

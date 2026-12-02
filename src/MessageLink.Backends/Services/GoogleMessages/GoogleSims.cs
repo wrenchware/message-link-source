@@ -10,7 +10,7 @@ internal sealed record GoogleSim(string Label, string? Color)
 }
 
 /// <summary>
-/// Which SIM each Google Messages conversation sends from, for a phone with more than one (2026-10-04). Display only:
+/// Which SIM each Google Messages conversation sends from, for a phone with more than one. Display only:
 /// the phone decides, and nothing here changes a conversation's SIM.
 /// </summary>
 /// <remarks>

@@ -9,15 +9,15 @@ public sealed record HermesFileIndex(IReadOnlyList<HermesFile> Files);
 internal sealed partial class HermesThreadCommit
 {
     /// <summary>
-    /// Every file Hermes and the owner send each other (#237): pictures sent to Hermes, files Hermes sends through its report token. One index for all of them, so
+    /// Every file Hermes and the owner send each other: pictures sent to Hermes, files Hermes sends through its report token. One index for all of them, so
     /// the space they take is counted in one place and the page's list, a send's refusal and an upload's refusal can't disagree. The bytes are sealed one file
     /// each (<see cref="HermesStore"/>'s media), the index beside them. A thread's message names a file by its id; the file's own record is here.
     /// </summary>
     /// <remarks>
-    /// When it is full, a new file is refused and nothing old is removed (owner, 2026-11-30): room is made by deleting files. A file's bytes are written before the
+    /// When it is full, a new file is refused and nothing old is removed: room is made by deleting files. A file's bytes are written before the
     /// index names it, so a crash between the two leaves at most a file nobody counts, never a listed file without bytes. Saves are one at a time; reads need no
     /// turn. The index is built once from the threads the first time a server runs it (the pictures sent before it existed), under the thread commit's gate. Which
-    /// message names a file, and so when a file is listed or removed, is the thread commit's to settle (#261): nothing else calls Commit or DeleteAsync.
+    /// message names a file, and so when a file is listed or removed, is the thread commit's to settle: nothing else calls Commit or DeleteAsync.
     /// </remarks>
     private sealed class HermesFiles(HermesStore store, Action<string> log)
     {
@@ -32,7 +32,7 @@ internal sealed partial class HermesThreadCommit
 
         /// <summary>Every file kept, newest first.</summary>
         // Files kept whose message isn't saved yet (a send or an upload under way): counted in the space, but not listed, found or deletable from the page until
-        // Commit, so the page can't delete one its message is about to name (code review, 2026-11-30). In memory: a start finds such a file unnamed and removes it.
+        // Commit, so the page can't delete one its message is about to name. In memory: a start finds such a file unnamed and removes it.
         private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> pending = new(StringComparer.Ordinal);
 
         /// <summary>The message naming this file is saved: the page may list it now.</summary>
@@ -151,7 +151,7 @@ internal sealed partial class HermesThreadCommit
         public Task<byte[]?> ReadAsync(string id) => store.ReadMediaAsync(id);
 
         /// <summary>
-        /// Forgets files and removes their bytes, with one index write however many there are (#291); one not kept is passed over. Answers the files whose
+        /// Forgets files and removes their bytes, with one index write however many there are; one not kept is passed over. Answers the files whose
         /// bytes couldn't be removed, and why: each stays kept, as it was. A file whose bytes are gone is deleted, whether or not the index can be written then:
         /// it is forgotten here at once, and in the index by the next write or the next start.
         /// </summary>
@@ -172,7 +172,7 @@ internal sealed partial class HermesThreadCommit
                     }
                     catch (Exception exception) when (exception is not OutOfMemoryException) { unremoved[id] = exception; }
                 if (removed.Count == 0) return unremoved;
-                // Gone from here at once: listed or counted without its bytes, a file could be neither read nor deleted again (code review of #261). The index
+                // Gone from here at once: listed or counted without its bytes, a file could be neither read nor deleted again. The index
                 // on disk follows, or the next start forgets the entries.
                 HermesFile[] next = [.. files.Where(f => !removed.Contains(f.Id))];
                 Volatile.Write(ref files, next);

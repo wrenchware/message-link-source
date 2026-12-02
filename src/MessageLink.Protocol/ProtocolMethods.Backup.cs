@@ -26,7 +26,7 @@ public static partial class ProtocolMethods
 /// How the server's backup stands. <paramref name="State"/> is one of <see cref="ServerBackupStates"/>. <paramref name="LastGood"/> is when the newest backup was written,
 /// <paramref name="Next"/> when the next is due (null when none will run), <paramref name="Bytes"/> the newest's size. <paramref name="Failure"/> is the last attempt's
 /// failure, when it failed after the newest good one (one of <see cref="ServerBackupFailures"/>); <paramref name="Check"/> what reading the newest back last found
-/// (<c>ok</c>, <c>unreadable</c>, <c>unsupported</c>, <c>retired</c> (an older format, #123), <c>missing</c>, <c>old_password</c>, <c>busy</c> (in use by another program),
+/// (<c>ok</c>, <c>unreadable</c>, <c>unsupported</c>, <c>retired</c> (an older format), <c>missing</c>, <c>old_password</c>, <c>busy</c> (in use by another program),
 /// <c>online_only</c>, <c>unavailable</c>), when it has been read back. <paramref name="Stale"/> says no good backup
 /// was made in the last two days although backups are on. Fixed words, times and a count: nothing a person typed, and no path.
 /// </summary>
@@ -68,7 +68,7 @@ public static class ServerBackupFailures
 public static class ServerBackupStanding
 {
     /// <summary>
-    /// Whether the backup wants a look: no folder chosen (owner, 2026-11-25), no password, the newest attempt failed, or none has worked for two days. Turned off
+    /// Whether the backup wants a look: no folder chosen, no password, the newest attempt failed, or none has worked for two days. Turned off
     /// is a choice, and running or restoring is under way.
     /// </summary>
     public static bool WantsALook(ServerBackupStatus status) =>
@@ -103,7 +103,7 @@ public sealed record ServerBackupPasswordParams(string Password);
 
 public static class ServerBackupLimits
 {
-    // 12 since 2026-11-29 (owner): a password saved before with 8 to 11 still seals backups and opens them; only a new one needs 12.
+    // 12 since 2026-11-29: a password saved before with 8 to 11 still seals backups and opens them; only a new one needs 12.
     public const int MinPassword = 12, MaxPassword = 256;
 }
 

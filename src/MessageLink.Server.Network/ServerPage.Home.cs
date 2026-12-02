@@ -56,7 +56,7 @@ internal sealed partial class ServerPage
         if (history is not null) Entry("/manage/sync", SyncGlyph, "Sync check");
         if (backups is not null) Entry("/manage/backups", BoxGlyph, "Backups");
         if (storage is not null) Entry("/manage/storage", DiskGlyph, "Storage");
-        // Hermes's own places (owner, 2026-12-01): both always, also before it is set up, so Files isn't taken for every service's photos.
+        // Hermes's own places: both always, also before it is set up, so Files isn't taken for every service's photos.
         if (Hermes is not null)
         {
             nav.Append("<p class=\"grp\">Hermes</p>");
@@ -330,7 +330,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')shut(null)})
             Phones = pushes is { Switch.Current: not null } card ? card.Health.Status(true, card.Registry, devices.List(null)).Phones ?? [] : [],
             Backup = backups?.Service.Status(),
             Waiting = backups is null ? PendingRestore.None : ServerRestore.Pending(backups.Service.Paths),
-            // The setup list says a missing folder itself while it shows (Checklist), so Needs attention doesn't say it twice (owner, 2026-11-26).
+            // The setup list says a missing folder itself while it shows (Checklist), so Needs attention doesn't say it twice.
             ChecklistHasBackups = !File.Exists(Path.Combine(keysFolder, ChecklistFile)) && progress.Resume(lastStep) is not null && progress.ChecklistLeft.Any(item => item.Step == "backups"),
             ChromeSandboxInactive = status?.ChromeSandbox is ChromeSandboxWords.Inactive,
             HermesKeyRejected = agents.Any(agent => agent.Status == "key_rejected"),

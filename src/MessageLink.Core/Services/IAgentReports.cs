@@ -37,7 +37,7 @@ public interface IAgentReports
     /// with a line in the thread naming it).</summary>
     Task<AgentReportResult> DeliverFileAsync(byte[] tokenHash, AgentReportFile file, string? caption, string? key, CancellationToken cancellationToken = default);
 
-    /// <summary>A file the owner sent the token's thread, for the agent to fetch (<c>ml-report --get</c>, #240); null for a token that isn't live, an id it
+    /// <summary>A file the owner sent the token's thread, for the agent to fetch (<c>ml-report --get</c>); null for a token that isn't live, an id it
     /// doesn't own, and every file the agent sent itself, so the door answers all of them as it answers an unknown path. Each answer is logged.</summary>
     Task<AgentReportFile?> ReadSentFileAsync(byte[] tokenHash, string fileId, CancellationToken cancellationToken = default);
 
@@ -102,7 +102,7 @@ public enum AgentSetupPhase { Waiting, Done, Expired, Replaced }
 public sealed record AgentSetupState(AgentSetupPhase Phase, DateTimeOffset? Expires = null, DateTimeOffset? At = null, string? Address = null, string? From = null,
     string? Problem = null, IReadOnlyList<string>? Tried = null, string? Hermes = null);
 
-/// <summary><c>SpaceFull</c>: a file the space kept for the agent's files can't hold (nothing old is removed to make room, owner 2026-11-30).</summary>
+/// <summary><c>SpaceFull</c>: a file the space kept for the agent's files can't hold (nothing old is removed to make room).</summary>
 public enum AgentReportOutcome { Delivered, Duplicate, KeyReused, Unknown, Limited, Unavailable, Ready, SpaceFull }
 
 /// <summary>A file posted with a report token: its name as kept (<see cref="AgentReportRules.FileName"/>), its type and its bytes (1 to
@@ -113,7 +113,7 @@ public sealed record AgentReportFile(string Name, string MimeType, byte[] Bytes)
 }
 
 /// <summary>
-/// Where a report token may be used from (owner, 2026-11-29). One set up in one command through the server's tailnet door is tied to the tailnet device the
+/// Where a report token may be used from. One set up in one command through the server's tailnet door is tied to the tailnet device the
 /// command ran on, and is taken from that device alone, through the door. Every other token (set up from the home network or the server's own PC, or by hand)
 /// is taken from the home network only, never through the door, as before. The tie is kept with the token when the setup came through the door
 /// (<see cref="Of"/>), never guessed from an address: the home network can hold Tailscale's IPv6 range too (a host running Tailscale itself), so a token
@@ -163,7 +163,7 @@ public static class AgentReportRules
 {
     public const string TokenPrefix = "mlr1_", SetupPrefix = "mls1_";
     public const int MaxBodyBytes = 16 * 1024, MaxChars = 8000, MaxKeyLength = 64;
-    /// <summary>A file's limit (owner, 2026-11-30), and the longest name kept.</summary>
+    /// <summary>A file's limit, and the longest name kept.</summary>
     public const long MaxFileBytes = 100L * 1024 * 1024;
     public const int MaxFileNameLength = 200;
 

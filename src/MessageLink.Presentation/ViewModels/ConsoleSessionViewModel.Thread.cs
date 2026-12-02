@@ -71,7 +71,7 @@ public sealed partial class ConsoleSessionViewModel
         if (target.Members.Any(m => m.IsMarkedUnread)) Flag("marked unread", ConsoleTone.Strong);
         if (target.Members.Any(m => m.IsPinned)) Flag("pinned");
         if (((IConsoleAppHost)this).IsMuted(target))
-            // A merged person's mute ends when the merge's does, not a member's (#96).
+            // A merged person's mute ends when the merge's does, not a member's.
             Flag((MergedConversations.IsMerged(target.DisplayId) ? merges.MutedUntil(target.DisplayId)
                     : target.Members.Select(m => m.MutedUntil).FirstOrDefault(u => u is not null)) is { } until
                 ? "muted until " + TimeZoneInfo.ConvertTime(until, clock.LocalTimeZone).ToString("t", CultureInfo.CurrentCulture) : "muted", ConsoleTone.Dim);

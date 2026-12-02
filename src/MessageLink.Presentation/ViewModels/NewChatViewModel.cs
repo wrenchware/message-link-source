@@ -558,7 +558,7 @@ public sealed partial class NewChatViewModel(IContactBackend backend, IAccessTok
         && !string.IsNullOrWhiteSpace(text) && TextLimit.Fits(text.Trim(), starter.MaxFirstMessageLength);
     /// <summary>
     /// Why the first message can't go yet, when it is longer than the service allows: counted in UTF-8 bytes and trimmed, as
-    /// it is sent, which the box's own cap in UTF-16 units doesn't hold to (#194). Null when it fits.
+    /// it is sent, which the box's own cap in UTF-16 units doesn't hold to. Null when it fits.
     /// </summary>
     public string? FirstMessageTooLong(ContactPerson? contact, string text) =>
         contact is not null && backend is IFirstMessageStarter starter && !TextLimit.Fits(text.Trim(), starter.MaxFirstMessageLength)

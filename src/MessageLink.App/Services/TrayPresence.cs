@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace MessageLink.App.Services;
 
 /// <summary>
-/// One tray icon while anything runs (owner, 2026-11-22): a Message Link window owns it; this PC's own server shows the same icon whenever it runs with no window
+/// One tray icon while anything runs: a Message Link window owns it; this PC's own server shows the same icon whenever it runs with no window
 /// open on its data root, and hides it again once one is. The two find each other by their hidden windows, so neither waits on the other or polls: the server
 /// looks for the app's tray window when it starts and whenever the app it watched has ended, and the app tells the server's window when its own tray window is
 /// made. Plain Win32, no WinUI, so the server links this file as well.

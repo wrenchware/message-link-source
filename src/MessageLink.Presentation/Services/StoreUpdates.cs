@@ -1,6 +1,6 @@
 namespace MessageLink.Presentation.Services;
 
-// Microsoft Store updates for the packaged app (owner, 2026-11-14). A copy that starts with Windows and lives in the tray
+// Microsoft Store updates for the packaged app. A copy that starts with Windows and lives in the tray
 // never exits by itself, and an MSIX update cannot replace a package in use, so without this it sat on its old version
 // until the person signed out. The Store still finds, downloads and signs everything; this only asks it, and picks the
 // moment: about once a day, a silent download, then an install once Message Link is in the tray and nothing is waiting
@@ -35,7 +35,7 @@ public sealed record StoreUpdateTiming(TimeSpan FirstCheck, TimeSpan Interval, T
         QuietPoll: TimeSpan.FromMinutes(5), HiddenLongEnough: TimeSpan.FromMinutes(10));
 
     // An install that did not happen (it failed, or something of the package still ran) relaunches the app, whose fresh
-    // run would otherwise try again within minutes, all day (code review, 2026-11-14). The App keeps the moment the failure
+    // run would otherwise try again within minutes, all day. The App keeps the moment the failure
     // allows the next try in the data folder, and the next run's first check waits for it.
     public StoreUpdateTiming HoldingOff(TimeSpan remaining) => remaining > FirstCheck ? this with { FirstCheck = remaining } : this;
 }
@@ -132,7 +132,7 @@ public sealed class StoreUpdates
     {
         // Until the install is under way, whether this loop or the person's Restart to update started it. A person's attempt
         // still running (Installing) is waited out, not taken for one under way: the quit can still refuse it, and the update
-        // is then ready again for the next quiet moment. Ending here then left it to the next launch (review, 2026-11-14).
+        // is then ready again for the next quiet moment. Ending here then left it to the next launch.
         while (!cancellationToken.IsCancellationRequested && !handedOver)
         {
             if (Stage == StoreUpdateStage.Ready && await TryInstallAsync(byPerson: false) is null) return;
@@ -147,7 +147,7 @@ public sealed class StoreUpdates
     public Task<string?> RestartNowAsync() => IsReady ? TryInstallAsync(byPerson: true) : Task.FromResult<string?>("not_ready");
 
     // One attempt at a time: the schedule and the person's button could otherwise both pass the Ready check, each await
-    // the quietness read, and both start a quit (code review, 2026-11-14). The second is told an attempt is under way.
+    // the quietness read, and both start a quit. The second is told an attempt is under way.
     private int attempting;
 
     private async Task<string?> TryInstallAsync(bool byPerson)

@@ -8,7 +8,7 @@ import (
 )
 
 // Voice answers a conversation list 20 conversations at a time, with the next page's token in the answer's field 2 and
-// taken back in the request's field 4. libgv reads and sends both since upstream 4f5ca46 (2026-10-14); before that the
+// taken back in the request's field 4. libgv reads and sends both since upstream 4f5ca46; before that the
 // helper read the token out of the answer's unknown fields. A live probe confirmed the token: the next page held 20 other
 // conversations and a new token.
 func (a *adapter) listPage(ctx context.Context, client *libgv.Client, token string) (*gvproto.RespListThreads, error) {

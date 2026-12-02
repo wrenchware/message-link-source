@@ -33,7 +33,7 @@ public delegate Task<Page<ChatMessage>> MergedPages(string cursor, CancellationT
 /// <summary>
 /// The member a merged conversation's text goes through, and the facts around it: one rule for the window's composer, its picker and Send's card, and
 /// mlink, so all pick the same member from the same facts. Android keeps the same rule in Kotlin (MergedRoute.kt). A person's message counts only when
-/// it is a real incoming one (<see cref="MergedConversations.IsIncoming"/>, owner 2026-11-29). Where nothing proves which member the person last wrote
+/// it is a real incoming one (<see cref="MergedConversations.IsIncoming"/>). Where nothing proves which member the person last wrote
 /// from (<see cref="Proven"/> false) the window still takes <see cref="Chat"/>, which the person sees and can change, and mlink asks rather than send at
 /// once. The answer is a value: it never changes the merge (<see cref="MergedConversations.ObserveIncomingMessagesAsync"/> ends a choice for good).
 /// </summary>
@@ -76,7 +76,7 @@ public sealed record MergedRoute(ChatSummary Chat, MergedRouteBasis Basis, ChatS
         if (pinned is not null && usable.Count == 0) return Answer(pinned, MergedRouteBasis.PinnedOnly, null);
         bool OnUsable(ChatMessage message) => usable.Any(route => route.Id == message.ChatId);
         // The merge's copy says whether a newer incoming text ended the choice (MergedConversations.ObserveIncomingMessagesAsync, by EndsChoice). Ended
-        // here from what is on screen, a fresh choice flipped back at once whenever a service's clock ran ahead of this PC's (review, 2026-11-30).
+        // here from what is on screen, a fresh choice flipped back at once whenever a service's clock ran ahead of this PC's.
         if (group?.SendingRoute is { } manual && usable.FirstOrDefault(route => route.Id == manual.ChatId) is { } chosen)
             return Answer(chosen, MergedRouteBasis.Chosen, pinned) with { Choice = manual };
         if (Newest(rows.Where(message => MergedConversations.IsIncoming(message) && OnUsable(message))) is { } answered)
@@ -148,7 +148,7 @@ public sealed record MergedRoute(ChatSummary Chat, MergedRouteBasis Basis, ChatS
 
     /// <summary>
     /// The time a Send using choice made at <paramref name="now"/> carries: now, or the newest of <paramref name="seen"/> that would end it, so nothing
-    /// shown when the choice was made ends it (#254). A service stamps its messages by its own clock, and one running ahead of this device's had a text
+    /// shown when the choice was made ends it. A service stamps its messages by its own clock, and one running ahead of this device's had a text
     /// already on screen end a fresh choice the moment the send's own update arrived. Stored with the merge, the one time is what every device reads, and
     /// Android stamps by the same rule (MergedRoute.kt).
     /// </summary>

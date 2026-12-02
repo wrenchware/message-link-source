@@ -17,7 +17,7 @@ internal static class GoogleSignInRules
     // renewing is not offered. Every other saved pairing leads with renewing it: pairing as a new device is the one choice
     // that abandons the pairing the phone has, and a new one may not even be possible (a phone that requires client
     // attestation refuses it, mautrix/gmessages#91). It led whenever nothing was known about the pairing, which is the
-    // usual state, since every renewal clears what was known (2026-09-24 audit). expired is kept for the wording.
+    // usual state, since every renewal clears what was known. expired is kept for the wording.
     public static (string Primary, string Secondary) DialogChoices(bool firstPair, bool lost, bool expired) =>
         firstPair ? ("Continue", "")
         : lost ? ("Pair as a new device", "")

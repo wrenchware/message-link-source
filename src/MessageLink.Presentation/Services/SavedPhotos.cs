@@ -7,7 +7,7 @@ using MessageLink.Core.Services;
 namespace MessageLink.Presentation.Services;
 
 /// <summary>
-/// Saved Messages keep the original photos (2026-10-04). Saving a message with photos keeps a full-size copy of each on this
+/// Saved Messages keep the original photos. Saving a message with photos keeps a full-size copy of each on this
 /// PC (<see cref="ISavedPhotoStore"/>), so a saved photo still opens after the media cache has let it go, after the service
 /// has, and while the service is not connected. The conversation and the viewer ask for it before the service
 /// (<see cref="ReadAsync"/>).

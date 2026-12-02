@@ -211,7 +211,7 @@ func TestArchivingIsConfirmedByEitherFormOfMessengersStatement(t *testing.T) {
 	}
 }
 
-// Messenger archives on request and never says so to the device that asked (2026-10-30), so an archive it acknowledged
+// Messenger archives on request and never says so to the device that asked, so an archive it acknowledged
 // is applied and saved as its own statement would be. A refusal or a failed request still moves nothing.
 func TestAnAcknowledgedArchiveIsApplied(t *testing.T) {
 	for _, tc := range []struct {

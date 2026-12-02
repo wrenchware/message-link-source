@@ -31,7 +31,7 @@ internal static class GoogleMessagesLog
     // The connection, sign-in, pairing and cookie lines again, dated, in a file kept for seven days across launches.
     // app.log keeps one previous run with times of day only, so by the time a refusal was looked at the run that explained
     // it was usually gone, and one refusal was read as a two-hour closure when it was the same refusal from a launch
-    // earlier (2026-09-24 audit). Only lines already written to app.log, with the same content rules, are kept here.
+    // earlier. Only lines already written to app.log, with the same content rules, are kept here.
     public static string HistoryFile => AppPaths.Combine("GoogleMessages", Diagnostics.SignInHistoryFile);
     public static readonly TimeSpan HistoryKept = TimeSpan.FromDays(7);
     public const long HistoryLimit = 1 << 20;

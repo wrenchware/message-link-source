@@ -112,7 +112,7 @@ public sealed class ScheduledSends : IDisposable
     private long asked, answered, cleaned;
     // Moved sends under way, by the PC's id, with their conversation: while one runs, its Edit, Cancel and Send now (by either id) are refused.
     private readonly Dictionary<string, string> moving = new(StringComparer.Ordinal);
-    // Edits under way, by id: one per message at a time, whichever window asks (#255). A conversation in a window of its own still shows its history in the main window, so
+    // Edits under way, by id: one per message at a time, whichever window asks. A conversation in a window of its own still shows its history in the main window, so
     // Edit can be pressed on one row in both; a stand-in's discard is one journaled operation, and an Edit asked while another waited got the same success and brought the
     // words and files back twice.
     private readonly HashSet<string> taking = new(StringComparer.Ordinal);
@@ -152,7 +152,7 @@ public sealed class ScheduledSends : IDisposable
         this.log = log;
         this.dispatcher = dispatcher;
         profile = new ProfileEpochs(hostLink is null ? _ => Task.FromResult<string?>("") : _ => state!.ProfileAsync(), Followed);
-        // A client's engine reads the profile through the epochs too (#290): read from the store beside them, a newer profile's list could be loaded, and drawn, under
+        // A client's engine reads the profile through the epochs too: read from the store beside them, a newer profile's list could be loaded, and drawn, under
         // the epoch read just before it. Without a link the store's own profile is the one list there is.
         Func<Task<string?>>? profileOf = hostLink is null ? null : async () =>
         {
@@ -274,7 +274,7 @@ public sealed class ScheduledSends : IDisposable
     /// </summary>
     private Task<ProfileEpoch> FollowAsync() => profile.FollowAsync();
 
-    // Set while the engine reads the profile itself (#290): its own load failing must not start another, which would start the next (review).
+    // Set while the engine reads the profile itself: its own load failing must not start another, which would start the next.
     private readonly AsyncLocal<bool> engineReading = new();
 
     // Every read of the profile, either schedule's: the PC's list is loaded again while it is an earlier profile's or could not be read (a load that failed is tried
@@ -333,7 +333,7 @@ public sealed class ScheduledSends : IDisposable
         }
         finally { lock (profileGate) reloading = false; }
         // A newer profile came while this one loaded: that one's load runs now. Also one read after the list was marked current (a listener told it is drawn can
-        // change it): that read found this load still on its way and started none (#265).
+        // change it): that read found this load still on its way and started none.
         if (!current || PcStale) await FollowAsync().ConfigureAwait(false);
     }
 
@@ -475,7 +475,7 @@ public sealed class ScheduledSends : IDisposable
         var at = await FollowAsync();
         if (at.Profile is null) throw new InvalidOperationException(SignInSentence);
         var custody = Current;
-        // Photos and files are kept only by a server (protocol 37, #188): this PC's own schedule has nowhere to keep their bytes.
+        // Photos and files are kept only by a server (protocol 37): this PC's own schedule has nowhere to keep their bytes.
         if (files is { Count: > 0 } && custody == Custody.Pc) throw new InvalidOperationException(FilesNeedServerSentence);
         return await (custody switch
         {
@@ -490,7 +490,7 @@ public sealed class ScheduledSends : IDisposable
 
     /// <summary>
     /// What a row says when its Send now, Cancel or Edit did nothing (false, or nothing taken back): the message is already sending, changed on another device
-    /// meanwhile, or gone (owner, 2026-11-29).
+    /// meanwhile, or gone.
     /// </summary>
     public static string NotDoneSentence(ScheduledRowAction action) => action switch
     {

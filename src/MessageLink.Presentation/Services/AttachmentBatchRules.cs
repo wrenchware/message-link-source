@@ -11,7 +11,7 @@ public static class AttachmentBatchRules
     public const long BatchBytesLimit = 100L * 1024 * 1024;
     public const long AllDraftBytesLimit = 200L * 1024 * 1024;
 
-    // One file's most, by its conversation. Hermes takes a file of up to 100 MB (AgentReportRules.MaxFileBytes; owner, 2026-11-30, #240). Every
+    // One file's most, by its conversation. Hermes takes a file of up to 100 MB (AgentReportRules.MaxFileBytes). Every
     // other service is held to 50 MB, the most Google Messages and Google Voice take; each service's own check may say less.
     public const long ServiceFileBytes = 50L * 1024 * 1024;
     public static long FileBytesLimit(string chatId) => HermesIds.Owns(chatId) ? AgentReportRules.MaxFileBytes : ServiceFileBytes;
@@ -31,18 +31,18 @@ public static class AttachmentBatchRules
         return null;
     }
 
-    // Staged as a JPEG instead. Google Messages for Web sent a HEIC as an unreadable .bin (owner, 2026-11-10), and a JPEG
+    // Staged as a JPEG instead. Google Messages for Web sent a HEIC as an unreadable .bin, and a JPEG
     // is the one photo format every service and phone takes.
     public static bool ConvertsToJpeg(string mimeType) =>
         mimeType.Equals("image/heic", StringComparison.OrdinalIgnoreCase) || mimeType.Equals("image/heif", StringComparison.OrdinalIgnoreCase);
 
     // Every submitted attachment leaves the draft: an unknown result may already be visible to the other person and must never remain
-    // in the draft to be sent again, and a refused one stays on its own row with Retry (owner, 2026-11-19; it used to go back to the
+    // in the draft to be sent again, and a refused one stays on its own row with Retry (it used to go back to the
     // draft, and the row said to choose it again). That row is where a refusal is reported, so only an uncertain result also gets a notice.
     public static bool NoticeAfter(OutgoingState state) => state != OutgoingState.Rejected;
     public static bool ContinueBatch(OutgoingState state) => state is not (OutgoingState.Rejected or OutgoingState.Unknown);
 
-    // A file or video on its way, drawn as its confirmed copy will be (2026-10-04): its card or play button, with any
+    // A file or video on its way, drawn as its confirmed copy will be: its card or play button, with any
     // caption as the message's words above it, the way a captioned photo has been drawn since 2026-09-24. It was a text
     // bubble ("Video", "Attachment" and the caption) that became a card when the send was confirmed, and the row changed
     // shape. The kind follows the providers' own mapping (video/, audio/, anything else a file), so the confirmed row
@@ -54,7 +54,7 @@ public static class AttachmentBatchRules
         mimeType.StartsWith("video/", StringComparison.OrdinalIgnoreCase) ? "video"
         : mimeType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) ? "audio" : "file";
 
-    // Enter while an attachment uploads in this conversation (2026-10-04). It used to do nothing until every photo was
+    // Enter while an attachment uploads in this conversation. It used to do nothing until every photo was
     // accepted. Now plain words are queued behind the upload (Outbox.SendAfter): out of the box at once, sent after the
     // attachments and anything already queued, and never before them, and given back unsent if one of them is not
     // accepted. A reply is not queued (a queued send carries none) and is said instead; an edit is saved as before; and

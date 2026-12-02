@@ -3,7 +3,7 @@ namespace MessageLink.Presentation.Services;
 public readonly record struct PinnedDropRow(string ChatId, double Top, double Bottom);
 
 // Dragging a pin: the dragged card takes the slot under the pointer and the pins between its old slot and that one slide
-// one card toward the old slot, so the cards move around rather than a line marking the gap (owner, 2026-11-23).
+// one card toward the old slot, so the cards move around rather than a line marking the gap.
 // Rows are the realized pinned rows in list order, at their laid-out positions (without the slide); unpinned rows never
 // take part. From and To index those rows; TargetId and After say the same move the way MovePinnedChat takes it, and
 // TargetId is null while the pin is over its own slot.

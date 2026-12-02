@@ -29,7 +29,7 @@ public static class Program
 
         // The real data (the installed app's accounts) is served only for a root that runs its own server (owner,
         // 2026-10-30): the app marks the root so at its first launch (ProtocolMode.Settle), and the marker says so (MoveMarker.ServerMayOpen). The real data is the
-        // default root, and also that folder named in MESSAGELINK_DATA_ROOT (review, 2026-10-08), or a junction or link to it, or to a folder above it (IsRealData
+        // default root, and also that folder named in MESSAGELINK_DATA_ROOT, or a junction or link to it, or to a folder above it (IsRealData
         // compares the paths as the file system resolves them, and one it cannot resolve is the real data). On any other root it reads the marker and nothing else,
         // writes nothing, not even its refusal: that folder is the installed app's, and only the exit code says why.
         if (!AppPaths.IsScratch && !MoveMarker.ServerMayOpen(AppPaths.DataRoot)) return 3;

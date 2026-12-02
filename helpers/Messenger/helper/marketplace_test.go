@@ -8,7 +8,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 )
 
-// The shape of a Marketplace buyer's first contact (2026-11-12): Facebook's own lines as admin messages from the buyer,
+// The shape of a Marketplace buyer's first contact: Facebook's own lines as admin messages from the buyer,
 // and a "Message sent" card with a title, no picture and only Marketplace's own call-function buttons, which the
 // Messenger phone app does not show (owner: hide it).
 func TestMarketplaceNoticesSurviveRestartAndCardStaysHidden(t *testing.T) {

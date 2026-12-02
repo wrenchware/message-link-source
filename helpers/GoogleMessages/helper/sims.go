@@ -10,7 +10,7 @@ import (
 	"go.mau.fi/mautrix-gmessages/pkg/libgm/gmproto"
 )
 
-// Which SIM a conversation sends from, for a phone with more than one (2026-10-04). A conversation names its SIM by the
+// Which SIM a conversation sends from, for a phone with more than one. A conversation names its SIM by the
 // SIM's own participant id (Conversation.defaultOutgoingID, the id the send path already matches against the phone's SIM
 // list), so the app is told the phone's SIMs once, keyed by that id, and looks each conversation up itself. That keeps a
 // conversation listed before the phone's settings arrive from showing nothing until it is listed again.

@@ -14,7 +14,7 @@ namespace MessageLink.App.Services;
 /// <param name="KeptOnServer">The conversation itself is kept on this server and read with no request (Hermes's threads).
 /// The history then reads it to its oldest message whenever it reads it again, and while it is suspect (every one after a
 /// start) without waiting for its list to move: a change whose event the history never took (the server stopped between
-/// the thread's save and its event, #253) is taken at the next read, however old the message.</param>
+/// the thread's save and its event) is taken at the next read, however old the message.</param>
 public sealed record HistoryFacts(bool ReadsCostBudget = false, bool EchoesOwnSends = true, bool EventsNameEveryArrival = true, bool KeptOnServer = false)
 {
     public static HistoryFacts Plain { get; } = new();

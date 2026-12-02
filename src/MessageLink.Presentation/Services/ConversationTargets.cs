@@ -120,7 +120,7 @@ public sealed class ConversationTargets : IDisposable
         [.. loaded().Where(row => row.IsSpam && row.MergedIntoChatId is null && !MergedConversations.IsMerged(row.Id) && !string.IsNullOrWhiteSpace(row.Title))
             .Select(row => Target(row, [row], row.Title.Trim(), row.Title.Trim()))];
 
-    /// <summary>Every conversation, spam included: what mlink's counts count (owner, 2026-11-29). A spam conversation merged into a person is that person's
+    /// <summary>Every conversation, spam included: what mlink's counts count. A spam conversation merged into a person is that person's
     /// member already, so it is counted there once.</summary>
     public IReadOnlyList<ChatTarget> Everything()
     {

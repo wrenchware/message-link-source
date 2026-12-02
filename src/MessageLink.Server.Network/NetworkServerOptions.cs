@@ -127,13 +127,13 @@ internal sealed record NetworkServerOptions(string DataFolder, IStateProtector P
 
     /// <summary>
     /// The Windows server on its own PC: Reset server signs the tailnet door's node out of Tailscale first, so the reset PC leaves the owner's tailnet console
-    /// (owner, 2026-11-22). A Linux server keeps its node through a reset, since its page is usually reached through the tailnet.
+    /// . A Linux server keeps its node through a reset, since its page is usually reached through the tailnet.
     /// </summary>
     public bool ResetLeavesTailnet { get; init; }
 
     /// <summary>
     /// How long the page's password, once typed in a browser (to sign in or on a step), stands for the steps that ask for it again (a code, an approval, a removal),
-    /// so adding a device asks for it once (owner, 2026-11-10). Zero asks every time.
+    /// so adding a device asks for it once. Zero asks every time.
     /// </summary>
     public TimeSpan PasswordGrace { get; init; } = TimeSpan.FromMinutes(10);
 

@@ -4,7 +4,7 @@ namespace MessageLink.Core.Services;
 // is decided when it is read (LocalPreferenceChatReader), not here. ArchivedAt: when the conversation was archived on
 // this PC only (Instagram, which cannot archive from here); null when it is not. Both appended.
 // ServiceMuteSetAside: the service's mute (ServiceMute.Key) that was unmuted on this PC; it shows unmuted here while the
-// service still reports that same mute, and a different one from the service shows again. Appended (2026-10-04).
+// service still reports that same mute, and a different one from the service shows again. Appended.
 public sealed record LocalChatPreferences(bool Pinned = false, bool Muted = false, bool MarkedUnread = false,
     DateTimeOffset? MutedUntil = null, DateTimeOffset? ArchivedAt = null, long? ServiceMuteSetAside = null);
 public interface ILocalChatPreferences

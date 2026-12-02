@@ -13,12 +13,12 @@ public static class MessageText
     // Bare domains need a path or www prefix so dotted prose and file names stay plain text.
     // Capture the separator rather than using lookbehind, keeping the non-backtracking matcher.
     private const string Host = @"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}";
-    // An email address opens a new mail to it, as Messages for Web links one (2026-10-01); it is never a web link.
+    // An email address opens a new mail to it, as Messages for Web links one; it is never a web link.
     private static readonly Regex Urls = new(
         "(?<url>https?://[^\\s<>\"']+)|(?:^|[\\s(\\[{:;,!?])(?:(?<mail>[a-z0-9][a-z0-9._%+-]{0,63}@" + Host + ")|(?<url>(?:www\\." + Host + "(?:/[^\\s<>\"']*)?|" + Host + "/[^\\s<>\"']*)))",
         RegexOptions.IgnoreCase | RegexOptions.NonBacktracking);
     // The host must be a name or an address Windows takes too: .NET accepts "http://…:65001" (a model's elided address) with "…" as its
-    // host, Windows' own Uri refuses it, and the Hyperlink given it threw, leaving the rest of a Hermes reply undrawn (2026-11-19).
+    // host, Windows' own Uri refuses it, and the Hyperlink given it threw, leaving the rest of a Hermes reply undrawn.
     public static Uri? WebLink(string value) => Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
         uri.Scheme is "http" or "https" && RealHost(uri) && string.IsNullOrEmpty(uri.UserInfo) ? uri : null;
     // IdnHost itself throws on a server IDN refuses.

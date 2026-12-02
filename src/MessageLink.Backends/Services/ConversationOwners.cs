@@ -11,7 +11,7 @@ namespace MessageLink.App.Services;
 /// <summary>
 /// The one lookup from an id to the account that answers it, for all four routers. An id carries its service's prefix
 /// (ServiceTags), an added account's ids included, and its account key names the account (ProviderAccounts); an id no
-/// service owns is refused and logged by its prefix alone, never handed to Google Messages (owner, 2026-11-21).
+/// service owns is refused and logged by its prefix alone, never handed to Google Messages.
 /// Attachments are found by their media names, and one nothing claims is still Google's: its media ids are not all prefixed.
 /// </summary>
 internal sealed class ConversationOwners

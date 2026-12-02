@@ -10,7 +10,7 @@ namespace MessageLink.Server.Network;
 
 // The report route (IAgentReports; wire format in PROVIDERS.md, Hermes): POST /v1/reports puts a plain-text message into the thread the bearer token picks, and
 // GET /v1/reports/check says whether a token is live. From the home network, as the page is, or, for a token set up in one command through the tailnet door,
-// from that one tailnet device through the door (AgentReportPlace, owner 2026-11-29): the door names a device only after Tailscale said it is the owner's, so
+// from that one tailnet device through the door (AgentReportPlace): the door names a device only after Tailscale said it is the owner's, so
 // its address proves which device asks, which a NAT'd peer's never does. The token is the authentication. Every failure of where it came from or what it
 // presented is a 404 with no body, as an unknown path is. Each answer closes its connection.
 internal sealed partial class NetworkServer
@@ -20,7 +20,7 @@ internal sealed partial class NetworkServer
     internal TimeSpan ReportReadLimit { get; set; } = TimeSpan.FromSeconds(5);
 
     // Refusals counted by reason (a short fixed set of words), so each kind is logged the first time it happens: with one count for all of them, a token
-    // refusal hid every later address refusal behind it (live test, 2026-11-16).
+    // refusal hid every later address refusal behind it (live test).
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, StrongBox<int>> reportsRefused = new(StringComparer.Ordinal);
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 

@@ -393,7 +393,7 @@ def env_with(text, name, value):
 
 # ---- Adding an assistant: the profile's API key ----
 #
-# Read in Hermes v0.23.1's source (2026-11-16): a named profile's /p/<profile>/ key is API_SERVER_KEY from that profile's
+# Read in Hermes v0.23.1's source: a named profile's /p/<profile>/ key is API_SERVER_KEY from that profile's
 # own .env, read again on every request, never the process environment; the default profile's key is read once when the
 # gateway starts, from $HERMES_HOME/.env over the environment. A key Hermes can use has 16 characters or more and isn't a
 # placeholder (has_usable_secret). API_SERVER_HOST and API_SERVER_PORT are Hermes-wide: the environment, over which the
@@ -483,7 +483,7 @@ def ensure_key(folder, profile, env_path, hermes, local_server):
     host, port, loopback = api_listen()
     key = profile_key(folder, profile, read_text(env_path))
     if usable_key(key) and not sendable_key(key):
-        # Hermes takes it, so other clients may use it: never replaced (owner, 2026-11-16), and nothing is changed.
+        # Hermes takes it, so other clients may use it: never replaced, and nothing is changed.
         raise Stop("The profile's API key has spaces or other characters Message Link can't send. Change it in the "
                    "profile's .env to letters, digits and punctuation only (16 or more), update any other app that uses "
                    "it, then run the command again.", 2)

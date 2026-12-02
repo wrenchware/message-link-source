@@ -17,13 +17,13 @@ namespace MessageLink.Server;
 internal sealed record ServerScheduled(TimeProvider? Clock = null, Func<ValueTask<bool>>? Custody = null, MessageLink.Storage.ScheduledFileStore? Files = null);
 
 /// <summary>
-/// What a server needs to keep photos and files on its schedule (protocol 37, owner 2026-11-29): where they are kept, sealed, until their message leaves the schedule; the
+/// What a server needs to keep photos and files on its schedule (protocol 37): where they are kept, sealed, until their message leaves the schedule; the
 /// uploads a create claims; and the service ports they are checked and sent through at the time, as a send now goes.
 /// </summary>
 internal sealed record ScheduledFilePorts(MessageLink.Storage.ScheduledFileStore Store, UploadStore Uploads, IAttachmentBackend Attachments, IAttachmentBatchBackend? Batches);
 
 /// <summary>
-/// The server's scheduled sends (owner, 2026-10-09): the server keeps the schedule, fires it with every client closed, and answers its clients' four
+/// The server's scheduled sends: the server keeps the schedule, fires it with every client closed, and answers its clients' four
 /// commands. It is the app's own <see cref="ScheduledSendEngine"/> over the host's ports, so a message goes by the rules it goes by on a PC: within ten
 /// minutes of its time, once, and never when the account is not the one it was written for.
 /// </summary>
@@ -54,7 +54,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
 
     /// <summary>
     /// A scheduled message's row as a restore brings it back: held as not sent, never sent by the restored server by itself; null when the row is no message of
-    /// the schedule, or is held already. A message still to come is held too (owner, 2026-11-01): the backup cannot know it was cancelled since, which sent it
+    /// the schedule, or is held already. A message still to come is held too: the backup cannot know it was cancelled since, which sent it
     /// anyway, or sent early, which sent it twice. It has no reason of its own, as a client of an older version must know any word a row holds, so the clients word
     /// no reason as this one (ScheduledSendRows.Describe).
     /// </summary>
@@ -212,7 +212,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
 
     /// <summary>
     /// An account was signed out, removed from the server, or Google's local data was reset (<c>ProtocolServices.AccountEnded</c>): its scheduled messages go with their
-    /// files, as its conversations' copies do (owner, 2026-11-30); left, they could never be sent. One already sending finishes as it would. Never waits;
+    /// files, as its conversations' copies do; left, they could never be sent. One already sending finishes as it would. Never waits;
     /// the task ends when they have gone, for a Voice sign-out that lets no sign-in of the number in before then. It never fails.
     /// </summary>
     public Task Ended(string account, string? key, DateTimeOffset? createdBefore = null)
@@ -283,7 +283,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         }).ConfigureAwait(true);
     }, cancellationToken);
 
-    /// <summary>The owner's sentence (2026-11-29) for a schedule whose files would pass <see cref="MessageLink.Storage.ScheduledFileStore.Capacity"/>.</summary>
+    /// <summary>The owner's sentence for a schedule whose files would pass <see cref="MessageLink.Storage.ScheduledFileStore.Capacity"/>.</summary>
     internal const string FilesFullSentence = "The server can't hold more files for later. Send or cancel a scheduled message with files first.";
 
     private ScheduledAnswer RefusedFiles(string reason, string sentence)
@@ -387,7 +387,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         request.IfRev == 0 ? DiscardAsync(request, CancelIt, cancellationToken) : CommandAsync(request, CancelIt, cancellationToken);
 
     // The dispatcher's limits for an older client (ScheduledClientLimits), looked at once the message is found under its own gate: a look before the gate could miss a
-    // message a cancel had taken out while its save was pending, and that a failed save then put back (review, 2026-11-18). An edit of a message with files by a client that
+    // message a cancel had taken out while its save was pending, and that a failed save then put back. An edit of a message with files by a client that
     // cannot hold them would lose them, so it is refused; its Send now sends them all the same.
     private Func<ScheduledSend, Task<ScheduledAnswer>> Unless(ScheduledClientLimits limits, Func<ScheduledSend, Task<ScheduledAnswer>> act, bool edit) => item =>
     {

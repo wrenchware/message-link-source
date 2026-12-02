@@ -120,7 +120,7 @@ internal static class DoorAdmission
 
 /// <summary>
 /// The door's refusals, counted per reason: each reason's first is logged, then every hundredth of it with its own count, so a peer that keeps knocking
-/// doesn't fill the log and a noisy reason can't hide a new one (owner, 2026-11-26).
+/// doesn't fill the log and a noisy reason can't hide a new one.
 /// </summary>
 internal sealed class DoorRefusals
 {

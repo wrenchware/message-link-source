@@ -122,7 +122,7 @@ internal sealed partial class ServerPage
         }
         // A form comes from this page or not at all: its own origin (which a browser always names on a POST), and no larger than a form.
         // Read from the cookie alone, before any body: the upload's larger limit is for a signed-in browser only, so nobody else can hold one of the door's
-        // places for minutes dripping 64 KiB (review, 2026-10-17).
+        // places for minutes dripping 64 KiB.
         var session = Session(request);
         IFormCollection? form = null;
         if (post)

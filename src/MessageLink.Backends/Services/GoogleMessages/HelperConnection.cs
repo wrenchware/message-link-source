@@ -45,7 +45,7 @@ internal sealed class HelperConnection : IAsyncDisposable
     // Instagram's helper needs an explicit --read-only argument to construct a client at all; its default mode
     // deliberately contacts nothing. Optional, so the two helpers that take no arguments are unaffected.
     public HelperConnection(string executable, string? arguments = null) : this(Spawn(executable, arguments), false) { }
-    // Starting a helper process took 200-430 ms each on the UI thread at launch (owner logs, 2026-10-08), queued ahead of
+    // Starting a helper process took 200-430 ms each on the UI thread at launch (owner logs), queued ahead of
     // the cached chat list and Root.Loaded until the reveal hold fired. Only the process start and the job assignment
     // leave the caller's thread; the connection itself is built back on the caller's context, so its pump, its Received
     // and Disconnected handlers and everything after run exactly where they did.
@@ -235,7 +235,7 @@ internal sealed class HelperConnection : IAsyncDisposable
     private static long lastId;
     private readonly long id = Interlocked.Increment(ref lastId);
     // The counter above starts again with every process, so a mark also names the run: a question asked of a server that has since
-    // restarted must never match the new run's helper 1 (review, 2026-10-08).
+    // restarted must never match the new run's helper 1.
     private static readonly string Run = Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8));
     // Which helper this is and how many contact-visible calls have begun on it, as one opaque word. Read when a restart
     // asks whether to cut off the sends in flight; a later look that finds it changed means a send began after.
@@ -355,7 +355,7 @@ internal sealed class HelperConnection : IAsyncDisposable
             {
                 Trace?.Invoke($"helper pipe failed name={name} stage={stage} type={failure.GetType().Name} chars={length}");
                 // Nothing reads this helper any more and its owner starts another on the same account. Left running, it
-                // kept its connections to the service for hours (messenger-helper.log.previous still growing, 2026-11-08).
+                // kept its connections to the service for hours (messenger-helper.log.previous still growing).
                 try { if (!process.HasExited) process.Kill(); } catch (Exception) { }
             }
         }

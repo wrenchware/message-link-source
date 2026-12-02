@@ -40,7 +40,7 @@ func generatedLinkPreview(id string) bool { return strings.HasPrefix(id, linkPre
 
 // A card the service made for this message's link. Its address need not match the words: for a pasted Instagram profile
 // Facebook's card and the typed address (with its ?xtok= share code) differ, and comparing them drew a second card under
-// Facebook's own (2026-11-01). The service makes one card a message, so any card of its own carrying a link is that one.
+// Facebook's own. The service makes one card a message, so any card of its own carrying a link is that one.
 func serviceLinkCard(id, link string) bool { return link != "" && !generatedLinkPreview(id) }
 
 // A service card that came with no picture, only words (shareCardWords). It is the only card with no mime. A card made

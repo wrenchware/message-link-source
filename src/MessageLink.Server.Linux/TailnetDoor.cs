@@ -97,7 +97,7 @@ internal sealed partial class TailnetDoor
     }
 
     /// <summary>
-    /// Reset server on a PC's own server (owner, 2026-11-22): signs the node out of Tailscale as <see cref="SignOut"/> does, so it leaves the owner's tailnet
+    /// Reset server on a PC's own server: signs the node out of Tailscale as <see cref="SignOut"/> does, so it leaves the owner's tailnet
     /// console, forgets its state, and does not start again. True once the door said it signed out and its state is gone, within <paramref name="wait"/>; false when
     /// no door runs, the sign-out failed, or it took longer.
     /// </summary>

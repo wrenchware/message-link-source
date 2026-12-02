@@ -9,7 +9,7 @@
 #   publish-linux.sh publish --tag src-<12 hex> --version <version> --image <name>@sha256:<64 hex> --assets <folder from package-linux.sh>
 #
 # Publishing makes the release as a draft when there is none, adds to the draft any of its files it lacks (a run stopped half
-# way, run again), and only then publishes it as latest. The repository's immutable releases (2026-11-30) let nothing be added to
+# way, run again), and only then publishes it as latest. The repository's immutable releases let nothing be added to
 # a published release, and nobody sees a draft, so a published release always holds every file. Files are never replaced: a
 # release promoted again, or rolled back to, is only marked latest, keeping its bytes so servers comparing the .sha256 do not
 # reinstall.
@@ -60,7 +60,7 @@ publish() {
     local file
     for file in "${files[@]}"; do [ -s "$assets/$file" ] || fail "$assets has no $file."; done
 
-    # The release at the tag, published or a draft. GitHub's lookup by tag finds only a published one (2026-11-30), so the list is searched.
+    # The release at the tag, published or a draft. GitHub's lookup by tag finds only a published one, so the list is searched.
     gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.tag_name == "'"$tag"'") | "\(.id) \(.draft)"' >"$work/found" 2>"$work/error" \
         || fail "could not list the releases of $repo ($(tail -n 1 "$work/error"))."
     local id="" draft=""
@@ -88,7 +88,7 @@ publish() {
     local missing=() name state digest asset
     if [ "$draft" != true ]; then
         for file in "${files[@]}"; do
-            # Releases published before the installer was signed (#330) have no install-proxmox.sh.sig, and a rollback to one must still
+            # Releases published before the installer was signed have no install-proxmox.sh.sig, and a rollback to one must still
             # make it the latest: the image's tags have already moved by then.
             [ "$file" != install-proxmox.sh.sig ] || continue
             awk -v want="$file" '$1 == want && $2 == "uploaded" { found = 1 } END { exit !found }' "$work/existing" || missing+=("$file")
