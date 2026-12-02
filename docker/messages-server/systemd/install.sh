@@ -249,6 +249,14 @@ for helper in gmessages-helper gvoice-helper mlink; do
 done
 # What the nightly update last installed, kept across an install by hand.
 if [ -e "$app/.package-sha256" ]; then cp "$app/.package-sha256" "$app.new/.package-sha256"; fi
+# This release's version, from this folder's name (a package's top folder, which its signature covers): the nightly update refuses an
+# older one. A folder named otherwise leaves it unknown, and the next update is taken whatever its version.
+case "${here##*/}" in
+    messages-server-*-linux-x64)
+        version=${here##*/messages-server-}; printf '%s\n' "${version%-linux-x64}" > "$app.new/.package-version"
+        # The build within that version: the commit time the package gives every entry, this folder's included.
+        stat -c %Y "$here" > "$app.new/.package-built" ;;
+esac
 rm -rf "$app.old"
 if [ -d "$app" ]; then
     # The unit the release that was there ran with goes back with it.

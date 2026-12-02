@@ -592,7 +592,7 @@ internal sealed partial class ServerPage
             body.Append(Para($"Let {waiting.DeviceName} join? It will be able to read every conversation on the server. Approve it only if {waiting.DeviceName} shows this code:"));
             body.Append("<p class=\"code\">").Append(Html(waiting.Code)).Append("</p>");
             body.Append("<p class=\"quiet\">Asked from ").Append(Html(waiting.Source)).Append(", ").Append(Html(Ago(waiting.Asked))).Append(".</p>");
-            body.Append(PasswordForm(context, "join", "/joins/approve", token, "Approve", id: waiting.Id, before: ReplaceBoxes(old, form?["replace"])));
+            body.Append(PasswordForm(context, PasswordAgain.Join, "/joins/approve", token, "Approve", id: waiting.Id, before: ReplaceBoxes(old, form?["replace"])));
             // Turning a device away gives nothing to anyone, so it needs no password.
             body.Append("<form method=\"post\" action=\"/joins/deny\"><input type=\"hidden\" name=\"form\" value=\"").Append(Html(token)).Append("\"><input type=\"hidden\" name=\"id\" value=\"").Append(Html(waiting.Id)).Append("\"><button type=\"submit\" class=\"quiet\">Deny</button></form>");
             return body.Append("</section>").ToString();
@@ -602,7 +602,7 @@ internal sealed partial class ServerPage
             await PageAsync(context, StatusCodes.Status200OK, "Approve a device", Ask(null)).ConfigureAwait(false);
             return;
         }
-        if (!await PasswordAgainAsync(context, form, "join", "Approve a device", Ask).ConfigureAwait(false)) return;
+        if (!await PasswordAgainAsync(context, form, PasswordAgain.Join, "Approve a device", Ask).ConfigureAwait(false)) return;
         // Only what this page offered: the same name, and not connected.
         var replaces = old.Select(device => device.Id).Where(device => form["replace"].Contains(device)).ToArray();
         var approved = await joins.ApproveAsync(id, "page", replaces).ConfigureAwait(false);
@@ -668,7 +668,7 @@ internal sealed partial class ServerPage
         _ => "off",
     };
 
-    private string PairAsk(HttpContext context) => "A pairing code lets a device read every conversation on the server" + AskedAgain(context, "pair");
+    private string PairAsk(HttpContext context) => "A pairing code lets a device read every conversation on the server" + AskedAgain(context, PasswordAgain.Pair);
 
     private const string UnpairGoogle = "To remove Google Messages, unpair the server on your phone: Google Messages → Device pairing.";
 

@@ -14,7 +14,16 @@ its first visit and then walks you through Tailscale, your accounts, your phone 
 - **Proxmox VE.** In the node's **Shell**:
 
   ```sh
-  bash -c "$(curl -fsSL https://raw.githubusercontent.com/wrenchware/message-link-source/main/docker/messages-server/proxmox/install-proxmox.sh)"
+  bash -c "$(curl -fsSL --proto '=https' --tlsv1.2 https://github.com/wrenchware/message-link-source/releases/latest/download/install-proxmox.sh)"
+  ```
+
+  It runs as root on the host. To check it is the release's before it runs, by its signature with the release key:
+
+  ```sh
+  curl -fsSLO --proto '=https' --tlsv1.2 https://github.com/wrenchware/message-link-source/releases/latest/download/install-proxmox.sh
+  curl -fsSLO --proto '=https' --tlsv1.2 https://github.com/wrenchware/message-link-source/releases/latest/download/install-proxmox.sh.sig
+  echo 'message-link-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIASDuy6t9lRx7d8PjcN7n7aYxvFR9AJkzDQA1z1huRWg' > allowed-signers
+  ssh-keygen -Y verify -f allowed-signers -I message-link-release -n message-link-script -s install-proxmox.sh.sig < install-proxmox.sh && bash install-proxmox.sh
   ```
 
   It asks a few questions (each with a default), makes an unprivileged Debian 13 container with the server, Google
@@ -82,8 +91,9 @@ cosign verify ghcr.io/wrenchware/messages-server:latest \
   --certificate-identity https://github.com/wrenchware/native-messages-windows/.github/workflows/messages-server.yml@refs/heads/main
 ```
 
-Unraid's own updates (Auto Update and the Update button) pull `latest` without checking a signature, as for any other
-Docker app; the signature guards what `latest` can be moved to.
+`install-unraid.sh --ghcr` checks the build it pulled against this signature before it makes anything from it (cosign at
+the version the workflows pin, fetched for the run). Unraid's own updates (Auto Update and the Update button) pull
+`latest` without checking a signature, as for any other Docker app; the signature guards what `latest` can be moved to.
 
 The package is `ghcr.io/wrenchware/messages-server`. Tags are `latest`, the app version (such as `0.1.433`) and exact builds
 (`sha-<commit>-run-<run-id>-<attempt>`), each also under a `-google` name for servers installed when there were two images; they are one image. Version tags receive fresh runtime layers too;

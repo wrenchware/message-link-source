@@ -438,7 +438,7 @@ internal sealed partial class ServerPage
             body.Append(Para("The phone finds the server by its Tailscale name: if this is new hardware, remove the old machine in Tailscale first, or this one becomes messages-server-1."));
             body.Append(Para("The server page's saved password returns to the one in this backup. Use that password after the restart. A password set in the server's installation settings stays as it is."));
         }
-        body.Append(PasswordAgainField(context, "restore", invalid: problem is not null))
+        body.Append(PasswordAgainField(context, PasswordAgain.Restore, invalid: problem is not null))
             .Append("<button type=\"submit\" class=\"danger\">Restore and start again</button><a class=\"cancel\" href=\"/\">Cancel</a></form>");
         return body.Append("</section>").ToString();
     }
@@ -454,7 +454,7 @@ internal sealed partial class ServerPage
             Redirect(context.Response, "/restore");
             return;
         }
-        if (!await PasswordAgainAsync(context, form, "restore", title, problem => ReviewBody(context, token, id, choice.Preview, problem)).ConfigureAwait(false)) return;
+        if (!await PasswordAgainAsync(context, form, PasswordAgain.Restore, title, problem => ReviewBody(context, token, id, choice.Preview, problem)).ConfigureAwait(false)) return;
         if (await backups!.SignedIn(context.RequestAborted).ConfigureAwait(false) > 0)
         {
             await PlainAsync(context, StatusCodes.Status409Conflict, "An account was signed in on this server meanwhile, so nothing was restored.").ConfigureAwait(false);
@@ -520,7 +520,7 @@ internal sealed partial class ServerPage
                     : GoogleOnReset + " The server's password and its name on your tailnet stay, so you can reach this page again."))
                 .Append("<form method=\"post\" action=\"/reset\"><input type=\"hidden\" name=\"form\" value=\"").Append(Html(token)).Append("\">")
                 .Append("<label for=\"word\">Type RESET to confirm</label><input id=\"word\" name=\"word\" autocomplete=\"off\" required" + Invalid(field, "word") + ">")
-                .Append(PasswordAgainField(context, "reset", invalid: field == "password"))
+                .Append(PasswordAgainField(context, PasswordAgain.Reset, invalid: field == "password"))
                 .Append("<button type=\"submit\" class=\"danger\">Reset the server</button><a class=\"cancel\" href=\"/\">Cancel</a></form>");
             return body.Append("</section>").ToString();
         }
@@ -534,7 +534,7 @@ internal sealed partial class ServerPage
             await PageAsync(context, StatusCodes.Status400BadRequest, title, Ask("Type RESET, in capitals, to confirm.", "word")).ConfigureAwait(false);
             return;
         }
-        if (!await PasswordAgainAsync(context, form, "reset", title, problem => Ask(problem, "password")).ConfigureAwait(false)) return;
+        if (!await PasswordAgainAsync(context, form, PasswordAgain.Reset, title, problem => Ask(problem, "password")).ConfigureAwait(false)) return;
         var (signedOut, left, failed) = await backups!.SignOutAll(context.RequestAborted).ConfigureAwait(false);
         log($"server page reset signed_out={signedOut} left={left} failed={failed}");
         if (failed)

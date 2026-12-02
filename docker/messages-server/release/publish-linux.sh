@@ -3,7 +3,7 @@
 # image channels"; chosen 2026-11-12). The release is on the public source repository, at the commit's src-<12 hex> tag,
 # so its "latest" address is the newest promotion's package:
 #
-#   https://github.com/<repository>/releases/latest/download/messages-server-linux-x64.tar.gz (and .sha256, install-proxmox.sh)
+#   https://github.com/<repository>/releases/latest/download/messages-server-linux-x64.tar.gz (and .sha256, install-proxmox.sh and its .sig)
 #
 #   publish-linux.sh check                                      before anything moves: the token is there and can write releases
 #   publish-linux.sh publish --tag src-<12 hex> --version <version> --image <name>@sha256:<64 hex> --assets <folder from package-linux.sh>
@@ -56,7 +56,7 @@ publish() {
     [[ "$image" =~ ^[a-z0-9][a-z0-9./_-]*@sha256:[0-9a-f]{64}$ ]] || fail "--image must name the image by its digest."
     [ -n "$assets" ] && [ -d "$assets" ] || fail "--assets must be package-linux.sh's folder."
     local files=("messages-server-$version-linux-x64.tar.gz" "messages-server-$version-linux-x64.tar.gz.sig" "messages-server-$version-linux-x64.tar.gz.sha256"
-                 messages-server-linux-x64.tar.gz messages-server-linux-x64.tar.gz.sig messages-server-linux-x64.tar.gz.sha256 install-proxmox.sh)
+                 messages-server-linux-x64.tar.gz messages-server-linux-x64.tar.gz.sig messages-server-linux-x64.tar.gz.sha256 install-proxmox.sh install-proxmox.sh.sig)
     local file
     for file in "${files[@]}"; do [ -s "$assets/$file" ] || fail "$assets has no $file."; done
 
@@ -88,6 +88,9 @@ publish() {
     local missing=() name state digest asset
     if [ "$draft" != true ]; then
         for file in "${files[@]}"; do
+            # Releases published before the installer was signed (#330) have no install-proxmox.sh.sig, and a rollback to one must still
+            # make it the latest: the image's tags have already moved by then.
+            [ "$file" != install-proxmox.sh.sig ] || continue
             awk -v want="$file" '$1 == want && $2 == "uploaded" { found = 1 } END { exit !found }' "$work/existing" || missing+=("$file")
         done
         [ ${#missing[@]} -eq 0 ] || fail "the published release at $tag lacks ${missing[*]}, which can't be added to a published release; promote a newer build."

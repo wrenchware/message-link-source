@@ -24,7 +24,7 @@ project id while taking them; they are blurred afterwards, before anything is pu
 ## 1. Make the container
 
 1. In the Proxmox web interface: the node, **Shell**. Run:
-   `bash -c "$(curl -fsSL https://github.com/wrenchware/message-link-source/releases/latest/download/install-proxmox.sh)"`
+   `bash -c "$(curl -fsSL --proto '=https' --tlsv1.2 https://github.com/wrenchware/message-link-source/releases/latest/download/install-proxmox.sh)"`
    (an unreleased build: `bash /root/install-proxmox.sh --tarball /root/messages-server-<version>-linux-x64.tar.gz`).
 2. Wanted: a blue dialog box titled "Message Link Server <version>" offering **Default** and **Advanced**. Choose
    **Advanced** and take every value (Enter), except: the backups folder, a test folder such as

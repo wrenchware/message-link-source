@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+
 namespace MessageLink.Server.Network;
 
 /// <summary>
@@ -5,7 +7,8 @@ namespace MessageLink.Server.Network;
 /// long typing it counts. One answer both draws a step's form (with its field, or with none) and checks what that form sends, so the two cannot disagree.
 /// </summary>
 /// <para>
-/// Not asked again: a session that typed the password a moment ago (<see cref="Grace"/>, or the longer window setup gives), and on the Windows server
+/// Not asked again: a session that typed the password a moment ago (<see cref="Grace"/>, or the longer window setup gives) unless the step is one of
+/// <see cref="EveryTime"/>, and on the Windows server
 /// (<see cref="DesktopTrust"/>) a signed-in browser on this PC, the PC's own user, whose session only the code from Message Link or the password could have made.
 /// Signing in is always asked. In memory only, so a restart asks again.
 /// </para>
@@ -13,6 +16,15 @@ internal sealed class PasswordAgain(TimeProvider time)
 {
     /// <summary>The purpose a sign-in is checked under: never taken as given.</summary>
     public const string SignIn = "sign_in";
+
+    /// <summary>The steps that hand over the server: a phone's or a PC's code, a join approved, a restore, a reset, push, Tailscale's OAuth client.</summary>
+    public const string Pair = "pair", Phone = "phone", Join = "join", Restore = "restore", Reset = "reset", Push = "push", TailnetOAuth = "tailnet_oauth";
+
+    /// <summary>
+    /// Asked every time, past any grace (owner, 2026-12-02): the session cookie is host-bound, not port-bound, so another service on the server's host can
+    /// be sent it, and a copied cookie alone must not hand over the server. <see cref="DesktopTrust"/> still holds.
+    /// </summary>
+    public static readonly FrozenSet<string> EveryTime = new[] { Pair, Phone, Join, Restore, Reset, Push, TailnetOAuth }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>The most sessions remembered as having typed the password a moment ago.</summary>
     public const int MaxSessions = 1024;
@@ -40,7 +52,7 @@ internal sealed class PasswordAgain(TimeProvider time)
 
     /// <summary>Whether <paramref name="session"/> (null: not signed in), from this PC or not, must type the password for <paramref name="purpose"/>.</summary>
     public bool Asks(string? session, bool onThisPc, string purpose) =>
-        purpose == SignIn || session is null || !(DesktopTrust && onThisPc || Recently(session));
+        purpose == SignIn || session is null || !(DesktopTrust && onThisPc || !EveryTime.Contains(purpose) && Recently(session));
 
     /// <summary>What <paramref name="presented"/>, sent on a step's form, comes to.</summary>
     public Answer Judge(string? session, bool onThisPc, string purpose, string presented) =>

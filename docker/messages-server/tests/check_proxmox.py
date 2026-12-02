@@ -487,6 +487,57 @@ class ProxmoxChecks(unittest.TestCase):
     def test_new_prose_has_no_em_dashes(self):
         self.assertNotIn(chr(0x2014), SCRIPT.read_text())
 
+    # Run as root from a download: a download cut off partway runs nothing, because the whole script is one function called on its last line.
+    def test_a_cut_off_download_runs_nothing(self):
+        text = SCRIPT.read_text()
+        self.assertTrue(text.endswith('\nmain "$@"\n'))
+        cut = text[:text.index('\nmain "$@"\n')]
+        with tempfile.TemporaryDirectory() as temp:
+            for size in [len(cut), len(cut) // 2, text.index('main() {') + len('main() {') + 1]:
+                with self.subTest(size=size):
+                    result = subprocess.run(['bash', '-c', cut[:size], '_', '--help'], capture_output=True, text=True, timeout=15,
+                                            env={'PATH': '/usr/bin:/bin', 'HOME': temp})
+                    self.assertNotIn('Options:', result.stdout)
+
+    # Every line that fetches it says https alone and TLS 1.2 or newer, and the README's check runs it only when the release key signed it.
+    def test_the_documented_lines_fetch_over_https_and_the_check_refuses_another_script(self):
+        import re
+        docs = {path: path.read_text() for path in [SCRIPT, ROOT / 'docker/messages-server/README.md', ROOT / 'docker/messages-server/proxmox/CHECKLIST.md']}
+        fetches = [(path.name, line) for path, text in docs.items() for line in text.splitlines() if 'curl' in line and 'install-proxmox.sh' in line]
+        self.assertGreaterEqual(len(fetches), 6, fetches)
+        for name, line in fetches:
+            self.assertIn("--proto '=https' --tlsv1.2", line, name)
+        readme = docs[ROOT / 'docker/messages-server/README.md']
+        block = re.search(r"```sh\n((?:  curl -fsSLO .*\n)+  echo .*\n  ssh-keygen -Y verify .*\n)  ```", readme).group(1)
+        signer = re.search(r"^signer='(ssh-ed25519 [A-Za-z0-9+/=]+)'$", SCRIPT.read_text(), re.M).group(1)
+        self.assertIn("echo 'message-link-release " + signer + "' > allowed-signers", block)
+        self.assertIn('-n message-link-script ', block)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            key = root / 'key'
+            subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', 'synthetic', '-f', str(key)], check=True)
+            public = ' '.join((root / 'key.pub').read_text().split()[:2])
+            served = root / 'served'
+            served.mkdir()
+            commands = root / 'commands'
+            commands.mkdir()
+            (commands / 'curl').write_text('#!/bin/sh\nfor arg; do url=$arg; done\ncp "$SERVED/${url##*/}" "./${url##*/}"\n')
+            (commands / 'curl').chmod(0o755)
+            for label, tamper, runs in [('signed', False, True), ('changed after signing', True, False)]:
+                with self.subTest(label):
+                    work = root / label.replace(' ', '-')
+                    work.mkdir()
+                    script = served / 'install-proxmox.sh'
+                    script.write_text('#!/usr/bin/env bash\ntouch ran\n')
+                    (served / 'install-proxmox.sh.sig').unlink(missing_ok=True)
+                    subprocess.run(['ssh-keygen', '-q', '-Y', 'sign', '-f', str(key), '-n', 'message-link-script', str(script)], check=True, capture_output=True)
+                    if tamper:
+                        script.write_text('#!/usr/bin/env bash\ntouch ran\necho more\n')
+                    lines = '\n'.join(line.strip() for line in block.replace(signer, public).splitlines()) + '\n'
+                    subprocess.run(['bash', '-c', lines], cwd=work, capture_output=True, text=True, timeout=15,
+                                   env={'PATH': str(commands) + ':/usr/bin:/bin', 'SERVED': str(served)})
+                    self.assertEqual((work / 'ran').exists(), runs)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

@@ -2,9 +2,11 @@
 # Message Link Server in a container of its own on Proxmox VE. Run it in the Proxmox host's shell, as root (the node's
 # Shell button in the web interface is root):
 #
-#   bash -c "$(curl -fsSL https://github.com/wrenchware/message-link-source/releases/latest/download/install-proxmox.sh)"
+#   bash -c "$(curl -fsSL --proto '=https' --tlsv1.2 https://github.com/wrenchware/message-link-source/releases/latest/download/install-proxmox.sh)"
 #
-# What it does and its options are in usage() below (--help prints it).
+# Each release has install-proxmox.sh.sig beside it, signed by the release key (namespace message-link-script); the lines
+# that check it before running it are in docker/messages-server/README.md and the guide, never only here, since a key read
+# from the script it checks proves nothing. What it does and its options are in usage() below (--help prints it).
 #
 # Why nesting=1: the server runs as a systemd service with systemd's own isolation (a private /tmp, a read-only system,
 # no capabilities), which sets up mount namespaces, and Google Chrome's sandbox is built from user namespaces. Inside an
@@ -15,6 +17,9 @@
 # and a Chrome without its sandbox is a weaker one, so if the sandbox cannot start the log says sandbox_unavailable.
 # Tailscale needs nothing from the container: the door is userspace (tsnet), with no tun device.
 set -euo pipefail
+
+# Everything is one function, run by the last line: a download cut off partway runs nothing, not the part that arrived.
+main() {
 
 # The newest stable release's package: messages-server-linux-x64.tar.gz with its .sha256 at the same address plus
 # .sha256. Promoting a release on GitHub moves this address; the container's nightly update reads the same one.
@@ -31,7 +36,7 @@ usage() {
     cat <<'EOF'
 Message Link Server in a container of its own on Proxmox VE. Run it in the Proxmox host's shell, as root:
 
-  bash -c "$(curl -fsSL https://github.com/wrenchware/message-link-source/releases/latest/download/install-proxmox.sh)"
+  bash -c "$(curl -fsSL --proto '=https' --tlsv1.2 https://github.com/wrenchware/message-link-source/releases/latest/download/install-proxmox.sh)"
   bash install-proxmox.sh --tarball /root/messages-server-<version>-linux-x64.tar.gz
 
 It offers Default settings or Advanced settings, then:
@@ -733,3 +738,6 @@ if [ -n "$backups_host" ]; then say "Backups:              $backups_host on this
 say "Updates:              $(updates_line)"
 say "The guide:            $GUIDE_URL"
 say "To remove it:         pct stop $ctid && pct destroy $ctid$([ -n "$backups_host" ] && printf ' (the backups in %s stay)' "$backups_host")"
+}
+
+main "$@"

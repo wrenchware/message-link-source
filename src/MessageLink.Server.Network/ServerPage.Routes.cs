@@ -237,11 +237,11 @@ internal sealed partial class ServerPage
         // A code lets a device read everything: the password itself is asked for, not only the sign-in a copied cookie would be.
         if (!call.Post)
         {
-            await PageAsync(context, StatusCodes.Status200OK, "Add a PC", AskBody(context, "pair", "/pair", token, PairAsk(context), "Show the line", null)).ConfigureAwait(false);
+            await PageAsync(context, StatusCodes.Status200OK, "Add a PC", AskBody(context, PasswordAgain.Pair, "/pair", token, PairAsk(context), "Show the line", null)).ConfigureAwait(false);
             return;
         }
         var pairFromSetup = FromSetup(call.Request, call.Form);
-        if (!await PasswordAgainAsync(context, call.Form!, "pair", "Add a PC", problem => AskBody(context, "pair", "/pair", token, PairAsk(context), "Show the line", problem, before: pairFromSetup ? FromSetupField : "")).ConfigureAwait(false)) return;
+        if (!await PasswordAgainAsync(context, call.Form!, PasswordAgain.Pair, "Add a PC", problem => AskBody(context, PasswordAgain.Pair, "/pair", token, PairAsk(context), "Show the line", problem, before: pairFromSetup ? FromSetupField : "")).ConfigureAwait(false)) return;
         var code = pairing.Issue();
         await PageAsync(context, StatusCodes.Status200OK, "Add a PC", PairBody(call.Request, code, pairFromSetup)).ConfigureAwait(false);
     }

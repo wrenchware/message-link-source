@@ -199,8 +199,28 @@ if [ "$ghcr" = 1 ]; then
     echo "Pulling $image..."
     # Pull and check the install assets before touching the running server. Never fall back to a stale image on failure.
     docker pull "$image"
+    # Nothing is made from it until its signature is checked: keyless, by this repository's image workflow on main (#181). The build is the digest
+    # Docker pulled, so what is checked is what runs. cosign is fetched at the version and checksum .github/scripts/install-cosign.sh pins, and
+    # keeps Sigstore's trust root in this run's folder.
+    digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" | grep -m 1 -E "^$repository@sha256:[0-9a-f]{64}\$" || true)"
+    if [ -z "$digest" ]; then echo "Docker did not say which build of $repository it pulled, so its signature can't be checked. Nothing was changed." >&2; exit 1; fi
+    cosign_version=v3.1.6
+    cosign_sha256=318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
+    mkdir "$src/.cosign"
+    if ! curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$src/.cosign/cosign" "https://github.com/sigstore/cosign/releases/download/$cosign_version/cosign-linux-amd64" \
+        || ! echo "$cosign_sha256  $src/.cosign/cosign" | sha256sum -c --status -; then
+        echo "Could not download cosign $cosign_version to check the image's signature. Nothing was changed." >&2; exit 1
+    fi
+    chmod 0700 "$src/.cosign/cosign"
+    if ! TUF_ROOT="$src/.cosign/sigstore" "$src/.cosign/cosign" verify "$digest" \
+        --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+        --certificate-identity https://github.com/wrenchware/native-messages-windows/.github/workflows/messages-server.yml@refs/heads/main >/dev/null 2>&1; then
+        echo "$digest is not signed by Message Link's image workflow on main. Nothing was changed." >&2; exit 1
+    fi
+    rm -rf "$src/.cosign"
+    echo "Signed by Message Link's image workflow: $digest"
     # create does not run the entrypoint or mount the real data/keys. Remove its anonymous image volumes too.
-    asset_container="$(docker create --network none --entrypoint /bin/true "$image")"
+    asset_container="$(docker create --network none --entrypoint /bin/true "$digest")"
     docker cp "$asset_container:/app/install/." "$src/"
     docker rm -v "$asset_container" >/dev/null
     asset_container=""

@@ -90,8 +90,9 @@ two places at once.
 ## Updates
 
 `messages-server-update.timer` runs each night at about 03:00 and takes the newest stable release from the address in
-`/etc/messages-server/update` (`MESSAGES_RELEASE_URL=`), checking the download against its `.sha256` before anything is
-stopped. `install.sh` writes the stable release's address there when the file is new and keeps a file it finds; an
+`/etc/messages-server/update` (`MESSAGES_RELEASE_URL=`), checking the download against its `.sha256` and its signature before
+anything is stopped. A release older than the installed one is refused; `MESSAGES_ALLOW_OLDER=1` in the same file lets a
+deliberate rollback through while it is there. `install.sh` writes the stable release's address there when the file is new and keeps a file it finds; an
 empty address leaves the server as it is. With Google on it also takes the newest stable
 Google Chrome, stopping the server while Chrome is replaced. Run it now with `sudo systemctl start messages-server-update`
 and read what it did with `journalctl -u messages-server-update`.

@@ -5,7 +5,7 @@
 #   messages-server-<version>-linux-x64.tar.gz and its .sha256
 #   messages-server-linux-x64.tar.gz and its .sha256: the same package under the name a release's "latest" address gives,
 #     which install-proxmox.sh and the nightly update (update.sh) fetch
-#   install-proxmox.sh, from the same commit
+#   install-proxmox.sh, from the same commit, and its .sig (namespace message-link-script)
 #   a .sig beside each package: an SSH signature (ssh-keygen -Y, namespace message-link-package) by the key in the file
 #     MESSAGES_PACKAGE_SIGNING_KEY names, which update.sh and install-proxmox.sh check against the public key they carry. The
 #     .sha256 comes from the same release as the package, so it shows the download is whole, not who made it; the signature
@@ -192,6 +192,9 @@ printf '%s  %s\n' "$hash" "messages-server-linux-x64.tar.gz" > "$out/messages-se
 ssh-keygen -Y sign -q -f "$signing_key" -n message-link-package "$archive" || fail "could not sign the package."
 cp "$archive.sig" "$out/messages-server-linux-x64.tar.gz.sig"
 sed -e '1s/^\xEF\xBB\xBF//' -e 's/\r$//' "$proxmox" > "$out/install-proxmox.sh"
+# The installer runs as root on the Proxmox host: its own signature, under a namespace of its own so neither signature passes for the
+# other, lets a person check it before running it (install-proxmox.sh's usage).
+ssh-keygen -Y sign -q -f "$signing_key" -n message-link-script "$out/install-proxmox.sh" || fail "could not sign install-proxmox.sh."
 
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
     printf 'version=%s\npackage=%s\nsha256=%s\n' "$version" "$name" "$hash" >> "$GITHUB_OUTPUT"

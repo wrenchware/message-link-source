@@ -30,8 +30,10 @@ fail() { echo "update: $*" >&2; exit 1; }
 [ -x "$app/messages-server" ] || fail "Message Link Server is not installed in $app."
 
 url=""
+allow_older=""
 if [ -r "$settings" ]; then
     url=$(sed -n 's/^MESSAGES_RELEASE_URL=//p' "$settings" | tail -n 1 | tr -d '"'"'"' \r')
+    allow_older=$(sed -n 's/^MESSAGES_ALLOW_OLDER=//p' "$settings" | tail -n 1 | tr -d '"'"'"' \r')
 fi
 
 work=$(mktemp -d /var/tmp/messages-server-update.XXXXXX)
@@ -83,9 +85,41 @@ if [ -n "$url" ]; then
         mkdir "$work/package"
         tar -xzf "$work/package.tar.gz" -C "$work/package" --no-same-owner
         for folder in "$work/package"/messages-server-*-linux-x64; do
-            [ -x "$folder/install.sh" ] && [ -x "$folder/messages-server" ] && package="$folder"
+            [ -x "$folder/install.sh" ] && [ -x "$folder/messages-server" ] || continue
+            # One package, one version: a download holding two is not one the release made.
+            [ -z "$package" ] || fail "the download holds more than one package; nothing was updated."
+            package="$folder"
         done
         [ -n "$package" ] || fail "the download is not a Message Link Server package; nothing was updated."
+        # The version is the package's top folder, which the signature covers. An older release than the one installed (install.sh keeps
+        # its version in .package-version) is refused: an address serving an earlier signed release, with a hole since fixed, must not
+        # move the server back. MESSAGES_ALLOW_OLDER=1 in $settings lets a deliberate rollback through while it is there.
+        version=${package##*/messages-server-}
+        version=${version%-linux-x64}
+        case "$version" in
+            *[!0-9.]*|*.*.*.*|.*|*.|*..*) version="" ;;
+            *.*.*) ;;
+            *) version="" ;;
+        esac
+        [ -n "$version" ] || fail "the download's version is not three numbers; nothing was updated."
+        # Builds of one version (each build of main between releases) are told apart by the commit time every entry of the package carries
+        # (package-linux.sh), the top folder's included; install.sh keeps the installed one's in .package-built.
+        built=$(stat -c %Y "$package")
+        installed=$(cat "$app/.package-version" 2>/dev/null || true)
+        installed_built=$(cat "$app/.package-built" 2>/dev/null || true)
+        case "$installed_built" in *[!0-9]*) installed_built="" ;; esac
+        older=no
+        if [ -n "$installed" ] && [ "$version" != "$installed" ] \
+            && [ "$(printf '%s\n%s\n' "$version" "$installed" | sort -t . -k 1,1n -k 2,2n -k 3,3n | head -n 1)" = "$version" ]; then
+            older=yes
+        elif [ "$version" = "$installed" ] && [ -n "$installed_built" ] && [ "$built" -lt "$installed_built" ]; then
+            older=yes
+            version="$version (an earlier build)"
+        fi
+        if [ "$older" = yes ]; then
+            [ "$allow_older" = 1 ] || fail "the release at $url is $version, older than the installed $installed; nothing was updated (MESSAGES_ALLOW_OLDER=1 in $settings allows it)."
+            say "the release at $url is $version, older than the installed $installed; MESSAGES_ALLOW_OLDER=1 allows it."
+        fi
         say "a newer release is ready: $(basename "$package")."
     fi
 else

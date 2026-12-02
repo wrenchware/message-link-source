@@ -397,7 +397,7 @@ internal sealed partial class ServerPage
                 {
                     body.Append(Para("Message Link on your phone joins by scanning a code from this page: no codes to type or match. Install Message Link on the phone first."))
                         .Append(Para("The code holds a one-time pairing code, so the server's password is asked for before it's shown."))
-                        .Append(PasswordForm(request.HttpContext, "phone", "/phone", token, "Show the code", before: FromSetupField));
+                        .Append(PasswordForm(request.HttpContext, PasswordAgain.Phone, "/phone", token, "Show the code", before: FromSetupField));
                 }
                 body.Append("</section>");
                 break;
@@ -415,7 +415,7 @@ internal sealed partial class ServerPage
             case "pc":
                 if (progress.DesktopJoinUnavailable) { body.Append("<section>").Append(DesktopJoinHelp).Append("</section>"); break; }
                 body.Append("<section>").Append(Para("Message Link on a Windows PC joins with one line copied from here and pasted into Settings → Connections → Message Link Server. The line holds a one-time pairing code, so the server's password is asked for first."))
-                    .Append(PasswordForm(request.HttpContext, "pair", "/pair", token, "Show the line", before: FromSetupField)).Append("</section>");
+                    .Append(PasswordForm(request.HttpContext, PasswordAgain.Pair, "/pair", token, "Show the line", before: FromSetupField)).Append("</section>");
                 break;
             default:
                 if (backups is not null)
@@ -477,7 +477,7 @@ internal sealed partial class ServerPage
     {
         const string title = "Add a phone";
         var fromSetup = FromSetup(context.Request, form);
-        string Ask(string? problem) => AskBody(context, "phone", "/phone", token, "The code lets a phone read every conversation on the server" + AskedAgain(context, "phone"), "Show the code", problem, before: fromSetup ? FromSetupField : "");
+        string Ask(string? problem) => AskBody(context, PasswordAgain.Phone, "/phone", token, "The code lets a phone read every conversation on the server" + AskedAgain(context, PasswordAgain.Phone), "Show the code", problem, before: fromSetup ? FromSetupField : "");
         var progress = Progress();
         if (progress.DesktopJoinUnavailable)
         {
@@ -499,7 +499,7 @@ internal sealed partial class ServerPage
         // Only for the browser that typed the password: another session holding the grant (a copied page, a shared screen) is asked for it.
         if (session is null || !phoneGrants.TryUse(grant, session, out _))
         {
-            if (!await PasswordAgainAsync(context, form, "phone", title, Ask).ConfigureAwait(false)) return;
+            if (!await PasswordAgainAsync(context, form, PasswordAgain.Phone, title, Ask).ConfigureAwait(false)) return;
             grant = session is null ? "" : phoneGrants.Issue(true, session);
         }
         var code = pairing.Issue();

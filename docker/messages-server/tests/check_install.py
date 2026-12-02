@@ -32,6 +32,8 @@ elif a[0] == 'inspect' and '-f' in a and '.Config.Env' in a[a.index('-f') + 1]:
     print(os.environ.get('INSTALLED_ENV', ''))
 elif a[0] == 'inspect' and '-f' in a:
     print(os.environ.get('INSTALLED_IMAGE', 'ghcr.io/wrenchware/messages-server:latest-google'))
+elif a[:2] == ['image', 'inspect']:
+    print(os.environ.get('PULLED', 'docker.io/library/other@sha256:' + 'b' * 64 + '\nghcr.io/wrenchware/messages-server@sha256:' + 'a' * 64))
 elif a[0] == 'create':
     print('synthetic-assets')
 elif a[0] == 'cp':
@@ -48,6 +50,28 @@ elif a[0] == 'run':
     print('synthetic-server')
 '''
 
+# cosign's stand-in: logs its arguments and where it keeps Sigstore's trust, and says the image is signed unless COSIGN_FAILS.
+COSIGN = r'''#!/usr/bin/env python3
+import json, os, sys
+with open(os.environ['CALLS'], 'a') as log:
+    log.write(json.dumps(['cosign'] + sys.argv[1:] + ['TUF_ROOT=' + os.environ.get('TUF_ROOT', '')]) + '\n')
+sys.exit(1 if os.environ.get('COSIGN_FAILS') else 0)
+'''
+# curl's stand-in: serves cosign's stand-in (or other bytes, with CURL_SERVES) for the one address the installer fetches.
+CURL = r'''#!/usr/bin/env python3
+import json, os, shutil, sys
+a = sys.argv[1:]
+with open(os.environ['CALLS'], 'a') as log:
+    log.write(json.dumps(['curl'] + a) + '\n')
+target = a[a.index('-o') + 1]
+if os.environ.get('CURL_SERVES'):
+    open(target, 'w').write(os.environ['CURL_SERVES'])
+else:
+    shutil.copyfile(os.environ['FAKE_COSIGN'], target)
+'''
+COSIGN_IDENTITY = 'https://github.com/wrenchware/native-messages-windows/.github/workflows/messages-server.yml@refs/heads/main'
+COSIGN_SHA256 = '318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6'
+
 
 class InstallerChecks(unittest.TestCase):
     def run_install(self, *options, bundle=False, failure='', extra=None, saved_template=None, settings=None, writable=None):
@@ -62,6 +86,12 @@ class InstallerChecks(unittest.TestCase):
             for host in ['/boot/config/plugins/dockerMan', '/var/lib/docker/unraid/images',
                          '/usr/local/emhttp/state/plugins/dynamix.docker.manager/images']:
                 script = script.replace(host, str(root / host.lstrip('/')))
+            # cosign's stand-in under the checksum the installer pins for the real one.
+            fake_cosign = root / 'cosign-download'
+            fake_cosign.write_text(COSIGN)
+            import hashlib
+            self.assertEqual(script.count('cosign_sha256=' + COSIGN_SHA256 + '\n'), 1)
+            script = script.replace('cosign_sha256=' + COSIGN_SHA256 + '\n', 'cosign_sha256=' + hashlib.sha256(fake_cosign.read_bytes()).hexdigest() + '\n')
             (here / 'install-unraid.sh').write_text(script)
             (here / 'install-unraid.sh').chmod(0o644)
             if settings is not None:
@@ -70,7 +100,7 @@ class InstallerChecks(unittest.TestCase):
             commands = root / 'commands'
             commands.mkdir()
             stubs = {
-                'docker': DOCKER,
+                'docker': DOCKER, 'curl': CURL,
                 'chown': '#!/bin/sh\nexit 0\n',
                 'ss': '#!/bin/sh\nexit 0\n',
                 'cat': '#!/bin/sh\ncase "$1" in /proc/sys/user/max_user_namespaces) echo 1000;; /proc/sys/kernel/unprivileged_userns_clone) echo 1;; *) exec /bin/cat "$@";; esac\n',
@@ -93,7 +123,7 @@ class InstallerChecks(unittest.TestCase):
                 target.chmod(target.stat().st_mode | 0o020)
             # No ambient Docker settings, provider sessions or registry token are used.
             env = {
-                'PATH': str(commands) + ':/usr/bin:/bin', 'CALLS': str(root / 'calls'),
+                'PATH': str(commands) + ':/usr/bin:/bin', 'CALLS': str(root / 'calls'), 'FAKE_COSIGN': str(fake_cosign),
                 'FAIL_AT': failure, 'MESSAGES_APPDATA': str(root / 'data & \'quoted\' "double"'),
                 'MESSAGES_BACKUPS_DIR': str(root / 'backups share'),
                 'MESSAGES_BIND_IP': '192.0.2.10', 'MESSAGES_PORT': '8788',
@@ -237,6 +267,48 @@ class InstallerChecks(unittest.TestCase):
                 self.assertIsNone(template)
                 if failure in ['cp', 'missing']:
                     self.assertIn(['rm', '-v', 'synthetic-assets'], calls)
+
+    # #330: the pulled build is checked against the image workflow's keyless signature before anything is made from it, and that build is what is used.
+    def test_the_pulled_build_is_checked_against_the_image_workflows_signature(self):
+        digest = 'ghcr.io/wrenchware/messages-server@sha256:' + 'a' * 64
+        result, calls, template = self.run_install('--ghcr')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        def at(test):
+            return next(index for index, call in enumerate(calls) if test(call))
+        verify = next(call for call in calls if call[0] == 'cosign')
+        self.assertEqual(verify[1:3], ['verify', digest])
+        self.assertEqual(verify[verify.index('--certificate-identity') + 1], COSIGN_IDENTITY)
+        self.assertEqual(verify[verify.index('--certificate-oidc-issuer') + 1], 'https://token.actions.githubusercontent.com')
+        self.assertTrue(verify[-1].startswith('TUF_ROOT=/tmp/messages-server-src.'), verify[-1])
+        download = next(call for call in calls if call[0] == 'curl')
+        self.assertIn("=https", download)
+        self.assertEqual(download[-1], 'https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64')
+        self.assertLess(at(lambda call: call[0] == 'pull'), at(lambda call: call[0] == 'cosign'))
+        self.assertLess(at(lambda call: call[0] == 'cosign'), at(lambda call: call[0] == 'create'))
+        self.assertEqual(next(call for call in calls if call[0] == 'create')[-1], digest)
+        # A build without that signature, a cosign that isn't the pinned one, or a pull Docker names no build for: nothing is made, stopped or run.
+        for label, extra, words in [('unsigned', {'COSIGN_FAILS': '1'}, 'is not signed by'),
+                                    ('another cosign', {'CURL_SERVES': 'not cosign'}, 'Could not download cosign'),
+                                    ('no build named', {'PULLED': 'docker.io/library/other@sha256:' + 'b' * 64}, 'did not say which build')]:
+            with self.subTest(label):
+                result, calls, template = self.run_install('--ghcr', extra=extra)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(words, result.stderr)
+                self.assertIn('Nothing was changed.', result.stderr)
+                self.assertFalse(any(call[0] in ['create', 'stop', 'run', 'rm'] for call in calls))
+                self.assertIsNone(template)
+        # The source bundle is built here, from source this host holds: no image to check.
+        result, calls, template = self.run_install(bundle=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(any(call[0] in ['cosign', 'curl'] for call in calls))
+
+    def test_cosign_is_pinned_as_the_workflows_pin_it(self):
+        import re
+        workflow = (ROOT / '.github/scripts/install-cosign.sh').read_text()
+        installer = SCRIPT.read_text()
+        self.assertEqual(re.search(r'^version=(v[0-9.]+)$', workflow, re.M).group(1), re.search(r'^    cosign_version=(v[0-9.]+)$', installer, re.M).group(1))
+        self.assertEqual(re.search(r'^sha256=([0-9a-f]{64})$', workflow, re.M).group(1), COSIGN_SHA256)
+        self.assertIn('--certificate-identity ' + COSIGN_IDENTITY + ' ', installer)
 
     def test_invalid_options_and_image_fail_before_docker(self):
         for options, extra in [(('--ghcr', '--unknown'), {}),
@@ -923,7 +995,7 @@ class LinuxPackageChecks(unittest.TestCase):
             name = 'messages-server-0.1.453-linux-x64'
             self.assertEqual(sorted(path.name for path in out.iterdir()),
                              sorted([name + '.tar.gz', name + '.tar.gz.sha256', name + '.tar.gz.sig', 'messages-server-linux-x64.tar.gz',
-                                     'messages-server-linux-x64.tar.gz.sha256', 'messages-server-linux-x64.tar.gz.sig', 'install-proxmox.sh']))
+                                     'messages-server-linux-x64.tar.gz.sha256', 'messages-server-linux-x64.tar.gz.sig', 'install-proxmox.sh', 'install-proxmox.sh.sig']))
             # Signed by the key it was given, as update.sh and install-proxmox.sh check it, under both names.
             public = (folder / 'signing-key.pub').read_text().split()
             (folder / 'allowed').write_text('message-link-release ' + public[0] + ' ' + public[1] + '\n')
@@ -932,6 +1004,12 @@ class LinuxPackageChecks(unittest.TestCase):
                     verify = subprocess.run(['ssh-keygen', '-Y', 'verify', '-f', str(folder / 'allowed'), '-I', 'message-link-release',
                                              '-n', 'message-link-package', '-s', str(out / (signed + '.sig'))], stdin=body, capture_output=True)
                 self.assertEqual(verify.returncode, 0, verify.stderr)
+            # The Proxmox installer's own signature, under its own namespace: it checks as the script, and never as a package.
+            for namespace, passes in [('message-link-script', True), ('message-link-package', False)]:
+                with open(out / 'install-proxmox.sh', 'rb') as body:
+                    verify = subprocess.run(['ssh-keygen', '-Y', 'verify', '-f', str(folder / 'allowed'), '-I', 'message-link-release',
+                                             '-n', namespace, '-s', str(out / 'install-proxmox.sh.sig')], stdin=body, capture_output=True)
+                self.assertEqual(verify.returncode == 0, passes, namespace)
             archive = out / (name + '.tar.gz')
             data = archive.read_bytes()
             self.assertEqual(data[:3], b'\x1f\x8b\x08')
@@ -1067,6 +1145,7 @@ class LinuxPackageChecks(unittest.TestCase):
             (assets / (name + '.sig')).write_text('signature of ' + name + '\n')
             (assets / (name + '.sha256')).write_text(hashlib.sha256(body).hexdigest() + '  ' + name + '\n')
         (assets / 'install-proxmox.sh').write_text('#!/usr/bin/env bash\n')
+        (assets / 'install-proxmox.sh.sig').write_text('signature of install-proxmox.sh\n')
         return assets
 
     def gh(self, folder, state, arguments, token='synthetic'):
@@ -1127,7 +1206,7 @@ class LinuxPackageChecks(unittest.TestCase):
             self.assertLessEqual(len(release['notes'].splitlines()), 2)
             self.assertEqual(set(release['assets']), {'messages-server-0.1.453-linux-x64.tar.gz', 'messages-server-0.1.453-linux-x64.tar.gz.sha256',
                                                       'messages-server-0.1.453-linux-x64.tar.gz.sig', 'messages-server-linux-x64.tar.gz',
-                                                      'messages-server-linux-x64.tar.gz.sha256', 'messages-server-linux-x64.tar.gz.sig', 'install-proxmox.sh'})
+                                                      'messages-server-linux-x64.tar.gz.sha256', 'messages-server-linux-x64.tar.gz.sig', 'install-proxmox.sh', 'install-proxmox.sh.sig'})
             self.assertEqual(after['latest'], tag)
             # Made as a draft, every file added to it, and only then published: a published release can't be added to.
             def at(test):
@@ -1206,6 +1285,19 @@ class LinuxPackageChecks(unittest.TestCase):
                     self.assertEqual(after['latest'], 'src-older')
                     self.assertFalse([call for call in calls if call[:2] == ['release', 'upload'] or 'PATCH' in call])
 
+    # A rollback to a release published before the installer was signed (#330): it lacks install-proxmox.sh.sig alone, and still becomes the latest.
+    def test_a_rollback_to_a_release_from_before_the_installers_signature_becomes_latest(self):
+        import hashlib
+        tag = 'src-' + COMMIT[:12]
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            assets = self.built_assets(folder)
+            held = {path.name: 'sha256:' + hashlib.sha256(path.read_bytes()).hexdigest() for path in assets.iterdir() if path.name != 'install-proxmox.sh.sig'}
+            result, after, calls = self.gh(folder, {'releases': [self.release(tag, held)], 'tags': [tag], 'latest': 'src-older'}, self.publish_arguments(assets))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(after['latest'], tag)
+            self.assertFalse([call for call in calls if call[:2] == ['release', 'upload']])
+
     def test_publish_refuses_what_is_not_a_package(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
@@ -1225,6 +1317,119 @@ class LinuxPackageChecks(unittest.TestCase):
             result, after, calls = self.gh(folder, {'releases': [], 'tags': ['src-' + COMMIT[:12]]}, self.publish_arguments(assets))
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(calls, [])
+
+
+UPDATE_SCRIPT = ROOT / 'docker/messages-server/systemd/update.sh'
+UPDATE_CURL = r'''#!/usr/bin/env python3
+import os, pathlib, shutil, sys
+a = sys.argv[1:]
+target = a[a.index('-o') + 1]
+url = next(arg for arg in a if arg.startswith('https://'))
+served = pathlib.Path(os.environ['SERVED']) / url.rsplit('/', 1)[1]
+if not served.exists():
+    sys.exit(22)
+shutil.copyfile(served, target)
+'''
+
+
+class UpdateChecks(unittest.TestCase):
+    """systemd/update.sh on a stand-in host: its paths in a temporary folder, id, systemctl and curl stand-ins, the package's signature checked for real."""
+
+    def run_update(self, version, installed='0.1.600', allow_older=False, built=2_000_000_000, installed_built=None):
+        import hashlib
+        import re
+        with tempfile.TemporaryDirectory(prefix='messages-update-check-') as temp:
+            root = Path(temp)
+            key = root / 'key'
+            subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', 'synthetic', '-f', str(key)], check=True)
+            public = ' '.join((root / 'key.pub').read_text().split()[:2])
+            script = UPDATE_SCRIPT.read_text()
+            script = re.sub(r"^signer='[^']*'$", lambda _: "signer='" + public + "'", script, flags=re.M)
+            for host in ['/opt/messages-server', '/etc/messages-server/update', '/var/tmp', '/etc/systemd/system']:
+                script = script.replace(host, str(root / host.lstrip('/')))
+            (root / 'update.sh').write_text(script)
+            (root / 'var/tmp').mkdir(parents=True)
+            app = root / 'opt/messages-server'
+            app.mkdir(parents=True)
+            (app / 'messages-server').write_text('#!/bin/sh\n')
+            (app / 'messages-server').chmod(0o755)
+            if installed is not None:
+                (app / '.package-version').write_text(installed + '\n')
+            if installed_built is not None:
+                (app / '.package-built').write_text(str(installed_built) + '\n')
+            settings = root / 'etc/messages-server/update'
+            settings.parent.mkdir(parents=True)
+            settings.write_text('MESSAGES_RELEASE_URL=https://example.test/messages-server-linux-x64.tar.gz\n' + ('MESSAGES_ALLOW_OLDER=1\n' if allow_older else ''))
+            # The package: one top folder whose install.sh says it ran, signed as package-linux.sh signs it.
+            folder = root / 'build' / ('messages-server-' + version + '-linux-x64')
+            folder.mkdir(parents=True)
+            (folder / 'install.sh').write_text('#!/bin/sh\necho "$(basename "$(dirname "$0")")" > "' + str(root / 'installed') + '"\n')
+            (folder / 'messages-server').write_text('#!/bin/sh\n')
+            for name in ['install.sh', 'messages-server']:
+                (folder / name).chmod(0o755)
+            os.utime(folder, (built, built))
+            served = root / 'served'
+            served.mkdir()
+            package = served / 'messages-server-linux-x64.tar.gz'
+            with tarfile.open(package, 'w:gz') as archive:
+                archive.add(folder, arcname=folder.name)
+            (served / (package.name + '.sha256')).write_text(hashlib.sha256(package.read_bytes()).hexdigest() + '  ' + package.name + '\n')
+            subprocess.run(['ssh-keygen', '-q', '-Y', 'sign', '-f', str(key), '-n', 'message-link-package', str(package)], check=True, capture_output=True)
+            commands = root / 'commands'
+            commands.mkdir()
+            for name, source in {'curl': UPDATE_CURL, 'id': '#!/bin/sh\necho 0\n',
+                                 'systemctl': '#!/bin/sh\n[ "$1" = is-active ] && exit 3\nexit 0\n'}.items():
+                (commands / name).write_text(source)
+                (commands / name).chmod(0o755)
+            result = subprocess.run(['sh', str(root / 'update.sh')], env={'PATH': str(commands) + ':/usr/bin:/bin', 'SERVED': str(served)},
+                                    capture_output=True, text=True, timeout=30)
+            ran = (root / 'installed').read_text().strip() if (root / 'installed').exists() else None
+            return result, ran
+
+    def test_an_older_release_is_refused_unless_allowed(self):
+        result, ran = self.run_update('0.1.599')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIsNone(ran)
+        self.assertIn('0.1.599, older than the installed 0.1.600; nothing was updated', result.stderr)
+        result, ran = self.run_update('0.1.599', allow_older=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(ran, 'messages-server-0.1.599-linux-x64')
+        self.assertIn('MESSAGES_ALLOW_OLDER=1 allows it', result.stdout)
+
+    def test_a_newer_same_or_unknown_release_is_installed(self):
+        # Numbers compare as numbers: 0.1.1000 is newer than 0.1.999. The same version (a later build of it) and a host whose version is unknown take it.
+        for version, installed in [('0.1.601', '0.1.600'), ('0.1.1000', '0.1.999'), ('0.2.0', '0.1.999'), ('0.1.600', '0.1.600'), ('0.1.1', None)]:
+            with self.subTest(version=version, installed=installed):
+                result, ran = self.run_update(version, installed=installed)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(ran, 'messages-server-' + version + '-linux-x64')
+
+    # Builds of main between releases share a version: the commit time the package's entries carry orders them, so an earlier build of the installed
+    # version is refused too, and a later one taken.
+    def test_an_earlier_build_of_the_same_version_is_refused(self):
+        result, ran = self.run_update('0.1.600', built=1_900_000_000, installed_built=2_000_000_000)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIsNone(ran)
+        self.assertIn('0.1.600 (an earlier build), older than the installed 0.1.600', result.stderr)
+        for built, installed_built in [(2_100_000_000, 2_000_000_000), (2_000_000_000, 2_000_000_000), (1_900_000_000, None)]:
+            with self.subTest(built=built, installed_built=installed_built):
+                result, ran = self.run_update('0.1.600', built=built, installed_built=installed_built)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(ran, 'messages-server-0.1.600-linux-x64')
+
+    def test_a_version_that_is_not_three_numbers_is_refused(self):
+        for version in ['0.1', '0.1.2.3', 'latest', '0.1.x']:
+            with self.subTest(version=version):
+                result, ran = self.run_update(version)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIsNone(ran)
+                self.assertIn('not three numbers', result.stderr)
+
+    def test_install_keeps_the_version_its_folder_names(self):
+        install = (ROOT / 'docker/messages-server/systemd/install.sh').read_text()
+        self.assertIn('version=${here##*/messages-server-}; printf \x27%s\\n\x27 "${version%-linux-x64}" > "$app.new/.package-version"', install)
+        self.assertIn('stat -c %Y "$here" > "$app.new/.package-built"', install)
+        self.assertLess(install.index('.package-version'), install.index('mv "$app.new" "$app"'))
 
 
 if __name__ == '__main__':

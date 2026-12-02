@@ -683,8 +683,10 @@ internal sealed partial class NetworkServer : IAsyncDisposable
     /// <summary>Whether a request came through the door's page socket: a browser on the tailnet's own name, with Tailscale's certificate.</summary>
     internal static bool ThroughPageDoor(HttpContext context) => context.Features.Get<IConnectionItemsFeature>()?.Items.ContainsKey(PageDoorKey) == true;
     private static bool Relayed(HttpContext context) => context.Features.Get<IConnectionItemsFeature>()?.Items.ContainsKey(RelayKey) == true;
-    // The private relay socket authenticates the tailnet path before TLS; an address or HTTP header cannot do that.
-    private bool FromTrustedNetwork(HttpContext context) => Relayed(context) || FromHome(context);
+    // The private relay socket authenticates the tailnet path before TLS; an address or HTTP header cannot do that. Only while the door says its node is
+    // untagged: a tagged node relays every untagged device on the tailnet, anyone's (relay.go's admit), so what it relays is not the owner's network.
+    // A relayed connection is never judged by its address: Tailscale's IPv6 range is unique-local, which the home check takes as the LAN.
+    private bool FromTrustedNetwork(HttpContext context) => Relayed(context) ? options.Tailnet?.Latest is { Tagged: false } : FromHome(context);
 
     // Where a report or its setup comes from: the tailnet device the door named (the relay makes it the connection's address, TailnetRelay), the home network,
     // or neither. Through the door only while it says its node is untagged: a tagged node can't tell the owner's devices from anyone's (relay.go's admit lets
@@ -773,18 +775,6 @@ internal sealed partial class NetworkServer : IAsyncDisposable
     }
 
     public async ValueTask DisposeAsync() => await StopAsync(TimeSpan.Zero).ConfigureAwait(false);
-
-    // A new pairing code as the join link and the PC's line (protocol 27): the address the owner's PC reaches the server by (or the first name the
-    // server was given), its tailnet name and Tailscale account when its door is signed in, and its fingerprint.
-    private JoinLinkIssued JoinLinkFor(string? address)
-    {
-        address = string.IsNullOrWhiteSpace(address) ? options.HostNames.FirstOrDefault() is { Length: > 0 } named ? Port == NetworkEndpoint.DefaultPort ? named : $"{named}:{Port}" : null
-            : address.Trim();
-        var view = options.Tailnet?.Latest is { Running: true } running ? running : null;
-        var code = pairing.Issue();
-        var link = JoinLink.Build(view?.Name, address, Fingerprint, code, view is { Tagged: false } ? view.Owner : null, options.Tailnet?.Port ?? NetworkEndpoint.DefaultPort);
-        return new(link, address is null ? null : JoinLink.Line(address, Fingerprint, code), code, (int)PairingCodes.Lifetime.TotalSeconds, Fingerprint, address, view?.Name);
-    }
 
     // One connection's devices.*: the server's list with this device marked. A device token is never an admin's: any device may revoke (which ends this
     // connection once the answer is written) or rename itself, and may see who is asking to join so that its person can be told; everything else about devices is the page's (owner, 2026-11-03).

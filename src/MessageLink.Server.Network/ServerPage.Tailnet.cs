@@ -295,7 +295,7 @@ internal sealed partial class ServerPage
                         .Append("<form method=\"post\" action=\"/tailnet/oauth\"><input type=\"hidden\" name=\"form\" value=\"").Append(Html(token)).Append("\">")
                         .Append("<label for=\"client\">Client ID</label><input id=\"client\" name=\"client\" type=\"text\" autocomplete=\"off\" spellcheck=\"false\" required>")
                         .Append("<label for=\"secret\">Client secret</label><input id=\"secret\" name=\"secret\" type=\"password\" autocomplete=\"off\" required>")
-                        .Append(PasswordAgainField(context, "tailnet_oauth"))
+                        .Append(PasswordAgainField(context, PasswordAgain.TailnetOAuth))
                         .Append("<button type=\"submit\">Save</button><a class=\"cancel\" href=\"/\">Cancel</a></form>");
                     return page.Append("</section>").ToString();
                 }
@@ -305,7 +305,7 @@ internal sealed partial class ServerPage
                     await PageAsync(context, StatusCodes.Status200OK, title, Ask(null)).ConfigureAwait(false);
                     return;
                 }
-                if (!await PasswordAgainAsync(context, form!, "tailnet_oauth", title, Ask).ConfigureAwait(false)) return;
+                if (!await PasswordAgainAsync(context, form!, PasswordAgain.TailnetOAuth, title, Ask).ConfigureAwait(false)) return;
                 var (client, secret) = (form!["client"].ToString(), form["secret"].ToString());
                 if (!TailscaleAdmin.LooksRight(client, secret))
                 {
