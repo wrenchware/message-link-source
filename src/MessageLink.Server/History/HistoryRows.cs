@@ -188,7 +188,7 @@ internal sealed partial class HistoryRows(HistoryCopy copy, HistoryDatabase db, 
     // Kept with the store: the server restarts more often than a day, and a deep read at each start would be the same calls again. A first start has no rows, so it reads deep.
     private async Task<bool> DeepListDueAsync()
     {
-        var note = await db.ReadNoteAsync(DeepListNote, stop).ConfigureAwait(false);
+        var note = await db.ReadNoteAsync(DeepListNote, cancellationToken: stop).ConfigureAwait(false);
         return !DateTimeOffset.TryParse(note, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at) || DateTimeOffset.UtcNow - at >= timings.DeepListEvery;
     }
 
@@ -204,7 +204,7 @@ internal sealed partial class HistoryRows(HistoryCopy copy, HistoryDatabase db, 
         {
             var coverage = new ListCoverage();
             var rows = await ReadListAsync(cancellationToken, deep: true, coverage).ConfigureAwait(false);
-            if (coverage.Covered) await db.WriteNoteAsync(DeepListNote, DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture), cancellationToken).ConfigureAwait(false);
+            if (coverage.Covered) await db.WriteNoteAsync(DeepListNote, DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture), cancellationToken: cancellationToken).ConfigureAwait(false);
             return rows;
         }
         finally { Volatile.Write(ref deepReading, 0); }

@@ -188,7 +188,8 @@ internal sealed class ProtocolServer : IDisposable
             // The Marketplace label (owner, 2026-11-12): one labeller and one memory for every device, writing the shared book as a client would.
             if (options.SharedState is { } labelRows && options.ServerTokens is not null)
             {
-                source = ServerMarketplaceLabels.Over(source, messaging, labelRows, unarchive.State, unarchive.Merges, log);
+                // Its lookups through the history's, so a conversation the service says it doesn't have counts toward forgetting it there too (#326).
+                source = ServerMarketplaceLabels.Over(source, history?.Lookups ?? messaging, labelRows, unarchive.State, unarchive.Merges, log);
                 log("marketplace label via=host");
             }
         }

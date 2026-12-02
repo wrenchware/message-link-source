@@ -244,6 +244,8 @@ func (a *adapter) handle(ctx context.Context, evt any) {
 	case *messagix.PermanentErrorEvent:
 		// messagix has left its connection loop for good (Facebook closed the socket as unauthorised) and will not
 		// reconnect. The app restarts the helper on this event, so the line marks why the next one began.
+		// Down for good until the app restarts the helper: a refusal meanwhile is not one to count (refusalAnswer).
+		a.socketLive.Store(false)
 		logf("socket failed permanently")
 		a.record("failed", summary{})
 	}
@@ -937,7 +939,7 @@ func (a *adapter) callContext(ctx context.Context, r request) (any, string) {
 			if _, seen := a.refusedChats.LoadOrStore(key, true); !seen {
 				logf("%s", line)
 			}
-			return nil, refused
+			return nil, refusalAnswer(refused, a.socketLive.Load())
 		}
 		return found, ""
 	case "ui.message":

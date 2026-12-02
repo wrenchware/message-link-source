@@ -1,13 +1,14 @@
 # Pinned Google Messages library source
 
-This is `pkg/libgm` of `go.mau.fi/mautrix-gmessages v0.2611.1-0.20261201164416-5c40ab94f31f` (upstream `main` at
-`5c40ab9`, 2026-12-01, 29 commits after the `v0.2611.0` tag), with that module's `go.mod`, `go.sum`, `LICENSE` and
+This is `pkg/libgm` of `go.mau.fi/mautrix-gmessages v0.2611.1-0.20261202123825-c213afe04302` (upstream `main` at
+`c213afe`, 2026-12-02, 30 commits after the `v0.2611.0` tag), with that module's `go.mod`, `go.sum`, `LICENSE` and
 `LICENSE.exceptions`, exported from the upstream repository at that commit. It remains AGPL-3.0. The bridge's
 `pkg/connector` is left out because the helper does not import it. The helper's `go.mod` requires that version and
 replaces the module with this directory so fresh clones build the same patched source.
 
-Synced 2026-12-01 (before that 2026-11-29 at `5dee805`, 2026-11-26 at `6d8ba56`, and 2026-11-22 at `ed5dc19`). The
-2026-12-01 sync touched only Google-account pairing (`pair_google.go`, `authentication.proto`): the phone is now picked
+Synced 2026-12-02 (before that 2026-12-01 at `5c40ab9`, 2026-11-29 at `5dee805`, 2026-11-26 at `6d8ba56`, and
+2026-11-22 at `ed5dc19`). The 2026-12-02 sync took one commit, `c213afe`: a bugle-default check the phone doesn't
+answer on connect is logged as a warning rather than an error (`client.go`); nothing else changed. The 2026-12-01 sync touched only Google-account pairing (`pair_google.go`, `authentication.proto`): the phone is now picked
 from the device list's Android entries first (`35e8ebc`), a finished pairing may name the phone by its device id, and
 `CancelGaiaPairing` (exported, `6efd9a9`) sends its cancel, once, on a context of its own with a 5 s limit. In the
 helper it runs when `pair.start`'s first exchange with the phone times out or answers something unreadable, as it did
@@ -71,4 +72,4 @@ upstream gains equivalents. Check any action upstream added against the list abo
 helper's `go.mod` require line, its hello `library` string (`main.go`, `main_test.go`) and the mautrix-gmessages
 paragraph in `THIRD_PARTY_NOTICES.md`.
 
-Source: https://github.com/mautrix/gmessages/tree/5c40ab94f31f
+Source: https://github.com/mautrix/gmessages/tree/c213afe04302

@@ -536,3 +536,13 @@ func (m *messageStore) restoreIdentity(ctx context.Context, s *store) {
 	}
 	rows.Close()
 }
+
+// What ui.chat answers for a conversation the store doesn't hold. unknown_chat only while the socket to Facebook is up:
+// the server forgets a conversation that keeps getting it (#326), and a store whose socket is down may be behind, so
+// then it is not_connected, which the server never counts.
+func refusalAnswer(code string, live bool) string {
+	if !live {
+		return "not_connected"
+	}
+	return code
+}

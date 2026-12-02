@@ -33,7 +33,10 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
     private const string RowsPage = "rows:";
 
     private readonly HistoryDatabase db;
+    // The router as the history looks conversations up in it: every refusal counted by the ledger (RefusalLedger.Over).
     private readonly IChatReader chats;
+    private readonly ILinkPreviewLoader? links;
+    private readonly RefusalLedger refusals;
     private readonly IMessageSender sender;
     private readonly IMessagePeek? peek;
     private readonly IHistoryWindowReader? windows;
@@ -58,12 +61,13 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
     public ConversationHistory(HistoryDatabase db, IChatReader chats, IMessageSender sender, IMessagePeek? peek, IHistoryWindowReader? windows,
         IMessageActions? actions, IMessageMutations? mutations, Action<string> log, IHistoryFacts facts)
     {
-        this.db = db; this.chats = chats; this.sender = sender; this.peek = peek; this.windows = windows; this.actions = actions; this.mutations = mutations;
+        refusals = new RefusalLedger(db, timings, ForgetRefusedAsync, log);
+        this.db = db; this.chats = refusals.Over(chats); links = chats as ILinkPreviewLoader; this.sender = sender; this.peek = peek; this.windows = windows; this.actions = actions; this.mutations = mutations;
         this.log = log; this.facts = facts;
-        copy = new HistoryCopy(db, chats, sender, peek, this.facts, timings, log, stop.Token);
-        rows = new HistoryRows(copy, db, chats, this.facts, timings, log, stop.Token);
+        copy = new HistoryCopy(db, this.chats, sender, peek, this.facts, timings, log, stop.Token);
+        rows = new HistoryRows(copy, db, this.chats, this.facts, timings, log, stop.Token);
         mirror = new HistoryMirror(copy, timings, log);
-        walker = new HistoryWalker(copy, rows, mirror, chats, this.facts, timings, log, stop.Token);
+        walker = new HistoryWalker(copy, rows, mirror, this.chats, this.facts, timings, log, stop.Token);
         copy.RowChanged = id => rows.Soon(id, read: false);
     }
 
@@ -97,8 +101,10 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
             if (!await copy.OpenAsync().ConfigureAwait(false))
             {
                 rows.Abandon();
+                refusals.Abandon();
                 return;
             }
+            await refusals.LoadAsync().ConfigureAwait(false);
             working = Task.Run(walker.WorkAsync, CancellationToken.None);
             walking = Task.Run(walker.WalkAsync, CancellationToken.None);
             // The list rows at once (the walk's fills wait their 20 s): a client that starts over is handed the list from them. Asked for before the rows'
@@ -147,6 +153,55 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
             catch (Exception failure) when (!stop.IsCancellationRequested) { log($"history store forget failed error={failure.GetType().Name}"); }
         });
     }
+
+    /// <summary>
+    /// Conversations gone from their service: each list row leaves now, and from the feed once the copy lets it go, and the server's copy is deleted. A
+    /// deletion the service announces and one the refusal ledger concludes come here alike, so the two are the same forget (#326). Says whether it finished; never throws.
+    /// </summary>
+    private Task<bool> ForgetChatsAsync(IReadOnlyList<string> named, Func<bool>? due = null)
+    {
+        rows.Drop(named);
+        return Task.Run(async () =>
+        {
+            try
+            {
+                await copy.ForgetAsync([.. named.Where(copy.Holds)], due).ConfigureAwait(false);
+                if (due?.Invoke() != false) await rows.ForgetAsync(named).ConfigureAwait(false);
+                return true;
+            }
+            catch (Exception failure)
+            {
+                if (!stop.IsCancellationRequested) log($"history forget failed error={failure.GetType().Name}");
+                return false;
+            }
+        });
+    }
+
+    // Forgotten for its service's refusals, then told to every client as the deletion a service announces is, which this one never had: each device drops
+    // it from its list and its kept copies the same way. One the service answered for meanwhile has come back: nothing more is done, and its row is read
+    // again, as the copy is filled again when it next moves.
+    private async Task<bool> ForgetRefusedAsync(string chatId, Func<bool> due)
+    {
+        if (!due()) return false;
+        if (!await ForgetChatsAsync([chatId], due).ConfigureAwait(false)) return false;
+        if (!due())
+        {
+            rows.Soon(chatId, read: true);
+            return true;
+        }
+        copy.Events?.Append(new RealtimeEvent(RealtimeKind.ChatDeleted, chatId, [chatId], ReceivedAt: timings.Clock.GetUtcNow()));
+        return true;
+    }
+
+    /// <summary>The router as the history looks conversations up in it, for another part of the server that looks them up too (the Marketplace label): a
+    /// conversation the service says it doesn't have counts toward forgetting it whoever asked.</summary>
+    public IChatReader Lookups => chats;
+
+    /// <summary>The clock the refusal ledger counts days by (for the checks).</summary>
+    internal TimeProvider Clock { get => timings.Clock; init => timings.Clock = value; }
+
+    /// <summary>Every refusal reported so far has been counted (for the checks).</summary>
+    internal Task RefusalsCounted => refusals.Counted;
 
     public void Dispose()
     {
@@ -355,7 +410,7 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
     }
 
     public Task LoadLinkPreviewsAsync(string chatId, IReadOnlyList<string> messageIds, CancellationToken cancellationToken = default) =>
-        chats is ILinkPreviewLoader loader ? loader.LoadLinkPreviewsAsync(chatId, messageIds, cancellationToken) : throw new NotSupportedException();
+        links is { } loader ? loader.LoadLinkPreviewsAsync(chatId, messageIds, cancellationToken) : throw new NotSupportedException();
 
     // ---- IMessageSender: sends go on; a resolve is the copy's when it holds the message ----
 
@@ -525,20 +580,8 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
                 }
                 return;
             case RealtimeKind.ChatDeleted:
-            {
-                var named = Named(change).ToArray();
-                rows.Drop(named);
-                _ = Task.Run(async () =>
-                {
-                    try
-                    {
-                        await copy.ForgetAsync([.. named.Where(copy.Holds)]).ConfigureAwait(false);
-                        await rows.ForgetAsync(named).ConfigureAwait(false);
-                    }
-                    catch (Exception failure) when (!stop.IsCancellationRequested) { log($"history forget failed error={failure.GetType().Name}"); }
-                });
+                _ = ForgetChatsAsync([.. Named(change)]);
                 return;
-            }
             case RealtimeKind.Disconnected:
                 // What arrives until the service is back may have a gap below it: only a read of the newest page makes these whole again.
                 foreach (var chat in copy.InScope(change.Scope)) chat.MarkSuspect();

@@ -26,3 +26,9 @@ public class BackendException(BackendFailure failure, string message) : Exceptio
     // Whether to wait and try again rather than report it: still connecting, or putting itself right.
     public bool Waits => Failure == BackendFailure.NotReady || Transient;
 }
+
+// A connected service answered that it has no such conversation: its helper's own unknown_chat, never an outage, a timeout
+// or a disconnected helper. The server forgets a conversation that keeps getting this answer (RefusalLedger). A type
+// rather than a BackendFailure member: on the wire and to every other handler it stays the Unavailable it always was, so
+// no client, older ones included, sees anything new.
+public sealed class NoSuchChatException(string message) : BackendException(BackendFailure.Unavailable, message);

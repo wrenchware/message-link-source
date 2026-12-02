@@ -351,7 +351,8 @@ internal sealed class HistoryCopy
     /// <summary>Lets the conversations go, each under its gate; returns how many of their messages the store dropped.</summary>
     public Task<int> ForgetWhereAsync(Func<string, bool> matches) => ForgetAsync([.. held.Keys.Where(matches)]);
 
-    public async Task<int> ForgetAsync(IReadOnlyList<string> chatIds)
+    /// <param name="due">Asked once each conversation's gate is held: false leaves it as it is (a refused conversation its service answered for meanwhile).</param>
+    public async Task<int> ForgetAsync(IReadOnlyList<string> chatIds, Func<bool>? due = null)
     {
         var forgotten = 0;
         foreach (var id in chatIds)
@@ -362,6 +363,7 @@ internal sealed class HistoryCopy
             await chat.Gate.WaitAsync().ConfigureAwait(false);
             try
             {
+                if (due?.Invoke() == false) continue;
                 chat.Forgotten = true;
                 forgotten += await db.ForgetAsync([id], CancellationToken.None).ConfigureAwait(false);
                 held.TryRemove(new KeyValuePair<string, HeldChat>(id, chat));

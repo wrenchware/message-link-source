@@ -60,4 +60,6 @@ internal sealed class HistoryTimings
     /// its own reply (2026-10-30).
     /// </summary>
     public TimeSpan SentReadBack { get; set; } = TimeSpan.FromSeconds(1.5);
+    /// <summary>The day a refusal is counted on (<see cref="RefusalLedger"/>): the checks move it across the two weeks the rule waits.</summary>
+    public TimeProvider Clock { get; set; } = TimeProvider.System;
 }

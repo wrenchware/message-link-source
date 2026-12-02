@@ -693,33 +693,45 @@ public sealed partial class HistoryDatabase(string path, IStateProtector protect
         if (connection is null || key.Length != 64) throw new InvalidOperationException("The history store is not open.");
     }
 
-    /// <summary>A note of the store's own, kept with it (a time a piece of work was last done): null when there is none.</summary>
-    public async Task<string?> ReadNoteAsync(string name, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// A note of the store's own, kept with it (a time a piece of work was last done): null when there is none. One that names conversations is
+    /// <paramref name="seal"/>ed with the store's key, as its rows are, so the file shows no conversation id; one that can't be opened reads as none.
+    /// </summary>
+    public async Task<string?> ReadNoteAsync(string name, bool seal = false, CancellationToken cancellationToken = default)
     {
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             Ready();
-            return await Task.Run(() => Convert.ToString(Meta("note:" + name)), cancellationToken).ConfigureAwait(false);
+            var key = NoteKey(name, seal);
+            return await Task.Run(() => Meta(key) switch
+            {
+                byte[] stored when seal => Open(key, stored) is { } plain ? Encoding.UTF8.GetString(plain) : null,
+                var value when !seal => Convert.ToString(value),
+                _ => null,
+            }, cancellationToken).ConfigureAwait(false);
         }
         finally { gate.Release(); }
     }
 
-    public async Task WriteNoteAsync(string name, string value, CancellationToken cancellationToken = default)
+    public async Task WriteNoteAsync(string name, string value, bool seal = false, CancellationToken cancellationToken = default)
     {
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             Ready();
+            var key = NoteKey(name, seal);
             await Task.Run(() =>
             {
                 using var transaction = connection!.BeginTransaction();
-                SetMeta(transaction, "note:" + name, value);
+                SetMeta(transaction, key, seal ? Seal(key, Encoding.UTF8.GetBytes(value)) : value);
                 transaction.Commit();
             }, cancellationToken).ConfigureAwait(false);
         }
         finally { gate.Release(); }
     }
+
+    private static string NoteKey(string name, bool seal) => (seal ? "sealed:" : "note:") + name;
 
     private object? Meta(string name)
     {

@@ -721,6 +721,8 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     public async Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default)
     {
         var native = Models.Native(chatId);
+        // The connected helper said it holds no such conversation (ui.chat's unknown_chat), as against failing to answer.
+        var refused = false;
         if (IsConnected && helper is { } started)
         {
             try
@@ -739,9 +741,11 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
                 }
             }
             catch (OperationCanceledException) { throw; }
-            // A refusal is never taken as a deletion: the helper's deleted flag also marks a stand-in a pairing replaced, and
-            // forgetting one could erase the server's history of a conversation that was only renumbered (4d4dcb04, taken back
-            // 2026-11-28 after review). Only a deletion the helper announces (chatsDeleted) forgets a conversation.
+            // A refusal is never taken as a deletion on its own: the helper's deleted flag also marks a stand-in a pairing
+            // replaced, and forgetting one at once could erase the server's history of a conversation that was only renumbered
+            // (4d4dcb04, taken back 2026-11-28 after review). It is only told apart from an outage, for the server's ledger,
+            // which forgets a conversation refused this way across two weeks (#326).
+            catch (InvalidOperationException unknown) when (unknown.Message == "unknown_chat") { refused = true; }
             catch (Exception) { /* Fall back to the conversation already known. */ }
         }
         if (!IsConnected && !restored && SessionSaved && !chats.Any(chat => chat.Id == native)) await RestoreChatsAsync();
@@ -750,7 +754,8 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         var known = chats.FirstOrDefault(chat => chat.Id == native)
             // While Messenger is still connecting, a conversation missing from the known list is not yet a reason to
             // send the user to Settings: its readiness event reads the list and the conversation again.
-            ?? throw (IsConnected ? new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, notLoaded)
+            ?? throw (refused ? new MessageLink.Core.Backend.NoSuchChatException(notLoaded)
+                : IsConnected ? new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, notLoaded)
                 : NotConnected(notLoaded));
         return Models.Map(known);
     }
